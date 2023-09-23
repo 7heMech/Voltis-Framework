@@ -20,6 +20,9 @@
   "os": [
     "linux"
   ],
+  "scripts": {
+
+  },
   "devDependencies": {
     "bun-types": "1.0.3",
     "typescript": "^5.2.2"
