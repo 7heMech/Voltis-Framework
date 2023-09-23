@@ -1,0 +1,27 @@
+{
+  "name": "voltis-framework",
+  "version": "",
+  "description": "",
+  "keywords": [],
+  "homepage": "https://voltis.io",
+  "contributors": [
+    {
+      "name": "Luke Embrey",
+      "url": "lukeembrey.com"
+    }
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Superbition/Voltis-Framework"
+  },
+  "license": "Apache-2.0",
+  "module": "index.ts",
+  "type": "module",
+  "os": ["linux"],
+  "devDependencies": {
+    "bun-types": "1.0.3"
+  },
+  "peerDependencies": {
+    "typescript": "^5.0.0"
+  }
+}
