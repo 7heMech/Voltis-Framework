@@ -30,6 +30,10 @@
   "scripts": {
 
   },
+  "dependencies": {
+    "bun-types": "1.0.3",
+    "typescript": "^5.2.2"
+  },
   "devDependencies": {
     "bun-types": "1.0.3",
     "typescript": "^5.2.2"
