@@ -36,6 +36,10 @@
       "bun-types"
     ],
     "watchFile": "useFsEvents",
-    "watchDirectory": "useFsEvents"
+    "watchDirectory": "useFsEvents",
+    "baseUrl": "./",
+    "paths": {
+      "@internal/*": ["src/*"]
+    },
   }
 }
