@@ -39,7 +39,7 @@
     "watchDirectory": "useFsEvents",
     "baseUrl": "./",
     "paths": {
-      "@internal/*": ["src/*"]
+      "@voltis/*": ["src/*"]
     },
   }
 }
