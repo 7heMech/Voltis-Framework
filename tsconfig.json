@@ -41,5 +41,7 @@
     "paths": {
       "@voltis/*": ["src/*"]
     },
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
   }
 }
