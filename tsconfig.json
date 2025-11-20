@@ -35,13 +35,15 @@
     "types": [
       "bun-types"
     ],
-    "watchFile": "useFsEvents",
-    "watchDirectory": "useFsEvents",
     "baseUrl": "./",
     "paths": {
       "@voltis/*": ["src/*"]
     },
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
+  },
+  "watchOptions": {
+    "watchFile": "useFsEvents",
+    "watchDirectory": "useFsEvents",
   }
 }
