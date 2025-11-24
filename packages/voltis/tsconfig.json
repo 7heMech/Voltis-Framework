@@ -37,7 +37,7 @@
     ],
     "baseUrl": "./",
     "paths": {
-      "@voltis/*": ["src/*"]
+      "@voltis/*": ["src/*"],
     },
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,

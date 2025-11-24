@@ -1,0 +1,9 @@
+{
+    "name": "voltis-Example-App",
+    "version": "0.0.0",
+    "type": "module",
+    "scripts": {},
+    "dependencies": {
+      "voltis": "workspace:*"
+    }
+  }
