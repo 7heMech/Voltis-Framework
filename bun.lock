@@ -1,0 +1,47 @@
+{
+  "lockfileVersion": 1,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "voltis-Framework-Monorepo",
+    },
+    "apps/example-app": {
+      "name": "voltis-Example-App",
+      "version": "0.0.0",
+      "dependencies": {
+        "voltis": "workspace:*",
+      },
+    },
+    "packages/create_voltis": {
+      "name": "create-voltis",
+      "version": "0.0.0",
+      "bin": {
+        "create-voltis": "dist/cli.js",
+      },
+    },
+    "packages/voltis": {
+      "name": "voltis",
+      "version": "0.0.0",
+      "bin": {
+        "voltis": "",
+      },
+      "dependencies": {
+        "typescript": "^5.9.3",
+      },
+      "devDependencies": {
+        "bun-types": "1.0.3",
+      },
+    },
+  },
+  "packages": {
+    "bun-types": ["bun-types@1.0.3", "", {}, "sha512-XlyKVdYCHa7K5PHYGcwOVOrGE/bMnLS51y7zFA3ZAAXyiQ6dTaNXNCWTTufgII/6ruN770uhAXphQmzvU/r2fQ=="],
+
+    "create-voltis": ["create-voltis@workspace:packages/create_voltis"],
+
+    "typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
+
+    "voltis": ["voltis@workspace:packages/voltis"],
+
+    "voltis-Example-App": ["voltis-Example-App@workspace:apps/example-app"],
+  }
+}
