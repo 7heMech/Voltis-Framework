@@ -28,8 +28,7 @@
     "linux"
   ],
   "scripts": {
-    "build": "bun build ./src/main.ts --outdir=dist",
-    "dev": "bun --watch src/main.ts"
+    "build": "bun build ./src/main.ts --outdir=dist"
   },
   "bin": {
     "voltis": ""
