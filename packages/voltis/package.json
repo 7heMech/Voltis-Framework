@@ -27,6 +27,9 @@
   "os": [
     "linux"
   ],
+  "exports": {
+    ".": "./src/main.ts"
+  },
   "scripts": {
     "build": "bun build ./src/main.ts --outdir=dist"
   },
