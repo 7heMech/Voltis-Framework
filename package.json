@@ -6,5 +6,6 @@
       "apps/*"
     ],
     "scripts": {
+      "build:voltis": "cd packages/voltis && bun run build"
     }
   }
