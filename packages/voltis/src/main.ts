@@ -1,0 +1,1 @@
+export const VOLTIS_VERSION = "0.0.0";

@@ -28,7 +28,16 @@
     "linux"
   ],
   "exports": {
-    ".": "./src/main.ts"
+    ".": "./src/main.ts",
+    "./config": "./src/modules/Config/main.ts",
+    "./console": "./src/modules/Console/main.ts",
+    "./database": "./src/modules/Database/main.ts",
+    "./http": "./src/modules/Http/main.ts",
+    "./logging": "./src/modules/Logging/main.ts",
+    "./security": "./src/modules/Security/main.ts",
+    "./storage": "./src/modules/Storage/main.ts",
+    "./system": "./src/modules/System/main.ts",
+    "./validation": "./src/modules/Validation/main.ts"
   },
   "scripts": {
     "build": "bun build ./src/main.ts --outdir=dist"
