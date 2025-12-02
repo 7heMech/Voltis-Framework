@@ -1,1 +1,1 @@
-export * from "./Application.ts";
+export { Application as App } from "./Application.ts";
