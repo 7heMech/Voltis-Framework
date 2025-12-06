@@ -1,3 +1,5 @@
+import { Kernel } from "@voltis/modules/System/Kernel";
+
 export class Application {
 
     private name: string = "";
@@ -8,4 +10,19 @@ export class Application {
 
     private basePath: string = "";
 
+    private kernel!: Kernel;
+
+
+    public boot()
+    {
+        console.log("Application boot process started...");
+
+        console.log("Initialising kernel...");
+        this.kernel = new Kernel();
+    }
+
+    public run()
+    {
+
+    }
 }
