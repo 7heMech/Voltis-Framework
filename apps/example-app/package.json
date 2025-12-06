@@ -5,5 +5,8 @@
     "scripts": {},
     "dependencies": {
       "voltis": "workspace:*"
+    },
+    "devDependencies": {
+      "bun-types": "latest"
     }
   }
