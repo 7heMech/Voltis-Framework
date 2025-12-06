@@ -1,4 +1,5 @@
 import { Kernel } from "@voltis/modules/System/Kernel";
+import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
 
 export class Application {
 
@@ -12,9 +13,15 @@ export class Application {
 
     private kernel!: Kernel;
 
-    public constructor()
+    public constructor(options: ApplicationOptions)
     {
         console.log("Initialising application...");
+
+        this.name = options.name ?? "Voltis Application";
+        this.environment = options.environment ?? "development";
+        this.basePath = options.basePath;
+
+        console.log("Application initialised successfully...");
     }
 
     public boot()
