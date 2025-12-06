@@ -30,10 +30,12 @@ export class Application {
 
         console.log("Initialising kernel...");
         this.kernel = new Kernel();
+        this.kernel.boot();
     }
 
     public run()
     {
-
+        console.log("Application running...");
+        this.kernel.run();
     }
 }
