@@ -11,11 +11,13 @@ export class Kernel
 
     public boot()
     {
-
+        console.log("Kernel booting...");
+        this.serverManager = new ServerManager();
+        this.serverManager.boot();
     }
 
     public run()
     {
-
+        this.serverManager.startAll();
     }
 }
