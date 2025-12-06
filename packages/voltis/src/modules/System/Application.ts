@@ -12,6 +12,10 @@ export class Application {
 
     private kernel!: Kernel;
 
+    public constructor()
+    {
+        console.log("Initialising application...");
+    }
 
     public boot()
     {
