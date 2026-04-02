@@ -76,3 +76,37 @@ Preferred:
 export class Context {}
 export function createServer() {}
 ```
+
+# Avoid using TypeScript `enum`
+
+Prefer `as const` objects with derived union types instead.
+- Use PascalCase for the object (HttpMethod)
+- Reuse the same name for the type (HttpMethod)
+- Keep values as string literals unless there is a strong reason otherwise
+
+Example:
+```ts
+export const HttpMethod = {
+  GET: "GET",
+  POST: "POST",
+} as const;
+
+export type HttpMethod = typeof HttpMethod[keyof typeof HttpMethod];
+```
+
+## Why
+
+- Enums generate runtime JavaScript code, increasing bundle size
+- Enums are not tree-shake friendly
+- Enums are less flexible than plain objects
+- `as const` patterns align better with modern TypeScript and JavaScript
+- Objects + union types provide the same type safety with simpler semantics
+
+## When enums are allowed (rare)
+
+Only use enum if:
+
+- reverse mapping is explicitly required, or
+- working with legacy TypeScript code that already uses enums
+
+Otherwise, prefer as const.
