@@ -11,3 +11,30 @@ import { Kernel } from "@voltis/modules/System/Kernel";
 
 And we should not do internal framework imports like:
 import { HttpKernel } from "../Http/HttpKernel";
+
+# TypeScript generic naming
+
+When writing TypeScript generics, prefer descriptive generic parameter names over single-letter names when it improves readability.
+
+Examples:
+- Use `Type` instead of `T` for a single generic when the meaning is general.
+- Use `ResponseType`, `DataType`, `ItemType`, `KeyType`, `ValueType`, `ErrorType` when the role is specific.
+
+Avoid vague single-letter generic names like `T`, `K`, `V` unless:
+- the code is very small and obvious, or
+- the pattern is a standard utility type where single-letter generics are conventional.
+
+Preferred:
+```ts
+public async json<Type = unknown>(): Promise<Type>
+{
+    return await this.originalRequest.json() as Type;
+}
+```
+
+More explicit when helpful:
+```ts
+public async json<ResponseType = unknown>(): Promise<ResponseType> {
+    return await this._originalRequest.json() as ResponseType;
+}
+```
