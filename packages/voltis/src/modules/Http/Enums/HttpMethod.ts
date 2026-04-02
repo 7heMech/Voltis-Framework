@@ -12,3 +12,9 @@ export const HttpMethod = {
 
 export type HttpMethod = typeof HttpMethod[keyof typeof HttpMethod];
 
+const supportedHttpMethods = new Set<string>(Object.values(HttpMethod));
+export function isHttpMethod(value: string): value is HttpMethod
+{
+    return supportedHttpMethods.has(value);
+}
+
