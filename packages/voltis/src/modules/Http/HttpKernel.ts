@@ -1,3 +1,5 @@
+import { Context } from "@voltis/modules/Http/Context";
+
 export class HttpKernel
 {
     public constructor()
@@ -5,8 +7,9 @@ export class HttpKernel
 
     }
 
-    public handle()
+    public handle(context: Context): Response
     {
 
+        return context.response.toBunResponse();
     }
 }
