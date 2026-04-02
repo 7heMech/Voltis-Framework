@@ -63,3 +63,16 @@ Underscores are still sometimes used for (this is okay):
 Avoid underscore prefixes for variables and class properties.
 Use TypeScript access modifiers (`private`, `protected`) instead.
 Allow `_` only for intentionally unused parameters.
+
+# Module exports
+
+Use named exports only.
+
+- Do not use `export default`
+- Always export using named exports
+
+Preferred:
+```ts
+export class Context {}
+export function createServer() {}
+```
