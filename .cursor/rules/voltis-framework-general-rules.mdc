@@ -38,3 +38,28 @@ public async json<ResponseType = unknown>(): Promise<ResponseType> {
     return await this._originalRequest.json() as ResponseType;
 }
 ```
+
+# Naming conventions
+
+Avoid using underscore prefixes for variables or class properties (e.g. `_value`, `_request`).
+
+Instead:
+- Use `private` or `protected` access modifiers for class fields
+- Use clear, descriptive names without prefixes
+
+Preferred:
+```ts
+private originalRequest: Request;
+```
+
+### One nuance (worth knowing)
+
+Underscores are still sometimes used for (this is okay):
+- unused params:
+```ts
+(_, index) => {}
+```
+
+Avoid underscore prefixes for variables and class properties.
+Use TypeScript access modifiers (`private`, `protected`) instead.
+Allow `_` only for intentionally unused parameters.
