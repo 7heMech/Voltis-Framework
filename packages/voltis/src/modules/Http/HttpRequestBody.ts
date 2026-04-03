@@ -1,0 +1,187 @@
+interface RequestWithBytes extends Request
+{
+    bytes(): Promise<Uint8Array>;
+}
+
+const emptyBodyBytes = new Uint8Array(0);
+
+export class HttpRequestBody
+{
+    private readonly originalRequest: Request;
+    private readonly textDecoder: TextDecoder;
+    private bytesPromise: Promise<Uint8Array> | null;
+    private textPromise: Promise<string> | null;
+    private jsonPromise: Promise<unknown> | null;
+    private formDataPromise: Promise<FormData> | null;
+
+    public constructor(originalRequest: Request)
+    {
+        this.originalRequest = originalRequest;
+        this.textDecoder = new TextDecoder();
+        this.bytesPromise = null;
+        this.textPromise = null;
+        this.jsonPromise = null;
+        this.formDataPromise = null;
+    }
+
+    /**
+     * Check whether the request includes a body stream.
+     */
+    public get hasBody(): boolean
+    {
+        return this.originalRequest.body !== null;
+    }
+
+    /**
+     * Get the request body as bytes.
+     */
+    public async bytes(): Promise<Uint8Array>
+    {
+        return await this.copyBytes();
+    }
+
+    /**
+     * Get the request body as an ArrayBuffer.
+     */
+    public async arrayBuffer(): Promise<ArrayBuffer>
+    {
+        const bodyBytes = await this.readBytes();
+
+        return bodyBytes.buffer.slice(bodyBytes.byteOffset, bodyBytes.byteOffset + bodyBytes.byteLength) as ArrayBuffer;
+    }
+
+    /**
+     * Get the request body as text.
+     */
+    public async text(): Promise<string>
+    {
+        if (this.textPromise !== null)
+        {
+            return await this.textPromise;
+        }
+
+        this.textPromise = this.decodeText();
+
+        return await this.textPromise;
+    }
+
+    /**
+     * Get the request body as JSON.
+     */
+    public async json<JsonType = unknown>(): Promise<JsonType>
+    {
+        if (this.jsonPromise !== null)
+        {
+            return await this.jsonPromise as JsonType;
+        }
+
+        this.jsonPromise = this.parseJson();
+
+        return await this.jsonPromise as JsonType;
+    }
+
+    /**
+     * Get the request body as FormData.
+     */
+    public async formData(): Promise<FormData>
+    {
+        if (!this.hasBody)
+        {
+            return new FormData();
+        }
+
+        if (this.formDataPromise !== null)
+        {
+            return await this.formDataPromise;
+        }
+
+        this.formDataPromise = this.parseFormData();
+
+        return await this.formDataPromise;
+    }
+
+    /**
+     * Buffer ordinary request bodies once so repeated helpers stay lifecycle-safe.
+     * A dedicated streaming path can be added later for large uploads.
+     */
+    private async readBytes(): Promise<Uint8Array>
+    {
+        if (this.bytesPromise !== null)
+        {
+            return await this.bytesPromise;
+        }
+
+        this.bytesPromise = this.loadBytes();
+
+        return await this.bytesPromise;
+    }
+
+    private async loadBytes(): Promise<Uint8Array>
+    {
+        if (!this.hasBody)
+        {
+            return emptyBodyBytes;
+        }
+
+        if (this.hasBytesReader(this.originalRequest))
+        {
+            return await this.originalRequest.bytes();
+        }
+
+        const arrayBuffer = await this.originalRequest.arrayBuffer();
+
+        return new Uint8Array(arrayBuffer);
+    }
+
+    private async decodeText(): Promise<string>
+    {
+        const bodyBytes = await this.readBytes();
+
+        return this.textDecoder.decode(bodyBytes);
+    }
+
+    private async parseJson(): Promise<unknown>
+    {
+        const bodyText = await this.text();
+
+        if (bodyText.length === 0)
+        {
+            throw new Error("Cannot parse request body as JSON because the body is empty.");
+        }
+
+        return JSON.parse(bodyText) as unknown;
+    }
+
+    private async parseFormData(): Promise<FormData>
+    {
+        const contentType = this.originalRequest.headers.get("Content-Type");
+
+        if (contentType === null)
+        {
+            throw new Error("Cannot parse request body as form data because the Content-Type header is missing.");
+        }
+
+        const bodyBytes = await this.readBytes();
+        const formDataRequest = new Request("http://voltis.local", {
+            method: "POST",
+            headers: new Headers({
+                "Content-Type": contentType
+            }),
+            body: bodyBytes,
+        });
+
+        return await formDataRequest.formData();
+    }
+
+    private async copyBytes(): Promise<Uint8Array>
+    {
+        const bodyBytes = await this.readBytes();
+
+        return bodyBytes.slice();
+    }
+
+    private hasBytesReader(request: Request): request is RequestWithBytes
+    {
+        return "bytes" in request && typeof request.bytes === "function";
+    }
+}

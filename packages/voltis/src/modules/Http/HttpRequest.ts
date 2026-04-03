@@ -1,23 +1,24 @@
 import { HttpMethod, isHttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 
 export class HttpRequest
 {
     private readonly requestMethod: HttpMethod;
     private readonly requestUrl: URL;
     private readonly requestHeaders: Headers;
-    private readonly originalRequest: Request;
+    private readonly bodyInstance: HttpRequestBody;
 
     private constructor(
         method: HttpMethod,
         url: URL,
         headers: Headers,
-        originalRequest: Request
+        body: HttpRequestBody
     )
     {
         this.requestMethod = method;
         this.requestUrl = url;
         this.requestHeaders = headers;
-        this.originalRequest = originalRequest;
+        this.bodyInstance = body;
     }
 
     /**
@@ -34,8 +35,9 @@ export class HttpRequest
 
         const url = new URL(bunRequest.url);
         const headers = bunRequest.headers;
+        const body = new HttpRequestBody(bunRequest);
 
-        return new HttpRequest(method, url, headers, bunRequest);
+        return new HttpRequest(method, url, headers, body);
     }
 
     /**
@@ -79,6 +81,14 @@ export class HttpRequest
     }
 
     /**
+     * Check whether the request includes a body.
+     */
+    public get hasBody(): boolean
+    {
+        return this.bodyInstance.hasBody;
+    }
+
+    /**
      * Get a specific header value
      */
     public header(name: string): string | null
@@ -97,9 +107,9 @@ export class HttpRequest
     /**
      * Get the request body as JSON
      */
-    public async json<ResponseType = unknown>(): Promise<ResponseType>
+    public async json<JsonType = unknown>(): Promise<JsonType>
     {
-        return await this.originalRequest.json() as ResponseType;
+        return await this.bodyInstance.json<JsonType>();
     }
 
     /**
@@ -107,7 +117,7 @@ export class HttpRequest
      */
     public async text(): Promise<string>
     {
-        return await this.originalRequest.text();
+        return await this.bodyInstance.text();
     }
 
     /**
@@ -115,7 +125,7 @@ export class HttpRequest
      */
     public async formData(): Promise<FormData>
     {
-        return await this.originalRequest.formData();
+        return await this.bodyInstance.formData();
     }
 
     /**
@@ -123,7 +133,23 @@ export class HttpRequest
      */
     public async arrayBuffer(): Promise<ArrayBuffer>
     {
-        return await this.originalRequest.arrayBuffer();
+        return await this.bodyInstance.arrayBuffer();
+    }
+
+    /**
+     * Get the raw request body bytes.
+     */
+    public async rawBody(): Promise<Uint8Array>
+    {
+        return await this.bytes();
+    }
+
+    /**
+     * Get the request body as bytes.
+     */
+    public async bytes(): Promise<Uint8Array>
+    {
+        return await this.bodyInstance.bytes();
     }
 
     /**
