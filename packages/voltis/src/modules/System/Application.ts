@@ -20,6 +20,20 @@ export class Application
         console.log("Application initialised successfully...");
     }
 
+    public get applicationName(): string
+    {
+        return this.name;
+    }
+
+    public get applicationEnvironment(): string
+    {
+        return this.environment;
+    }
+
+    public get applicationBasePath(): string
+    {
+        return this.basePath;
+    }
     public boot()
     {
         console.log("Application boot process started...");
