@@ -6,3 +6,22 @@
 
 <br/>
 <br/>
+
+## What is Voltis?
+
+Voltis is a framework based on TypeScript and powered by Bun.js - It runs on a modular architecture so each feature is focused and separated from one another. The framework still brings everything together to create an expressive and elegant public facing structure and API.
+
+The key focus for Voltis is speed and features. Voltis is designed to be fast, flexible and very opinionated - Voltis has been designed so that you just follow the conventions and not have to worry about structure or best practices because, Voltis has already solved this for you.
+
+Voltis is a full-stack web framework for the TypeScript world and designed to be used to write small web apps, all the way to high traffic web apps or servers.
+
+## Key contributor details
+This is a framework, not an application.
+Structure and architectural consistency are critical.
+
+Voltis has taken a lot of inspiration from PHP frameworks and their expressive nature, so a lot of similarities follow in this framework.
+
+Voltis has a focus on being very async based, making the most of server resources and having a huge interest in threading, asynchronous design and event driven development.
+
+## What does the name Voltis mean?
+Voltis is a combination of two words. The first one being "Voltage", this links to electricity and resembles the frameworks focus on performance, being reactive, modern and powerful. And the second word is "Artis", a Latin word meaning "Craft". The second word links to the idea of "crafting" something with Voltis.
