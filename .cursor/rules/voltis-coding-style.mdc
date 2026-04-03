@@ -1,0 +1,39 @@
+---
+alwaysApply: true
+---
+
+# Voltis Coding Style Rules
+
+## General style
+- Write clean, readable, elegant TypeScript
+- Prefer clarity over cleverness
+- Use strong, explicit naming
+- Avoid over-engineering
+
+## Laravel-inspired style
+- Code should feel developer-friendly and expressive
+- Prefer straightforward APIs
+- Use dependency injection where useful
+- Keep orchestration code readable
+- Avoid unnecessary boilerplate
+
+## Classes
+- Classes should have one clear responsibility
+- Public APIs should be simple and intentional
+- Hide unnecessary internal complexity
+- Prefer constructor injection for dependencies where relevant
+
+## Types
+- Use types or interfaces only where they improve clarity
+- Do not create excessive type indirection
+- Keep types close to the module they belong to
+
+## Comments
+- Do not add noisy comments
+- Only add comments where intent is not obvious from the code itself
+- Prefer self-explanatory naming over explanation comments
+
+## Error handling
+- Fail clearly
+- Use meaningful error messages
+- Do not silently swallow framework-level failures

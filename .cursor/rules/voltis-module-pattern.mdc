@@ -1,0 +1,42 @@
+---
+description: When adding or expanding modules, follow these rules.
+alwaysApply: false
+---
+# Voltis Module Pattern Rules
+
+When adding or expanding modules, follow these rules.
+
+## Module organization
+- Each module must have a clear purpose
+- Each module should be self-contained as much as possible
+- Each module may contain its own folders for enums, types, contracts, services, or subfeatures where appropriate
+- Each module should include a `main.ts` only when it needs a public entry point for exports
+
+## New feature placement
+- Place new code in the most relevant existing module
+- Do not create catch-all utility files
+- Do not place code in `System` unless it is truly application-level or framework bootstrapping logic
+- Do not place HTTP-specific logic outside the `Http` module
+- Do not place server runtime logic outside the `Server` module
+
+## Import rules
+- Prefer importing through a module’s public API when appropriate
+- Avoid deep imports into internal files of another module unless there is a strong reason
+- Keep dependencies flowing in a clean direction
+- Lower-level modules should not depend unnecessarily on higher-level orchestration code
+
+## File creation rules
+- New files must have focused names that match their responsibility
+- Avoid vague names like `Helper`, `Utils`, `Manager` unless the role is truly justified
+- Prefer explicit names like `HttpKernel`, `HttpRequest`, `ServerManager`, `Application`
+
+## Abstraction rules
+- Add abstractions only when they solve a real framework need
+- Do not introduce interfaces, base classes, or wrappers prematurely
+
+## Existing examples
+- `src/modules/Http` is the canonical location for HTTP-specific abstractions
+- `src/modules/Server` is the canonical location for runtime server concerns
+- `src/modules/System` is the canonical location for application bootstrapping and kernel orchestration
+
+Follow these existing patterns when generating new framework code.
