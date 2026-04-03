@@ -1,16 +1,12 @@
 import { Kernel } from "@voltis/modules/System/Kernel";
 import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
 
-export class Application {
-
+export class Application
+{
     private name: string = "";
-
     private environment: string = "";
-
     private booted: boolean = false;
-
     private basePath: string = "";
-
     private kernel!: Kernel;
 
     public constructor(options: ApplicationOptions)
