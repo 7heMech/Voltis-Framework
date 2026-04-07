@@ -1,4 +1,5 @@
 import { Kernel } from "@voltis/modules/System/Kernel";
+import { Router } from "@voltis/modules/Http/main";
 import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
 
 export class Application
@@ -8,6 +9,7 @@ export class Application
     private booted: boolean = false;
     private basePath: string = "";
     private kernel!: Kernel;
+    private readonly router: Router;
 
     public constructor(options: ApplicationOptions)
     {
@@ -16,6 +18,7 @@ export class Application
         this.name = options.name ?? "Voltis Application";
         this.environment = options.environment ?? "development";
         this.basePath = options.basePath;
+        this.router = new Router();
 
         console.log("Application initialised successfully...");
     }
@@ -39,7 +42,7 @@ export class Application
         console.log("Application boot process started...");
 
         console.log("Initialising kernel...");
-        this.kernel = new Kernel();
+        this.kernel = new Kernel(this.router);
         this.kernel.boot();
     }
 
