@@ -39,15 +39,26 @@ export class Application
     }
     public boot()
     {
+        if (this.booted)
+        {
+            throw new Error("Application has already been booted.");
+        }
+
         console.log("Application boot process started...");
 
         console.log("Initialising kernel...");
         this.kernel = new Kernel(this.router);
         this.kernel.boot();
+        this.booted = true;
     }
 
     public run()
     {
+        if (!this.booted)
+        {
+            throw new Error("Cannot run the application before booting it.");
+        }
+
         console.log("Application running...");
         this.kernel.run();
     }
