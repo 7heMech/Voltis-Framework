@@ -14,7 +14,9 @@ export class Kernel
     public boot()
     {
         console.log("Kernel booting...");
+        console.log("Initialising routing...");
         this.router.compile();
+        console.log(`Routing initialised with ${this.router.count()} compiled routes.`);
 
         this.serverManager = new ServerManager(this.router);
         this.serverManager.boot();
