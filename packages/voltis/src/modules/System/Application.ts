@@ -37,6 +37,20 @@ export class Application
     {
         return this.basePath;
     }
+
+    public routes(registerRoutes: (router: Router) => void): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register routes after the application has booted.");
+        }
+
+        // The callback is used to register routes with the router.
+        registerRoutes(this.router);
+
+        return this;
+    }
+
     public boot()
     {
         if (this.booted)
