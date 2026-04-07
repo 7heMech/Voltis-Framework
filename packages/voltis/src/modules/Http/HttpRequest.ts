@@ -1,12 +1,23 @@
 import { HttpMethod, isHttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
+import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
+
+const emptyRouteParameters = Object.freeze({}) as Readonly<Record<string, string>>;
+
+type MatchedRoute = {
+    method: HttpMethod;
+    path: string;
+    params: Readonly<Record<string, string>>;
+};
 
 export class HttpRequest
 {
     private readonly requestMethod: HttpMethod;
     private readonly requestUrl: URL;
+    private readonly normalisedRequestPath: string;
     private readonly requestHeaders: Headers;
     private readonly bodyInstance: HttpRequestBody;
+    private matchedRoute: MatchedRoute | null;
 
     private constructor(
         method: HttpMethod,
@@ -17,8 +28,10 @@ export class HttpRequest
     {
         this.requestMethod = method;
         this.requestUrl = url;
+        this.normalisedRequestPath = normaliseRoutePath(url.pathname);
         this.requestHeaders = headers;
         this.bodyInstance = body;
+        this.matchedRoute = null;
     }
 
     /**
@@ -65,6 +78,14 @@ export class HttpRequest
     }
 
     /**
+     * Get the normalised URL pathname used for routing lookups.
+     */
+    public get normalisedPath(): string
+    {
+        return this.normalisedRequestPath;
+    }
+
+    /**
      * Get the query parameters
      */
     public get query(): URLSearchParams
@@ -78,6 +99,22 @@ export class HttpRequest
     public get headers(): Headers
     {
         return this.requestHeaders;
+    }
+
+    /**
+     * Get the matched route metadata for this request.
+     */
+    public get route(): MatchedRoute | null
+    {
+        return this.matchedRoute;
+    }
+
+    /**
+     * Get the resolved route parameters for this request.
+     */
+    public get params(): Readonly<Record<string, string>>
+    {
+        return this.matchedRoute?.params ?? emptyRouteParameters;
     }
 
     /**
@@ -190,5 +227,37 @@ export class HttpRequest
     public queryParamAll(name: string): string[]
     {
         return this.requestUrl.searchParams.getAll(name);
+    }
+
+    /**
+     * Get a single resolved route parameter value.
+     */
+    public param(name: string): string | null
+    {
+        return this.params[name] ?? null;
+    }
+
+    /**
+     * Store the matched route metadata for this request lifecycle.
+     */
+    public setMatchedRoute(
+        method: HttpMethod,
+        path: string,
+        params: Readonly<Record<string, string>>
+    ): void
+    {
+        this.matchedRoute = {
+            method: method,
+            path: path,
+            params: params,
+        };
+    }
+
+    /**
+     * Clear the matched route metadata.
+     */
+    public clearMatchedRoute(): void
+    {
+        this.matchedRoute = null;
     }
 }
