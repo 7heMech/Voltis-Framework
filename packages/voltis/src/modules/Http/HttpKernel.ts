@@ -1,4 +1,5 @@
 import { Context } from "@voltis/modules/Http/Context";
+import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 
@@ -28,7 +29,7 @@ export class HttpKernel
                     .text("Method Not Allowed", HttpStatus.METHOD_NOT_ALLOWED);
             }
 
-            return context.response.toBunResponse();
+            return this.finaliseResponse(context);
         }
         catch (error)
         {
@@ -38,7 +39,20 @@ export class HttpKernel
                 .removeHeader("Allow")
                 .text("Internal Server Error", HttpStatus.INTERNAL_SERVER_ERROR);
 
-            return context.response.toBunResponse();
+            return this.finaliseResponse(context);
         }
+    }
+
+    private finaliseResponse(context: Context): Response
+    {
+        if (context.request.isMethod(HttpMethod.HEAD))
+        {
+            return new Response(null, {
+                status: context.response.status,
+                headers: context.response.headers,
+            });
+        }
+
+        return context.response.toBunResponse();
     }
 }

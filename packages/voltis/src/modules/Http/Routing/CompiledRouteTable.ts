@@ -1,12 +1,13 @@
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 
-type RouteSlot = "get" | "post" | "put" | "patch" | "delete" | "options";
+type RouteSlot = "get" | "head" | "post" | "put" | "patch" | "delete" | "options";
 
 type MutableCompiledRouteBucket = {
     path: string;
     methodMask: number;
     get: RouteDefinition | null;
+    head: RouteDefinition | null;
     post: RouteDefinition | null;
     put: RouteDefinition | null;
     patch: RouteDefinition | null;
@@ -20,6 +21,7 @@ export type CompiledRouteBucket = Readonly<MutableCompiledRouteBucket> & {
 
 const orderedRouteMethods = [
     HttpMethod.GET,
+    HttpMethod.HEAD,
     HttpMethod.POST,
     HttpMethod.PUT,
     HttpMethod.PATCH,
@@ -64,6 +66,7 @@ export class CompiledRouteTable
                 methodMask: mutableCompiledRouteBucket.methodMask,
                 allowHeader: buildAllowHeader(mutableCompiledRouteBucket.methodMask),
                 get: mutableCompiledRouteBucket.get,
+                head: mutableCompiledRouteBucket.head,
                 post: mutableCompiledRouteBucket.post,
                 put: mutableCompiledRouteBucket.put,
                 patch: mutableCompiledRouteBucket.patch,
@@ -89,6 +92,11 @@ export class CompiledRouteTable
 
     public findRoute(bucket: CompiledRouteBucket, method: HttpMethod): RouteDefinition | null
     {
+        if (method === HttpMethod.HEAD)
+        {
+            return bucket.head ?? bucket.get;
+        }
+
         const routeSlot = resolveRouteSlot(method);
 
         if (routeSlot === null)
@@ -106,6 +114,7 @@ function createMutableCompiledRouteBucket(path: string): MutableCompiledRouteBuc
         path: path,
         methodMask: 0,
         get: null,
+        head: null,
         post: null,
         put: null,
         patch: null,
@@ -130,6 +139,12 @@ function assignRouteToBucket(bucket: MutableCompiledRouteBucket, routeDefinition
 
     bucket[routeSlot] = routeDefinition;
     bucket.methodMask |= resolveRouteMethodMask(routeDefinition.method);
+
+    if (routeDefinition.method === HttpMethod.GET)
+    {
+        // HEAD is implicitly supported whenever GET is registered.
+        bucket.methodMask |= resolveRouteMethodMask(HttpMethod.HEAD);
+    }
 }
 
 function resolveRouteSlot(method: HttpMethod): RouteSlot | null
@@ -138,6 +153,8 @@ function resolveRouteSlot(method: HttpMethod): RouteSlot | null
     {
         case HttpMethod.GET:
             return "get";
+        case HttpMethod.HEAD:
+            return "head";
         case HttpMethod.POST:
             return "post";
         case HttpMethod.PUT:
@@ -159,16 +176,18 @@ function resolveRouteMethodMask(method: HttpMethod): number
     {
         case HttpMethod.GET:
             return 1 << 0;
-        case HttpMethod.POST:
+        case HttpMethod.HEAD:
             return 1 << 1;
-        case HttpMethod.PUT:
+        case HttpMethod.POST:
             return 1 << 2;
-        case HttpMethod.PATCH:
+        case HttpMethod.PUT:
             return 1 << 3;
-        case HttpMethod.DELETE:
+        case HttpMethod.PATCH:
             return 1 << 4;
-        case HttpMethod.OPTIONS:
+        case HttpMethod.DELETE:
             return 1 << 5;
+        case HttpMethod.OPTIONS:
+            return 1 << 6;
         default:
             return 0;
     }

@@ -206,6 +206,14 @@ export class HttpRequest
     }
 
     /**
+     * Check if this is a HEAD request
+     */
+    public isHead(): boolean
+    {
+        return this.requestMethod === HttpMethod.HEAD;
+    }
+
+    /**
      * Check if this is a POST request
      */
     public isPost(): boolean

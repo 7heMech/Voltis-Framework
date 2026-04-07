@@ -38,6 +38,11 @@ export class Router
         return this.registerRoute(HttpMethod.GET, path, handler);
     }
 
+    public head(path: string, handler: RouteHandler): this
+    {
+        return this.registerRoute(HttpMethod.HEAD, path, handler);
+    }
+
     public post(path: string, handler: RouteHandler): this
     {
         return this.registerRoute(HttpMethod.POST, path, handler);
