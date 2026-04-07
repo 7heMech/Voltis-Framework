@@ -17,9 +17,9 @@ export class HttpServer
         this.server = Bun.serve({
             hostname: hostname,
             port: port,
-            fetch: (request) => {
+            fetch: async (request) => {
                 const context = Context.create(request);
-                return this.httpKernel.handle(context);
+                return await this.httpKernel.handle(context);
             }
         });
 
