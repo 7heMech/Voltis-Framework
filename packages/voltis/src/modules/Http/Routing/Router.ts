@@ -58,6 +58,11 @@ export class Router
         return this.registerRoute(HttpMethod.DELETE, path, handler);
     }
 
+    public options(path: string, handler: RouteHandler): this
+    {
+        return this.registerRoute(HttpMethod.OPTIONS, path, handler);
+    }
+
     public compile(): this
     {
         if (this.compiled)

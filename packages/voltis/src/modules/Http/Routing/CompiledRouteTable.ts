@@ -1,7 +1,7 @@
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 
-type RouteSlot = "get" | "post" | "put" | "patch" | "delete";
+type RouteSlot = "get" | "post" | "put" | "patch" | "delete" | "options";
 
 type MutableCompiledRouteBucket = {
     path: string;
@@ -11,6 +11,7 @@ type MutableCompiledRouteBucket = {
     put: RouteDefinition | null;
     patch: RouteDefinition | null;
     delete: RouteDefinition | null;
+    options: RouteDefinition | null;
 };
 
 export type CompiledRouteBucket = Readonly<MutableCompiledRouteBucket> & {
@@ -23,6 +24,7 @@ const orderedRouteMethods = [
     HttpMethod.PUT,
     HttpMethod.PATCH,
     HttpMethod.DELETE,
+    HttpMethod.OPTIONS,
 ] as const;
 
 export class CompiledRouteTable
@@ -66,6 +68,7 @@ export class CompiledRouteTable
                 put: mutableCompiledRouteBucket.put,
                 patch: mutableCompiledRouteBucket.patch,
                 delete: mutableCompiledRouteBucket.delete,
+                options: mutableCompiledRouteBucket.options,
             });
 
             compiledBucketsByPath.set(path, compiledRouteBucket);
@@ -107,6 +110,7 @@ function createMutableCompiledRouteBucket(path: string): MutableCompiledRouteBuc
         put: null,
         patch: null,
         delete: null,
+        options: null,
     };
 }
 
@@ -142,6 +146,8 @@ function resolveRouteSlot(method: HttpMethod): RouteSlot | null
             return "patch";
         case HttpMethod.DELETE:
             return "delete";
+        case HttpMethod.OPTIONS:
+            return "options";
         default:
             return null;
     }
@@ -161,6 +167,8 @@ function resolveRouteMethodMask(method: HttpMethod): number
             return 1 << 3;
         case HttpMethod.DELETE:
             return 1 << 4;
+        case HttpMethod.OPTIONS:
+            return 1 << 5;
         default:
             return 0;
     }

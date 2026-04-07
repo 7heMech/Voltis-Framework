@@ -214,6 +214,14 @@ export class HttpRequest
     }
 
     /**
+     * Check if this is an OPTIONS request
+     */
+    public isOptions(): boolean
+    {
+        return this.requestMethod === HttpMethod.OPTIONS;
+    }
+
+    /**
      * Get a query parameter value
      */
     public queryParam(name: string): string | null
