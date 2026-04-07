@@ -12,7 +12,7 @@ export function normaliseRoutePath(path: string): string
         normalisedPath = `/${normalisedPath}`;
     }
 
-    if (normalisedPath.length > 1 && normalisedPath.endsWith("/"))
+    while (normalisedPath.length > 1 && normalisedPath.endsWith("/"))
     {
         normalisedPath = normalisedPath.slice(0, -1);
     }
