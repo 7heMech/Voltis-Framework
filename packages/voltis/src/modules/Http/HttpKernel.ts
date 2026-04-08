@@ -18,7 +18,11 @@ export class HttpKernel
         {
             const routeDispatchResult = await this.router.dispatch(context);
 
-            if (routeDispatchResult.status === "not-found")
+            if (routeDispatchResult.status === "redirect")
+            {
+                context.response.redirect(routeDispatchResult.location, routeDispatchResult.statusCode);
+            }
+            else if (routeDispatchResult.status === "not-found")
             {
                 context.response.text("Not Found", HttpStatus.NOT_FOUND);
             }
