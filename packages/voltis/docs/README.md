@@ -1,10 +1,8 @@
 # Voltis Documentation
 
-Voltis is a modular TypeScript framework designed for building backend applications with a clean and expressive developer experience.
+Voltis is a modular TypeScript framework built on Bun for building backend applications with a clean and expressive developer experience.
 
-This documentation provides a guide to using the framework, understanding its architecture, and building applications with it.
-
-(this file is just an example to start off with, please remove this text/alter when this is more stable)
+This documentation covers how to use the framework, understand its architecture, and build applications with it.
 
 ---
 
