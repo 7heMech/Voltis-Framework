@@ -240,7 +240,12 @@ export class DynamicRouteCompiler
             return /^\/$/;
         }
 
-        const routePattern = segments.map((segment) => {
+        const lastSegment = segments[segments.length - 1];
+        const hasGreedyTail = lastSegment?.kind === RoutePatternSegmentKind.GREEDY && segments.length > 1;
+        // A trailing greedy wildcard must also match when the path ends at the
+        // previous segment, mirroring trie behaviour where it captures an empty string.
+        const patternSegments = hasGreedyTail ? segments.slice(0, -1) : segments;
+        const routePattern = patternSegments.map((segment) => {
 
             switch (segment.kind)
             {
@@ -262,6 +267,11 @@ export class DynamicRouteCompiler
             }
 
         }).join("/");
+
+        if (hasGreedyTail)
+        {
+            return new RegExp(`^/${routePattern}(?:/(.*))?$`);
+        }
 
         return new RegExp(`^/${routePattern}$`);
     }
