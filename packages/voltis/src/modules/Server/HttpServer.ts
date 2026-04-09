@@ -1,14 +1,15 @@
 import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
+import { Router } from "@voltis/modules/Http/Routing/Router";
 import { Context } from "@voltis/modules/Http/Context";
 
 export class HttpServer
 {
-    private httpKernel: HttpKernel;
+    private readonly httpKernel: HttpKernel;
     private server: ReturnType<typeof Bun.serve> | null = null;
 
-    public constructor()
+    public constructor(router: Router)
     {
-        this.httpKernel = new HttpKernel();
+        this.httpKernel = new HttpKernel(router);
     }
 
     public start(hostname: string = "0.0.0.0", port: number = 80): void
@@ -16,9 +17,9 @@ export class HttpServer
         this.server = Bun.serve({
             hostname: hostname,
             port: port,
-            fetch: (request) => {
+            fetch: async (request) => {
                 const context = Context.create(request);
-                return this.httpKernel.handle(context);
+                return await this.httpKernel.handle(context);
             }
         });
 

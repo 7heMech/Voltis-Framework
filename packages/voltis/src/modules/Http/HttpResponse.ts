@@ -146,6 +146,19 @@ export class HttpResponse
     }
 
     /**
+     * Reset all response state back to defaults.
+     * Called before sending an error response to prevent partial handler state
+     * (headers, body, status) from leaking into the error response.
+     */
+    public reset(): this
+    {
+        this.responseStatus = HttpStatus.OK;
+        this.responseHeaders = new Headers();
+        this.responseBody = null;
+        return this;
+    }
+
+    /**
      * Convert to a Bun-compatible Response object
      */
     public toBunResponse(): Response

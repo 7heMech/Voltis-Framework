@@ -1,24 +1,49 @@
 import { HttpMethod, isHttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
+import {
+    extractRequestPathDetails,
+    hasTrailingSlash,
+    normaliseRoutePath,
+} from "@voltis/modules/Http/Routing/RoutePath";
+import { emptyRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
+import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
 
-export class HttpRequest
+type MatchedRoute<RouteParams extends object> = {
+    method: HttpMethod;
+    path: string;
+    params: RouteParams;
+};
+
+export class HttpRequest<RouteParams extends object = RouteParamValues>
 {
     private readonly requestMethod: HttpMethod;
-    private readonly requestUrl: URL;
+    private readonly requestUrlString: string;
+    private readonly requestPath: string;
+    private readonly requestQueryString: string;
+    private readonly normalisedRequestPath: string;
     private readonly requestHeaders: Headers;
     private readonly bodyInstance: HttpRequestBody;
+    private parsedRequestUrl: URL | null;
+    private matchedRoute: MatchedRoute<RouteParamValues> | null;
 
     private constructor(
         method: HttpMethod,
-        url: URL,
+        requestUrlString: string,
+        path: string,
+        queryString: string,
         headers: Headers,
         body: HttpRequestBody
     )
     {
         this.requestMethod = method;
-        this.requestUrl = url;
+        this.requestUrlString = requestUrlString;
+        this.requestPath = path;
+        this.requestQueryString = queryString;
+        this.normalisedRequestPath = normaliseRoutePath(path);
         this.requestHeaders = headers;
         this.bodyInstance = body;
+        this.parsedRequestUrl = null;
+        this.matchedRoute = null;
     }
 
     /**
@@ -33,11 +58,18 @@ export class HttpRequest
             throw new Error(`Unsupported HTTP method: ${method}`);
         }
 
-        const url = new URL(bunRequest.url);
+        const requestPathDetails = extractRequestPathDetails(bunRequest.url);
         const headers = bunRequest.headers;
         const body = new HttpRequestBody(bunRequest);
 
-        return new HttpRequest(method, url, headers, body);
+        return new HttpRequest(
+            method,
+            bunRequest.url,
+            requestPathDetails.pathname,
+            requestPathDetails.queryString,
+            headers,
+            body
+        );
     }
 
     /**
@@ -53,7 +85,7 @@ export class HttpRequest
      */
     public get url(): URL
     {
-        return this.requestUrl;
+        return this.ensureParsedRequestUrl();
     }
 
     /**
@@ -61,7 +93,15 @@ export class HttpRequest
      */
     public get path(): string
     {
-        return this.requestUrl.pathname;
+        return this.requestPath;
+    }
+
+    /**
+     * Get the normalised URL pathname used for routing lookups.
+     */
+    public get normalisedPath(): string
+    {
+        return this.normalisedRequestPath;
     }
 
     /**
@@ -69,7 +109,7 @@ export class HttpRequest
      */
     public get query(): URLSearchParams
     {
-        return this.requestUrl.searchParams;
+        return this.ensureParsedRequestUrl().searchParams;
     }
 
     /**
@@ -78,6 +118,54 @@ export class HttpRequest
     public get headers(): Headers
     {
         return this.requestHeaders;
+    }
+
+    /**
+     * Get the matched route metadata for this request.
+     */
+    public get route(): MatchedRoute<RouteParams> | null
+    {
+        return this.matchedRoute as MatchedRoute<RouteParams> | null;
+    }
+
+    /**
+     * Get the resolved route parameters for this request.
+     */
+    public get params(): RouteParams
+    {
+        return (this.matchedRoute?.params ?? emptyRouteParameters) as RouteParams;
+    }
+
+    /**
+     * Get the raw query string including the leading question mark.
+     */
+    public get queryString(): string
+    {
+        return this.requestQueryString;
+    }
+
+    /**
+     * Get the raw path including the query string.
+     */
+    public get pathWithQueryString(): string
+    {
+        return `${this.requestPath}${this.requestQueryString}`;
+    }
+
+    /**
+     * Get the normalised path including the original query string.
+     */
+    public get normalisedPathWithQueryString(): string
+    {
+        return `${this.normalisedRequestPath}${this.requestQueryString}`;
+    }
+
+    /**
+     * Determine whether this request should be redirected to its canonical path.
+     */
+    public get shouldRedirectTrailingSlash(): boolean
+    {
+        return hasTrailingSlash(this.requestPath);
     }
 
     /**
@@ -169,6 +257,14 @@ export class HttpRequest
     }
 
     /**
+     * Check if this is a HEAD request
+     */
+    public isHead(): boolean
+    {
+        return this.requestMethod === HttpMethod.HEAD;
+    }
+
+    /**
      * Check if this is a POST request
      */
     public isPost(): boolean
@@ -177,11 +273,19 @@ export class HttpRequest
     }
 
     /**
+     * Check if this is an OPTIONS request
+     */
+    public isOptions(): boolean
+    {
+        return this.requestMethod === HttpMethod.OPTIONS;
+    }
+
+    /**
      * Get a query parameter value
      */
     public queryParam(name: string): string | null
     {
-        return this.requestUrl.searchParams.get(name);
+        return this.ensureParsedRequestUrl().searchParams.get(name);
     }
 
     /**
@@ -189,6 +293,48 @@ export class HttpRequest
      */
     public queryParamAll(name: string): string[]
     {
-        return this.requestUrl.searchParams.getAll(name);
+        return this.ensureParsedRequestUrl().searchParams.getAll(name);
+    }
+
+    /**
+     * Get a single resolved route parameter value.
+     */
+    public param(name: string): string | null
+    {
+        return (this.params as RouteParamValues)[name] ?? null;
+    }
+
+    /**
+     * Store the matched route metadata for this request lifecycle.
+     */
+    public setMatchedRoute(
+        method: HttpMethod,
+        path: string,
+        params: RouteParamValues
+    ): void
+    {
+        this.matchedRoute = {
+            method: method,
+            path: path,
+            params: params,
+        };
+    }
+
+    /**
+     * Clear the matched route metadata.
+     */
+    public clearMatchedRoute(): void
+    {
+        this.matchedRoute = null;
+    }
+
+    private ensureParsedRequestUrl(): URL
+    {
+        if (this.parsedRequestUrl === null)
+        {
+            this.parsedRequestUrl = new URL(this.requestUrlString);
+        }
+
+        return this.parsedRequestUrl;
     }
 }
