@@ -1,49 +1,47 @@
 # Voltis Documentation
 
-Voltis is a modular TypeScript framework designed for building backend applications with a clean and expressive developer experience.
+Voltis is a modular TypeScript framework built on Bun for building backend applications with a clean and expressive developer experience.
 
-This documentation provides a guide to using the framework, understanding its architecture, and building applications with it.
-
-(this file is just an example to start off with, please remove this text/alter when this is more stable)
+This documentation covers how to use the framework, understand its architecture, and build applications with it.
 
 ---
 
 ## Getting Started
 
-- [Installation](./getting-started/installation.md)
-- [Project Structure](./getting-started/project-structure.md)
+- [Installation](./getting-started/installation.md) *(coming soon)*
+- [Project Structure](./getting-started/project-structure.md) *(coming soon)*
 
 ---
 
 ## Architecture
 
-- [Overview](./architecture/overview.md)
-- [Module Structure](./architecture/module-structure.md)
-- [Request Lifecycle](./architecture/request-lifecycle.md)
-- [Framework Conventions](./architecture/conventions.md)
+- [Overview](./architecture/overview.md) *(coming soon)*
+- [Module Structure](./architecture/module-structure.md) *(coming soon)*
+- [Request Lifecycle](./architecture/request-lifecycle.md) *(coming soon)*
+- [Framework Conventions](./architecture/conventions.md) *(coming soon)*
 
 ---
 
-## The Basics
+## Core Concepts
 
-- [Routing](./basics/routing.md)
-- [Middleware](./basics/middleware.md)
-- [Controllers](./basics/controllers.md)
-- [Requests](./basics/requests.md)
+- [Routing](./core-concepts/routing.md)
+- [Advanced Routing](./core-concepts/advanced-routing.md)
+- [Middleware](./core-concepts/middleware.md) *(coming soon)*
+- [Controllers](./core-concepts/controllers.md) *(coming soon)*
+- [Requests](./core-concepts/requests.md) *(coming soon)*
 
 ---
 
 ## HTTP
 
-- [Advanced Routing](./http/advanced-routing.md)
-- [Context](./http/context.md)
+- [Context](./http/context.md) *(coming soon)*
 
 ---
 
 ## Other Modules
 
-- Database (TODO)
-- Config (TODO)
-- Security (TODO)
-- Server (TODO)
-- System (TODO)
+- Database *(coming soon)*
+- Config *(coming soon)*
+- Security *(coming soon)*
+- Server *(coming soon)*
+- System *(coming soon)*

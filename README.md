@@ -28,17 +28,20 @@ Voltis is a combination of two words. The first one being "Voltage", this links 
 
 ## Documentation
 
-Framework documentation lives in `docs/` within this package.
+Framework documentation lives in `packages/voltis/docs/`.
+
+- [`docs/README.md`](./packages/voltis/docs/README.md) — documentation index and table of contents
 
 ### Structure
 
-- `docs/README.md` — documentation index
-- `docs/architecture/` — framework architecture, conventions, and design rules
-- `docs/http/` — HTTP module documentation
-- `docs/database/` — database module documentation
-- `docs/config/` — configuration module documentation
-- `docs/security/` — security module documentation
-- `docs/server/` — server module documentation
-- `docs/system/` — system and bootstrapping documentation
+- `docs/getting-started/` — installation and project structure
+- `docs/architecture/` — framework architecture, conventions, and request lifecycle
+- `docs/core-concepts/` — core framework features (routing, advanced routing, middleware, controllers, requests)
+- `docs/http/` — HTTP module (context, etc.)
+- `docs/database/` — database module
+- `docs/config/` — configuration
+- `docs/security/` — security
+- `docs/server/` — server module
+- `docs/system/` — system and bootstrapping
 
-Documentation is written as markdown files alongside framework development so it can evolve with the codebase and later be migrated into a dedicated documentation site if needed.
+Documentation is written alongside framework development and is designed to be migrated to a dedicated documentation site in the future.
