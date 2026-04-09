@@ -11,7 +11,6 @@ import {
     type CompiledRouteMatch,
 } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
 import type { CompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
-import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
 
 export type RegexRouteMatcherInput = {
     readonly signature: string;
@@ -22,7 +21,7 @@ export type RegexRouteMatcherInput = {
 type RegexRouteEntry = {
     readonly regularExpression: RegExp;
     readonly bucket: CompiledRouteBucket;
-    readonly parameterNames: readonly string[];
+    readonly parameterCount: number;
     readonly priorityVector: readonly number[];
 };
 
@@ -42,7 +41,7 @@ export class RegexRouteMatcher
         const groupedRegexRouteEntries = new Map<string, {
             regularExpression: RegExp;
             bucket: MutableCompiledRouteBucket;
-            parameterNames: readonly string[];
+            parameterCount: number;
             priorityVector: readonly number[];
         }>();
 
@@ -55,7 +54,7 @@ export class RegexRouteMatcher
                 groupedRegexRouteEntry = {
                     regularExpression: input.regularExpression,
                     bucket: createMutableCompiledRouteBucket(input.record.compiledPath),
-                    parameterNames: input.record.parameterNames,
+                    parameterCount: input.record.parameterNames.length,
                     priorityVector: input.record.priorityVector,
                 };
 
@@ -69,7 +68,7 @@ export class RegexRouteMatcher
             return Object.freeze({
                 regularExpression: groupedRegexRouteEntry.regularExpression,
                 bucket: finaliseCompiledRouteBucket(groupedRegexRouteEntry.bucket),
-                parameterNames: groupedRegexRouteEntry.parameterNames,
+                parameterCount: groupedRegexRouteEntry.parameterCount,
                 priorityVector: groupedRegexRouteEntry.priorityVector,
             });
         }).sort((left, right) => {
@@ -95,30 +94,29 @@ export class RegexRouteMatcher
                 continue;
             }
 
-            if (entry.parameterNames.length === 0)
+            if (entry.parameterCount === 0)
             {
                 return {
                     bucket: entry.bucket,
                     path: path,
                     captures: emptyRouteCaptureSpans,
+                    capturedValues: null,
                     materialisedParameters: emptyRouteParameters,
                 };
-            }
-
-            const routeParameters: Record<string, string> = {};
-
-            for (let parameterIndex = 0; parameterIndex < entry.parameterNames.length; parameterIndex++)
-            {
-                const parameterName = entry.parameterNames[parameterIndex];
-
-                routeParameters[parameterName] = regularExpressionMatch[parameterIndex + 1] ?? "";
             }
 
             return {
                 bucket: entry.bucket,
                 path: path,
                 captures: emptyRouteCaptureSpans,
-                materialisedParameters: Object.freeze(routeParameters) as RouteParamValues,
+                // Parameter names may differ across methods that share the same fallback bucket,
+                // so values are deferred until the final method-specific record is resolved.
+                capturedValues: Object.freeze(
+                    regularExpressionMatch
+                        .slice(1, entry.parameterCount + 1)
+                        .map((capturedValue) => capturedValue ?? "")
+                ) as readonly string[],
+                materialisedParameters: null,
             };
         }
 

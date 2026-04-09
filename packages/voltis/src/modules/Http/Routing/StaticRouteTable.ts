@@ -66,6 +66,7 @@ export class StaticRouteTable
             bucket: compiledRouteBucket,
             path: path,
             captures: emptyRouteCaptureSpans,
+            capturedValues: null,
             materialisedParameters: null,
         };
     }

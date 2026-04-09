@@ -274,6 +274,7 @@ export class DynamicRouteMatcher
             bucket: node.bucket!,
             path: path,
             captures: routeCaptureSpans.slice(),
+            capturedValues: null,
             materialisedParameters: null,
         };
     }

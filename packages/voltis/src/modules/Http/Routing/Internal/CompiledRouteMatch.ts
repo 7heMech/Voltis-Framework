@@ -11,6 +11,7 @@ export type CompiledRouteMatch = {
     readonly bucket: CompiledRouteBucket;
     readonly path: string;
     readonly captures: readonly RouteCaptureSpan[];
+    readonly capturedValues: readonly string[] | null;
     readonly materialisedParameters: RouteParamValues | null;
 };
 
@@ -32,6 +33,44 @@ export function materialiseMatchedRouteParameters(
         return emptyRouteParameters;
     }
 
+    // Regex fallback precomputes raw capture values, but parameter names must still
+    // come from the final method-specific record selected from the shared route bucket.
+    if (match.capturedValues !== null)
+    {
+        return materialiseCapturedRouteValues(record, match.capturedValues);
+    }
+
+    // Trie-based matching stores capture spans so values can be sliced lazily from the path.
+    return materialiseCapturedRouteSpans(match, record);
+}
+
+function materialiseCapturedRouteValues(
+    record: CompiledRouteRecord,
+    capturedValues: readonly string[]
+): RouteParamValues
+{
+    if (record.parameterNames.length !== capturedValues.length)
+    {
+        throw new Error(`Route parameter capture mismatch for ${record.definition.path}.`);
+    }
+
+    const routeParameters: Record<string, string> = {};
+
+    for (let captureIndex = 0; captureIndex < record.parameterNames.length; captureIndex++)
+    {
+        const routeParameterName = record.parameterNames[captureIndex];
+
+        routeParameters[routeParameterName] = capturedValues[captureIndex] ?? "";
+    }
+
+    return Object.freeze(routeParameters) as RouteParamValues;
+}
+
+function materialiseCapturedRouteSpans(
+    match: CompiledRouteMatch,
+    record: CompiledRouteRecord
+): RouteParamValues
+{
     if (record.parameterNames.length !== match.captures.length)
     {
         throw new Error(`Route parameter capture mismatch for ${record.definition.path}.`);
