@@ -1,7 +1,6 @@
 ---
 alwaysApply: true
 ---
-
 # Code quality and modern TypeScript standards
 
 Always prefer modern, current, idiomatic TypeScript and JavaScript patterns over older or legacy patterns.

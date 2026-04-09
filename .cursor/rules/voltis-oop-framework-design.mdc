@@ -1,7 +1,6 @@
 ---
 alwaysApply: true
 ---
-
 # Voltis OOP and File Design Rules
 
 Voltis is an object-oriented TypeScript framework.

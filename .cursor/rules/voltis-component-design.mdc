@@ -1,7 +1,6 @@
 ---
 alwaysApply: true
 ---
-
 # Voltis Component Design Rules
 
 Voltis framework code should feel like framework components, not scripts.

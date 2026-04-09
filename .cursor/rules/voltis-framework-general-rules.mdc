@@ -1,8 +1,6 @@
 ---
 alwaysApply: true
 ---
-
-
 # Module architecture and importing
 1. When working internally on the framework core within modules, always import using the @voltis alias which can be found inside the framework tsconfig file under paths.
 
