@@ -32,6 +32,7 @@ export class RouteCompiler
 
         for (const routeDefinition of this.routeDefinitions)
         {
+            this.ensureDomainRoutingIsNotYetUsed(routeDefinition);
             const routePatternVariants = this.routePatternCompiler.compile(routeDefinition.path);
 
             for (const routePatternVariant of routePatternVariants)
@@ -75,4 +76,17 @@ export class RouteCompiler
         });
     }
 
+    private ensureDomainRoutingIsNotYetUsed(routeDefinition: RouteDefinition): void
+    {
+        if (routeDefinition.metadata.domain === null && routeDefinition.metadata.subdomain === null)
+        {
+            return;
+        }
+
+        // TODO: Implement domain and subdomain aware route compilation and dispatch.
+        // TODO: Domain-scoped matching must be applied before method resolution/Allow header handling.
+        throw new Error(
+            `Domain and subdomain routing are planned but not yet implemented for ${routeDefinition.path}.`
+        );
+    }
 }
