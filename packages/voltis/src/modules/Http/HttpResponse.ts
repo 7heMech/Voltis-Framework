@@ -74,6 +74,15 @@ export class HttpResponse
     }
 
     /**
+     * Remove all response headers
+     */
+    public clearHeaders(): this
+    {
+        this.responseHeaders = new Headers();
+        return this;
+    }
+
+    /**
      * Set the response body
      */
     public setBody(body: BodyInit | null): this
