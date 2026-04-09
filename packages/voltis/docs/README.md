@@ -8,40 +8,40 @@ This documentation covers how to use the framework, understand its architecture,
 
 ## Getting Started
 
-- [Installation](./getting-started/installation.md)
-- [Project Structure](./getting-started/project-structure.md)
+- [Installation](./getting-started/installation.md) *(coming soon)*
+- [Project Structure](./getting-started/project-structure.md) *(coming soon)*
 
 ---
 
 ## Architecture
 
-- [Overview](./architecture/overview.md)
-- [Module Structure](./architecture/module-structure.md)
-- [Request Lifecycle](./architecture/request-lifecycle.md)
-- [Framework Conventions](./architecture/conventions.md)
+- [Overview](./architecture/overview.md) *(coming soon)*
+- [Module Structure](./architecture/module-structure.md) *(coming soon)*
+- [Request Lifecycle](./architecture/request-lifecycle.md) *(coming soon)*
+- [Framework Conventions](./architecture/conventions.md) *(coming soon)*
 
 ---
 
-## The Basics
+## Core Concepts
 
-- [Routing](./basics/routing.md)
-- [Middleware](./basics/middleware.md)
-- [Controllers](./basics/controllers.md)
-- [Requests](./basics/requests.md)
+- [Routing](./core-concepts/routing.md)
+- [Advanced Routing](./core-concepts/advanced-routing.md)
+- [Middleware](./core-concepts/middleware.md) *(coming soon)*
+- [Controllers](./core-concepts/controllers.md) *(coming soon)*
+- [Requests](./core-concepts/requests.md) *(coming soon)*
 
 ---
 
 ## HTTP
 
-- [Advanced Routing](./http/advanced-routing.md)
-- [Context](./http/context.md)
+- [Context](./http/context.md) *(coming soon)*
 
 ---
 
 ## Other Modules
 
-- Database (TODO)
-- Config (TODO)
-- Security (TODO)
-- Server (TODO)
-- System (TODO)
+- Database *(coming soon)*
+- Config *(coming soon)*
+- Security *(coming soon)*
+- Server *(coming soon)*
+- System *(coming soon)*
