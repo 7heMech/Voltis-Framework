@@ -40,3 +40,20 @@ When adding or expanding modules, follow these rules.
 - `src/modules/System` is the canonical location for application bootstrapping and kernel orchestration
 
 Follow these existing patterns when generating new framework code.
+
+## Public API Export Discipline
+
+When updating a module `main.ts` public export file, only export symbols that are clearly intended for userland and are part of the deliberate public API (userland).
+
+Do not export internal framework types, helper utilities, registrars, compiler internals, matcher internals, result objects, or type-level plumbing unless there is a strong and explicit user-facing need.
+
+Before adding an export, check:
+1. Is this something a framework user is expected to import directly?
+2. Is this a stable public concept, not just an internal implementation detail?
+3. Are framework internals already able to import it directly from its own file instead of through `main.ts`?
+
+If the answer is no, do not export it from the module public API.
+
+Prefer a minimal, intentional public surface.
+Framework internals should not shape the public API by accident.
+We want to be specific about which public facing API we expose to userland.
