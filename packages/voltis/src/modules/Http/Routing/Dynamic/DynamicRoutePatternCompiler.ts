@@ -12,7 +12,6 @@ const RouteSegmentSpecificity = {
     WILDCARD: 1,
     GREEDY: 0,
     MISSING: -1,
-    EQUAL: 0,
 } as const;
 
 export class DynamicRoutePatternCompiler
@@ -23,24 +22,6 @@ export class DynamicRoutePatternCompiler
         const parsedSegments = this.parseSegments(normalisedPath);
 
         return this.expandOptionalSegments(parsedSegments);
-    }
-
-    public compareSpecificity(left: readonly number[], right: readonly number[]): number
-    {
-        const longestLength = Math.max(left.length, right.length);
-
-        for (let index = 0; index < longestLength; index++)
-        {
-            const leftValue = left[index] ?? RouteSegmentSpecificity.MISSING;
-            const rightValue = right[index] ?? RouteSegmentSpecificity.MISSING;
-
-            if (leftValue !== rightValue)
-            {
-                return rightValue - leftValue;
-            }
-        }
-
-        return RouteSegmentSpecificity.EQUAL;
     }
 
     private parseSegments(path: string): readonly RoutePatternSegment[]
