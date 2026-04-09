@@ -1,0 +1,360 @@
+# Routing
+
+Routing in Voltis maps incoming HTTP requests to handler functions. Routes are registered before the application boots, compiled into an optimised matching structure, and then used to dispatch every incoming request throughout the application lifecycle.
+
+---
+
+## Registering Routes
+
+Routes are defined inside the `app.routes()` callback, which receives a `Router` instance. You must call `app.routes()` before calling `app.boot()` — routes cannot be registered after the application has been compiled and started.
+
+```typescript
+import { App } from "voltis/system";
+
+const app = new App({ basePath: import.meta.dir });
+
+app.routes((router) => {
+    router.get("/hello", (context) => {
+        context.response.text("Hello, world!");
+    });
+});
+
+app.boot();
+app.run();
+```
+
+---
+
+## HTTP Methods
+
+Voltis supports all standard HTTP methods. Each method has a corresponding registration method on the `Router`:
+
+```typescript
+app.routes((router) => {
+    router.get("/articles",          handler);
+    router.post("/articles",         handler);
+    router.put("/articles/:id",      handler);
+    router.patch("/articles/:id",    handler);
+    router.delete("/articles/:id",   handler);
+    router.head("/articles",         handler);
+    router.options("/articles",      handler);
+});
+```
+
+Route methods return `this`, so they can be chained fluently:
+
+```typescript
+app.routes((router) => {
+    router
+        .get("/users",      handleIndex)
+        .post("/users",     handleCreate)
+        .delete("/users",   handleDelete);
+});
+```
+
+### HEAD Requests
+
+You do not need to register a separate `HEAD` route for every `GET` route. If an incoming `HEAD` request matches a path that only has a `GET` handler registered, Voltis automatically resolves the `GET` handler but returns the response without a body. You can also register an explicit `HEAD` handler if you need custom behaviour for `HEAD` specifically.
+
+---
+
+## Route Handlers
+
+A route handler is a function that receives a `context` object and optionally returns a `Promise`. The handler is responsible for writing a response.
+
+```typescript
+router.get("/users/:id", async (context) => {
+    const user = await fetchUser(context.request.params.id);
+    context.response.json(user);
+});
+```
+
+The handler type is:
+
+```typescript
+type RouteHandler<RouteParams extends object = RouteParamValues> = (
+    context: RouteContext<RouteParams>
+) => void | Promise<void>;
+```
+
+`RouteContext` is a narrowed version of the full `Context` type where `context.request` is typed with your specific route parameter shape, giving you full TypeScript autocompletion on `context.request.params`.
+
+---
+
+## Route Parameters
+
+Voltis supports several kinds of dynamic route segments. Each type is parsed at compile time and matched during request dispatch.
+
+### Named Parameters
+
+Named parameters capture a single path segment. They are prefixed with `:` and accessed via `context.request.params`:
+
+```typescript
+router.get("/users/:id", (context) => {
+    const { id } = context.request.params;
+    context.response.json({ userId: id });
+});
+```
+
+Route parameter names must start with a letter and contain only letters, numbers, and underscores.
+
+TypeScript infers the parameter type automatically from the path literal:
+
+```typescript
+router.get("/teams/:teamId/members/:memberId", (context) => {
+    // context.request.params is typed as { teamId: string; memberId: string }
+    const { teamId, memberId } = context.request.params;
+});
+```
+
+### Optional Parameters
+
+A parameter can be made optional by appending `?` to its name. Optional parameters must form a trailing suffix — you cannot have a required segment after an optional one.
+
+```typescript
+// Matches: /articles, /articles/my-slug
+router.get("/articles/:slug?", (context) => {
+    const slug = context.request.params.slug; // string | undefined
+    context.response.json({ slug: slug ?? null });
+});
+```
+
+Multiple optional parameters are allowed as a trailing group:
+
+```typescript
+// Matches: /users, /users/42, /users/42/edit
+router.get("/users/:id?/:action?", (context) => {
+    const { id, action } = context.request.params;
+});
+```
+
+Each variant is compiled as a separate route internally, so `/users`, `/users/:id`, and `/users/:id/:action` are all matched independently.
+
+**Invalid** — a required segment after an optional one will throw at compile time:
+
+```typescript
+// Throws: Optional route parameters must appear as a trailing suffix.
+router.get("/users/:id?/details", handler);
+```
+
+### Constrained Parameters
+
+A parameter can include an inline regular expression constraint. Voltis validates the segment value against the constraint at runtime — only requests where the segment matches the pattern will resolve to this route.
+
+```typescript
+// Only matches when :id is a number (e.g. /users/42, not /users/abc)
+router.get("/users/:id(\\d+)", (context) => {
+    const { id } = context.request.params;
+});
+```
+
+The constraint pattern is written inside parentheses directly after the parameter name. The constraint is a regular expression fragment — you do not need anchors, as Voltis wraps it automatically.
+
+```typescript
+// Matches slugs like /articles/my-post-title
+router.get("/articles/:slug([a-z0-9-]+)", (context) => {
+    const { slug } = context.request.params;
+});
+```
+
+> **Static routes take priority.** A static path like `/users/settings` will always win over `/users/:id` or `/users/:id(\d+)`, regardless of registration order.
+
+### Single Wildcard
+
+The `*` wildcard matches exactly one path segment, regardless of its value. The captured value is available as `context.request.params.wildcard`.
+
+```typescript
+// Matches /files/report.pdf, /files/image.png — but not /files/a/b
+router.get("/files/*", (context) => {
+    const { wildcard } = context.request.params;
+});
+```
+
+Only one `*` wildcard is permitted per route pattern.
+
+### Greedy Wildcard
+
+The `**` greedy wildcard matches the rest of the path from that segment onwards, including nested slashes. The captured value is available as `context.request.params.greedyWildcard`.
+
+```typescript
+// Matches /files/a, /files/a/b/c/d, /files/docs/2025/report.pdf
+router.get("/files/**", (context) => {
+    const filePath = context.request.params.greedyWildcard;
+    context.response.json({ path: filePath });
+});
+```
+
+The greedy wildcard must be the **last segment** of the route pattern. Only one `**` is permitted per route pattern.
+
+When the path ends immediately before the `**` segment (e.g. `/files` matching `/files/**`), the `greedyWildcard` value is an empty string.
+
+---
+
+## Route Groups
+
+Route groups let you apply a shared prefix and other options to a set of routes. Groups are defined using `router.group()` and can be nested.
+
+### Prefix Groups
+
+The simplest form of a group is a path prefix:
+
+```typescript
+router.group("/admin", (group) => {
+    group.get("/dashboard", (context) => {
+        context.response.json({ page: "dashboard" });
+    });
+
+    group.get("/users", (context) => {
+        context.response.json({ page: "users" });
+    });
+});
+```
+
+This registers `/admin/dashboard` and `/admin/users`.
+
+### Nested Groups
+
+Groups can be nested to compose prefixes:
+
+```typescript
+router.group("/api", (api) => {
+    api.group("/v1", (v1) => {
+        v1.get("/users", handler);      // /api/v1/users
+        v1.post("/users", handler);     // /api/v1/users
+    });
+
+    api.group("/v2", (v2) => {
+        v2.get("/users", handler);      // /api/v2/users
+    });
+});
+```
+
+### Groups with Options
+
+Instead of a plain string prefix, you can pass a `RouteGroupOptions` object for more control:
+
+```typescript
+router.group({ prefix: "/admin", name: "admin" }, (group) => {
+    group.get("/users", handler);
+});
+```
+
+The available options are:
+
+| Option | Type | Description |
+|---|---|---|
+| `prefix` | `string` | Path prefix applied to all routes in the group |
+| `name` | `string` | Name prefix for route naming (concatenated with `.` for nested groups) |
+| `domain` | `string` | Domain constraint (planned — see below) |
+| `subdomain` | `string` | Subdomain constraint (planned — see below) |
+
+### Domain and Subdomain Routing
+
+Route groups support `domain` and `subdomain` options in the API, but domain-scoped routing is **not yet implemented** in this version of Voltis. Attempting to register routes with a `domain` or `subdomain` set will throw an error at compile time.
+
+```typescript
+// TODO: Domain and subdomain routing — planned, not yet implemented.
+router.group({ prefix: "/", domain: "api.example.com" }, (group) => {
+    group.get("/status", handler);
+});
+```
+
+---
+
+## Route Compilation
+
+Before the application starts serving requests, all registered routes are compiled into an optimised matching structure. This happens automatically when you call `app.boot()`.
+
+```typescript
+app.boot(); // Routes are compiled here
+app.run();  // Server starts accepting requests
+```
+
+Once compiled, no new routes can be registered. Attempting to add a route after compilation will throw:
+
+```
+Error: Cannot register routes after the router has been compiled.
+```
+
+Similarly, routes must be registered before `app.boot()` is called. Attempting to call `app.routes()` after boot will throw:
+
+```
+Error: Cannot register routes after the application has booted.
+```
+
+The compiled router separates routes into three internal structures — a static hash table, a dynamic trie, and a regex fallback — for optimal performance at request time. See [Advanced Routing](./advanced-routing.md) for details on how this works.
+
+---
+
+## Trailing Slash Handling
+
+Voltis normalises route paths by stripping trailing slashes at both registration and dispatch time. If an incoming request URL contains a trailing slash (e.g. `/users/42/`), Voltis automatically issues a **308 Permanent Redirect** to the canonical path without the trailing slash (`/users/42`).
+
+This redirect is applied transparently — your route handlers receive only normalised paths.
+
+---
+
+## Method Not Allowed
+
+If an incoming request path matches a registered route but the HTTP method does not match any handler for that path, Voltis returns a **405 Method Not Allowed** response. The response includes an `Allow` header listing all HTTP methods registered for that path.
+
+For example, if you have a `GET /users` and a `POST /users` route registered, and a `DELETE /users` request arrives, the response will include:
+
+```
+Allow: GET, HEAD, POST
+```
+
+`HEAD` is automatically included in the `Allow` header whenever a `GET` handler is registered.
+
+---
+
+## Full Example
+
+```typescript
+import { App } from "voltis/system";
+
+const app = new App({ basePath: import.meta.dir });
+
+app.routes((router) => {
+    // Static routes
+    router.get("/", (context) => {
+        context.response.html("<h1>Welcome to Voltis</h1>");
+    });
+
+    // Named parameters with TypeScript inference
+    router.get("/users/:id", (context) => {
+        context.response.json({ userId: context.request.params.id });
+    });
+
+    // Constrained parameter — only matches numeric IDs
+    router.get("/orders/:id(\\d+)", (context) => {
+        context.response.json({ orderId: context.request.params.id });
+    });
+
+    // Optional parameter
+    router.get("/articles/:slug?", (context) => {
+        context.response.json({ slug: context.request.params.slug ?? null });
+    });
+
+    // Greedy wildcard — captures the full file path
+    router.get("/storage/**", (context) => {
+        context.response.json({ file: context.request.params.greedyWildcard });
+    });
+
+    // Route group with shared prefix
+    router.group("/admin", (admin) => {
+        admin.get("/dashboard", (context) => {
+            context.response.json({ page: "dashboard" });
+        });
+
+        admin.group("/users", (users) => {
+            users.get("/",       handleUserList);
+            users.post("/",      handleUserCreate);
+            users.delete("/:id", handleUserDelete);
+        });
+    });
+});
+
+app.boot();
+app.run();
+```
