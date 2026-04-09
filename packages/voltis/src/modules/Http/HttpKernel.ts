@@ -40,7 +40,7 @@ export class HttpKernel
             console.error("HTTP kernel failed to handle the request.", error);
 
             context.response
-                .clearHeaders()
+                .removeHeader("Allow")
                 .text("Internal Server Error", HttpStatus.INTERNAL_SERVER_ERROR);
 
             return this.finaliseResponse(context);
