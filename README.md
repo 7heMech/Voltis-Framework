@@ -25,3 +25,20 @@ Voltis has a focus on being very async based, making the most of server resource
 
 ## What does the name Voltis mean?
 Voltis is a combination of two words. The first one being "Voltage", this links to electricity and resembles the frameworks focus on performance, being reactive, modern and powerful. And the second word is "Artis", a Latin word meaning "Craft". The second word links to the idea of "crafting" something with Voltis.
+
+## Documentation
+
+Framework documentation lives in `docs/` within this package.
+
+### Structure
+
+- `docs/README.md` — documentation index
+- `docs/architecture/` — framework architecture, conventions, and design rules
+- `docs/http/` — HTTP module documentation
+- `docs/database/` — database module documentation
+- `docs/config/` — configuration module documentation
+- `docs/security/` — security module documentation
+- `docs/server/` — server module documentation
+- `docs/system/` — system and bootstrapping documentation
+
+Documentation is written as markdown files alongside framework development so it can evolve with the codebase and later be migrated into a dedicated documentation site if needed.

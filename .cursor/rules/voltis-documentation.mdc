@@ -1,0 +1,218 @@
+---
+description: Voltis documentation should be updated when meaningful framework changes occur, such as new features, module changes, or public API updates. Documentation is user-facing and must reflect how to use the framework. However, documentation updates should be applied intentionally (docs sync mode), not during active development or rapid iteration. Cursor should suggest documentation updates when relevant but avoid automatically modifying documentation unless the feature is stable or explicitly requested.
+alwaysApply: false
+---
+# Voltis Documentation Rules
+
+Voltis documentation is user-facing documentation.
+
+It is written to:
+- teach how to use the framework
+- act as a reference for building applications
+- guide correct usage patterns
+- provide examples for developers and AI tools
+
+It is not internal implementation documentation. Documentation should be written as if it will eventually be published publicly.
+
+## Documentation location
+
+- All Voltis documentation lives in `packages/voltis/docs`
+- Documentation is written in structured markdown files
+- It is designed to later be moved into a documentation website
+
+## Documentation structure (Laravel-inspired)
+
+Documentation must follow a structured, multi-section layout similar to Laravel-style docs.
+
+Avoid flat documentation.
+
+Use grouped sections such as:
+
+- Getting Started
+- Architecture
+- The Basics (or Core Concepts)
+- Modules / Features (Http, Routing, Database, etc.)
+
+Example structure:
+
+docs/
+  README.md
+  getting-started/
+  architecture/
+  basics/
+    routing.md
+    middleware.md
+    controllers.md
+    requests.md
+  http/
+  database/
+  config/
+  security/
+  server/
+  system/
+
+Each directory represents a section in the documentation.
+
+Each file represents a single focused topic.
+
+## Documentation purpose
+
+Each documentation page should explain:
+
+- what the feature is
+- why it exists
+- how to use it
+- how it fits into the framework
+- important behaviour and constraints
+- common usage patterns
+- example code
+
+Do not document internal implementation details unless they affect usage, it is ok to expose some internal complexity but, only if it would help the end user to use the framework better.
+
+## Code examples (very important)
+
+Documentation should include practical code examples wherever possible.
+
+Examples should:
+- demonstrate real usage
+- be simple and clear
+- reflect actual Voltis API design
+- be copy-paste friendly where possible
+
+Code examples are critical for both developers and AI tools.
+
+## Writing style
+
+Documentation should be:
+- clear
+- structured
+- practical
+- example-driven
+- easy to scan
+
+Use:
+- headings
+- short sections
+- bullet points
+- code blocks
+
+Avoid:
+- long walls of text
+- vague explanations
+- overly abstract descriptions
+
+## Terminology consistency
+
+- Use consistent terminology across all documentation
+- Do not rename the same concept in different places
+- Follow Voltis naming conventions exactly
+
+## Placeholders and TODOs
+
+Placeholders are allowed.
+
+When a feature is incomplete or not yet implemented:
+
+- clearly mark it using:
+  - `TODO:`
+  - `Coming soon`
+  - `Not yet implemented`
+
+Example:
+
+```md
+## Route Caching
+
+TODO: This feature is planned but not yet implemented.
+```
+
+## Cursor behaviour
+
+When generating or refactoring significant Voltis framework code, always consider whether documentation should also be created or updated under `packages/voltis/docs`.
+
+For major work, documentation should be treated as part of completion, not an optional afterthought.
+
+Cursor should:
+- suggest when documentation may be needed
+- avoid aggressively updating documentation during iterative development
+- wait for explicit instruction or clear completion signals before updating documentation
+
+### Documentation Index and README Updates
+
+Voltis documentation includes two important navigation files:
+
+1. `packages/voltis/README.md` — framework entry point
+2. `packages/voltis/docs/README.md` — documentation index (table of contents)
+
+These files must stay in sync with the documentation structure.
+
+### Framework README updates
+
+The `packages/voltis/README.md` file contains a documentation section that links to the docs directory and may include a high-level structure or table of contents.
+
+When documentation structure changes, Cursor may:
+
+- update the documentation section in this README
+- add links to new sections or major topics
+- keep the structure accurate and up to date
+
+Do not modify unrelated sections of the README.
+
+Only update the documentation-related section when necessary.
+
+### Documentation index updates
+
+The `packages/voltis/docs/README.md` file is the main documentation index.
+
+It must:
+
+- reflect the current structure of the docs directory
+- include links to all major sections and topics
+- act as a clear table of contents for the framework documentation
+
+When new documentation is added or existing docs are reorganized, Cursor should:
+
+- update this index file
+- add links to new pages
+- keep section groupings consistent (Getting Started, Architecture, Basics, Modules, etc.)
+
+### Responsibility rule
+
+When creating or modifying documentation:
+
+- always consider whether the docs index needs updating
+- ensure new pages are discoverable from `docs/README.md`
+- ensure the framework README still correctly points to the documentation
+
+Documentation is not complete unless it is properly linked and discoverable.
+
+### Documentation Timing and Control
+
+IMPORTANT!
+Documentation updates should be applied intentionally, not automatically on every change.
+
+### Default behaviour
+
+During active development:
+- do not automatically create or update documentation for every code change
+- avoid frequent small documentation edits while a feature is still evolving
+- documentation may become outdated quickly during iteration
+- the developer will ask Cursor to update documentation when they are ready
+
+### Documentation sync mode
+
+Documentation should be created or updated when:
+- a feature or module is considered stable
+- naming and structure are unlikely to change significantly
+- the implementation has reached a meaningful completion point
+
+At this stage, documentation should be updated in a single, coherent pass.
+
+### Completion mindset
+
+Treat documentation as part of feature completion, not part of every incremental change.
+
+A feature is complete when:
+- the implementation is stable
+- the API is clear
+- the documentation has been written or updated accordingly
