@@ -110,3 +110,10 @@ Only use enum if:
 - working with legacy TypeScript code that already uses enums
 
 Otherwise, prefer as const.
+
+# Add TODO comments for unfinished features/code
+
+When generating code or features which have been planned for later, make sure to add a simple TODO
+comment. Sometimes you might add code as a starting point or lay out methods ready for future development but,
+so that we don't miss anything, make sure to include a simple TODO comment and make sure to remove these
+when features are fully implemented/finished.
