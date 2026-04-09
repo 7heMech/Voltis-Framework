@@ -21,7 +21,7 @@ export class DynamicRoutePatternCompiler
         const normalisedPath = normaliseRoutePath(path);
         const parsedSegments = this.parseSegments(normalisedPath);
 
-        return this.expandOptionalSegments(parsedSegments);
+        return this.expandOptionalSegments(parsedSegments, normalisedPath);
     }
 
     private parseSegments(path: string): readonly RoutePatternSegment[]
@@ -152,52 +152,99 @@ export class DynamicRoutePatternCompiler
         }
     }
 
-    private expandOptionalSegments(segments: readonly RoutePatternSegment[]): readonly RoutePatternVariant[]
+    private expandOptionalSegments(
+        segments: readonly RoutePatternSegment[],
+        path: string
+    ): readonly RoutePatternVariant[]
     {
+        this.ensureOptionalSegmentsAreTrailing(segments, path);
+
+        const trailingOptionalSegmentCount = this.resolveTrailingOptionalSegmentCount(segments);
+        const requiredSegments = segments.slice(0, segments.length - trailingOptionalSegmentCount);
         const expandedSegments: RoutePatternSegment[][] = [];
 
-        this.expandOptionalSegmentsRecursive(segments, 0, [], expandedSegments);
+        // Optional route segments are expanded as a trailing suffix only.
+        // For example, "/users/:id?/:action?" becomes:
+        // "/users", "/users/:id", "/users/:id/:action"
+        for (
+            let includedOptionalSegmentCount = 0;
+            includedOptionalSegmentCount <= trailingOptionalSegmentCount;
+            includedOptionalSegmentCount++
+        )
+        {
+            const includedOptionalSegments = segments
+                .slice(
+                    segments.length - trailingOptionalSegmentCount,
+                    segments.length - trailingOptionalSegmentCount + includedOptionalSegmentCount
+                )
+                .map((segment) => {
+
+                    if (segment.kind !== RoutePatternSegmentKind.PARAM)
+                    {
+                        return segment;
+                    }
+
+                    return {
+                        ...segment,
+                        optional: false,
+                    } satisfies RoutePatternSegment;
+                });
+
+            expandedSegments.push([
+                ...requiredSegments,
+                ...includedOptionalSegments,
+            ]);
+        }
 
         return Object.freeze(expandedSegments.map((variantSegments) => {
             return this.createVariant(variantSegments);
         })) as readonly RoutePatternVariant[];
     }
 
-    private expandOptionalSegmentsRecursive(
+    private ensureOptionalSegmentsAreTrailing(
         segments: readonly RoutePatternSegment[],
-        index: number,
-        currentSegments: RoutePatternSegment[],
-        expandedSegments: RoutePatternSegment[][]
+        path: string
     ): void
     {
-        if (index >= segments.length)
+        let encounteredOptionalSegment = false;
+
+        for (const segment of segments)
         {
-            expandedSegments.push([...currentSegments]);
-            return;
+            if (segment.kind === RoutePatternSegmentKind.PARAM && segment.optional)
+            {
+                encounteredOptionalSegment = true;
+                continue;
+            }
+
+            if (encounteredOptionalSegment)
+            {
+                throw new Error(
+                    `Invalid optional parameter ordering in ${path}. ` +
+                    "Optional route parameters must appear as a trailing suffix " +
+                    '(e.g. "/users/:id?/:action?"). Non-trailing optionals like "' +
+                    '"/users/:id?/details" are not supported.'
+                );
+            }
+        }
+    }
+
+    private resolveTrailingOptionalSegmentCount(segments: readonly RoutePatternSegment[]): number
+    {
+        let trailingOptionalSegmentCount = 0;
+
+        for (let index = segments.length - 1; index >= 0; index--)
+        {
+            const segment = segments[index];
+
+            if (segment.kind !== RoutePatternSegmentKind.PARAM || !segment.optional)
+            {
+                break;
+            }
+
+            trailingOptionalSegmentCount++;
         }
 
-        const segment = segments[index];
-
-        if (segment.kind === RoutePatternSegmentKind.PARAM && segment.optional)
-        {
-            // Expand the segment without the optional marker.
-            this.expandOptionalSegmentsRecursive(segments, index + 1, currentSegments, expandedSegments);
-            currentSegments.push({
-                ...segment,
-                optional: false,
-            });
-
-            // Expand the segment with the optional marker.
-            this.expandOptionalSegmentsRecursive(segments, index + 1, currentSegments, expandedSegments);
-            currentSegments.pop();
-
-            return;
-        }
-
-        // Expand the segment without the optional marker.
-        currentSegments.push(segment);
-        this.expandOptionalSegmentsRecursive(segments, index + 1, currentSegments, expandedSegments);
-        currentSegments.pop();
+        return trailingOptionalSegmentCount;
     }
 
     private createVariant(segments: RoutePatternSegment[]): RoutePatternVariant
