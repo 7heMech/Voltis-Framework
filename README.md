@@ -50,14 +50,22 @@ Documentation is written alongside framework development and is designed to be m
 
 Voltis uses Bun’s built-in test runner for internal framework testing.
 
-Tests are organized per module and live alongside the framework code:
+Tests are organised per module and live alongside the framework code inside `packages/voltis/src/modules/`:
 
-- `src/modules/Http/tests/`
-- `src/modules/Database/tests/`
-- `src/modules/Security/tests/`
-- `src/modules/System/tests/`
+- `packages/voltis/src/modules/Http/tests/`
+- `packages/voltis/src/modules/Database/tests/`
+- `packages/voltis/src/modules/Security/tests/`
+- `packages/voltis/src/modules/System/tests/`
 
-Each module contains its own unit and integration tests, grouped by feature or component.
+Each module contains its own `Unit/` and `Integration/` tests, with sub-areas grouped by feature or component when needed, such as `Http/tests/Routing/`.
+
+Run the current internal framework test scripts from the repository root:
+
+- `bun run test:all` - run all internal framework tests
+- `bun run test:coverage` - run Bun coverage for the internal framework suite
+- `bun run test:http` - run the `Http` module test suite, including nested areas such as `Routing`
+- `bun run test:http:only` - run only the top-level `Http` module test directories, excluding nested sub-areas; if none exist yet, it exits with a notice
+- `bun run test:routing` - run the first routing-focused internal test suite
 
 These tests are used to validate internal framework behaviour during development.
 
