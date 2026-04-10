@@ -106,6 +106,29 @@ The framework should support:
 
 Do not build a custom test runner or console abstraction.
 
+## Happy paths, error paths, and edge cases
+
+Tests should cover successful behaviour, failure scenarios, and edge cases.
+
+Do not only test happy paths.
+
+Where applicable, include tests for:
+- valid, expected input (happy paths)
+- invalid input
+- missing data
+- malformed data
+- constraint violations
+- unsupported cases
+- edge cases (boundary values, unusual but valid inputs, extreme conditions)
+
+Error and edge case tests should verify:
+- correct error handling
+- expected failure behaviour
+- stability of the system under invalid or unexpected conditions
+- consistent behaviour at boundaries and limits
+
+A feature is not fully tested unless its success cases, failure cases, and edge cases are all covered.
+
 ## Cursor behaviour (very important)
 
 ### Default behaviour
