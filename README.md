@@ -45,3 +45,21 @@ Framework documentation lives in `packages/voltis/docs/`.
 - `docs/system/` — system and bootstrapping
 
 Documentation is written alongside framework development and is designed to be migrated to a dedicated documentation site in the future.
+
+## Internal Framework Testing
+
+Voltis uses Bun’s built-in test runner for internal framework testing.
+
+Tests are organized per module and live alongside the framework code:
+
+- `src/modules/Http/tests/`
+- `src/modules/Database/tests/`
+- `src/modules/Security/tests/`
+- `src/modules/System/tests/`
+
+Each module contains its own unit and integration tests, grouped by feature or component.
+
+These tests are used to validate internal framework behaviour during development.
+
+> Note: This testing setup is for **internal framework development only**.
+> Userland application testing will be handled separately in the future.
