@@ -69,5 +69,8 @@ Run the current internal framework test scripts from the repository root:
 
 These tests are used to validate internal framework behaviour during development.
 
+> Coverage note: Bun's `All files` metric includes files loaded during the test run (excluding ignored paths), not every file in the repository.
+> Files with no tests that are never imported yet will not appear in the report until they are exercised.
+
 > Note: This testing setup is for **internal framework development only**.
 > Userland application testing will be handled separately in the future.
