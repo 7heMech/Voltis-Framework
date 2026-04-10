@@ -195,6 +195,122 @@ describe("Router routing integration", () => {
         });
     });
 
+    describe("HTTP method registration", () => {
+        test("registers and dispatches a directly registered HEAD route", async () => {
+            const router = new Router();
+            const handledMethods: HttpMethod[] = [];
+
+            router.head("/ping", (context) => {
+                handledMethods.push(context.request.method);
+            });
+
+            router.compile();
+
+            const result = await router.dispatch(createRequestContext("/ping", {
+                method: "HEAD",
+            }));
+
+            expect(result.status).toBe("matched");
+            expect(handledMethods).toEqual([HttpMethod.HEAD]);
+        });
+
+        test("registers and dispatches a PUT route", async () => {
+            const router = new Router();
+            const handledMethods: HttpMethod[] = [];
+
+            router.put("/users/:id", (context) => {
+                handledMethods.push(context.request.method);
+            });
+
+            router.compile();
+
+            const result = await router.dispatch(createRequestContext("/users/42", {
+                method: "PUT",
+            }));
+
+            expect(result.status).toBe("matched");
+            expect(handledMethods).toEqual([HttpMethod.PUT]);
+        });
+
+        test("registers and dispatches a PATCH route", async () => {
+            const router = new Router();
+            const handledMethods: HttpMethod[] = [];
+
+            router.patch("/users/:id", (context) => {
+                handledMethods.push(context.request.method);
+            });
+
+            router.compile();
+
+            const result = await router.dispatch(createRequestContext("/users/42", {
+                method: "PATCH",
+            }));
+
+            expect(result.status).toBe("matched");
+            expect(handledMethods).toEqual([HttpMethod.PATCH]);
+        });
+
+        test("registers and dispatches a DELETE route", async () => {
+            const router = new Router();
+            const handledMethods: HttpMethod[] = [];
+
+            router.delete("/users/:id", (context) => {
+                handledMethods.push(context.request.method);
+            });
+
+            router.compile();
+
+            const result = await router.dispatch(createRequestContext("/users/42", {
+                method: "DELETE",
+            }));
+
+            expect(result.status).toBe("matched");
+            expect(handledMethods).toEqual([HttpMethod.DELETE]);
+        });
+
+        test("registers and dispatches an OPTIONS route", async () => {
+            const router = new Router();
+            const handledMethods: HttpMethod[] = [];
+
+            router.options("/users", (context) => {
+                handledMethods.push(context.request.method);
+            });
+
+            router.compile();
+
+            const result = await router.dispatch(createRequestContext("/users", {
+                method: "OPTIONS",
+            }));
+
+            expect(result.status).toBe("matched");
+            expect(handledMethods).toEqual([HttpMethod.OPTIONS]);
+        });
+    });
+
+    describe("route counting", () => {
+        test("returns the number of registered route definitions before compilation", () => {
+            const router = new Router();
+
+            router.get("/users", () => undefined);
+            router.post("/users", () => undefined);
+            router.get("/posts", () => undefined);
+
+            expect(router.count()).toBe(3);
+        });
+
+        test("returns the compiled route count after compilation, which includes optional parameter expansions", () => {
+            const router = new Router();
+
+            // /users/:id? expands to two compiled routes: /users and /users/:id
+            router.get("/users/:id?", () => undefined);
+            router.post("/users", () => undefined);
+
+            router.compile();
+
+            expect(router.count()).toBe(3);
+        });
+    });
+
     describe("router guards", () => {
         test("rejects dispatch attempts before the router has been compiled", async () => {
             const router = new Router();
