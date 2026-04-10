@@ -37,6 +37,12 @@ src/modules/Http/tests/Routing/
   - `DynamicRouteCompiler.test.ts`
   - `DynamicRouteMatcher.test.ts`
 
+### Test file naming
+
+All Voltis internal framework test files must use the `*.test.ts` naming format.
+
+This naming convention must be used consistently across all module and sub-module test directories.
+
 ## Test structure
 
 Within each module:
