@@ -2,58 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import {
     DynamicRouteCompiler,
-    type DynamicRouteCompileEntry,
 } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteCompiler";
-import { DynamicRoutePatternCompiler } from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePatternCompiler";
 import { materialiseMatchedRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
 import { resolveCompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
-import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
-import type { RouteDefinition, RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-
-const defaultRouteDefinitionMetadata = Object.freeze({
-    namePrefix: null,
-    domain: null,
-    subdomain: null,
-}) as RouteDefinitionMetadata;
-
-const noopRouteHandler: RouteHandler = () => {
-    return undefined;
-};
-
-function createRouteDefinition(method: HttpMethod, path: string): RouteDefinition
-{
-    return Object.freeze({
-        method: method,
-        path: normaliseRoutePath(path),
-        handler: noopRouteHandler,
-        name: null,
-        metadata: defaultRouteDefinitionMetadata,
-    });
-}
-
-function createDynamicRouteCompileEntry(method: HttpMethod, path: string): DynamicRouteCompileEntry
-{
-    const routePatternCompiler = new DynamicRoutePatternCompiler();
-    const routePatternVariants = routePatternCompiler.compile(path);
-    const selectedRoutePatternVariant = routePatternVariants[routePatternVariants.length - 1];
-
-    if (selectedRoutePatternVariant === undefined)
-    {
-        throw new Error(`Could not resolve a compiled route variant for ${path}.`);
-    }
-
-    return Object.freeze({
-        record: Object.freeze({
-            definition: createRouteDefinition(method, path),
-            compiledPath: selectedRoutePatternVariant.matchPath,
-            parameterNames: selectedRoutePatternVariant.parameterNames,
-            priorityVector: selectedRoutePatternVariant.specificityVector,
-        }),
-        variant: selectedRoutePatternVariant,
-    });
-}
+import { createDynamicRouteCompileEntry } from "@voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
 
 function matchDynamicRoute(
     routePaths: readonly string[],

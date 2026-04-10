@@ -1,37 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { RouteCompiler } from "@voltis/modules/Http/Routing/RouteCompiler";
-import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
-import type { RouteDefinition, RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-
-const defaultRouteDefinitionMetadata = Object.freeze({
-    namePrefix: null,
-    domain: null,
-    subdomain: null,
-}) as RouteDefinitionMetadata;
-
-const noopRouteHandler: RouteHandler = () => {
-    return undefined;
-};
-
-function createRouteDefinition(
-    method: HttpMethod,
-    path: string,
-    metadata: Partial<RouteDefinitionMetadata> = {}
-): RouteDefinition
-{
-    return Object.freeze({
-        method: method,
-        path: normaliseRoutePath(path),
-        handler: noopRouteHandler,
-        name: null,
-        metadata: Object.freeze({
-            ...defaultRouteDefinitionMetadata,
-            ...metadata,
-        }),
-    });
-}
+import { createRouteDefinition } from "@voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
 
 describe("RouteCompiler", () => {
     describe("compile", () => {
