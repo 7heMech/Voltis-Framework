@@ -6,6 +6,10 @@
       "apps/*"
     ],
     "scripts": {
-      "build:voltis": "cd packages/voltis && bun run build"
+      "build:voltis": "cd packages/voltis && bun run build",
+      "test:all": "cd packages/voltis && bun test ./src/modules",
+      "test:coverage": "cd packages/voltis && bun test --coverage ./src/modules",
+      "test:http": "cd packages/voltis && bun test ./src/modules/Http/tests",
+      "test:routing": "cd packages/voltis && bun test ./src/modules/Http/tests/Routing"
     }
   }
