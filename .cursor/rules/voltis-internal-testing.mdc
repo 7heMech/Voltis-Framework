@@ -177,3 +177,27 @@ Feel free to add examples in code comments for complex tests or where you think 
 Keep tests readable and structured, not minimal or cryptic. Tests should read like documentation of how the component behaves.
 
 Make sure to make the most of Buns test runner features when writing tests. On Buns test runner docs, follow the best practices there.
+
+### Test failure diagnosis (Very important)
+
+When a test fails, do not assume the test is wrong.
+
+A failing test may indicate:
+- the test is incorrect
+- the implementation is incorrect
+- the expected behaviour is unclear
+- the feature design has changed and both code and test need review
+
+Cursor must not blindly modify a test just to make it pass.
+
+Before changing a failing test, consider:
+- whether the implementation contains a real bug
+- whether the test still reflects the intended behaviour
+- whether the expected result is actually correct
+- whether the failure reveals a mismatch between design and implementation
+
+Prefer diagnosing the cause of the failure before making changes.
+
+Do not weaken assertions, remove coverage, or rewrite tests purely to force a passing result.
+
+A passing test suite is only valuable if the tests still verify the correct behaviour.
