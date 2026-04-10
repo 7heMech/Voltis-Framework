@@ -45,3 +45,32 @@ Framework documentation lives in `packages/voltis/docs/`.
 - `docs/system/` — system and bootstrapping
 
 Documentation is written alongside framework development and is designed to be migrated to a dedicated documentation site in the future.
+
+## Internal Framework Testing
+
+Voltis uses Bun’s built-in test runner for internal framework testing.
+
+Tests are organised per module and live alongside the framework code inside `packages/voltis/src/modules/`:
+
+- `packages/voltis/src/modules/Http/tests/`
+- `packages/voltis/src/modules/Database/tests/`
+- `packages/voltis/src/modules/Security/tests/`
+- `packages/voltis/src/modules/System/tests/`
+
+Each module contains its own `Unit/` and `Integration/` tests, with sub-areas grouped by feature or component when needed, such as `Http/tests/Routing/`.
+
+Run the current internal framework test scripts from the repository root:
+
+- `bun run test:all` - run all internal framework tests
+- `bun run test:coverage` - run Bun coverage for the internal framework suite
+- `bun run test:http` - run the `Http` module test suite, including nested areas such as `Routing`
+- `bun run test:http:only` - run only the top-level `Http` module test directories, excluding nested sub-areas; if none exist yet, it exits with a notice
+- `bun run test:routing` - run the first routing-focused internal test suite
+
+These tests are used to validate internal framework behaviour during development.
+
+> Coverage note: Bun's `All files` metric includes files loaded during the test run (excluding ignored paths), not every file in the repository.
+> Files with no tests that are never imported yet will not appear in the report until they are exercised.
+
+> Note: This testing setup is for **internal framework development only**.
+> Userland application testing will be handled separately in the future.

@@ -1,0 +1,3 @@
+[test]
+coverageSkipTestFiles = true
+coveragePathIgnorePatterns = ["src/modules/Testing/Internal/**"]
