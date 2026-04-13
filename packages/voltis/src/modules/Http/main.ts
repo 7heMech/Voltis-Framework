@@ -16,6 +16,7 @@ export type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contrac
 export type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 export type {
     MiddlewareClass,
+    MiddlewareReference,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
 // Routing
