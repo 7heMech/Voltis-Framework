@@ -27,9 +27,16 @@ export class MiddlewareRunner
 
         // Tracks the last middleware index that was executed to prevent double next() calls.
         let lastCalledMiddlewareIndex = -1;
+        let pipelineCompleted = false;
 
         const invokeMiddleware = async (middlewareIndex: number): Promise<void> =>
         {
+            // Prevent stale next() references from firing after the pipeline has fully completed.
+            if (pipelineCompleted)
+            {
+                throw new Error("Middleware called next() after the pipeline has already completed.");
+            }
+
             // If the same middleware tries to advance twice, fail fast with a clear error.
             if (middlewareIndex <= lastCalledMiddlewareIndex)
             {
@@ -55,5 +62,8 @@ export class MiddlewareRunner
 
         // Start middleware execution from the first registered middleware.
         await invokeMiddleware(0);
+
+        // Mark the pipeline as completed so any leaked next() references are caught.
+        pipelineCompleted = true;
     }
 }
