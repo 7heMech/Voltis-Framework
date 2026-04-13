@@ -4,25 +4,11 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import { Router } from "@voltis/modules/Http/Routing/Router";
-
-type TrailContext = Pick<Context, "get" | "set">;
-
-function createRequestContext(path: string, init: RequestInit = {}): Context
-{
-    return Context.create(new Request(`https://voltis.test${path}`, init));
-}
-
-function appendTrail(context: TrailContext, label: string): void
-{
-    const trail = context.get<string[]>("trail") ?? [];
-    trail.push(label);
-    context.set("trail", trail);
-}
-
-function readTrail(context: TrailContext): string[]
-{
-    return context.get<string[]>("trail") ?? [];
-}
+import {
+    appendTrail,
+    createRequestContext,
+    readTrail,
+} from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 
 class RouteBeforeMiddleware extends Middleware
 {

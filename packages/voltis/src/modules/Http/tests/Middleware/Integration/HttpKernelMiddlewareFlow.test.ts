@@ -6,25 +6,11 @@ import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/Middle
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 import { Router } from "@voltis/modules/Http/Routing/Router";
-
-type TrailContext = Pick<Context, "get" | "set">;
-
-function createRequestContext(path: string, init: RequestInit = {}): Context
-{
-    return Context.create(new Request(`https://voltis.test${path}`, init));
-}
-
-function appendTrail(context: TrailContext, label: string): void
-{
-    const trail = context.get<string[]>("trail") ?? [];
-    trail.push(label);
-    context.set("trail", trail);
-}
-
-function readTrail(context: TrailContext): string[]
-{
-    return context.get<string[]>("trail") ?? [];
-}
+import {
+    appendTrail,
+    createRequestContext,
+    readTrail,
+} from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 
 class GlobalBeforeMiddleware extends Middleware
 {

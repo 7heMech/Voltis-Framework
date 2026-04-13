@@ -4,6 +4,11 @@ import type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contrac
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import {
+    appendTrail,
+    createRequestContext,
+    readTrail,
+} from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 
 class TrackingMiddlewareResolver extends MiddlewareResolver
 {
@@ -14,23 +19,6 @@ class TrackingMiddlewareResolver extends MiddlewareResolver
         this.resolveCallCount++;
         return super.resolve(middlewareReference);
     }
-}
-
-function createRequestContext(path: string = "/middleware"): Context
-{
-    return Context.create(new Request(`https://voltis.test${path}`));
-}
-
-function appendTrail(context: Context, label: string): void
-{
-    const trail = context.get<string[]>("trail") ?? [];
-    trail.push(label);
-    context.set("trail", trail);
-}
-
-function readTrail(context: Context): string[]
-{
-    return context.get<string[]>("trail") ?? [];
 }
 
 describe("MiddlewareRunner", () => {
