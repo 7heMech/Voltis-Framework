@@ -6,7 +6,7 @@ import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunn
 import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
-import type { RouteDispatchResult } from "@voltis/modules/Http/Routing/Router";
+import type { RouteResolveResult } from "@voltis/modules/Http/Routing/Router";
 
 export class HttpKernel
 {
@@ -27,13 +27,26 @@ export class HttpKernel
     {
         try
         {
+            const routeResolveResult = this.router.resolve(context);
+
+            const routeExclusions = routeResolveResult.status === "matched"
+                ? routeResolveResult.handle.definition.metadata.middleware.excluded
+                : [];
+
             const globalMiddlewareStack = this.middlewareStackBuilder.buildGlobalMiddlewareStack(
-                this.middlewareGlobalRegistry
+                this.middlewareGlobalRegistry,
+                routeExclusions
             );
 
             await this.middlewareRunner.run(context, globalMiddlewareStack, async () => {
-                const routeDispatchResult = await this.router.dispatch(context);
-                this.applyRouteDispatchResult(context, routeDispatchResult);
+                if (routeResolveResult.status === "matched")
+                {
+                    await this.router.executeMatchedRoute(context, routeResolveResult.handle);
+                }
+                else
+                {
+                    this.applyNonMatchedRouteResult(context, routeResolveResult);
+                }
             });
 
             return this.finaliseResponse(context);
@@ -50,20 +63,20 @@ export class HttpKernel
         }
     }
 
-    private applyRouteDispatchResult(context: Context, routeDispatchResult: RouteDispatchResult): void
+    private applyNonMatchedRouteResult(context: Context, routeResolveResult: RouteResolveResult): void
     {
-        if (routeDispatchResult.status === "redirect")
+        if (routeResolveResult.status === "redirect")
         {
-            context.response.redirect(routeDispatchResult.location, routeDispatchResult.statusCode);
+            context.response.redirect(routeResolveResult.location, routeResolveResult.statusCode);
         }
-        else if (routeDispatchResult.status === "not-found")
+        else if (routeResolveResult.status === "not-found")
         {
             context.response.text("Not Found", HttpStatus.NOT_FOUND);
         }
-        else if (routeDispatchResult.status === "method-not-allowed")
+        else if (routeResolveResult.status === "method-not-allowed")
         {
             context.response
-                .setHeader("Allow", routeDispatchResult.allowHeader)
+                .setHeader("Allow", routeResolveResult.allowHeader)
                 .text("Method Not Allowed", HttpStatus.METHOD_NOT_ALLOWED);
         }
     }

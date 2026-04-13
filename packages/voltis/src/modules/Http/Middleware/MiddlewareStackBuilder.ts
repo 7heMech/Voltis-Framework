@@ -1,15 +1,32 @@
-import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { MiddlewareClass, MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 import { resolveMiddlewareClass } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 
 export class MiddlewareStackBuilder
 {
-    public buildGlobalMiddlewareStack(middlewareGlobalRegistry: MiddlewareGlobalRegistry): MiddlewareReference[]
+    public buildGlobalMiddlewareStack(
+        middlewareGlobalRegistry: MiddlewareGlobalRegistry,
+        excludedMiddlewareClasses: readonly MiddlewareClass[] = []
+    ): MiddlewareReference[]
     {
+        if (excludedMiddlewareClasses.length === 0)
+        {
+            return [
+                ...middlewareGlobalRegistry.beforeMiddleware,
+                ...middlewareGlobalRegistry.afterMiddleware,
+            ];
+        }
+
+        const exclusionSet = new Set(excludedMiddlewareClasses);
+
         return [
-            ...middlewareGlobalRegistry.beforeMiddleware,
-            ...middlewareGlobalRegistry.afterMiddleware,
+            ...middlewareGlobalRegistry.beforeMiddleware.filter(
+                (middleware) => !exclusionSet.has(resolveMiddlewareClass(middleware))
+            ),
+            ...middlewareGlobalRegistry.afterMiddleware.filter(
+                (middleware) => !exclusionSet.has(resolveMiddlewareClass(middleware))
+            ),
         ];
     }
 
@@ -17,13 +34,13 @@ export class MiddlewareStackBuilder
     {
         const excludedMiddlewareClasses = new Set(routeDefinition.metadata.middleware.excluded);
 
-        const beforeMiddleware = routeDefinition.metadata.middleware.before.filter((middlewareReference) => {
-            return !excludedMiddlewareClasses.has(resolveMiddlewareClass(middlewareReference));
-        });
+        const beforeMiddleware = routeDefinition.metadata.middleware.before.filter(
+            (middleware) => !excludedMiddlewareClasses.has(resolveMiddlewareClass(middleware))
+        );
 
-        const afterMiddleware = routeDefinition.metadata.middleware.after.filter((middlewareReference) => {
-            return !excludedMiddlewareClasses.has(resolveMiddlewareClass(middlewareReference));
-        });
+        const afterMiddleware = routeDefinition.metadata.middleware.after.filter(
+            (middleware) => !excludedMiddlewareClasses.has(resolveMiddlewareClass(middleware))
+        );
 
         return [
             ...beforeMiddleware,

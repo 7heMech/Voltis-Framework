@@ -7,6 +7,7 @@ import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/Middlewa
 import { DynamicRouteMatcher } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteMatcher";
 import { materialiseMatchedRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
 import { resolveCompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
+import { MatchedRouteHandle } from "@voltis/modules/Http/Routing/Internal/MatchedRouteHandle";
 import { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
 import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
 import { RouteCompiler } from "@voltis/modules/Http/Routing/RouteCompiler";
@@ -37,13 +38,27 @@ export type RouteDispatchResult =
         statusCode: HttpStatus;
     };
 
-const routeMatchedResult = Object.freeze({
-    status: "matched",
-}) as RouteDispatchResult;
+const routeMatchedResult = Object.freeze({ status: "matched" as const });
 
-const routeNotFoundResult = Object.freeze({
-    status: "not-found",
-}) as RouteDispatchResult;
+const routeNotFoundResult = Object.freeze({ status: "not-found" as const });
+
+export type RouteResolveResult =
+    | {
+        status: "matched";
+        handle: MatchedRouteHandle;
+    }
+    | {
+        status: "not-found";
+    }
+    | {
+        status: "method-not-allowed";
+        allowHeader: string;
+    }
+    | {
+        status: "redirect";
+        location: string;
+        statusCode: HttpStatus;
+    };
 
 function createRootRouteDefinitionMetadata(): RouteDefinitionMetadata
 {
@@ -196,7 +211,7 @@ export class Router
         return this.routeDefinitions.length;
     }
 
-    public async dispatch(context: Context): Promise<RouteDispatchResult>
+    public resolve(context: Context): RouteResolveResult
     {
         context.request.clearMatchedRoute();
         const compiledRouteMatch = this.findCompiledRouteMatch(context.request.normalisedPath);
@@ -233,13 +248,33 @@ export class Router
             routeParameters
         );
 
+        return {
+            status: "matched",
+            handle: new MatchedRouteHandle(compiledRouteRecord),
+        };
+    }
+
+    public async executeMatchedRoute(context: Context, handle: MatchedRouteHandle): Promise<void>
+    {
         const routeMiddlewareStack = this.middlewareStackBuilder.buildRouteMiddlewareStack(
-            compiledRouteRecord.definition
+            handle.definition
         );
 
         await this.middlewareRunner.run(context, routeMiddlewareStack, async () => {
-            await compiledRouteRecord.definition.handler(context);
+            await handle.handler(context);
         });
+    }
+
+    public async dispatch(context: Context): Promise<RouteDispatchResult>
+    {
+        const resolveResult = this.resolve(context);
+
+        if (resolveResult.status !== "matched")
+        {
+            return resolveResult;
+        }
+
+        await this.executeMatchedRoute(context, resolveResult.handle);
 
         return routeMatchedResult;
     }
