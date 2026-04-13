@@ -18,6 +18,13 @@ export class MiddlewareRunner
         destination: MiddlewareNext
     ): Promise<void>
     {
+        // Skip the pipeline entirely when there is no middleware to run.
+        if (middlewareReferences.length === 0)
+        {
+            await destination();
+            return;
+        }
+
         // Tracks the last middleware index that was executed to prevent double next() calls.
         let lastCalledMiddlewareIndex = -1;
 
