@@ -1,10 +1,12 @@
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 
 export type RouteDefinitionMetadata = {
     readonly namePrefix: string | null;
     readonly domain: string | null;
     readonly subdomain: string | null;
+    readonly middleware: RouteMiddlewareDefinition;
 };
 
 export type RouteDefinition = {

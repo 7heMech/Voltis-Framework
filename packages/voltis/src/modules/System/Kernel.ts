@@ -1,14 +1,17 @@
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
 import { Router } from "@voltis/modules/Http/main";
+import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 
 export class Kernel
 {
     private serverManager!: ServerManager;
     private readonly router: Router;
+    private readonly middlewareRegistry: MiddlewareGlobalRegistry;
 
-    public constructor(router: Router)
+    public constructor(router: Router, middlewareRegistry: MiddlewareGlobalRegistry)
     {
         this.router = router;
+        this.middlewareRegistry = middlewareRegistry;
     }
 
     public boot()
@@ -18,7 +21,7 @@ export class Kernel
         this.router.compile();
         console.log(`Routing initialised with ${this.router.count()} compiled routes.`);
 
-        this.serverManager = new ServerManager(this.router);
+        this.serverManager = new ServerManager(this.router, this.middlewareRegistry);
         this.serverManager.boot();
     }
 

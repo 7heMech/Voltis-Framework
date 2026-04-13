@@ -1,5 +1,7 @@
 import { Kernel } from "@voltis/modules/System/Kernel";
 import { Router } from "@voltis/modules/Http/main";
+import type { MiddlewareReference } from "@voltis/modules/Http/main";
+import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
 
 export class Application
@@ -10,6 +12,7 @@ export class Application
     private basePath: string = "";
     private kernel!: Kernel;
     private readonly router: Router;
+    private readonly middlewareRegistry: MiddlewareGlobalRegistry;
 
     public constructor(options: ApplicationOptions)
     {
@@ -19,6 +22,7 @@ export class Application
         this.environment = options.environment ?? "development";
         this.basePath = options.basePath;
         this.router = new Router();
+        this.middlewareRegistry = new MiddlewareGlobalRegistry();
 
         console.log("Application initialised successfully...");
     }
@@ -51,6 +55,30 @@ export class Application
         return this;
     }
 
+    public middleware(...middlewareReferences: MiddlewareReference[]): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register middleware after the application has booted.");
+        }
+
+        this.middlewareRegistry.registerBeforeMiddleware(...middlewareReferences);
+
+        return this;
+    }
+
+    public afterMiddleware(...middlewareReferences: MiddlewareReference[]): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register middleware after the application has booted.");
+        }
+
+        this.middlewareRegistry.registerAfterMiddleware(...middlewareReferences);
+
+        return this;
+    }
+
     public boot()
     {
         if (this.booted)
@@ -61,7 +89,7 @@ export class Application
         console.log("Application boot process started...");
 
         console.log("Initialising kernel...");
-        this.kernel = new Kernel(this.router);
+        this.kernel = new Kernel(this.router, this.middlewareRegistry);
         this.kernel.boot();
         this.booted = true;
     }

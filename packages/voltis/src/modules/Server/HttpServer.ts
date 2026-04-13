@@ -1,15 +1,16 @@
 import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { Context } from "@voltis/modules/Http/Context";
+import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 
 export class HttpServer
 {
     private readonly httpKernel: HttpKernel;
     private server: ReturnType<typeof Bun.serve> | null = null;
 
-    public constructor(router: Router)
+    public constructor(router: Router, middlewareRegistry: MiddlewareGlobalRegistry)
     {
-        this.httpKernel = new HttpKernel(router);
+        this.httpKernel = new HttpKernel(router, middlewareRegistry);
     }
 
     public start(hostname: string = "0.0.0.0", port: number = 80): void
