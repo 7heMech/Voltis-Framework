@@ -229,6 +229,28 @@ router.group("/api", (api) => {
 });
 ```
 
+### Group Root Route
+
+To register a route at the group prefix itself, pass `"/"` as the path. Voltis resolves `"/"` against the group prefix and returns the prefix as the final path:
+
+```typescript
+router.group("/admin", (group) => {
+    group.get("/", handler);        // /admin
+    group.get("/dashboard", handler); // /admin/dashboard
+});
+```
+
+This works at any nesting depth:
+
+```typescript
+router.group("/api", (api) => {
+    api.group("/v1", (v1) => {
+        v1.get("/", handler);           // /api/v1
+        v1.get("/users", handler);      // /api/v1/users
+    });
+});
+```
+
 ### Groups with Options
 
 Instead of a plain string prefix, you can pass a `RouteGroupOptions` object for more control:
