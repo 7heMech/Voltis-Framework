@@ -4,6 +4,10 @@ import {
 } from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePatternCompiler";
 import type { DynamicRouteCompileEntry } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteCompiler";
 import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
+import {
+    cloneRouteMiddlewareDefinition,
+    createEmptyRouteMiddlewareDefinition,
+} from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import type { RouteDefinition, RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 
@@ -11,6 +15,7 @@ export const defaultRouteDefinitionMetadata = Object.freeze({
     namePrefix: null,
     domain: null,
     subdomain: null,
+    middleware: createEmptyRouteMiddlewareDefinition(),
 }) as RouteDefinitionMetadata;
 
 const noopRouteHandler: RouteHandler = () => {
@@ -23,15 +28,20 @@ export function createRouteDefinition(
     metadata: Partial<RouteDefinitionMetadata> = {}
 ): RouteDefinition
 {
+    const routeDefinitionMetadata: RouteDefinitionMetadata = Object.freeze({
+        ...defaultRouteDefinitionMetadata,
+        ...metadata,
+        middleware: cloneRouteMiddlewareDefinition(
+            metadata.middleware ?? defaultRouteDefinitionMetadata.middleware
+        ),
+    });
+
     return Object.freeze({
         method: method,
         path: normaliseRoutePath(path),
         handler: noopRouteHandler,
         name: null,
-        metadata: Object.freeze({
-            ...defaultRouteDefinitionMetadata,
-            ...metadata,
-        }),
+        metadata: routeDefinitionMetadata,
     });
 }
 
