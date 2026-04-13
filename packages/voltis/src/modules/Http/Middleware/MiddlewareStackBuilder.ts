@@ -14,7 +14,7 @@ export class MiddlewareStackBuilder
         {
             return [
                 ...middlewareGlobalRegistry.beforeMiddleware,
-                ...middlewareGlobalRegistry.afterMiddleware,
+                ...[...middlewareGlobalRegistry.afterMiddleware].reverse(),
             ];
         }
 
@@ -24,9 +24,9 @@ export class MiddlewareStackBuilder
             ...middlewareGlobalRegistry.beforeMiddleware.filter(
                 (middleware) => !exclusionSet.has(resolveMiddlewareClass(middleware))
             ),
-            ...middlewareGlobalRegistry.afterMiddleware.filter(
-                (middleware) => !exclusionSet.has(resolveMiddlewareClass(middleware))
-            ),
+            ...middlewareGlobalRegistry.afterMiddleware
+                .filter((middleware) => !exclusionSet.has(resolveMiddlewareClass(middleware)))
+                .reverse(),
         ];
     }
 
@@ -44,7 +44,7 @@ export class MiddlewareStackBuilder
 
         return [
             ...beforeMiddleware,
-            ...afterMiddleware,
+            ...afterMiddleware.reverse(),
         ];
     }
 }
