@@ -63,9 +63,10 @@ Run the current internal framework test scripts from the repository root:
 
 - `bun run test:all` - run all internal framework tests
 - `bun run test:coverage` - run Bun coverage for the internal framework suite
-- `bun run test:http` - run the `Http` module test suite, including nested areas such as `Routing`
+- `bun run test:http` - run the `Http` module test suite, including nested areas such as `Routing` and `Middleware`
 - `bun run test:http:only` - run only the top-level `Http` module test directories, excluding nested sub-areas; if none exist yet, it exits with a notice
 - `bun run test:routing` - run the first routing-focused internal test suite
+- `bun run test:middleware` - run the middleware-focused internal test suite
 
 These tests are used to validate internal framework behaviour during development.
 

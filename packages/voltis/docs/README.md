@@ -26,7 +26,7 @@ This documentation covers how to use the framework, understand its architecture,
 
 - [Routing](./core-concepts/routing.md)
 - [Advanced Routing](./core-concepts/advanced-routing.md)
-- [Middleware](./core-concepts/middleware.md) *(coming soon)*
+- [Middleware](./core-concepts/middleware.md)
 - [Controllers](./core-concepts/controllers.md) *(coming soon)*
 - [Requests](./core-concepts/requests.md) *(coming soon)*
 

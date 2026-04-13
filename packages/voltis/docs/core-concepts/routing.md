@@ -41,15 +41,12 @@ app.routes((router) => {
 });
 ```
 
-Route methods return `this`, so they can be chained fluently:
+Each route method returns a `RouteDefinitionBuilder` so you can chain route-specific middleware methods such as `middleware()`, `afterMiddleware()`, and `withoutMiddleware()` (see [Middleware](./middleware.md)). If you do not need route-specific middleware, you can safely ignore the return value.
 
 ```typescript
-app.routes((router) => {
-    router
-        .get("/users",      handleIndex)
-        .post("/users",     handleCreate)
-        .delete("/users",   handleDelete);
-});
+router.get("/dashboard", handler)
+    .middleware(AuthMiddleware)
+    .afterMiddleware(ResponseLogMiddleware);
 ```
 
 ### HEAD Requests
@@ -269,6 +266,22 @@ The available options are:
 | `name` | `string` | Name prefix for route naming (concatenated with `.` for nested groups) |
 | `domain` | `string` | Domain constraint (planned — see below) |
 | `subdomain` | `string` | Subdomain constraint (planned — see below) |
+
+### Group Middleware
+
+Route groups can also apply middleware inside the group callback:
+
+```typescript
+router.group("/admin", (group) => {
+    group.middleware(AdminAuthMiddleware);
+    group.afterMiddleware(AdminAuditMiddleware);
+
+    group.get("/users", handler);
+    group.get("/settings", handler);
+});
+```
+
+Group middleware is inherited by child routes and nested groups. See [Middleware](./middleware.md) for the full middleware API, exclusions, and ordering rules.
 
 ### Domain and Subdomain Routing
 
