@@ -8,6 +8,7 @@ alwaysApply: true
 - Prefer clarity over cleverness
 - Use strong, explicit naming
 - Avoid over-engineering
+- Do not leave in dead-code, always remove it, unless it is documented for future use and has a TODO comment.
 
 ## Laravel-inspired style
 - Code should feel developer-friendly and expressive
@@ -36,3 +37,9 @@ alwaysApply: true
 - Fail clearly
 - Use meaningful error messages
 - Do not silently swallow framework-level failures
+
+## Reference-First Wiring
+
+Prefer class/instance references over string aliases for framework wiring and configuration; use strings only when required by an explicit external API or standard.
+- Prefer type-safe imports: When wiring framework components, import concrete classes/types and pass references directly to preserve static checking and refactor safety.
+- No string indirection unless justified: If a string key is introduced, document why a reference-based API cannot be used (e.g. external protocol boundary, serialisation, CLI/user input).
