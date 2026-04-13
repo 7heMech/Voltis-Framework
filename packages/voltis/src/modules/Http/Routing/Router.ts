@@ -267,14 +267,16 @@ export class Router
 
     public async dispatch(context: Context): Promise<RouteDispatchResult>
     {
-        const resolveResult = this.resolve(context);
+        const routeResolutionResult = this.resolve(context);
 
-        if (resolveResult.status !== "matched")
+        // If the route did not match (not found, redirect, or method not allowed),
+        // return the resolution outcome directly without executing any handlers.
+        if (routeResolutionResult.status !== "matched")
         {
-            return resolveResult;
+            return routeResolutionResult;
         }
 
-        await this.executeMatchedRoute(context, resolveResult.handle);
+        await this.executeMatchedRoute(context, routeResolutionResult.handle);
 
         return routeMatchedResult;
     }
