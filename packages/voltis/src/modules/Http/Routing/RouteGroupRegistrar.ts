@@ -1,4 +1,8 @@
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import {
+    RouteMiddlewareConfigurator,
+    type RouteMutationGuard,
+} from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
 import { joinRoutePaths } from "@voltis/modules/Http/Routing/RoutePath";
 import { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
@@ -12,10 +16,6 @@ import {
     type JoinRoutePaths,
 } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import {
-    resolveMiddlewareClass,
-    type MiddlewareReference,
-} from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
 type RouteDefinitionRegistrar = (
     method: HttpMethod,
@@ -28,26 +28,25 @@ type RouteGroupMetadata = RouteDefinitionMetadata & {
     prefix: string;
 };
 
-export class RouteGroupRegistrar<ResolvedPrefix extends string = "">
+export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends RouteMiddlewareConfigurator
 {
     private readonly routeDefinitionRegistrar: RouteDefinitionRegistrar;
-    private readonly routeMutationGuard: () => void;
     private readonly metadata: RouteGroupMetadata;
 
     public constructor(
         routeDefinitionRegistrar: RouteDefinitionRegistrar,
-        routeMutationGuard: () => void,
+        routeMutationGuard: RouteMutationGuard,
         metadata: RouteGroupMetadata
     )
     {
+        super(metadata.middleware, routeMutationGuard);
         this.routeDefinitionRegistrar = routeDefinitionRegistrar;
-        this.routeMutationGuard = routeMutationGuard;
         this.metadata = metadata;
     }
 
     public static createRoot(
         routeDefinitionRegistrar: RouteDefinitionRegistrar,
-        routeMutationGuard: () => void = () => undefined
+        routeMutationGuard: RouteMutationGuard = () => undefined
     ): RouteGroupRegistrar<"">
     {
         return new RouteGroupRegistrar(routeDefinitionRegistrar, routeMutationGuard, {
@@ -113,32 +112,6 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = "">
     ): RouteDefinitionBuilder
     {
         return this.registerGroupedRoute(HttpMethod.OPTIONS, path, handler as RouteHandler);
-    }
-
-    public middleware(...middlewareReferences: MiddlewareReference[]): this
-    {
-        this.routeMutationGuard();
-        this.metadata.middleware.before.push(...middlewareReferences);
-        return this;
-    }
-
-    public afterMiddleware(...middlewareReferences: MiddlewareReference[]): this
-    {
-        this.routeMutationGuard();
-        this.metadata.middleware.after.push(...middlewareReferences);
-        return this;
-    }
-
-    public withoutMiddleware(...middlewareReferences: MiddlewareReference[]): this
-    {
-        this.routeMutationGuard();
-        this.metadata.middleware.excluded.push(
-            ...middlewareReferences.map((middlewareReference) => {
-                return resolveMiddlewareClass(middlewareReference);
-            })
-        );
-
-        return this;
     }
 
     public group<const Prefix extends string>(
