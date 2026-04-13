@@ -1,12 +1,12 @@
 import type {
-    MiddlewareClass,
+    MiddlewareIdentity,
     MiddlewareReference,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
 export type RouteMiddlewareDefinition = {
     readonly before: MiddlewareReference[];
     readonly after: MiddlewareReference[];
-    readonly excluded: MiddlewareClass[];
+    readonly excluded: MiddlewareIdentity[];
 };
 
 export function createEmptyRouteMiddlewareDefinition(): RouteMiddlewareDefinition

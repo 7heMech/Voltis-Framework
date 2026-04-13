@@ -1,5 +1,5 @@
 import {
-    resolveMiddlewareClass,
+    resolveMiddlewareIdentity,
     type MiddlewareReference,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
@@ -40,7 +40,7 @@ export abstract class RouteMiddlewareConfigurator
         this.routeMutationGuard();
         this.routeMiddlewareDefinition.excluded.push(
             ...middlewareReferences.map((middlewareReference) => {
-                return resolveMiddlewareClass(middlewareReference);
+                return resolveMiddlewareIdentity(middlewareReference);
             })
         );
 

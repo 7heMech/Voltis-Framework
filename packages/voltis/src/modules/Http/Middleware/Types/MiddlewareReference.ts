@@ -5,20 +5,47 @@ import type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contrac
 export type MiddlewareClass<MiddlewareType extends MiddlewareContract = MiddlewareContract> = new () => MiddlewareType;
 
 export type MiddlewareReference = MiddlewareClass | MiddlewareContract;
+export type MiddlewareIdentity = MiddlewareClass | MiddlewareContract;
 
 export function isMiddlewareClass(middlewareReference: MiddlewareReference): middlewareReference is MiddlewareClass
 {
     return typeof middlewareReference === "function";
 }
 
-export function resolveMiddlewareClass(
+// Resolve middleware to a stable identity for duplicate detection and exclusions.
+// Class references and class instances match by class, while plain object middleware
+// matches by object instance so unrelated object literals do not collapse to Object.
+export function resolveMiddlewareIdentity(
     middlewareReference: MiddlewareReference
-): MiddlewareClass
+): MiddlewareIdentity
 {
     if (isMiddlewareClass(middlewareReference))
     {
         return middlewareReference;
     }
 
-    return middlewareReference.constructor as MiddlewareClass;
+    const middlewareConstructor = middlewareReference.constructor;
+
+    if (typeof middlewareConstructor === "function" && middlewareConstructor !== Object)
+    {
+        return middlewareConstructor as MiddlewareClass;
+    }
+
+    return middlewareReference;
+}
+
+export function resolveMiddlewareClass(
+    middlewareReference: MiddlewareReference
+): MiddlewareClass
+{
+    const middlewareIdentity = resolveMiddlewareIdentity(middlewareReference);
+
+    if (isMiddlewareClass(middlewareIdentity))
+    {
+        return middlewareIdentity;
+    }
+
+    throw new Error(
+        "Middleware class resolution requires a class constructor or a class-based middleware instance."
+    );
 }

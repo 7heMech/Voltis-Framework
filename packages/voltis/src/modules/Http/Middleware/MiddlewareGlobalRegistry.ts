@@ -1,5 +1,5 @@
 import {
-    resolveMiddlewareClass,
+    resolveMiddlewareIdentity,
     type MiddlewareReference,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
@@ -42,7 +42,7 @@ export class MiddlewareGlobalRegistry
 
     private ensureMiddlewareIsNotAlreadyRegistered(middlewareReference: MiddlewareReference): void
     {
-        const middlewareClass = resolveMiddlewareClass(middlewareReference);
+        const middlewareIdentity = resolveMiddlewareIdentity(middlewareReference);
 
         const allRegistered = [
             ...this.beforeMiddlewareReferences,
@@ -50,13 +50,17 @@ export class MiddlewareGlobalRegistry
         ];
 
         const isDuplicate = allRegistered.some(
-            (registered) => resolveMiddlewareClass(registered) === middlewareClass
+            (registered) => resolveMiddlewareIdentity(registered) === middlewareIdentity
         );
 
         if (isDuplicate)
         {
+            const middlewareDescription = typeof middlewareIdentity === "function"
+                ? middlewareIdentity.name
+                : "the provided middleware instance";
+
             throw new Error(
-                `Global middleware ${middlewareClass.name} has already been registered and cannot be registered again.`
+                `Global middleware ${middlewareDescription} has already been registered and cannot be registered again.`
             );
         }
     }
