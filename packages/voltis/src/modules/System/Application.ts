@@ -12,7 +12,7 @@ export class Application
     private basePath: string = "";
     private kernel!: Kernel;
     private readonly router: Router;
-    private readonly middlewareRegistry: MiddlewareGlobalRegistry;
+    private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
 
     public constructor(options: ApplicationOptions)
     {
@@ -22,7 +22,7 @@ export class Application
         this.environment = options.environment ?? "development";
         this.basePath = options.basePath;
         this.router = new Router();
-        this.middlewareRegistry = new MiddlewareGlobalRegistry();
+        this.middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
 
         console.log("Application initialised successfully...");
     }
@@ -62,7 +62,7 @@ export class Application
             throw new Error("Cannot register middleware after the application has booted.");
         }
 
-        this.middlewareRegistry.registerBeforeMiddleware(...middlewareReferences);
+        this.middlewareGlobalRegistry.registerBeforeMiddleware(...middlewareReferences);
 
         return this;
     }
@@ -74,7 +74,7 @@ export class Application
             throw new Error("Cannot register middleware after the application has booted.");
         }
 
-        this.middlewareRegistry.registerAfterMiddleware(...middlewareReferences);
+        this.middlewareGlobalRegistry.registerAfterMiddleware(...middlewareReferences);
 
         return this;
     }
@@ -89,7 +89,7 @@ export class Application
         console.log("Application boot process started...");
 
         console.log("Initialising kernel...");
-        this.kernel = new Kernel(this.router, this.middlewareRegistry);
+        this.kernel = new Kernel(this.router, this.middlewareGlobalRegistry);
         this.kernel.boot();
         this.booted = true;
     }

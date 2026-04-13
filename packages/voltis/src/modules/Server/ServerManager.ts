@@ -6,18 +6,18 @@ export class ServerManager
 {
     private httpServer!: HttpServer;
     private readonly router: Router;
-    private readonly middlewareRegistry: MiddlewareGlobalRegistry;
+    private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
 
-    public constructor(router: Router, middlewareRegistry: MiddlewareGlobalRegistry)
+    public constructor(router: Router, middlewareGlobalRegistry: MiddlewareGlobalRegistry)
     {
         this.router = router;
-        this.middlewareRegistry = middlewareRegistry;
+        this.middlewareGlobalRegistry = middlewareGlobalRegistry;
     }
 
     public boot()
     {
         console.log("Server manager booting...");
-        this.httpServer = new HttpServer(this.router, this.middlewareRegistry);
+        this.httpServer = new HttpServer(this.router, this.middlewareGlobalRegistry);
     }
 
     public startAll(): void

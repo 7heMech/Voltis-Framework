@@ -8,9 +8,9 @@ export class HttpServer
     private readonly httpKernel: HttpKernel;
     private server: ReturnType<typeof Bun.serve> | null = null;
 
-    public constructor(router: Router, middlewareRegistry: MiddlewareGlobalRegistry)
+    public constructor(router: Router, middlewareGlobalRegistry: MiddlewareGlobalRegistry)
     {
-        this.httpKernel = new HttpKernel(router, middlewareRegistry);
+        this.httpKernel = new HttpKernel(router, middlewareGlobalRegistry);
     }
 
     public start(hostname: string = "0.0.0.0", port: number = 80): void

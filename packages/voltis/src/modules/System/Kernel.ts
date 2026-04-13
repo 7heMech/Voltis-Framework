@@ -6,12 +6,12 @@ export class Kernel
 {
     private serverManager!: ServerManager;
     private readonly router: Router;
-    private readonly middlewareRegistry: MiddlewareGlobalRegistry;
+    private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
 
-    public constructor(router: Router, middlewareRegistry: MiddlewareGlobalRegistry)
+    public constructor(router: Router, middlewareGlobalRegistry: MiddlewareGlobalRegistry)
     {
         this.router = router;
-        this.middlewareRegistry = middlewareRegistry;
+        this.middlewareGlobalRegistry = middlewareGlobalRegistry;
     }
 
     public boot()
@@ -21,7 +21,7 @@ export class Kernel
         this.router.compile();
         console.log(`Routing initialised with ${this.router.count()} compiled routes.`);
 
-        this.serverManager = new ServerManager(this.router, this.middlewareRegistry);
+        this.serverManager = new ServerManager(this.router, this.middlewareGlobalRegistry);
         this.serverManager.boot();
     }
 
