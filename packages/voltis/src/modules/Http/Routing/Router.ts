@@ -1,9 +1,14 @@
 import type { Context } from "@voltis/modules/Http/Context";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
+import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
+import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
 import { DynamicRouteMatcher } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteMatcher";
 import { materialiseMatchedRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
 import { resolveCompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
+import { MatchedRouteHandle } from "@voltis/modules/Http/Routing/Internal/MatchedRouteHandle";
+import { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
 import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
 import { RouteCompiler } from "@voltis/modules/Http/Routing/RouteCompiler";
 import { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
@@ -13,6 +18,7 @@ import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDe
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteGroupOptions } from "@voltis/modules/Http/Routing/Types/RouteGroupOptions";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import type { InferRoutePathParams, JoinRoutePaths } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
 
 export type RouteDispatchResult =
@@ -32,24 +38,44 @@ export type RouteDispatchResult =
         statusCode: HttpStatus;
     };
 
-const routeMatchedResult = Object.freeze({
-    status: "matched",
-}) as RouteDispatchResult;
+const routeMatchedResult = Object.freeze({ status: "matched" as const });
 
-const routeNotFoundResult = Object.freeze({
-    status: "not-found",
-}) as RouteDispatchResult;
+const routeNotFoundResult = Object.freeze({ status: "not-found" as const });
 
-const rootRouteDefinitionMetadata = Object.freeze({
-    namePrefix: null,
-    domain: null,
-    subdomain: null,
-}) as RouteDefinitionMetadata;
+export type RouteResolveResult =
+    | {
+        status: "matched";
+        handle: MatchedRouteHandle;
+    }
+    | {
+        status: "not-found";
+    }
+    | {
+        status: "method-not-allowed";
+        allowHeader: string;
+    }
+    | {
+        status: "redirect";
+        location: string;
+        statusCode: HttpStatus;
+    };
+
+function createRootRouteDefinitionMetadata(): RouteDefinitionMetadata
+{
+    return {
+        namePrefix: null,
+        domain: null,
+        subdomain: null,
+        middleware: createEmptyRouteMiddlewareDefinition(),
+    };
+}
 
 export class Router
 {
     private readonly routeDefinitions: RouteDefinition[] = [];
     private readonly routeGroupRegistrar: RouteGroupRegistrar<"">;
+    private readonly middlewareRunner: MiddlewareRunner;
+    private readonly middlewareStackBuilder: MiddlewareStackBuilder;
     private staticRouteTable: StaticRouteTable | null = null;
     private dynamicRouteMatcher: DynamicRouteMatcher | null = null;
     private regexRouteMatcher: RegexRouteMatcher | null = null;
@@ -58,77 +84,75 @@ export class Router
 
     public constructor()
     {
-        this.routeGroupRegistrar = RouteGroupRegistrar.createRoot(this.registerRouteDefinition.bind(this));
+        this.routeGroupRegistrar = RouteGroupRegistrar.createRoot(
+            this.registerRouteDefinition.bind(this),
+            this.ensureRoutesAreMutable.bind(this)
+        );
+        this.middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
+        this.middlewareStackBuilder = new MiddlewareStackBuilder();
     }
 
     public get<const Path extends string>(
         path: Path,
         handler: RouteHandler<InferRoutePathParams<JoinRoutePaths<"", Path>>>
-    ): this;
-    public get(path: string, handler: RouteHandler): this
+    ): RouteDefinitionBuilder;
+    public get(path: string, handler: RouteHandler): RouteDefinitionBuilder
     {
-        this.registerRouteDefinition(HttpMethod.GET, path, handler, rootRouteDefinitionMetadata);
-        return this;
+        return this.registerRootRoute(HttpMethod.GET, path, handler);
     }
 
     public head<const Path extends string>(
         path: Path,
         handler: RouteHandler<InferRoutePathParams<JoinRoutePaths<"", Path>>>
-    ): this;
-    public head(path: string, handler: RouteHandler): this
+    ): RouteDefinitionBuilder;
+    public head(path: string, handler: RouteHandler): RouteDefinitionBuilder
     {
-        this.registerRouteDefinition(HttpMethod.HEAD, path, handler, rootRouteDefinitionMetadata);
-        return this;
+        return this.registerRootRoute(HttpMethod.HEAD, path, handler);
     }
 
     public post<const Path extends string>(
         path: Path,
         handler: RouteHandler<InferRoutePathParams<JoinRoutePaths<"", Path>>>
-    ): this;
-    public post(path: string, handler: RouteHandler): this
+    ): RouteDefinitionBuilder;
+    public post(path: string, handler: RouteHandler): RouteDefinitionBuilder
     {
-        this.registerRouteDefinition(HttpMethod.POST, path, handler, rootRouteDefinitionMetadata);
-        return this;
+        return this.registerRootRoute(HttpMethod.POST, path, handler);
     }
 
     public put<const Path extends string>(
         path: Path,
         handler: RouteHandler<InferRoutePathParams<JoinRoutePaths<"", Path>>>
-    ): this;
-    public put(path: string, handler: RouteHandler): this
+    ): RouteDefinitionBuilder;
+    public put(path: string, handler: RouteHandler): RouteDefinitionBuilder
     {
-        this.registerRouteDefinition(HttpMethod.PUT, path, handler, rootRouteDefinitionMetadata);
-        return this;
+        return this.registerRootRoute(HttpMethod.PUT, path, handler);
     }
 
     public patch<const Path extends string>(
         path: Path,
         handler: RouteHandler<InferRoutePathParams<JoinRoutePaths<"", Path>>>
-    ): this;
-    public patch(path: string, handler: RouteHandler): this
+    ): RouteDefinitionBuilder;
+    public patch(path: string, handler: RouteHandler): RouteDefinitionBuilder
     {
-        this.registerRouteDefinition(HttpMethod.PATCH, path, handler, rootRouteDefinitionMetadata);
-        return this;
+        return this.registerRootRoute(HttpMethod.PATCH, path, handler);
     }
 
     public delete<const Path extends string>(
         path: Path,
         handler: RouteHandler<InferRoutePathParams<JoinRoutePaths<"", Path>>>
-    ): this;
-    public delete(path: string, handler: RouteHandler): this
+    ): RouteDefinitionBuilder;
+    public delete(path: string, handler: RouteHandler): RouteDefinitionBuilder
     {
-        this.registerRouteDefinition(HttpMethod.DELETE, path, handler, rootRouteDefinitionMetadata);
-        return this;
+        return this.registerRootRoute(HttpMethod.DELETE, path, handler);
     }
 
     public options<const Path extends string>(
         path: Path,
         handler: RouteHandler<InferRoutePathParams<JoinRoutePaths<"", Path>>>
-    ): this;
-    public options(path: string, handler: RouteHandler): this
+    ): RouteDefinitionBuilder;
+    public options(path: string, handler: RouteHandler): RouteDefinitionBuilder
     {
-        this.registerRouteDefinition(HttpMethod.OPTIONS, path, handler, rootRouteDefinitionMetadata);
-        return this;
+        return this.registerRootRoute(HttpMethod.OPTIONS, path, handler);
     }
 
     public group<const Prefix extends string>(
@@ -165,6 +189,7 @@ export class Router
             return this;
         }
 
+        this.freezeRouteDefinitions();
         const compiledRouterArtifacts = new RouteCompiler(this.routeDefinitions).compile();
 
         this.staticRouteTable = compiledRouterArtifacts.staticRouteTable;
@@ -186,7 +211,7 @@ export class Router
         return this.routeDefinitions.length;
     }
 
-    public async dispatch(context: Context): Promise<RouteDispatchResult>
+    public resolve(context: Context): RouteResolveResult
     {
         context.request.clearMatchedRoute();
         const compiledRouteMatch = this.findCompiledRouteMatch(context.request.normalisedPath);
@@ -223,9 +248,50 @@ export class Router
             routeParameters
         );
 
-        await compiledRouteRecord.definition.handler(context);
+        return {
+            status: "matched",
+            handle: new MatchedRouteHandle(compiledRouteRecord),
+        };
+    }
+
+    public async executeMatchedRoute(context: Context, handle: MatchedRouteHandle): Promise<void>
+    {
+        const routeMiddlewareStack = this.middlewareStackBuilder.buildRouteMiddlewareStack(
+            handle.definition
+        );
+
+        await this.middlewareRunner.run(context, routeMiddlewareStack, async () => {
+            await handle.handler(context);
+        });
+    }
+
+    public async dispatch(context: Context): Promise<RouteDispatchResult>
+    {
+        const routeResolutionResult = this.resolve(context);
+
+        // If the route did not match (not found, redirect, or method not allowed),
+        // return the resolution outcome directly without executing any handlers.
+        if (routeResolutionResult.status !== "matched")
+        {
+            return routeResolutionResult;
+        }
+
+        await this.executeMatchedRoute(context, routeResolutionResult.handle);
 
         return routeMatchedResult;
+    }
+
+    private registerRootRoute(
+        method: HttpMethod,
+        path: string,
+        handler: RouteHandler
+    ): RouteDefinitionBuilder
+    {
+        const routeDefinitionMetadata = createRootRouteDefinitionMetadata();
+
+        this.registerRouteDefinition(method, path, handler, routeDefinitionMetadata);
+
+        return new RouteDefinitionBuilder(routeDefinitionMetadata.middleware, this.ensureRoutesAreMutable.bind(this));
     }
 
     private registerRouteDefinition(
@@ -245,14 +311,30 @@ export class Router
             path: normaliseRoutePath(path),
             handler: handler as RouteHandler,
             name: null,
-            metadata: Object.freeze({
-                namePrefix: metadata.namePrefix,
-                domain: metadata.domain,
-                subdomain: metadata.subdomain,
-            }),
+            metadata: metadata,
         });
 
         this.routeDefinitions.push(routeDefinition);
+    }
+
+    private freezeRouteDefinitions(): void
+    {
+        for (const routeDefinition of this.routeDefinitions)
+        {
+            Object.freeze(routeDefinition.metadata.middleware.before);
+            Object.freeze(routeDefinition.metadata.middleware.after);
+            Object.freeze(routeDefinition.metadata.middleware.excluded);
+            Object.freeze(routeDefinition.metadata.middleware);
+            Object.freeze(routeDefinition.metadata);
+        }
+    }
+
+    private ensureRoutesAreMutable(): void
+    {
+        if (this.compiled)
+        {
+            throw new Error("Cannot modify routes after the router has been compiled.");
+        }
     }
 
     private findCompiledRouteMatch(path: string)

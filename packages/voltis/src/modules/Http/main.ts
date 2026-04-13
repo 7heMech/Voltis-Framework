@@ -3,11 +3,21 @@ export { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 export { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 export { Context } from "@voltis/modules/Http/Context";
 export { HttpKernel } from "@voltis/modules/Http/HttpKernel";
+export { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 export { Router } from "@voltis/modules/Http/Routing/Router";
+export { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
 
 // Enums
 export { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 export { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+
+// Middleware
+export type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
+export type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+export type {
+    MiddlewareClass,
+    MiddlewareReference,
+} from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
 // Routing
 export type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
