@@ -33,19 +33,3 @@ export function resolveMiddlewareIdentity(
 
     return middlewareReference;
 }
-
-export function resolveMiddlewareClass(
-    middlewareReference: MiddlewareReference
-): MiddlewareClass
-{
-    const middlewareIdentity = resolveMiddlewareIdentity(middlewareReference);
-
-    if (isMiddlewareClass(middlewareIdentity))
-    {
-        return middlewareIdentity;
-    }
-
-    throw new Error(
-        "Middleware class resolution requires a class constructor or a class-based middleware instance."
-    );
-}
