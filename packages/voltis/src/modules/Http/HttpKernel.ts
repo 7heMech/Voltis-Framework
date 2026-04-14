@@ -1,4 +1,5 @@
 import { Context } from "@voltis/modules/Http/Context";
+import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
@@ -14,13 +15,19 @@ export class HttpKernel
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     private readonly middlewareRunner: MiddlewareRunner;
     private readonly middlewareStackBuilder: MiddlewareStackBuilder;
+    private readonly corsRequestProcessor: CorsRequestProcessor | null;
 
-    public constructor(router: Router, middlewareGlobalRegistry: MiddlewareGlobalRegistry)
+    public constructor(
+        router: Router,
+        middlewareGlobalRegistry: MiddlewareGlobalRegistry,
+        corsRequestProcessor: CorsRequestProcessor | null = null
+    )
     {
         this.router = router;
         this.middlewareGlobalRegistry = middlewareGlobalRegistry;
         this.middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
         this.middlewareStackBuilder = new MiddlewareStackBuilder();
+        this.corsRequestProcessor = corsRequestProcessor;
     }
 
     public async handle(context: Context): Promise<Response>
@@ -28,6 +35,11 @@ export class HttpKernel
         try
         {
             const routeResolveResult = this.router.resolve(context);
+
+            if (this.corsRequestProcessor !== null)
+            {
+                this.corsRequestProcessor.prepareRequestState(context, this.router, routeResolveResult);
+            }
 
             const routeExclusions = routeResolveResult.status === "matched"
                 ? routeResolveResult.handle.definition.metadata.middleware.excluded
@@ -58,6 +70,11 @@ export class HttpKernel
             context.response
                 .reset()
                 .text("Internal Server Error", HttpStatus.INTERNAL_SERVER_ERROR);
+
+            if (this.corsRequestProcessor !== null)
+            {
+                this.corsRequestProcessor.reapplyCorsHeadersAfterError(context);
+            }
 
             return this.finaliseResponse(context);
         }

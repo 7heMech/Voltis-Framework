@@ -5,6 +5,10 @@ import {
 } from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
 import { joinRoutePaths } from "@voltis/modules/Http/Routing/RoutePath";
 import { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
+import {
+    cloneRouteCorsDefinition,
+    createInheritedRouteCorsDefinition,
+} from "@voltis/modules/Http/Cors/Types/RouteCors";
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteGroupOptions } from "@voltis/modules/Http/Routing/Types/RouteGroupOptions";
 import {
@@ -39,7 +43,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         metadata: RouteGroupMetadata
     )
     {
-        super(metadata.middleware, routeMutationGuard);
+        super(metadata.middleware, metadata.cors, routeMutationGuard);
         this.routeDefinitionRegistrar = routeDefinitionRegistrar;
         this.metadata = metadata;
     }
@@ -55,6 +59,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             domain: null,
             subdomain: null,
             middleware: createEmptyRouteMiddlewareDefinition(),
+            cors: createInheritedRouteCorsDefinition(),
         });
     }
 
@@ -154,7 +159,11 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             routeDefinitionMetadata
         );
 
-        return new RouteDefinitionBuilder(routeDefinitionMetadata.middleware, this.routeMutationGuard);
+        return new RouteDefinitionBuilder(
+            routeDefinitionMetadata.middleware,
+            routeDefinitionMetadata.cors,
+            this.routeMutationGuard
+        );
     }
 
     private createRouteDefinitionMetadata(): RouteDefinitionMetadata
@@ -164,6 +173,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             domain: this.metadata.domain,
             subdomain: this.metadata.subdomain,
             middleware: cloneRouteMiddlewareDefinition(this.metadata.middleware),
+            cors: cloneRouteCorsDefinition(this.metadata.cors),
         };
     }
 
@@ -175,6 +185,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             domain: groupOptions.domain ?? this.metadata.domain,
             subdomain: groupOptions.subdomain ?? this.metadata.subdomain,
             middleware: cloneRouteMiddlewareDefinition(this.metadata.middleware),
+            cors: cloneRouteCorsDefinition(this.metadata.cors),
         };
     }
 

@@ -4,9 +4,12 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
 import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
+import { createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import { DynamicRouteMatcher } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteMatcher";
+import type { CompiledRouteMatch } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
 import { materialiseMatchedRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
 import { resolveCompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
+import type { CompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
 import { MatchedRouteHandle } from "@voltis/modules/Http/Routing/Internal/MatchedRouteHandle";
 import { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
 import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
@@ -60,6 +63,45 @@ export type RouteResolveResult =
         statusCode: HttpStatus;
     };
 
+export type PreflightRouteResolveResult =
+    | {
+        status: "matched";
+        handle: MatchedRouteHandle;
+        allowHeader: string;
+    }
+    | {
+        status: "not-found";
+    }
+    | {
+        status: "method-not-allowed";
+        allowHeader: string;
+    }
+    | {
+        status: "redirect";
+        location: string;
+        statusCode: HttpStatus;
+    };
+
+type ResolvedRouteMethod =
+    | {
+        status: "matched";
+        handle: MatchedRouteHandle;
+        compiledRouteMatch: CompiledRouteMatch;
+        compiledRouteRecord: CompiledRouteRecord;
+    }
+    | {
+        status: "not-found";
+    }
+    | {
+        status: "method-not-allowed";
+        allowHeader: string;
+    }
+    | {
+        status: "redirect";
+        location: string;
+        statusCode: HttpStatus;
+    };
+
 function createRootRouteDefinitionMetadata(): RouteDefinitionMetadata
 {
     return {
@@ -67,6 +109,7 @@ function createRootRouteDefinitionMetadata(): RouteDefinitionMetadata
         domain: null,
         subdomain: null,
         middleware: createEmptyRouteMiddlewareDefinition(),
+        cors: createInheritedRouteCorsDefinition(),
     };
 }
 
@@ -214,43 +257,52 @@ export class Router
     public resolve(context: Context): RouteResolveResult
     {
         context.request.clearMatchedRoute();
-        const compiledRouteMatch = this.findCompiledRouteMatch(context.request.normalisedPath);
+        const routeResolveResult = this.resolveRouteByMethod(context.request.normalisedPath, context.request.method, {
+            pathWithQueryString: context.request.normalisedPathWithQueryString,
+            shouldRedirectTrailingSlash: context.request.shouldRedirectTrailingSlash,
+        });
 
-        if (compiledRouteMatch === null)
+        if (routeResolveResult.status !== "matched")
         {
-            return routeNotFoundResult;
+            return routeResolveResult;
         }
 
-        if (context.request.shouldRedirectTrailingSlash)
-        {
-            return {
-                status: "redirect",
-                location: context.request.normalisedPathWithQueryString,
-                statusCode: HttpStatus.PERMANENT_REDIRECT,
-            };
-        }
-
-        const compiledRouteRecord = resolveCompiledRouteRecord(compiledRouteMatch.bucket, context.request.method);
-
-        if (compiledRouteRecord === null)
-        {
-            return {
-                status: "method-not-allowed",
-                allowHeader: compiledRouteMatch.bucket.allowHeader,
-            };
-        }
-
-        const routeParameters = materialiseMatchedRouteParameters(compiledRouteMatch, compiledRouteRecord);
+        const routeParameters = materialiseMatchedRouteParameters(
+            routeResolveResult.compiledRouteMatch,
+            routeResolveResult.compiledRouteRecord
+        );
 
         context.request.setMatchedRoute(
-            compiledRouteRecord.definition.method,
-            compiledRouteRecord.definition.path,
+            routeResolveResult.compiledRouteRecord.definition.method,
+            routeResolveResult.compiledRouteRecord.definition.path,
             routeParameters
         );
 
         return {
             status: "matched",
-            handle: new MatchedRouteHandle(compiledRouteRecord),
+            handle: routeResolveResult.handle,
+        };
+    }
+
+    public resolvePreflightRoute(
+        context: Context,
+        requestedMethod: HttpMethod
+    ): PreflightRouteResolveResult
+    {
+        const routeResolveResult = this.resolveRouteByMethod(context.request.normalisedPath, requestedMethod, {
+            pathWithQueryString: context.request.normalisedPathWithQueryString,
+            shouldRedirectTrailingSlash: context.request.shouldRedirectTrailingSlash,
+        });
+
+        if (routeResolveResult.status !== "matched")
+        {
+            return routeResolveResult;
+        }
+
+        return {
+            status: "matched",
+            handle: routeResolveResult.handle,
+            allowHeader: routeResolveResult.compiledRouteMatch.bucket.allowHeader,
         };
     }
 
@@ -291,7 +343,11 @@ export class Router
 
         this.registerRouteDefinition(method, path, handler, routeDefinitionMetadata);
 
-        return new RouteDefinitionBuilder(routeDefinitionMetadata.middleware, this.ensureRoutesAreMutable.bind(this));
+        return new RouteDefinitionBuilder(
+            routeDefinitionMetadata.middleware,
+            routeDefinitionMetadata.cors,
+            this.ensureRoutesAreMutable.bind(this)
+        );
     }
 
     private registerRouteDefinition(
@@ -325,6 +381,7 @@ export class Router
             Object.freeze(routeDefinition.metadata.middleware.after);
             Object.freeze(routeDefinition.metadata.middleware.excluded);
             Object.freeze(routeDefinition.metadata.middleware);
+            Object.freeze(routeDefinition.metadata.cors);
             Object.freeze(routeDefinition.metadata);
         }
     }
@@ -354,6 +411,49 @@ export class Router
         }
 
         return this.requireRegexRouteMatcher().findMatch(path);
+    }
+
+    private resolveRouteByMethod(
+        path: string,
+        method: HttpMethod,
+        options: {
+            pathWithQueryString: string;
+            shouldRedirectTrailingSlash: boolean;
+        }
+    ): ResolvedRouteMethod
+    {
+        const compiledRouteMatch = this.findCompiledRouteMatch(path);
+
+        if (compiledRouteMatch === null)
+        {
+            return routeNotFoundResult;
+        }
+
+        if (options.shouldRedirectTrailingSlash)
+        {
+            return {
+                status: "redirect",
+                location: options.pathWithQueryString,
+                statusCode: HttpStatus.PERMANENT_REDIRECT,
+            };
+        }
+
+        const compiledRouteRecord = resolveCompiledRouteRecord(compiledRouteMatch.bucket, method);
+
+        if (compiledRouteRecord === null)
+        {
+            return {
+                status: "method-not-allowed",
+                allowHeader: compiledRouteMatch.bucket.allowHeader,
+            };
+        }
+
+        return {
+            status: "matched",
+            handle: new MatchedRouteHandle(compiledRouteRecord),
+            compiledRouteMatch: compiledRouteMatch,
+            compiledRouteRecord: compiledRouteRecord,
+        };
     }
 
     private requireStaticRouteTable(): StaticRouteTable

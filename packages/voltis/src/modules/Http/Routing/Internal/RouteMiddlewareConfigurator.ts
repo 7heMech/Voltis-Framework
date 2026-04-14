@@ -2,22 +2,30 @@ import {
     resolveMiddlewareIdentity,
     type MiddlewareReference,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import { CorsConfigurationNormaliser } from "@voltis/modules/Http/Cors/CorsConfigurationNormaliser";
+import { RouteCorsMode, type RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 
 // A guard callback injected by the router to block mutations after route compilation.
 export type RouteMutationGuard = () => void;
 
+const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
+
 export abstract class RouteMiddlewareConfigurator
 {
     protected readonly routeMiddlewareDefinition: RouteMiddlewareDefinition;
+    protected readonly routeCorsDefinition: RouteCorsDefinition;
     protected readonly routeMutationGuard: RouteMutationGuard;
 
     protected constructor(
         routeMiddlewareDefinition: RouteMiddlewareDefinition,
+        routeCorsDefinition: RouteCorsDefinition,
         routeMutationGuard: RouteMutationGuard
     )
     {
         this.routeMiddlewareDefinition = routeMiddlewareDefinition;
+        this.routeCorsDefinition = routeCorsDefinition;
         this.routeMutationGuard = routeMutationGuard;
     }
 
@@ -44,6 +52,22 @@ export abstract class RouteMiddlewareConfigurator
             })
         );
 
+        return this;
+    }
+
+    public cors(corsConfig: CorsConfig): this
+    {
+        this.routeMutationGuard();
+        this.routeCorsDefinition.mode = RouteCorsMode.CONFIGURED;
+        this.routeCorsDefinition.config = corsConfigurationNormaliser.normalise(corsConfig);
+        return this;
+    }
+
+    public withoutCors(): this
+    {
+        this.routeMutationGuard();
+        this.routeCorsDefinition.mode = RouteCorsMode.DISABLED;
+        this.routeCorsDefinition.config = null;
         return this;
     }
 }
