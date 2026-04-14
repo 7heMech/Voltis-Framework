@@ -1,0 +1,91 @@
+# Contributing to Voltis
+
+Thanks for your interest in contributing to Voltis.
+
+This document covers how the repository is structured and the conventions you should follow when working in it.
+
+---
+
+## Repository structure
+
+Voltis is a monorepo containing the framework core, tooling, and a showcase application.
+
+```
+packages/
+  voltis/               — the framework core (publishable as the `voltis` package)
+  create_voltis/        — the scaffolding CLI and canonical app template (publishable as `create-voltis`)
+    template/           — canonical blueprint for a new Voltis app
+
+apps/
+  example-app/          — working showcase + development sandbox application
+```
+
+---
+
+## Packages
+
+### `packages/voltis`
+
+The Voltis framework core. All framework modules (HTTP, routing, middleware, etc.) live here.
+
+### `packages/create_voltis`
+
+The `create-voltis` CLI. Running `npm create voltis@latest` (or equivalent) scaffolds a new app from `packages/create_voltis/template/`.
+
+The `template/` directory is the **canonical blueprint** for a Voltis application. It is the minimal, opinionated starting point that reflects the correct userland structure for a Voltis app. When the recommended app structure changes, the template is the first place to update.
+
+---
+
+## The example-app
+
+`apps/example-app/` is a fully working Voltis application. It serves two purposes:
+
+1. **Framework showcase** — demonstrates real, stable framework features and usage patterns in a production-style app structure.
+2. **Development sandbox** — the primary environment for exercising and validating framework features during active development.
+
+### Structure
+
+The example-app must follow the same userland architecture defined in `packages/create_voltis/template/`. The template is the canonical blueprint; the example-app is a richer, populated expression of the same structure.
+
+### What belongs in the example-app
+
+- Working routes and pages that showcase framework features.
+- Demo implementations of core framework concepts (routing, middleware, etc.).
+- Feature demonstrations intended to be referenced or described in documentation.
+
+Feel free to use the example-app during development phases but, just don't commit local developer code. Think of the example app as a scratchpad/playground but, only stable demo code should be committed.
+
+### What does not belong
+
+- Throwaway or experimental code.
+- Debug scaffolding that is not part of a stable feature.
+- Temporary code that has not been cleaned up.
+
+### Commit discipline
+
+Only commit code that is stable and working. Temporary local changes must be cleaned up before committing or temporary local code must stay local.
+
+### Relationship to documentation
+
+Documentation code examples are written directly within the docs (`packages/voltis/docs`). The example-app is not the default source for all documentation examples.
+
+The example-app may be referenced in documentation as further reading or to point to a larger, working implementation when a concise inline example would not be sufficient.
+
+---
+
+## Versioning
+
+`packages/voltis` and `packages/create_voltis` are developed in the same monorepo and are always kept in sync. The template's `package.json` dependency on `voltis` should reflect the current framework version. Both packages are updated together on release.
+
+---
+
+## Code style
+
+All code must follow the conventions defined in `.cursor/rules/`. Key points:
+
+- TypeScript, class-oriented design for framework internals.
+- Named exports only, no `export default`.
+- British English spelling in code, except where external standards require otherwise.
+- Descriptive naming — prefer clarity over brevity.
+
+See the rules directory for full details.
