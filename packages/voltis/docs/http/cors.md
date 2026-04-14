@@ -1,0 +1,177 @@
+# CORS
+
+Cross-Origin Resource Sharing (CORS) controls which browser origins can call your Voltis HTTP endpoints.
+
+Voltis includes first-party CORS support in the HTTP layer. It handles browser preflight requests, adds the correct response headers to normal requests, and lets you override policy per route or route group when needed.
+
+---
+
+## What CORS Does In Voltis
+
+When CORS is enabled for a request, Voltis will:
+
+- detect browser preflight `OPTIONS` requests
+- short-circuit those preflights before auth, validation, controllers, or deeper middleware
+- add CORS headers to normal matched responses
+- add CORS headers to framework-generated responses such as `404`, `405`, and matched-route `500` responses when the policy allows the origin
+
+If a request does not match an enabled CORS policy, Voltis does not send permissive CORS headers.
+
+---
+
+## Global CORS
+
+Use `app.cors(...)` to define the default CORS policy for the application:
+
+```typescript
+import { App } from "voltis/system";
+
+const app = new App({
+    basePath: import.meta.dir,
+});
+
+app.cors({
+    origins: [
+        "http://localhost:3000",
+        "https://frontend.example.com",
+    ],
+    methods: "*",
+    headers: "*",
+    exposedHeaders: ["X-Trace-Id"],
+    maxAge: 600,
+});
+```
+
+This is the normal setup when most of the application should share one policy.
+
+The global CORS middleware runs before the rest of the application middleware stack, so browser preflights do not reach auth middleware or route handlers.
+
+---
+
+## `CorsConfig`
+
+Voltis currently supports these CORS options:
+
+- `origins`
+- `methods`
+- `headers`
+- `exposedHeaders`
+- `credentials`
+- `maxAge`
+
+Example:
+
+```typescript
+app.cors({
+    origins: ["https://frontend.example.com"],
+    methods: ["GET", "POST", "PATCH"],
+    headers: ["Content-Type", "Authorization"],
+    exposedHeaders: ["X-Request-Id"],
+    credentials: true,
+    maxAge: 600,
+});
+```
+
+Important notes:
+
+- `origins` accepts `"*"` or an explicit list of origins
+- `methods` accepts `"*"` or an explicit list of HTTP methods
+- `headers` accepts `"*"` or an explicit list of request header names
+- `credentials: true` cannot be combined with `origins: "*"`
+
+---
+
+## Route And Group Overrides
+
+You can override the default policy on a route or route group using `.cors(...)`:
+
+```typescript
+app.routes((router) => {
+    router.group("/api", (group) => {
+        group.cors({
+            origins: ["https://admin.example.com"],
+            methods: ["GET", "POST"],
+        });
+
+        group.get("/reports", (context) => {
+            context.response.json({
+                reports: [],
+            });
+        });
+
+        group.get("/public-status", (context) => {
+            context.response.json({
+                ok: true,
+            });
+        }).withoutCors();
+    });
+});
+```
+
+Route precedence is:
+
+- route-specific `.cors(...)`
+- inherited group `.cors(...)`
+- global `app.cors(...)`
+
+Use `.withoutCors()` to disable inherited CORS for a specific route.
+
+---
+
+## Route-Only CORS
+
+You can configure CORS directly on a route or group even if you do not want a global default:
+
+```typescript
+app.routes((router) => {
+    router.get("/webhook-preview", (context) => {
+        context.response.text("Preview");
+    }).cors({
+        origins: ["http://localhost:5173"],
+        methods: ["GET"],
+    });
+});
+```
+
+This is useful when only a small part of the application should be cross-origin.
+
+---
+
+## Preflight Requests
+
+Browsers send a preflight `OPTIONS` request before certain cross-origin requests.
+
+Voltis treats a request as a preflight when it includes:
+
+- `Origin`
+- `Access-Control-Request-Method`
+- the `OPTIONS` method
+
+Allowed preflights return:
+
+- `Access-Control-Allow-Origin`
+- `Access-Control-Allow-Methods`
+- `Access-Control-Allow-Headers`
+- optional `Access-Control-Allow-Credentials`
+- optional `Access-Control-Max-Age`
+
+Plain `OPTIONS` routes still work normally when the request is not a browser preflight.
+
+---
+
+## Security Guidance
+
+Prefer explicit origin allow-lists in production.
+
+Keep these rules in mind:
+
+- do not combine `credentials: true` with `origins: "*"`
+- only expose the headers the frontend actually needs
+- prefer explicit origins over permissive development settings once the application is deployed
+- use route or group overrides to narrow access instead of widening the global policy
+
+---
+
+## Related Reading
+
+- [Middleware](../core-concepts/middleware.md)
