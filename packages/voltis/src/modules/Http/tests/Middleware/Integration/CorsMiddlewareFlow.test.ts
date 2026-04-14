@@ -250,5 +250,183 @@ describe("CorsMiddleware integration", () => {
                 errorSpy.mockRestore();
             }
         });
+
+        test("sets Allow-Credentials on both preflight and normal responses when credentials are enabled", async () => {
+            const { router, httpKernel } = createCorsHttpKernel({
+                origins: ["http://frontend.voltis.test"],
+                methods: "*",
+                headers: "*",
+                credentials: true,
+            });
+
+            router.get("/profile", (context) => {
+                context.response.json({ user: "luke" });
+            });
+            router.compile();
+
+            const preflightContext = createRequestContext("/profile", {
+                method: "OPTIONS",
+                headers: {
+                    Origin: "http://frontend.voltis.test",
+                    "Access-Control-Request-Method": "GET",
+                },
+            });
+
+            const normalContext = createRequestContext("/profile", {
+                headers: {
+                    Origin: "http://frontend.voltis.test",
+                },
+            });
+
+            const preflightResponse = await httpKernel.handle(preflightContext);
+            const normalResponse = await httpKernel.handle(normalContext);
+
+            expect(preflightResponse.status).toBe(HttpStatus.NO_CONTENT);
+            expect(preflightResponse.headers.get("Access-Control-Allow-Credentials")).toBe("true");
+            expect(preflightResponse.headers.get("Access-Control-Allow-Origin")).toBe("http://frontend.voltis.test");
+
+            expect(normalResponse.status).toBe(HttpStatus.OK);
+            expect(normalResponse.headers.get("Access-Control-Allow-Credentials")).toBe("true");
+            expect(normalResponse.headers.get("Access-Control-Allow-Origin")).toBe("http://frontend.voltis.test");
+        });
+
+        test("sets Access-Control-Expose-Headers on normal responses when configured globally", async () => {
+            const { router, httpKernel } = createCorsHttpKernel({
+                origins: ["http://frontend.voltis.test"],
+                methods: "*",
+                headers: "*",
+                exposedHeaders: ["X-Trace-Id", "X-Request-Id"],
+            });
+
+            router.get("/data", (context) => {
+                context.response
+                    .setHeader("X-Trace-Id", "abc123")
+                    .setHeader("X-Request-Id", "req-42")
+                    .json({ ok: true });
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/data", {
+                headers: {
+                    Origin: "http://frontend.voltis.test",
+                },
+            }));
+
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(response.headers.get("Access-Control-Expose-Headers")).toBe("X-Trace-Id, X-Request-Id");
+            expect(response.headers.get("Access-Control-Allow-Origin")).toBe("http://frontend.voltis.test");
+        });
+
+        test("denies preflight when requested method is not in the configured allow-list", async () => {
+            const { router, httpKernel } = createCorsHttpKernel({
+                origins: ["http://frontend.voltis.test"],
+                methods: [HttpMethod.GET],
+                headers: "*",
+            });
+
+            router.post("/secure", (context) => {
+                context.response.empty();
+            });
+            router.compile();
+
+            const context = createRequestContext("/secure", {
+                method: "OPTIONS",
+                headers: {
+                    Origin: "http://frontend.voltis.test",
+                    "Access-Control-Request-Method": "POST",
+                },
+            });
+
+            const response = await httpKernel.handle(context);
+
+            expect(response.status).toBe(HttpStatus.FORBIDDEN);
+            expect(await response.text()).toBe("CORS preflight request denied.");
+            expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
+        });
+
+        test("denies preflight when a requested header is not in the configured allow-list", async () => {
+            const { router, httpKernel } = createCorsHttpKernel({
+                origins: ["http://frontend.voltis.test"],
+                methods: "*",
+                headers: ["Content-Type"],
+            });
+
+            router.post("/secure", (context) => {
+                context.response.empty();
+            });
+            router.compile();
+
+            const context = createRequestContext("/secure", {
+                method: "OPTIONS",
+                headers: {
+                    Origin: "http://frontend.voltis.test",
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "Authorization",
+                },
+            });
+
+            const response = await httpKernel.handle(context);
+
+            expect(response.status).toBe(HttpStatus.FORBIDDEN);
+            expect(await response.text()).toBe("CORS preflight request denied.");
+            expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
+        });
+
+        test("does not add CORS headers to requests that have no Origin header", async () => {
+            const { router, httpKernel } = createCorsHttpKernel({
+                origins: ["http://frontend.voltis.test"],
+                methods: "*",
+                headers: "*",
+            });
+
+            router.get("/data", (context) => {
+                context.response.json({ ok: true });
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/data"));
+
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
+            expect(response.headers.get("Access-Control-Allow-Credentials")).toBeNull();
+            expect(response.headers.get("Vary")).toBeNull();
+        });
+
+        test("reflects Access-Control-Allow-Origin as wildcard when origins is configured as *", async () => {
+            const { router, httpKernel } = createCorsHttpKernel({
+                origins: "*",
+                methods: "*",
+                headers: "*",
+            });
+
+            router.get("/public", (context) => {
+                context.response.json({ ok: true });
+            });
+            router.compile();
+
+            const preflightContext = createRequestContext("/public", {
+                method: "OPTIONS",
+                headers: {
+                    Origin: "http://any-origin.test",
+                    "Access-Control-Request-Method": "GET",
+                },
+            });
+
+            const normalContext = createRequestContext("/public", {
+                headers: {
+                    Origin: "http://any-origin.test",
+                },
+            });
+
+            const preflightResponse = await httpKernel.handle(preflightContext);
+            const normalResponse = await httpKernel.handle(normalContext);
+
+            expect(preflightResponse.status).toBe(HttpStatus.NO_CONTENT);
+            expect(preflightResponse.headers.get("Access-Control-Allow-Origin")).toBe("*");
+
+            expect(normalResponse.status).toBe(HttpStatus.OK);
+            expect(normalResponse.headers.get("Access-Control-Allow-Origin")).toBe("*");
+            expect(normalResponse.headers.get("Vary")).toBeNull();
+        });
     });
 });

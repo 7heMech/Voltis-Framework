@@ -66,5 +66,78 @@ describe("CorsConfigurationNormaliser", () => {
                 });
             }).toThrow("CORS origins must be origin-only values without paths, queries, or fragments");
         });
+
+        test("rejects an empty origins array", () => {
+            const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
+
+            expect(() => {
+                corsConfigurationNormaliser.normalise({
+                    origins: [],
+                });
+            }).toThrow("CORS origins must contain at least one origin or use '*'.");
+        });
+
+        test("rejects origins with a query string", () => {
+            const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
+
+            expect(() => {
+                corsConfigurationNormaliser.normalise({
+                    origins: ["https://frontend.voltis.test?ref=abc"],
+                });
+            }).toThrow("CORS origins must be origin-only values without paths, queries, or fragments");
+        });
+
+        test("rejects origins with a hash fragment", () => {
+            const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
+
+            expect(() => {
+                corsConfigurationNormaliser.normalise({
+                    origins: ["https://frontend.voltis.test#section"],
+                });
+            }).toThrow("CORS origins must be origin-only values without paths, queries, or fragments");
+        });
+
+        test("rejects a wildcard value placed inside an origins array", () => {
+            const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
+
+            expect(() => {
+                corsConfigurationNormaliser.normalise({
+                    origins: ["https://frontend.voltis.test", "*"],
+                });
+            }).toThrow("CORS wildcard origins must use '*' directly, not inside an origins array.");
+        });
+
+        test("rejects header names containing invalid characters", () => {
+            const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
+
+            expect(() => {
+                corsConfigurationNormaliser.normalise({
+                    origins: ["https://frontend.voltis.test"],
+                    headers: ["X Test"],
+                });
+            }).toThrow("Invalid CORS header name: X Test");
+        });
+
+        test("rejects a negative maxAge value", () => {
+            const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
+
+            expect(() => {
+                corsConfigurationNormaliser.normalise({
+                    origins: ["https://frontend.voltis.test"],
+                    maxAge: -1,
+                });
+            }).toThrow("CORS maxAge must be a non-negative integer.");
+        });
+
+        test("rejects a non-integer maxAge value", () => {
+            const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
+
+            expect(() => {
+                corsConfigurationNormaliser.normalise({
+                    origins: ["https://frontend.voltis.test"],
+                    maxAge: 1.5,
+                });
+            }).toThrow("CORS maxAge must be a non-negative integer.");
+        });
     });
 });
