@@ -26,18 +26,16 @@
     "removeComments": true,
     "composite": true,
     "strict": true,
-    "downlevelIteration": true,
     "skipLibCheck": true,
     "jsx": "react-jsx",
     "allowSyntheticDefaultImports": true,
     "forceConsistentCasingInFileNames": true,
     "allowJs": true,
     "types": [
-      "bun-types"
+      "bun"
     ],
-    "baseUrl": "./",
     "paths": {
-      "@voltis/*": ["src/*"],
+      "@voltis/*": ["./src/*"],
     },
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,

@@ -7,6 +7,6 @@
       "voltis": "workspace:*"
     },
     "devDependencies": {
-      "bun-types": "latest"
+      "@types/bun": "latest"
     }
   }
