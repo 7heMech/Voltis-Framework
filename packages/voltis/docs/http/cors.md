@@ -170,6 +170,63 @@ Keep these rules in mind:
 - prefer explicit origins over permissive development settings once the application is deployed
 - use route or group overrides to narrow access instead of widening the global policy
 
+### Wildcard vs explicit methods and headers
+
+Using `"*"` for `methods` and `headers` is convenient during development but can unintentionally allow more than intended in production.
+
+**Development config (permissive):**
+
+```typescript
+app.cors({
+    origins: ["http://localhost:3000"],
+    methods: "*",
+    headers: "*",
+});
+```
+
+**Production config (explicit):**
+
+```typescript
+app.cors({
+    origins: ["https://frontend.example.com"],
+    methods: ["GET", "POST", "PATCH"],
+    headers: ["Content-Type", "Authorization"],
+    exposedHeaders: ["X-Request-Id"],
+});
+```
+
+Using `methods: "*"` on a group that only registers `GET` routes still technically approves `DELETE`, `PUT`, and `PATCH` in preflight responses. Being explicit here closes that gap.
+
+The same applies to `headers: "*"`. If your API only expects `Content-Type` and `Authorization`, listing them explicitly prevents the browser from sending arbitrary custom headers with cross-origin access approved.
+
+### Narrowing access per route group
+
+If different parts of your API need different policies, use group overrides rather than a single wide global policy:
+
+```typescript
+app.cors({
+    origins: ["https://frontend.example.com"],
+    methods: ["GET"],
+    headers: ["Content-Type"],
+});
+
+app.routes((router) => {
+    router.group("/admin", (group) => {
+        group.cors({
+            origins: ["https://admin.example.com"],
+            methods: ["GET", "POST", "PATCH", "DELETE"],
+            headers: ["Content-Type", "Authorization"],
+        });
+
+        group.get("/users", (context) => {
+            context.response.json({ users: [] });
+        });
+    });
+});
+```
+
+The admin group receives a tighter, role-specific policy while the global default remains narrow.
+
 ---
 
 ## Related Reading
