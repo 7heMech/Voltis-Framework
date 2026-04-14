@@ -100,6 +100,16 @@ Register middleware before calling `app.boot()`. Middleware registration is part
 
 ---
 
+## First-Party Middleware
+
+Voltis also includes first-party CORS support built on top of the middleware pipeline.
+
+See:
+
+- [CORS](../http/cors.md)
+
+---
+
 ## Applying Middleware To Routes
 
 Each route method returns a `RouteDefinitionBuilder`, which lets you attach route-specific middleware fluently:

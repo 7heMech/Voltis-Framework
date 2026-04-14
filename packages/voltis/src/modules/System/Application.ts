@@ -1,5 +1,8 @@
 import { Kernel } from "@voltis/modules/System/Kernel";
+import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
+import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { Router } from "@voltis/modules/Http/main";
+import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 import type { MiddlewareReference } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
@@ -13,6 +16,8 @@ export class Application
     private kernel!: Kernel;
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
+    private readonly corsRequestProcessor: CorsRequestProcessor;
+    private corsConfigured: boolean = false;
 
     public constructor(options: ApplicationOptions)
     {
@@ -23,6 +28,10 @@ export class Application
         this.basePath = options.basePath;
         this.router = new Router();
         this.middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+        this.corsRequestProcessor = new CorsRequestProcessor();
+        this.middlewareGlobalRegistry.registerBeforeMiddleware(
+            new CorsMiddleware(this.corsRequestProcessor)
+        );
 
         console.log("Application initialised successfully...");
     }
@@ -67,6 +76,24 @@ export class Application
         return this;
     }
 
+    public cors(corsConfig: CorsConfig): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register CORS after the application has booted.");
+        }
+
+        if (this.corsConfigured)
+        {
+            throw new Error("CORS has already been configured for this application.");
+        }
+
+        this.corsRequestProcessor.configureGlobalPolicy(corsConfig);
+        this.corsConfigured = true;
+
+        return this;
+    }
+
     public afterMiddleware(...middlewareReferences: MiddlewareReference[]): this
     {
         if (this.booted)
@@ -89,7 +116,11 @@ export class Application
         console.log("Application boot process started...");
 
         console.log("Initialising kernel...");
-        this.kernel = new Kernel(this.router, this.middlewareGlobalRegistry);
+        this.kernel = new Kernel(
+            this.router,
+            this.middlewareGlobalRegistry,
+            this.corsRequestProcessor
+        );
         this.kernel.boot();
         this.booted = true;
     }

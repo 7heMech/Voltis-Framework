@@ -14,6 +14,7 @@ export { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 // Middleware
 export type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
 export type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+export type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 export type {
     MiddlewareClass,
     MiddlewareReference,

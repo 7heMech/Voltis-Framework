@@ -1,4 +1,5 @@
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import type { RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 
@@ -7,6 +8,7 @@ export type RouteDefinitionMetadata = {
     readonly domain: string | null;
     readonly subdomain: string | null;
     readonly middleware: RouteMiddlewareDefinition;
+    readonly cors: RouteCorsDefinition;
 };
 
 export type RouteDefinition = {

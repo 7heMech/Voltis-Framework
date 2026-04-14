@@ -6,6 +6,7 @@ import {
     RouteMiddlewareConfigurator,
     type RouteMutationGuard,
 } from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
+import { RouteCorsMode, createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 
 class ExampleMiddleware extends Middleware
@@ -20,12 +21,21 @@ class TestRouteMiddlewareConfigurator extends RouteMiddlewareConfigurator
 {
     public constructor(routeMutationGuard: RouteMutationGuard)
     {
-        super(createEmptyRouteMiddlewareDefinition(), routeMutationGuard);
+        super(
+            createEmptyRouteMiddlewareDefinition(),
+            createInheritedRouteCorsDefinition(),
+            routeMutationGuard
+        );
     }
 
     public get middlewareDefinition()
     {
         return this.routeMiddlewareDefinition;
+    }
+
+    public get corsDefinition()
+    {
+        return this.routeCorsDefinition;
     }
 }
 
@@ -84,6 +94,35 @@ describe("RouteMiddlewareConfigurator", () => {
                 configurator.middleware(ExampleMiddleware);
             }).toThrow("Routes are frozen.");
             expect(configurator.middlewareDefinition.before).toEqual([]);
+        });
+
+        test("cors() stores a configured route CORS policy and calls the mutation guard", () => {
+            let mutationGuardCallCount = 0;
+            const configurator = new TestRouteMiddlewareConfigurator(() => {
+                mutationGuardCallCount++;
+            });
+
+            configurator.cors({
+                origins: ["http://frontend.voltis.test"],
+                methods: ["GET"],
+            });
+
+            expect(mutationGuardCallCount).toBe(1);
+            expect(configurator.corsDefinition.mode).toBe(RouteCorsMode.CONFIGURED);
+            expect(configurator.corsDefinition.config).not.toBeNull();
+        });
+
+        test("withoutCors() disables inherited CORS and calls the mutation guard", () => {
+            let mutationGuardCallCount = 0;
+            const configurator = new TestRouteMiddlewareConfigurator(() => {
+                mutationGuardCallCount++;
+            });
+
+            configurator.withoutCors();
+
+            expect(mutationGuardCallCount).toBe(1);
+            expect(configurator.corsDefinition.mode).toBe(RouteCorsMode.DISABLED);
+            expect(configurator.corsDefinition.config).toBeNull();
         });
     });
 });

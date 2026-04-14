@@ -35,6 +35,7 @@ This documentation covers how to use the framework, understand its architecture,
 ## HTTP
 
 - [Context](./http/context.md) *(coming soon)*
+- [CORS](./http/cors.md)
 
 ---
 
