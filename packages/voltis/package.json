@@ -43,10 +43,10 @@
     "voltis": ""
   },
   "dependencies": {
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.0"
   },
   "devDependencies": {
-    "bun-types": "1.0.3"
+    "@types/bun": "latest"
   },
   "peerDependencies": {}
 }
