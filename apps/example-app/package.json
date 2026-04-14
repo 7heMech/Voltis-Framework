@@ -4,9 +4,9 @@
     "type": "module",
     "scripts": {},
     "dependencies": {
-      "voltis": "workspace:*"
+        "voltis": "workspace:*"
     },
     "devDependencies": {
-      "@types/bun": "latest"
+        "@types/bun": "latest"
     }
-  }
+}
