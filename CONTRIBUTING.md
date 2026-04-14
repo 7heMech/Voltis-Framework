@@ -52,6 +52,7 @@ The example-app must follow the same userland architecture defined in `packages/
 - Working routes and pages that showcase framework features.
 - Demo implementations of core framework concepts (routing, middleware, etc.).
 - Feature demonstrations intended to be referenced or described in documentation.
+- Test routes which make it easy to access and run through features, both HTTP routes and API
 
 Feel free to use the example-app during development phases but, just don't commit local developer code. Think of the example app as a scratchpad/playground but, only stable demo code should be committed.
 
