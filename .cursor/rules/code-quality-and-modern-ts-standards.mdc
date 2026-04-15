@@ -34,6 +34,7 @@ When generating code:
 - Avoid unnecessary generics; only use generics when they provide real value to the caller
 - Avoid unnecessary assertions (`as Type`) unless there is a clear reason
 - Avoid unnecessary runtime complexity and indirection
+- Always declare access modifiers on every class member — public, private, or protected. Never rely on TypeScript's implicit public default.
 
 ## API and framework design guidance
 - Design APIs to be clean, intuitive, and pleasant to use
