@@ -1,7 +1,14 @@
 {
-  "compilerOptions": {
-    "module": "esnext",
-    "moduleResolution": "bundler",
-    "types": ["bun"]
-  }
+    "compilerOptions": {
+        "module": "esnext",
+        "moduleResolution": "bundler",
+        "types": ["bun"],
+        "paths": {
+            "@app/*":       ["./*"],
+            "@modules/*":   ["./modules/*"],
+            "@shared/*":    ["./shared/*"],
+            "@config/*":    ["./config/*"],
+            "@bootstrap/*": ["./bootstrap/*"]
+        }
+    }
 }
