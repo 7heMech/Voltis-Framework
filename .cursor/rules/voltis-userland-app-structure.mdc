@@ -1,0 +1,168 @@
+---
+description: Voltis userland app structure — MVC+DDD hybrid. Read when working in apps/example-app/, packages/create_voltis/template/, or when creating or extending modules, controllers, routes, repositories, domain classes, or shared base classes.
+alwaysApply: false
+---
+
+# Voltis Userland App Structure
+
+Voltis apps follow a modular MVC+DDD hybrid structure. The app is organised into self-contained modules under `modules/`, with shared domain primitives under `shared/`. The canonical skeleton lives in `packages/create_voltis/template/` and is also expressed in `apps/example-app/`.
+
+## Top-level structure
+
+```
+main.ts               ← thin entry point only
+bootstrap/
+  App.ts              ← creates App, wires CORS, loads module routes
+  Kernel.ts           ← global middleware declarations and CORS config
+config/
+  app.ts
+  database.ts
+shared/
+  Domain/             ← Entity, ValueObject, AggregateRoot, DomainEvent
+  Infrastructure/
+    Persistence/
+      Repository.ts   ← app-level base, extends voltis/database Repository
+modules/
+  <ModuleName>/       ← self-contained module (see module structure below)
+```
+
+## Module structure
+
+Example structure using a calendar system as a talking point:
+
+```
+modules/Calendar/
+  CalendarModule.ts             ← module entry point (auto-discovered by Voltis)
+  config/calendar.ts             ← module config defaults
+  Domain/
+    Entities/                    ← AggregateRoot or Entity subclasses, business rules only
+    ValueObjects/                ← immutable typed wrappers with validation
+    Events/                      ← domain events raised by aggregates
+  Application/
+    Commands/<Name>/
+      <Name>Command.ts
+      <Name>Handler.ts
+    Queries/<Name>/
+      <Name>Query.ts
+      <Name>Handler.ts
+    DTOs/
+  Infrastructure/
+    Persistence/
+      Contracts/                 ← repository interfaces (co-located with implementations)
+      Models/                    ← flat DB row shapes, not domain entities
+      Migrations/                ← per-module migrations
+      Schema/                    ← declarative table shape for query builder type safety
+      <Name>Repository.ts
+      InMemory<Name>Repository.ts
+    Services/
+      Contracts/                 ← service interfaces (co-located with implementations)
+      <Name>Adapter.ts
+      <Name>Service.ts
+      <Name>Exporter.ts
+      <Name>Client.ts
+      etc.
+  Interface/
+    Controllers/
+    Middleware/
+    Routes/                      ← one or more *.routes.ts files
+    Requests/
+    Resources/                   ← HTTP/API response transformers (not frontend assets)
+```
+
+## Dependency direction
+
+Dependencies only point inward:
+
+```
+Interface → Application → Domain
+Infrastructure ↔ Domain (via Repository bridge only)
+```
+
+- Domain never imports Infrastructure
+- Application layer never imports Infrastructure concrete classes — only interfaces from `Infrastructure/Persistence/Contracts/`
+- The Repository is the only place that knows about both Entity and Model (`toDomain` / `toModel`)
+
+## Module entry point
+
+Every module has a `<ModuleName>Module.ts` at its root. Voltis discovers modules by scanning `modules/*/` for `*Module.ts` files at boot time — no manual config needed.
+
+**`register()` is for explicit interface → concrete bindings only.** Voltis builds a type dependency map from the TypeScript AST at boot time. Concrete classes are auto-resolved from this map. `register()` is only needed when an interface is involved because Voltis cannot determine which implementation to use without an explicit instruction.
+
+Boot sequence: `register()` on ALL modules → `boot()` on ALL modules → server accepts requests.
+
+## Controller pattern
+
+Controllers use instance methods. The target route syntax is `CalendarController.index` — achieved via a `bindController()` framework utility (deferred until IoC container is built).
+
+```typescript
+// modules/Calendar/Interface/Controllers/CalendarController.ts
+export class CalendarController {
+    async index(ctx: Context): Promise<void> { }
+    async show(ctx: Context): Promise<void> { }
+}
+// TODO: export const CalendarController = bindController(CalendarControllerDefinition);
+```
+
+Route files accept either a controller action (target) or an inline closure (always valid):
+
+```typescript
+// TODO: router.get('/calendar', CalendarController.index)   ← target once DI is ready
+router.get('/calendar', (ctx) => { ctx.response.json({ ... }); });  ← always valid
+```
+
+## Repository pattern
+
+Inheritance chain (always followed, no exceptions):
+
+```
+voltis/database Repository           ← findById, save, delete, all implementations
+        ↓ extends
+shared/Infrastructure/Persistence/Repository   ← app-level extension point
+        ↓ extends
+CalendarEventRepository              ← declares table, implements toDomain/toModel
+```
+
+Concrete repos always import from `@shared/Infrastructure/Persistence/Repository`, never from `voltis/database` directly.
+
+## Import aliases
+
+| Alias | Maps to | Use for |
+|---|---|---|
+| `voltis/http`, `voltis/system` | Framework public API | Importing framework features |
+| `@modules/*` | `./modules/*` | Cross-module imports |
+| `@shared/*` | `./shared/*` | Shared domain base classes |
+| `@config/*` | `./config/*` | Config files |
+| `@bootstrap/*` | `./bootstrap/*` | Bootstrap files |
+| `@app/*` | `./` | Root catch-all |
+
+Never use deep relative paths across layers. Relative paths only within the same directory. Never use `@voltis/*` in userland — that alias is for framework internals only.
+
+## Naming conventions
+
+- Interfaces: `CalendarEventRepositoryInterface` (`Interface` suffix, no `I` prefix)
+- Models: `CalendarEventModel` (`Model` suffix)
+- Service implementation suffixes are role-based:
+  - Adapters: `GoogleCalendarAdapter` (`Adapter` suffix, external provider/protocol integration)
+  - Services: `CalendarSyncService` (`Service` suffix, internal orchestration/business-facing service)
+  - Exporters: `IcsFileExporter` (`Exporter` suffix, output transformation/export concern)
+  - Clients: `GoogleCalendarClient` (`Client` suffix, low-level API/SDK communication)
+  - Other precise roles are allowed when clearer than generic names
+- Repositories: `CalendarEventRepository` + `InMemoryCalendarEventRepository`
+- Module entry: `CalendarModule`
+- Commands/Queries: paired folder with `<Name>Command.ts` + `<Name>Handler.ts`
+
+## Key distinctions
+
+- **Entity** — business rules and behaviour, lives in Domain. Has a unique identity (`id`).
+- **AggregateRoot** — an Entity that acts as the entry point for a cluster of related objects. External code only ever holds a reference to the root, never to its internals directly. Extends `Entity` and holds domain events.
+- **ValueObject** — an immutable, self-validating typed wrapper with no identity (e.g. `EventTitle`, `EventDate`). Two value objects with the same value are considered equal.
+- **Model** — flat DB row shape, lives in `Infrastructure/Persistence/Models/`. Has no behaviour.
+- **DTO** — a plain data transfer object used to pass data between layers (e.g. Application to Interface). Has no behaviour, no validation, no domain rules.
+- **Resource** — HTTP/API response transformer, lives in `Interface/Resources/` and is used by controllers to shape response payloads. Resources are not frontend assets and must not contain business logic.
+- **Schema** — declarative table shape for type-safe queries (not a migration).
+- **Command** — represents an intent to change state. Paired with a Handler that executes it. Lives in `Application/Commands/`. Commands never return domain data.
+- **Query** — represents a request to read state. Paired with a Handler that returns data. Lives in `Application/Queries/`. Queries never mutate state.
+- **Module config** — each module has its own config file (e.g. `modules/Calendar/config/calendar.ts`) that provides module defaults and can be merged with app-level overrides.
+- **`Entity.create()`** — for new instances, fires domain events
+- **`Entity.reconstitute()`** — rehydrates from storage, no domain events fired
+- **Migrations** — live inside the module (`Infrastructure/Persistence/Migrations/`), not in a global folder
