@@ -99,8 +99,8 @@ Controllers use instance methods. The target route syntax is `CalendarController
 ```typescript
 // modules/Calendar/Interface/Controllers/CalendarController.ts
 export class CalendarController {
-    async index(ctx: Context): Promise<void> { }
-    async show(ctx: Context): Promise<void> { }
+    async index(context: Context): Promise<void> { }
+    async show(context: Context): Promise<void> { }
 }
 // TODO: export const CalendarController = bindController(CalendarControllerDefinition);
 ```
@@ -109,7 +109,7 @@ Route files accept either a controller action (target) or an inline closure (alw
 
 ```typescript
 // TODO: router.get('/calendar', CalendarController.index)   ← target once DI is ready
-router.get('/calendar', (ctx) => { ctx.response.json({ ... }); });  ← always valid
+router.get('/calendar', (context) => { context.response.json({ ... }); });  ← always valid
 ```
 
 ## Repository pattern
