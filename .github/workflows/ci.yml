@@ -1,19 +1,23 @@
 name: CI
 
 on:
-  pull_request:
-    branches: [master]
-  push:
-    branches: [master]
+  issue_comment:
+    types: [created]
 
 jobs:
   test:
     name: Run Framework Tests
     runs-on: ubuntu-latest
+    if: |
+      github.event.issue.pull_request &&
+      contains(github.event.comment.body, '@run-ci') &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
 
     steps:
-      - name: Checkout
+      - name: Checkout PR branch
         uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.issue.number }}/head
 
       - name: Setup system dependencies
         run: |
