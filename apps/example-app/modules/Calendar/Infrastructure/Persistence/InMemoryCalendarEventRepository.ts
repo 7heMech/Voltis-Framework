@@ -44,7 +44,7 @@ export class InMemoryCalendarEventRepository
 
     public async delete(id: string): Promise<void>
     {
-        // TODO: implement
+        this.store.delete(id);
     }
 
     public async all(): Promise<CalendarEvent[]>
