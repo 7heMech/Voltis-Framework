@@ -27,7 +27,7 @@ shared/
       Repository.ts   ← app-level base, extends voltis/database Repository
   Interface/
     Commands/
-      Command.ts      ← shared base class for CLI commands
+      ConsoleCommand.ts ← shared base class for CLI commands
 modules/
   <ModuleName>/       ← self-contained module (see module structure below)
 ```
@@ -133,7 +133,7 @@ CLI commands are not the same as Application Commands.
 
 ```typescript
 // modules/Calendar/Interface/Commands/SyncCalendarCommand.ts
-export class SyncCalendarCommand extends Command
+export class SyncCalendarCommand extends ConsoleCommand
 {
     // TODO: define signature/description and dispatch application work
 }
