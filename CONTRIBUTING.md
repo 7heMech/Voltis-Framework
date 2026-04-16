@@ -2,6 +2,8 @@
 
 Thanks for your interest in contributing to Voltis.
 
+> **Runtime requirement:** Voltis is Bun-only. Node.js is not supported. Install [Bun](https://bun.sh) before working in this repository.
+
 This document covers how the repository is structured and the conventions you should follow when working in it.
 
 ---
@@ -30,7 +32,13 @@ The Voltis framework core. All framework modules (HTTP, routing, middleware, etc
 
 ### `packages/create_voltis`
 
-The `create-voltis` CLI. Running `npm create voltis@latest` (or equivalent) scaffolds a new app from `packages/create_voltis/template/`.
+The `create-voltis` CLI. Voltis requires **Bun** — Node.js is not supported. Run the scaffolding CLI with:
+
+```bash
+bunx create-voltis my-app
+```
+
+This scaffolds a new app from `packages/create_voltis/template/`.
 
 The `template/` directory is the **canonical blueprint** for a Voltis application. It is the minimal, opinionated starting point that reflects the correct userland structure for a Voltis app. When the recommended app structure changes, the template is the first place to update.
 

@@ -2,11 +2,14 @@
     "name": "create-voltis",
     "version": "0.0.0",
     "type": "module",
+    "engines": {
+        "bun": ">=1.0.0"
+    },
     "bin": {
-      "create-voltis": "dist/cli.js"
+        "create-voltis": "dist/cli.js"
     },
     "scripts": {
-      "build": "bun build ./src/cli.ts --outdir=dist",
-      "dev": "bun --watch src/cli.ts"
+        "build": "bun build ./src/cli.ts --outdir=dist",
+        "dev": "bun --watch src/cli.ts"
     }
-  }
+}
