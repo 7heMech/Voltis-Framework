@@ -3,12 +3,16 @@ import type { CalendarEventRepositoryInterface } from '@modules/Calendar/Infrast
 
 export class CreateEventHandler
 {
-    // TODO: constructor(private readonly repository: CalendarEventRepositoryInterface) {}
+    // TODO: constructor(
+    //     private readonly repository: CalendarEventRepositoryInterface,
+    //     private readonly calendarEventConflictChecker: CalendarEventConflictChecker,
+    // ) {}
 
     public async handle(command: CreateEventCommand): Promise<void>
     {
-        // TODO: create CalendarEvent via CalendarEvent.create(), save via repository,
-        // dispatch domain events raised by the aggregate
+        // TODO: use CalendarEventConflictChecker to enforce overlap/conflict rules,
+        // create CalendarEvent via CalendarEvent.create(), save via repository,
+        // then dispatch domain events raised by the aggregate
         throw new Error('Not yet implemented.');
     }
 }

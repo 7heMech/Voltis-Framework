@@ -7,6 +7,8 @@ export class CalendarModule
         // Only explicit interface → concrete bindings the container cannot auto-resolve:
         // TODO: this.bind(CalendarEventRepositoryInterface, CalendarEventRepository);
         // TODO: this.bind(CalendarSyncServiceInterface, GoogleCalendarAdapter);
+        // Concrete domain services in Domain/Services/ auto-resolve and do not need
+        // explicit bindings here unless they later depend on interfaces.
     }
 
     public boot(): void

@@ -38,6 +38,7 @@ modules/Calendar/
     Entities/                    ← AggregateRoot or Entity subclasses, business rules only
     ValueObjects/                ← immutable typed wrappers with validation
     Events/                      ← domain events raised by aggregates
+    Services/                    ← pure domain services when logic does not belong on an entity or value object
   Application/
     Commands/<Name>/
       <Name>Command.ts
@@ -81,6 +82,7 @@ Infrastructure ↔ Domain (via Repository bridge only)
 - Domain never imports Infrastructure
 - Application layer never imports Infrastructure concrete classes — only interfaces from `Infrastructure/Persistence/Contracts/`
 - The Repository is the only place that knows about both Entity and Model (`toDomain` / `toModel`)
+- Domain services live in `Domain/Services/` and may depend only on other domain types and framework utilities — never on Infrastructure
 
 ## Module entry point
 
@@ -147,6 +149,11 @@ Never use deep relative paths across layers. Relative paths only within the same
   - Exporters: `IcsFileExporter` (`Exporter` suffix, output transformation/export concern)
   - Clients: `GoogleCalendarClient` (`Client` suffix, low-level API/SDK communication)
   - Other precise roles are allowed when clearer than generic names
+- Domain service names are role-based and precise:
+  - `CalendarEventConflictChecker`
+  - `CalendarAvailabilityCalculator`
+  - `CalendarReschedulingPolicy`
+  - Avoid generic names like `CalendarDomainService`
 - Repositories: `CalendarEventRepository` + `InMemoryCalendarEventRepository`
 - Module entry: `CalendarModule`
 - Commands/Queries: paired folder with `<Name>Command.ts` + `<Name>Handler.ts`
@@ -156,6 +163,7 @@ Never use deep relative paths across layers. Relative paths only within the same
 - **Entity** — business rules and behaviour, lives in Domain. Has a unique identity (`id`).
 - **AggregateRoot** — an Entity that acts as the entry point for a cluster of related objects. External code only ever holds a reference to the root, never to its internals directly. Extends `Entity` and holds domain events.
 - **ValueObject** — an immutable, self-validating typed wrapper with no identity (e.g. `EventTitle`, `EventDate`). Two value objects with the same value are considered equal.
+- **Domain Service** — pure domain logic that does not naturally belong on an Entity or ValueObject. Lives in `Domain/Services/` and must not depend on Infrastructure.
 - **Model** — flat DB row shape, lives in `Infrastructure/Persistence/Models/`. Has no behaviour.
 - **DTO** — a plain data transfer object used to pass data between layers (e.g. Application to Interface). Has no behaviour, no validation, no domain rules.
 - **Resource** — HTTP/API response transformer, lives in `Interface/Resources/` and is used by controllers to shape response payloads. Resources are not frontend assets and must not contain business logic.
