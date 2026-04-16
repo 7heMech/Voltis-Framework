@@ -1,7 +1,10 @@
-import { basename, join, resolve, extname } from 'node:path';
+import { basename, dirname, join, resolve, extname } from 'node:path';
 import { existsSync, mkdirSync, readdirSync, statSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-const TEMPLATE_DIR = join(import.meta.dir, '..', 'template');
+const CLI_FILE_PATH = fileURLToPath(import.meta.url);
+const CLI_DIRECTORY_PATH = dirname(CLI_FILE_PATH);
+const TEMPLATE_DIR = resolve(CLI_DIRECTORY_PATH, '..', 'template');
 
 const TEXT_EXTENSIONS = new Set([
     '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
