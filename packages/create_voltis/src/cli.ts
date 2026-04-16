@@ -1,4 +1,4 @@
-import { join, resolve, extname } from 'node:path';
+import { basename, join, resolve, extname } from 'node:path';
 import { existsSync, mkdirSync, readdirSync, statSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 
 const TEMPLATE_DIR = join(import.meta.dir, '..', 'template');
@@ -9,15 +9,38 @@ const TEXT_EXTENSIONS = new Set([
     '.md', '.txt',
     '.html', '.css', '.scss', '.sass',
     '.yaml', '.yml', '.toml',
-    '.env', '.env.example',
-    '.gitignore', '.gitattributes', '.gitkeep',
-    '.editorconfig', '.nvmrc', '.prettierrc', '.eslintrc',
+]);
+
+const TEXT_FILE_NAMES = new Set([
+    '.gitignore',
+    '.gitattributes',
+    '.gitkeep',
+    '.editorconfig',
+    '.nvmrc',
+    '.prettierrc',
+    '.eslintrc',
+    'dockerfile',
+    'makefile',
+    'procfile',
+    'license',
 ]);
 
 function isTextFile(filePath: string): boolean
 {
-    const ext = extname(filePath).toLowerCase();
-    return TEXT_EXTENSIONS.has(ext) || ext === '';
+    const fileName = basename(filePath).toLowerCase();
+    const ext = extname(fileName).toLowerCase();
+
+    if (TEXT_FILE_NAMES.has(fileName))
+    {
+        return true;
+    }
+
+    if (fileName === '.env' || fileName.startsWith('.env.'))
+    {
+        return true;
+    }
+
+    return TEXT_EXTENSIONS.has(ext);
 }
 
 function resolveProjectName(): string
