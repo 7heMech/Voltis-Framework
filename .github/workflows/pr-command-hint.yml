@@ -1,0 +1,64 @@
+name: PR Command Hint
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  update-pr-description:
+    name: Add PR command hint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Update PR description with command hint
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const blockStartMarker = '<!-- voltis-pr-commands:start -->';
+            const blockEndMarker = '<!-- voltis-pr-commands:end -->';
+            const commandBlock = [
+              blockStartMarker,
+              '> **Available PR commands**',
+              '>',
+              '> - `/run-ci` to run the full CI workflow for this PR',
+              '> - `/claude-review` to ask Claude to review this PR',
+              blockEndMarker,
+            ].join('\n');
+
+            const pullRequestNumber = context.payload.pull_request.number;
+            const existingBody = context.payload.pull_request.body ?? '';
+            const commandBlockPattern = new RegExp(
+              `${escapeRegularExpression(blockStartMarker)}[\\s\\S]*?${escapeRegularExpression(blockEndMarker)}`,
+            );
+
+            const updatedBody = commandBlockPattern.test(existingBody)
+              ? existingBody.replace(commandBlockPattern, commandBlock)
+              : appendCommandBlock(existingBody, commandBlock);
+
+            if (updatedBody === existingBody) {
+              return;
+            }
+
+            await github.rest.pulls.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pullRequestNumber,
+              body: updatedBody,
+            });
+
+            function appendCommandBlock(existingPullRequestBody, blockToAppend) {
+              const trimmedBody = existingPullRequestBody.trimEnd();
+
+              if (trimmedBody.length === 0) {
+                return blockToAppend;
+              }
+
+              return `${trimmedBody}\n\n${blockToAppend}`;
+            }
+
+            function escapeRegularExpression(value) {
+              return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            }
