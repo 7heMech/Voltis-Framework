@@ -18,10 +18,16 @@ config/
   app.ts
   database.ts
 shared/
+  Application/
+    Jobs/
+      Job.ts          ← shared base class for queued/background jobs
   Domain/             ← Entity, ValueObject, AggregateRoot, DomainEvent
   Infrastructure/
     Persistence/
       Repository.ts   ← app-level base, extends voltis/database Repository
+  Interface/
+    Commands/
+      Command.ts      ← shared base class for CLI commands
 modules/
   <ModuleName>/       ← self-contained module (see module structure below)
 ```
@@ -41,11 +47,13 @@ modules/Calendar/
     Services/                    ← pure domain services when logic does not belong on an entity or value object
   Application/
     Commands/<Name>/
-      <Name>Command.ts
+      <Name>Command.ts         ← application state-change command
       <Name>Handler.ts
     Queries/<Name>/
-      <Name>Query.ts
+      <Name>Query.ts           ← application read/query object
       <Name>Handler.ts
+    Jobs/
+      <Name>Job.ts             ← queued/background application work
     DTOs/
   Infrastructure/
     Persistence/
@@ -63,6 +71,7 @@ modules/Calendar/
       <Name>Client.ts
       etc.
   Interface/
+    Commands/                  ← CLI commands for this module
     Controllers/
     Middleware/
     Routes/                      ← one or more *.routes.ts files
@@ -83,6 +92,8 @@ Infrastructure ↔ Domain (via Repository bridge only)
 - Application layer never imports Infrastructure concrete classes — only interfaces from `Infrastructure/Persistence/Contracts/`
 - The Repository is the only place that knows about both Entity and Model (`toDomain` / `toModel`)
 - Domain services live in `Domain/Services/` and may depend only on other domain types and framework utilities — never on Infrastructure
+- CLI commands live in `Interface/Commands/` because the CLI is another interface to the application, like HTTP
+- Jobs live in `Application/Jobs/` because they orchestrate application work asynchronously and are not an external interface
 
 ## Module entry point
 
@@ -110,6 +121,28 @@ Route files accept either a controller action (target) or an inline closure (alw
 ```typescript
 // TODO: router.get('/calendar', CalendarController.index)   ← target once DI is ready
 router.get('/calendar', (context) => { context.response.json({ ... }); });  ← always valid
+```
+
+## CLI commands and jobs
+
+CLI commands are not the same as Application Commands.
+
+- `Interface/Commands/` contains command-line entrypoints
+- `Application/Commands/` contains application state-change commands used by handlers
+- `Application/Jobs/` contains queued/background work
+
+```typescript
+// modules/Calendar/Interface/Commands/SyncCalendarCommand.ts
+export class SyncCalendarCommand extends Command
+{
+    // TODO: define signature/description and dispatch application work
+}
+
+// modules/Calendar/Application/Jobs/SyncCalendarJob.ts
+export class SyncCalendarJob extends Job
+{
+    // TODO: run queued calendar synchronisation
+}
 ```
 
 ## Repository pattern
@@ -156,7 +189,9 @@ Never use deep relative paths across layers. Relative paths only within the same
   - Avoid generic names like `CalendarDomainService`
 - Repositories: `CalendarEventRepository` + `InMemoryCalendarEventRepository`
 - Module entry: `CalendarModule`
-- Commands/Queries: paired folder with `<Name>Command.ts` + `<Name>Handler.ts`
+- Application commands/queries: paired folder with `<Name>Command.ts` + `<Name>Handler.ts` and `<Name>Query.ts` + `<Name>Handler.ts`
+- CLI commands: `SyncCalendarCommand` (`Command` suffix, lives in `Interface/Commands/`)
+- Jobs: `SyncCalendarJob` (`Job` suffix, lives in `Application/Jobs/`)
 
 ## Key distinctions
 
@@ -168,8 +203,10 @@ Never use deep relative paths across layers. Relative paths only within the same
 - **DTO** — a plain data transfer object used to pass data between layers (e.g. Application to Interface). Has no behaviour, no validation, no domain rules.
 - **Resource** — HTTP/API response transformer, lives in `Interface/Resources/` and is used by controllers to shape response payloads. Resources are not frontend assets and must not contain business logic.
 - **Schema** — declarative table shape for type-safe queries (not a migration).
-- **Command** — represents an intent to change state. Paired with a Handler that executes it. Lives in `Application/Commands/`. Commands never return domain data.
-- **Query** — represents a request to read state. Paired with a Handler that returns data. Lives in `Application/Queries/`. Queries never mutate state.
+- **Application Command** — represents an intent to change state. Paired with a Handler that executes it. Lives in `Application/Commands/`. Application Commands never return domain data.
+- **Application Query** — represents a request to read state. Paired with a Handler that returns data. Lives in `Application/Queries/`. Queries never mutate state.
+- **CLI Command** — command-line entrypoint that lives in `Interface/Commands/` and delegates to application handlers or jobs. Not the same as an Application Command.
+- **Job** — queued/background application task that lives in `Application/Jobs/`. Jobs orchestrate application work asynchronously and are not HTTP or CLI interface classes.
 - **Module config** — each module has its own config file (e.g. `modules/Calendar/config/calendar.ts`) that provides module defaults and can be merged with app-level overrides.
 - **`Entity.create()`** — for new instances, fires domain events
 - **`Entity.reconstitute()`** — rehydrates from storage, no domain events fired

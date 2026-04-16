@@ -55,6 +55,13 @@ The `template/` directory is the **canonical blueprint** for a Voltis applicatio
 
 The example-app must follow the same userland architecture defined in `packages/create_voltis/template/`. The template is the canonical blueprint; the example-app is a richer, populated expression of the same structure.
 
+The userland structure also includes:
+
+- `Interface/Commands/` for CLI commands owned by a module
+- `Application/Jobs/` for queued/background work owned by a module
+- `shared/Interface/Commands/` for shared cross-module CLI command base classes or shared commands
+- `shared/Application/Jobs/` for shared cross-module job base classes or shared jobs
+
 ### What belongs in the example-app
 
 - Working routes and pages that showcase framework features.

@@ -22,6 +22,7 @@ export class CalendarModule
     // config()     — declare module config schema/defaults merged with global config
     // middleware() — register module-level middleware aliases or groups
     // events()     — register event listeners/subscribers
-    // commands()   — register CLI commands provided by this module
+    // commands()   — register or discover CLI commands provided by this module
+    // jobs()       — register or discover queued jobs provided by this module
     // schedule()   — register scheduled tasks
 }
