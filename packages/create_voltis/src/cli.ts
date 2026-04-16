@@ -170,7 +170,7 @@ async function run(): Promise<void>
 
     console.log('\nDone! Your new Voltis application is ready.\n');
     console.log('Next steps:\n');
-    console.log(`  cd ${projectName}`);
+    console.log(`  cd "${projectName}"`);
     console.log('  bun install');
     console.log('  bun run dev\n');
 }
