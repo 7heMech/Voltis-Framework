@@ -1,7 +1,24 @@
-import { join, resolve } from 'node:path';
-import { existsSync, mkdirSync, readdirSync, statSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve, extname } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, statSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 
 const TEMPLATE_DIR = join(import.meta.dir, '..', 'template');
+
+const TEXT_EXTENSIONS = new Set([
+    '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
+    '.json', '.jsonc',
+    '.md', '.txt',
+    '.html', '.css', '.scss', '.sass',
+    '.yaml', '.yml', '.toml',
+    '.env', '.env.example',
+    '.gitignore', '.gitattributes', '.gitkeep',
+    '.editorconfig', '.nvmrc', '.prettierrc', '.eslintrc',
+]);
+
+function isTextFile(filePath: string): boolean
+{
+    const ext = extname(filePath).toLowerCase();
+    return TEXT_EXTENSIONS.has(ext) || ext === '';
+}
 
 function resolveProjectName(): string
 {
@@ -39,10 +56,14 @@ function copyTemplate(sourceDir: string, targetDir: string, projectName: string)
         {
             copyTemplate(sourcePath, targetPath, projectName);
         }
-        else
+        else if (isTextFile(sourcePath))
         {
             const content = readFileSync(sourcePath, 'utf-8');
             writeFileSync(targetPath, content.replaceAll('{{projectName}}', () => projectName), 'utf-8');
+        }
+        else
+        {
+            copyFileSync(sourcePath, targetPath);
         }
     }
 }
