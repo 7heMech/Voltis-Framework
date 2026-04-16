@@ -28,6 +28,11 @@ const TEXT_FILE_NAMES = new Set([
     'license',
 ]);
 
+type TemplateVariables = {
+    packageName: string;
+    applicationName: string;
+};
+
 function isTextFile(filePath: string): boolean
 {
     const fileName = basename(filePath).toLowerCase();
@@ -66,7 +71,58 @@ function resolveProjectName(): string
     return answer.trim();
 }
 
-function copyTemplate(sourceDir: string, targetDir: string, projectName: string): void
+function normalisePackageName(projectName: string): string
+{
+    const packageName = projectName
+        .trim()
+        .toLowerCase()
+        .replace(/[\s_]+/g, '-')           // spaces and underscores become hyphens
+        .replace(/[^a-z0-9.-]+/g, '-')     // anything not alphanumeric, dot, or hyphen becomes a hyphen
+        .replace(/-+/g, '-')               // collapse consecutive hyphens into one
+        .replace(/\.+/g, '.')              // collapse consecutive dots into one
+        .replace(/^[.-]+|[.-]+$/g, '');    // strip leading and trailing dots or hyphens
+
+    if (packageName.length === 0)
+    {
+        console.error('Project name must contain at least one letter or number.');
+        process.exit(1);
+    }
+
+    return packageName;
+}
+
+function escapeSingleQuotedTypeScriptString(value: string): string
+{
+    return value
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, '\\\'')
+        .replace(/\r/g, '\\r')
+        .replace(/\n/g, '\\n')
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029');
+}
+
+function createTemplateVariables(projectName: string): TemplateVariables
+{
+    return {
+        packageName: normalisePackageName(projectName),
+        applicationName: escapeSingleQuotedTypeScriptString(projectName),
+    };
+}
+
+function replaceTemplateVariables(content: string, templateVariables: TemplateVariables): string
+{
+    let nextContent = content;
+
+    for (const [templateVariableName, templateVariableValue] of Object.entries(templateVariables))
+    {
+        nextContent = nextContent.replaceAll(`{{${templateVariableName}}}`, () => templateVariableValue);
+    }
+
+    return nextContent;
+}
+
+function copyTemplate(sourceDir: string, targetDir: string, templateVariables: TemplateVariables): void
 {
     if (!existsSync(targetDir))
     {
@@ -80,12 +136,12 @@ function copyTemplate(sourceDir: string, targetDir: string, projectName: string)
 
         if (statSync(sourcePath).isDirectory())
         {
-            copyTemplate(sourcePath, targetPath, projectName);
+            copyTemplate(sourcePath, targetPath, templateVariables);
         }
         else if (isTextFile(sourcePath))
         {
             const content = readFileSync(sourcePath, 'utf-8');
-            writeFileSync(targetPath, content.replaceAll('{{projectName}}', () => projectName), 'utf-8');
+            writeFileSync(targetPath, replaceTemplateVariables(content, templateVariables), 'utf-8');
         }
         else
         {
@@ -99,6 +155,7 @@ async function run(): Promise<void>
     console.log('Creating a new Voltis application...\n');
 
     const projectName = resolveProjectName();
+    const templateVariables = createTemplateVariables(projectName);
     const targetDir = resolve(process.cwd(), projectName);
 
     if (existsSync(targetDir))
@@ -109,7 +166,7 @@ async function run(): Promise<void>
 
     console.log(`Scaffolding "${projectName}"...`);
 
-    copyTemplate(TEMPLATE_DIR, targetDir, projectName);
+    copyTemplate(TEMPLATE_DIR, targetDir, templateVariables);
 
     console.log('\nDone! Your new Voltis application is ready.\n');
     console.log('Next steps:\n');
