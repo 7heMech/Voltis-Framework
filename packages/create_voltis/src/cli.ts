@@ -42,7 +42,7 @@ function copyTemplate(sourceDir: string, targetDir: string, projectName: string)
         else
         {
             const content = readFileSync(sourcePath, 'utf-8');
-            writeFileSync(targetPath, content.replaceAll('{{projectName}}', projectName), 'utf-8');
+            writeFileSync(targetPath, content.replaceAll('{{projectName}}', () => projectName), 'utf-8');
         }
     }
 }
