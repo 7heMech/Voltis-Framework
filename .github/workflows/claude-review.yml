@@ -9,6 +9,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  checks: write
   id-token: write
 
 jobs:
@@ -20,11 +21,51 @@ jobs:
       (github.event_name == 'pull_request_review_comment' || (github.event_name == 'issue_comment' && github.event.issue.pull_request != null))
 
     steps:
+      - name: Resolve PR context
+        id: pr-context
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pullRequestNumber =
+              context.payload.issue?.number ?? context.payload.pull_request.number;
+
+            const { data: pullRequest } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pullRequestNumber,
+            });
+
+            core.setOutput('number', String(pullRequestNumber));
+            core.setOutput('head_sha', pullRequest.head.sha);
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: refs/pull/${{ steps.pr-context.outputs.number }}/head
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Mark review as pending
+        id: review-check
+        uses: actions/github-script@v7
+        env:
+          PR_HEAD_SHA: ${{ steps.pr-context.outputs.head_sha }}
+        with:
+          script: |
+            const { data: checkRun } = await github.rest.checks.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: 'Claude PR Review',
+              head_sha: process.env.PR_HEAD_SHA,
+              status: 'in_progress',
+              details_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              output: {
+                title: 'Claude review is running',
+                summary: 'A manual Claude review was triggered from a pull request comment.',
+              },
+            });
+
+            core.setOutput('id', String(checkRun.id));
 
       - name: Run Claude PR Review
         uses: anthropics/claude-code-action@v1
@@ -37,7 +78,7 @@ jobs:
             --disallowedTools "Write,Edit,MultiEdit"
           prompt: |
             REPO: ${{ github.repository }}
-            PR NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+            PR NUMBER: ${{ steps.pr-context.outputs.number }}
 
             The PR branch is already checked out in the current working directory.
 
@@ -134,3 +175,54 @@ jobs:
             - Positive signal sparingly: brief recognition when a change is notably clear, safe, or well-tested — not generic praise.
             - For follow-ups, answer the question directly; do not re-review the entire PR unless asked.
             - Never suggest that you will commit, push, or apply any change directly
+
+      - name: Mark review result
+        if: always() && steps.review-check.outputs.id != ''
+        uses: actions/github-script@v7
+        env:
+          CHECK_RUN_ID: ${{ steps.review-check.outputs.id }}
+          JOB_STATUS: ${{ job.status }}
+        with:
+          script: |
+            const conclusionByStatus = {
+              success: 'success',
+              failure: 'failure',
+              cancelled: 'cancelled',
+            };
+
+            const titleByStatus = {
+              success: 'Claude review completed',
+              failure: 'Claude review failed',
+              cancelled: 'Claude review was cancelled',
+            };
+
+            const summaryByStatus = {
+              success:
+                'The manual Claude review completed and posted its feedback to the pull request.',
+              failure:
+                'The manual Claude review failed before completing. Check the workflow logs for details.',
+              cancelled:
+                'The manual Claude review was cancelled before completion.',
+            };
+
+            const conclusion =
+              conclusionByStatus[process.env.JOB_STATUS] ?? 'neutral';
+            const title =
+              titleByStatus[process.env.JOB_STATUS] ??
+              'Claude review completed with an unknown result';
+            const summary =
+              summaryByStatus[process.env.JOB_STATUS] ??
+              'The manual Claude review finished with an unknown result. Check the workflow logs for details.';
+
+            await github.rest.checks.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              check_run_id: Number(process.env.CHECK_RUN_ID),
+              status: 'completed',
+              conclusion,
+              completed_at: new Date().toISOString(),
+              output: {
+                title,
+                summary,
+              },
+            });
