@@ -12,9 +12,13 @@ export abstract class ValueObject<ValueType>
 
     public equals(other: ValueObject<ValueType>): boolean
     {
+        // TODO: implement proper structural equality.
+        // === only works correctly for primitive wrapped types (string, number, boolean).
+        // Value objects wrapping reference types (e.g. Date, object, array) will compare by identity,
+        // not by value — violating the value object contract that two instances with the same value are equal.
+        // Replace with a deep equality implementation (e.g. JSON.stringify or a recursive comparison utility)
+        // once the framework provides a shared equality helper.
         return this.value === other.value;
-        // TODO: deep equality — for value objects wrapping non-primitive types (objects, arrays),
-        // === will not compare by structural value. Implement a deep equality check when needed.
     }
 
     protected abstract validate(value: ValueType): void;
