@@ -116,6 +116,21 @@ Avoid:
 
 Short names are only acceptable in very small, obvious scopes.
 
+## Parameter naming
+
+Method and function parameters follow the same clarity-over-brevity rule as variables.
+
+Always use the full descriptive name. Never abbreviate a parameter just because it is common in the ecosystem.
+
+Use:
+- `context` not `ctx`
+- `request` not `req`
+- `response` not `res`
+- `router` not `r`
+
+These abbreviations are common in frameworks like Express and Koa but are not acceptable in Voltis.
+The parameter name must match the terminology used consistently across the codebase.
+
 ## Boolean naming
 
 Booleans should read naturally as true/false statements. Human readable.

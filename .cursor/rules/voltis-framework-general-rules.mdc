@@ -12,30 +12,39 @@ import { HttpKernel } from "../Http/HttpKernel";
 
 # TypeScript generic naming
 
-When writing TypeScript generics, prefer descriptive generic parameter names over single-letter names when it improves readability.
+Generic parameter names must be descriptive. Single-letter names and T-prefixed names are both prohibited.
 
-Examples:
-- Use `Type` instead of `T` for a single generic when the meaning is general.
-- Use `ResponseType`, `DataType`, `ItemType`, `KeyType`, `ValueType`, `ErrorType` when the role is specific.
+**Prohibited:**
+- Single letters: `T`, `K`, `V`, `E`, `R`
+- T-prefixed names: `TId`, `TValue`, `TEntity`, `TModel`, `TKey`
 
-Avoid vague single-letter generic names like `T`, `K`, `V` unless:
-- the code is very small and obvious, or
-- the pattern is a standard utility type where single-letter generics are conventional.
+These are opaque abbreviations that require the reader to infer meaning from context.
 
-Preferred:
+**Naming approach — in order of preference:**
+
+1. **A precise descriptive name** when it clearly communicates the role on its own:
+   - `RouteHandler`, `MiddlewareClass`, `EventPayload`
+2. **A role word + `Type` suffix** when the suffix is needed for clarity:
+   - `IdType`, `ValueType`, `EntityType`, `ResponseType`
+3. **`Type` alone** only when the generic is truly general-purpose with no more specific meaning
+
 ```ts
-public async json<Type = unknown>(): Promise<Type>
-{
-    return await this.originalRequest.json() as Type;
-}
+// Good — precise name, no suffix needed
+function dispatch<RouteHandler>(handler: RouteHandler): void {}
+
+// Good — Type suffix adds clarity
+export abstract class Entity<IdType> {}
+export abstract class Repository<EntityType, ModelType> {}
+public async json<ResponseType = unknown>(): Promise<ResponseType> {}
+
+// Bad — single letter or T-prefix
+export abstract class Entity<TId> {}
+public async json<T = unknown>(): Promise<T> {}
 ```
 
-More explicit when helpful:
-```ts
-public async json<ResponseType = unknown>(): Promise<ResponseType> {
-    return await this._originalRequest.json() as ResponseType;
-}
-```
+The goal is always readability. Use whatever name makes the generic parameter's role immediately obvious to the reader. The `Type` suffix is a useful default — not a hard requirement.
+
+The only exception is standard utility types where single-letter generics are a TypeScript ecosystem convention (e.g. `Record<K, V>` in type definitions). These are rare and must be justified.
 
 # Naming conventions
 
