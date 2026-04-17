@@ -9,3 +9,6 @@ bun.lockb
 package-lock.json
 
 *.tsbuildinfo
+
+apps/example-app/storage/**
+!apps/example-app/storage/**/.gitkeep
