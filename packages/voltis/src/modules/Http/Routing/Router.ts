@@ -1,4 +1,7 @@
+import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { Context } from "@voltis/modules/Http/Context";
+import type { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
+import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
@@ -20,7 +23,7 @@ import { StaticRouteTable } from "@voltis/modules/Http/Routing/StaticRouteTable"
 import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteGroupOptions } from "@voltis/modules/Http/Routing/Types/RouteGroupOptions";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import type { InferRoutePathParams, JoinRoutePaths } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
 
@@ -124,6 +127,7 @@ export class Router
     private regexRouteMatcher: RegexRouteMatcher | null = null;
     private compiledRouteCount: number = 0;
     private compiled: boolean = false;
+    private controllerActionInvoker: ControllerActionInvoker | null = null;
 
     public constructor()
     {
@@ -133,6 +137,11 @@ export class Router
         );
         this.middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
         this.middlewareStackBuilder = new MiddlewareStackBuilder();
+    }
+
+    public setControllerActionInvoker(controllerActionInvoker: ControllerActionInvoker): void
+    {
+        this.controllerActionInvoker = controllerActionInvoker;
     }
 
     public get<const Path extends string>(
@@ -306,18 +315,25 @@ export class Router
         };
     }
 
-    public async executeMatchedRoute(context: Context, handle: MatchedRouteHandle): Promise<void>
+    public async executeMatchedRoute(
+        context: Context,
+        handle: MatchedRouteHandle,
+        requestScopedInstanceStore?: RequestScopedInstanceStore
+    ): Promise<void>
     {
         const routeMiddlewareStack = this.middlewareStackBuilder.buildRouteMiddlewareStack(
             handle.definition
         );
 
         await this.middlewareRunner.run(context, routeMiddlewareStack, async () => {
-            await handle.handler(context);
+            await this.invokeRouteHandler(handle.definition.handler, context, requestScopedInstanceStore);
         });
     }
 
-    public async dispatch(context: Context): Promise<RouteDispatchResult>
+    public async dispatch(
+        context: Context,
+        requestScopedInstanceStore?: RequestScopedInstanceStore
+    ): Promise<RouteDispatchResult>
     {
         const routeResolutionResult = this.resolve(context);
 
@@ -328,9 +344,41 @@ export class Router
             return routeResolutionResult;
         }
 
-        await this.executeMatchedRoute(context, routeResolutionResult.handle);
+        await this.executeMatchedRoute(context, routeResolutionResult.handle, requestScopedInstanceStore);
 
         return routeMatchedResult;
+    }
+
+    private async invokeRouteHandler(
+        routeHandler: RouteHandler,
+        context: Context,
+        requestScopedInstanceStore: RequestScopedInstanceStore | undefined
+    ): Promise<void>
+    {
+        if (isControllerActionReference(routeHandler))
+        {
+            if (this.controllerActionInvoker === null)
+            {
+                throw new Error(
+                    "Cannot dispatch a controller action route without a ControllerActionInvoker. " +
+                    "The router was not wired with a container-aware invoker at boot time."
+                );
+            }
+
+            if (requestScopedInstanceStore === undefined)
+            {
+                throw new Error(
+                    "Cannot dispatch a controller action route without a request-scoped instance store. " +
+                    "The HTTP kernel should create one per request."
+                );
+            }
+
+            await this.controllerActionInvoker.invoke(routeHandler, context, requestScopedInstanceStore);
+            return;
+        }
+
+        // Plain route method handler.
+        await (routeHandler as RoutePlainHandler)(context);
     }
 
     private registerRootRoute(
