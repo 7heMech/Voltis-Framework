@@ -1,4 +1,5 @@
 import { Kernel } from "@voltis/modules/System/Kernel";
+import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
 import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { Router } from "@voltis/modules/Http/main";
@@ -19,6 +20,7 @@ export class Application
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     private readonly corsRequestProcessor: CorsRequestProcessor;
+    private readonly fatalBootErrorReporter: FatalBootErrorReporter;
     private corsConfigured: boolean = false;
 
     public constructor(options: ApplicationOptions)
@@ -33,6 +35,7 @@ export class Application
         this.router = new Router();
         this.middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
         this.corsRequestProcessor = new CorsRequestProcessor();
+        this.fatalBootErrorReporter = new FatalBootErrorReporter();
         this.middlewareGlobalRegistry.registerBeforeMiddleware(
             new CorsMiddleware(this.corsRequestProcessor)
         );
@@ -116,21 +119,29 @@ export class Application
             throw new Error("Application has already been booted.");
         }
 
-        console.log("Application boot process started...");
+        try
+        {
+            console.log("Application boot process started...");
 
-        console.log("Initialising kernel...");
-        this.kernel = new Kernel({
-            basePath: this.basePath,
-            router: this.router,
-            middlewareGlobalRegistry: this.middlewareGlobalRegistry,
-            corsRequestProcessor: this.corsRequestProcessor,
-            hostname: this.hostname,
-            port: this.port,
-        });
+            console.log("Initialising kernel...");
+            this.kernel = new Kernel({
+                basePath: this.basePath,
+                router: this.router,
+                middlewareGlobalRegistry: this.middlewareGlobalRegistry,
+                corsRequestProcessor: this.corsRequestProcessor,
+                hostname: this.hostname,
+                port: this.port,
+            });
 
-        await this.kernel.boot();
+            await this.kernel.boot();
 
-        this.booted = true;
+            this.booted = true;
+        }
+        catch (error)
+        {
+            this.fatalBootErrorReporter.report("application boot", error);
+            process.exit(1);
+        }
     }
 
     public run(): void
@@ -140,7 +151,15 @@ export class Application
             throw new Error("Cannot run the application before booting it.");
         }
 
-        console.log("Application running...");
-        this.kernel.run();
+        try
+        {
+            console.log("Application running...");
+            this.kernel.run();
+        }
+        catch (error)
+        {
+            this.fatalBootErrorReporter.report("application run", error);
+            process.exit(1);
+        }
     }
 }
