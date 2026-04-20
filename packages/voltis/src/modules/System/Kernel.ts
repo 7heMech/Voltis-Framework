@@ -86,6 +86,14 @@ export class Kernel
 
     public get container(): ServiceContainer
     {
+        // The service container is assigned during boot(). Accessing it before boot completes
+        // returns undefined at runtime despite the TypeScript type claiming ServiceContainer.
+        // Guard against misuse with a clear error so the problem surfaces immediately.
+        if (this.serviceContainer === undefined)
+        {
+            throw new Error("Cannot access the service container before the kernel has booted.");
+        }
+
         return this.serviceContainer;
     }
 
