@@ -194,7 +194,32 @@ export class DependencyResolver
         return resolvedArguments;
     }
 
-    public async resolveParameter(
+    /**
+     * Public entry point for resolving a single parameter value during a method invocation
+     * (e.g. controller action arguments). Creates a fresh cycle detector internally since each
+     * top-level invocation parameter is an independent resolution subtree — any genuine cycle
+     * will be caught inside the parameter's own subtree via `resolveConstructorArguments`.
+     *
+     * This is the method callers outside the container (e.g. `InvocationParameterResolver`)
+     * should use. The internal `resolveParameter` helper is kept private so external callers
+     * cannot pass in mismatched `CircularDependencyDetector` instances.
+     */
+    public async resolveInvocationParameter(
+        parameterMetadata: ParameterMetadata,
+        owningClassMetadata: ClassMetadata,
+        resolveOptions: ResolveOptions
+    ): Promise<unknown>
+    {
+        const circularDependencyDetector = new CircularDependencyDetector();
+        return this.resolveParameter(
+            parameterMetadata,
+            owningClassMetadata,
+            resolveOptions,
+            circularDependencyDetector
+        );
+    }
+
+    private async resolveParameter(
         parameterMetadata: ParameterMetadata,
         owningClassMetadata: ClassMetadata,
         resolveOptions: ResolveOptions,

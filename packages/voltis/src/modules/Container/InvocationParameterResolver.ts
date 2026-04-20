@@ -1,4 +1,3 @@
-import { CircularDependencyDetector } from "@voltis/modules/Container/CircularDependencyDetector";
 import type { DependencyResolver } from "@voltis/modules/Container/DependencyResolver";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
@@ -42,7 +41,6 @@ export class InvocationParameterResolver
             return [];
         }
 
-        const circularDependencyDetector = new CircularDependencyDetector();
         const resolvedArguments: unknown[] = [];
 
         for (const parameterMetadata of parameterMetadataList)
@@ -56,11 +54,10 @@ export class InvocationParameterResolver
             }
 
             resolvedArguments.push(
-                await this.dependencyResolver.resolveParameter(
+                await this.dependencyResolver.resolveInvocationParameter(
                     parameterMetadata,
                     resolveArguments.owningClassMetadata,
-                    { requestScopedInstanceStore: resolveArguments.requestScopedInstanceStore },
-                    circularDependencyDetector
+                    { requestScopedInstanceStore: resolveArguments.requestScopedInstanceStore }
                 )
             );
         }
