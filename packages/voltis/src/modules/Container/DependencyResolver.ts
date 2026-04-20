@@ -273,6 +273,21 @@ export class DependencyResolver
 
         const concreteConstructor = await this.loadConstructorForClassKey(classKey, classMetadata);
 
+        // Honour any explicit constructor-token binding (e.g. container.singleton(MyService, MyService))
+        // so its configured implementation and lifetime are respected during auto-injection,
+        // not silently downgraded to a transient instance of the original class.
+        const constructorBinding = this.bindingRegistry.findByToken(concreteConstructor);
+
+        if (constructorBinding !== null)
+        {
+            return this.instantiateConcreteClass(
+                constructorBinding.implementation,
+                constructorBinding.lifetime,
+                resolveOptions,
+                circularDependencyDetector
+            );
+        }
+
         return this.instantiateConcreteClass(
             concreteConstructor,
             Lifetime.TRANSIENT,
