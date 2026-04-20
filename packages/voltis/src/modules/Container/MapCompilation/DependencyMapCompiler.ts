@@ -1,7 +1,7 @@
 import { CacheValidator } from "@voltis/modules/Container/Cache/CacheValidator";
+import { ClassMetadataSerialiser } from "@voltis/modules/Container/Cache/ClassMetadataSerialiser";
 import { DependencyMapCache } from "@voltis/modules/Container/Cache/DependencyMapCache";
 import type { DependencyMapCacheFileEntry, SerialisedClassMetadata } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
-import { deserialiseClassMetadata, serialiseClassMetadata } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
 import { FileHashCalculator } from "@voltis/modules/Container/Cache/FileHashCalculator";
 import { ClassDefinitionExtractor } from "@voltis/modules/Container/MapCompilation/ClassDefinitionExtractor";
 import { ConstructorParameterExtractor } from "@voltis/modules/Container/MapCompilation/ConstructorParameterExtractor";
@@ -52,6 +52,7 @@ export class DependencyMapCompiler
     private readonly methodParameterExtractor: MethodParameterExtractor;
     private readonly fileHashCalculator: FileHashCalculator;
     private readonly cacheValidator: CacheValidator;
+    private readonly classMetadataSerialiser: ClassMetadataSerialiser;
 
     public constructor()
     {
@@ -63,6 +64,7 @@ export class DependencyMapCompiler
         this.methodParameterExtractor = new MethodParameterExtractor(this.typeReferenceNormaliser);
         this.fileHashCalculator = new FileHashCalculator();
         this.cacheValidator = new CacheValidator();
+        this.classMetadataSerialiser = new ClassMetadataSerialiser();
     }
 
     public async compile(options: DependencyMapCompilerOptions): Promise<CompiledDependencyMapArtefacts>
@@ -194,7 +196,7 @@ export class DependencyMapCompiler
         {
             for (const serialisedClassMetadata of cacheEntry.classMetadata)
             {
-                dependencyMapBuilder.addClassMetadata(deserialiseClassMetadata(serialisedClassMetadata));
+                dependencyMapBuilder.addClassMetadata(this.classMetadataSerialiser.deserialise(serialisedClassMetadata));
             }
         }
 
@@ -217,7 +219,9 @@ export class DependencyMapCompiler
         for (const [fileRelativePath, fileHash] of freshlyScannedFileHashes)
         {
             const classMetadataList = perFileClassMetadata.get(fileRelativePath) ?? [];
-            const serialisedClassMetadata: SerialisedClassMetadata[] = classMetadataList.map(serialiseClassMetadata);
+            const serialisedClassMetadata: SerialisedClassMetadata[] = classMetadataList.map(
+                (classMetadata) => this.classMetadataSerialiser.serialise(classMetadata)
+            );
 
             cacheFileEntries.push({
                 fileRelativePath: fileRelativePath,

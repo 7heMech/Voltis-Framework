@@ -1,6 +1,4 @@
-import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
-
-type SerialisedParameterMetadata = {
+export type SerialisedParameterMetadata = {
     readonly name: string;
     readonly declaredTypeName: string | null;
     readonly dependencyKey: string | null;
@@ -53,64 +51,3 @@ export type DependencyMapCacheFile = {
  * reuse an older number.
  */
 export const dependencyMapCacheSchemaVersion = 1;
-
-function serialiseParameterMetadata(
-    parameterMetadata: ClassMetadata["constructorParameters"][number]
-): SerialisedParameterMetadata
-{
-    return {
-        name: parameterMetadata.name,
-        declaredTypeName: parameterMetadata.declaredTypeName,
-        dependencyKey: parameterMetadata.dependencyKey,
-        isOptional: parameterMetadata.isOptional,
-        isPrimitive: parameterMetadata.isPrimitive,
-    };
-}
-
-function deserialiseParameterMetadata(
-    serialised: SerialisedParameterMetadata
-): ClassMetadata["constructorParameters"][number]
-{
-    return {
-        name: serialised.name,
-        declaredTypeName: serialised.declaredTypeName,
-        dependencyKey: serialised.dependencyKey,
-        isOptional: serialised.isOptional,
-        isPrimitive: serialised.isPrimitive,
-    };
-}
-
-export function serialiseClassMetadata(classMetadata: ClassMetadata): SerialisedClassMetadata
-{
-    return {
-        className: classMetadata.className,
-        classKey: classMetadata.classKey,
-        filePath: classMetadata.filePath,
-        constructorParameters: classMetadata.constructorParameters.map(serialiseParameterMetadata),
-        methodParameters: [...classMetadata.methodParameters.entries()].map(([methodName, parameters]) => ({
-            methodName: methodName,
-            parameters: parameters.map(serialiseParameterMetadata),
-        })),
-    };
-}
-
-export function deserialiseClassMetadata(serialised: SerialisedClassMetadata): ClassMetadata
-{
-    const methodParameters = new Map<string, readonly ClassMetadata["constructorParameters"][number][]>();
-
-    for (const methodEntry of serialised.methodParameters)
-    {
-        methodParameters.set(
-            methodEntry.methodName,
-            methodEntry.parameters.map(deserialiseParameterMetadata)
-        );
-    }
-
-    return {
-        className: serialised.className,
-        classKey: serialised.classKey,
-        filePath: serialised.filePath,
-        constructorParameters: serialised.constructorParameters.map(deserialiseParameterMetadata),
-        methodParameters: methodParameters,
-    };
-}
