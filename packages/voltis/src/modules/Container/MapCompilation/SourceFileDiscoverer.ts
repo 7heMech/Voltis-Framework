@@ -15,6 +15,10 @@ const excludedFilePatterns: readonly string[] = [
     "**/build/**",
 ];
 
+// Pre-compile exclusion glob patterns once at module load. These are static and never change,
+// so recreating them per file (potentially hundreds of times) would waste allocations.
+const excludedFileGlobs: readonly Bun.Glob[] = excludedFilePatterns.map((pattern) => new Bun.Glob(pattern));
+
 export class SourceFileDiscoverer
 {
     public async discover(basePath: string): Promise<readonly DiscoveredSourceFile[]>
@@ -49,10 +53,8 @@ export class SourceFileDiscoverer
 
     private isExcluded(relativePath: string): boolean
     {
-        for (const pattern of excludedFilePatterns)
+        for (const patternGlob of excludedFileGlobs)
         {
-            const patternGlob = new Bun.Glob(pattern);
-
             if (patternGlob.match(relativePath))
             {
                 return true;
