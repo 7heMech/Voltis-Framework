@@ -42,7 +42,29 @@ export class Kernel
     public async boot(): Promise<void>
     {
         console.log("Kernel booting...");
-        console.log("Initialising routing...");
+
+        console.log("Compiling dependency map...");
+        const compiledDependencyMapArtefacts = await this.compileDependencyMap();
+        console.log(`Dependency map compiled with ${compiledDependencyMapArtefacts.dependencyMap.size} classes.`);
+
+        this.serviceContainer = this.createServiceContainer(compiledDependencyMapArtefacts);
+        this.registerFrameworkSingletons(this.serviceContainer);
+
+        console.log("Discovering userland modules...");
+        const moduleRegistrar = await this.loadUserlandModules();
+        console.log(`Discovered ${moduleRegistrar.moduleCount()} userland modules.`);
+
+        console.log("Registering module bindings...");
+        moduleRegistrar.registerAll(this.serviceContainer);
+
+        console.log("Validating dependency graph...");
+        this.serviceContainer.validateGraph();
+        console.log("Dependency graph validation succeeded.");
+
+        console.log("Booting modules...");
+        await moduleRegistrar.bootAll(this.serviceContainer);
+
+        console.log("Compiling routes...");
         this.router.compile();
         console.log(`Routing initialised with ${this.router.count()} compiled routes.`);
 
