@@ -33,6 +33,7 @@ export class DependencyResolver
     private readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
     private readonly singletonInstanceStore: SingletonInstanceStore;
     private readonly loadedConstructorsByClassKey: Map<string, ServiceConstructor>;
+    private readonly inFlightSingletonResolutions: Map<string, Promise<unknown>>;
 
     public constructor(options: DependencyResolverOptions)
     {
@@ -43,6 +44,7 @@ export class DependencyResolver
         this.classNameIndex = options.classNameIndex;
         this.singletonInstanceStore = options.singletonInstanceStore;
         this.loadedConstructorsByClassKey = new Map();
+        this.inFlightSingletonResolutions = new Map();
     }
 
     public async resolve<InstanceType>(
@@ -150,6 +152,61 @@ export class DependencyResolver
             return cachedInstance;
         }
 
+        // Singleton race protection: coalesce concurrent resolutions of the same singleton
+        // onto a single in-flight Promise. Without this, two concurrent resolutions could
+        // both pass the cache-miss check above, construct distinct instances, and the
+        // second `storeCachedInstance` would silently overwrite the first — violating the
+        // singleton guarantee. Creating and storing the Promise is synchronous (no await
+        // in between), so concurrent callers always see an existing in-flight entry.
+        if (lifetime === Lifetime.SINGLETON)
+        {
+            const existingResolution = this.inFlightSingletonResolutions.get(resolutionKey);
+
+            if (existingResolution !== undefined)
+            {
+                return existingResolution;
+            }
+
+            const resolutionPromise = this.performInstantiation(
+                concreteConstructor,
+                classKey,
+                lifetime,
+                resolutionKey,
+                resolveOptions,
+                circularDependencyDetector
+            );
+
+            this.inFlightSingletonResolutions.set(resolutionKey, resolutionPromise);
+
+            try
+            {
+                return await resolutionPromise;
+            }
+            finally
+            {
+                this.inFlightSingletonResolutions.delete(resolutionKey);
+            }
+        }
+
+        return this.performInstantiation(
+            concreteConstructor,
+            classKey,
+            lifetime,
+            resolutionKey,
+            resolveOptions,
+            circularDependencyDetector
+        );
+    }
+
+    private async performInstantiation(
+        concreteConstructor: ServiceConstructor,
+        classKey: string | null,
+        lifetime: Lifetime,
+        resolutionKey: string,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown>
+    {
         circularDependencyDetector.enter(resolutionKey);
 
         try
