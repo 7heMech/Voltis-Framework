@@ -1,4 +1,6 @@
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { Context } from "@voltis/modules/Http/Context";
+import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
@@ -9,6 +11,13 @@ import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/Middle
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteResolveResult } from "@voltis/modules/Http/Routing/Router";
 
+export type HttpKernelOptions = {
+    readonly router: Router;
+    readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
+    readonly corsRequestProcessor: CorsRequestProcessor | null;
+    readonly serviceContainer: ServiceContainer;
+};
+
 export class HttpKernel
 {
     private readonly router: Router;
@@ -16,22 +25,25 @@ export class HttpKernel
     private readonly middlewareRunner: MiddlewareRunner;
     private readonly middlewareStackBuilder: MiddlewareStackBuilder;
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
+    private readonly serviceContainer: ServiceContainer;
+    private readonly controllerActionInvoker: ControllerActionInvoker;
 
-    public constructor(
-        router: Router,
-        middlewareGlobalRegistry: MiddlewareGlobalRegistry,
-        corsRequestProcessor: CorsRequestProcessor | null = null
-    )
+    public constructor(options: HttpKernelOptions)
     {
-        this.router = router;
-        this.middlewareGlobalRegistry = middlewareGlobalRegistry;
+        this.router = options.router;
+        this.middlewareGlobalRegistry = options.middlewareGlobalRegistry;
         this.middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
         this.middlewareStackBuilder = new MiddlewareStackBuilder();
-        this.corsRequestProcessor = corsRequestProcessor;
+        this.corsRequestProcessor = options.corsRequestProcessor;
+        this.serviceContainer = options.serviceContainer;
+        this.controllerActionInvoker = new ControllerActionInvoker(this.serviceContainer);
+        this.router.setControllerActionInvoker(this.controllerActionInvoker);
     }
 
     public async handle(context: Context): Promise<Response>
     {
+        const requestScopedInstanceStore = this.serviceContainer.createRequestScopedInstanceStore();
+
         try
         {
             const routeResolveResult = this.router.resolve(context);
@@ -53,7 +65,11 @@ export class HttpKernel
             await this.middlewareRunner.run(context, globalMiddlewareStack, async () => {
                 if (routeResolveResult.status === "matched")
                 {
-                    await this.router.executeMatchedRoute(context, routeResolveResult.handle);
+                    await this.router.executeMatchedRoute(
+                        context,
+                        routeResolveResult.handle,
+                        requestScopedInstanceStore
+                    );
                 }
                 else
                 {
@@ -77,6 +93,10 @@ export class HttpKernel
             }
 
             return this.finaliseResponse(context);
+        }
+        finally
+        {
+            requestScopedInstanceStore.dispose();
         }
     }
 
