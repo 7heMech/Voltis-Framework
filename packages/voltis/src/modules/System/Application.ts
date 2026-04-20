@@ -109,7 +109,7 @@ export class Application
         return this;
     }
 
-    public boot()
+    public async boot(): Promise<void>
     {
         if (this.booted)
         {
@@ -119,12 +119,17 @@ export class Application
         console.log("Application boot process started...");
 
         console.log("Initialising kernel...");
-        this.kernel = new Kernel(
-            this.router,
-            this.middlewareGlobalRegistry,
-            this.corsRequestProcessor
-        );
-        this.kernel.boot();
+        this.kernel = new Kernel({
+            basePath: this.basePath,
+            router: this.router,
+            middlewareGlobalRegistry: this.middlewareGlobalRegistry,
+            corsRequestProcessor: this.corsRequestProcessor,
+            hostname: this.hostname,
+            port: this.port,
+        });
+
+        await this.kernel.boot();
+
         this.booted = true;
     }
 

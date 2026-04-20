@@ -1,27 +1,45 @@
-import { ServerManager } from "@voltis/modules/Server/ServerManager";
+import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import type { CompiledDependencyMapArtefacts } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { ServerManager } from "@voltis/modules/Server/ServerManager";
+import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
+import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
+import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
+
+export type KernelOptions = {
+    readonly basePath: string;
+    readonly router: Router;
+    readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
+    readonly corsRequestProcessor: CorsRequestProcessor | null;
+    readonly hostname: string;
+    readonly port: number;
+};
 
 export class Kernel
 {
-    private serverManager!: ServerManager;
+    private readonly basePath: string;
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
+private readonly hostname: string;
+    private readonly port: number;
+    private serverManager!: ServerManager;
+    private serviceContainer!: ServiceContainer;
 
-    public constructor(
-        router: Router,
-        middlewareGlobalRegistry: MiddlewareGlobalRegistry,
-        corsRequestProcessor: CorsRequestProcessor | null = null
-    )
+    public constructor(options: KernelOptions)
     {
-        this.router = router;
-        this.middlewareGlobalRegistry = middlewareGlobalRegistry;
-        this.corsRequestProcessor = corsRequestProcessor;
+        this.basePath = options.basePath;
+        this.router = options.router;
+        this.middlewareGlobalRegistry = options.middlewareGlobalRegistry;
+        this.corsRequestProcessor = options.corsRequestProcessor;
+        this.hostname = options.hostname;
+        this.port = options.port;
     }
 
-    public boot()
+    public async boot(): Promise<void>
     {
         console.log("Kernel booting...");
         console.log("Initialising routing...");
