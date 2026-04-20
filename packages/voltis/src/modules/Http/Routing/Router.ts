@@ -1,7 +1,4 @@
-import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { Context } from "@voltis/modules/Http/Context";
-import type { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
-import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
@@ -20,12 +17,38 @@ import { RouteCompiler } from "@voltis/modules/Http/Routing/RouteCompiler";
 import { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
 import { RegexRouteMatcher } from "@voltis/modules/Http/Routing/RegexRouteMatcher";
 import { StaticRouteTable } from "@voltis/modules/Http/Routing/StaticRouteTable";
+import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteGroupOptions } from "@voltis/modules/Http/Routing/Types/RouteGroupOptions";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import type { InferRoutePathParams, JoinRoutePaths } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
+
+/**
+ * Callback the router invokes to dispatch a matched route's handler after its middleware
+ * stack has run. Callers (typically `HttpKernel`) provide an implementation that knows how
+ * to dispatch both plain function handlers and `ControllerActionReference` objects, while
+ * the router itself stays focused on routing concerns and holds no knowledge of controllers
+ * or the service container.
+ */
+export type RouteHandlerInvoker = (handler: RouteHandler, context: Context) => Promise<void>;
+
+// Default invoker used when `Router.dispatch` is called without one — most commonly by tests.
+// Only supports plain function handlers; throws a clear error if it encounters a controller
+// action reference, directing the caller to use HttpKernel (which provides a proper invoker).
+const defaultPlainHandlerInvoker: RouteHandlerInvoker = async (handler, context) => {
+
+    if (isControllerActionReference(handler))
+    {
+        throw new Error(
+            "Router.dispatch() cannot dispatch a controller action reference without an explicit RouteHandlerInvoker. " +
+            "HttpKernel provides one during normal request handling — tests that need controller dispatch should pass one explicitly."
+        );
+    }
+
+    await (handler as RoutePlainHandler)(context);
+};
 
 export type RouteDispatchResult =
     | {
@@ -127,7 +150,6 @@ export class Router
     private regexRouteMatcher: RegexRouteMatcher | null = null;
     private compiledRouteCount: number = 0;
     private compiled: boolean = false;
-    private controllerActionInvoker: ControllerActionInvoker | null = null;
 
     public constructor()
     {
@@ -137,11 +159,6 @@ export class Router
         );
         this.middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
         this.middlewareStackBuilder = new MiddlewareStackBuilder();
-    }
-
-    public setControllerActionInvoker(controllerActionInvoker: ControllerActionInvoker): void
-    {
-        this.controllerActionInvoker = controllerActionInvoker;
     }
 
     public get<const Path extends string>(
@@ -318,7 +335,7 @@ export class Router
     public async executeMatchedRoute(
         context: Context,
         handle: MatchedRouteHandle,
-        requestScopedInstanceStore?: RequestScopedInstanceStore
+        invokeHandler: RouteHandlerInvoker
     ): Promise<void>
     {
         const routeMiddlewareStack = this.middlewareStackBuilder.buildRouteMiddlewareStack(
@@ -326,13 +343,13 @@ export class Router
         );
 
         await this.middlewareRunner.run(context, routeMiddlewareStack, async () => {
-            await this.invokeRouteHandler(handle.definition.handler, context, requestScopedInstanceStore);
+            await invokeHandler(handle.definition.handler, context);
         });
     }
 
     public async dispatch(
         context: Context,
-        requestScopedInstanceStore?: RequestScopedInstanceStore
+        invokeHandler: RouteHandlerInvoker = defaultPlainHandlerInvoker
     ): Promise<RouteDispatchResult>
     {
         const routeResolutionResult = this.resolve(context);
@@ -344,41 +361,9 @@ export class Router
             return routeResolutionResult;
         }
 
-        await this.executeMatchedRoute(context, routeResolutionResult.handle, requestScopedInstanceStore);
+        await this.executeMatchedRoute(context, routeResolutionResult.handle, invokeHandler);
 
         return routeMatchedResult;
-    }
-
-    private async invokeRouteHandler(
-        routeHandler: RouteHandler,
-        context: Context,
-        requestScopedInstanceStore: RequestScopedInstanceStore | undefined
-    ): Promise<void>
-    {
-        if (isControllerActionReference(routeHandler))
-        {
-            if (this.controllerActionInvoker === null)
-            {
-                throw new Error(
-                    "Cannot dispatch a controller action route without a ControllerActionInvoker. " +
-                    "The router was not wired with a container-aware invoker at boot time."
-                );
-            }
-
-            if (requestScopedInstanceStore === undefined)
-            {
-                throw new Error(
-                    "Cannot dispatch a controller action route without a request-scoped instance store. " +
-                    "The HTTP kernel should create one per request."
-                );
-            }
-
-            await this.controllerActionInvoker.invoke(routeHandler, context, requestScopedInstanceStore);
-            return;
-        }
-
-        // Plain route method handler.
-        await (routeHandler as RoutePlainHandler)(context);
     }
 
     private registerRootRoute(
