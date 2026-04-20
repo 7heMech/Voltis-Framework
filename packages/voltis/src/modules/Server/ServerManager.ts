@@ -1,7 +1,17 @@
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { HttpServer } from "@voltis/modules/Server/HttpServer";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+
+export type ServerManagerOptions = {
+    readonly router: Router;
+    readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
+    readonly corsRequestProcessor: CorsRequestProcessor | null;
+    readonly serviceContainer: ServiceContainer;
+    readonly hostname: string;
+    readonly port: number;
+};
 
 export class ServerManager
 {
@@ -9,30 +19,33 @@ export class ServerManager
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
+    private readonly serviceContainer: ServiceContainer;
+    private readonly hostname: string;
+    private readonly port: number;
 
-    public constructor(
-        router: Router,
-        middlewareGlobalRegistry: MiddlewareGlobalRegistry,
-        corsRequestProcessor: CorsRequestProcessor | null = null
-    )
+    public constructor(options: ServerManagerOptions)
     {
-        this.router = router;
-        this.middlewareGlobalRegistry = middlewareGlobalRegistry;
-        this.corsRequestProcessor = corsRequestProcessor;
+        this.router = options.router;
+        this.middlewareGlobalRegistry = options.middlewareGlobalRegistry;
+        this.corsRequestProcessor = options.corsRequestProcessor;
+        this.serviceContainer = options.serviceContainer;
+        this.hostname = options.hostname;
+        this.port = options.port;
     }
 
-    public boot()
+    public boot(): void
     {
         console.log("Server manager booting...");
-        this.httpServer = new HttpServer(
-            this.router,
-            this.middlewareGlobalRegistry,
-            this.corsRequestProcessor
-        );
+        this.httpServer = new HttpServer({
+            router: this.router,
+            middlewareGlobalRegistry: this.middlewareGlobalRegistry,
+            corsRequestProcessor: this.corsRequestProcessor,
+            serviceContainer: this.serviceContainer,
+        });
     }
 
     public startAll(): void
     {
-        this.httpServer.start();
+        this.httpServer.start(this.hostname, this.port);
     }
 }
