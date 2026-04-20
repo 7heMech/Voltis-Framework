@@ -54,7 +54,7 @@ private readonly hostname: string;
         this.serverManager.boot();
     }
 
-    public run()
+    public run(): void
     {
         this.serverManager.startAll();
     }
