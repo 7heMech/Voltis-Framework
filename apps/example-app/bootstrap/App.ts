@@ -22,9 +22,5 @@ export function createApplication(basePath: string)
         app.afterMiddleware(...globalAfterMiddleware);
     }
 
-    // TODO: Check if routes are all handled by the modules.
-    // Routes are registered by each module in its boot() hook; auto-discovery of modules
-    // happens at boot via the framework's ModuleDiscoverer.
-
     return app;
 }
