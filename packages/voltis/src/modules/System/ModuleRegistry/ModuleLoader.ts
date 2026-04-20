@@ -41,14 +41,7 @@ export class ModuleLoader
                 continue;
             }
 
-            const candidatePrototype = Object.getPrototypeOf(exportValue.prototype);
-
-            if (candidatePrototype === null || candidatePrototype === undefined)
-            {
-                continue;
-            }
-
-            if (candidatePrototype === Module.prototype || this.inheritsFromModule(exportValue as new () => unknown))
+            if (this.inheritsFromModule(exportValue as new () => unknown))
             {
                 return exportValue;
             }
@@ -62,7 +55,16 @@ export class ModuleLoader
 
     private inheritsFromModule(candidateConstructor: new () => unknown): boolean
     {
-        let currentPrototype = Object.getPrototypeOf(candidateConstructor.prototype);
+        // Arrow functions and other non-class callables do not have a `prototype` property.
+        // Guard against this up front so `Object.getPrototypeOf(undefined)` never throws.
+        const candidatePrototype = (candidateConstructor as { prototype?: unknown }).prototype;
+
+        if (candidatePrototype === undefined || candidatePrototype === null)
+        {
+            return false;
+        }
+
+        let currentPrototype = Object.getPrototypeOf(candidatePrototype);
 
         while (currentPrototype !== null && currentPrototype !== undefined)
         {
