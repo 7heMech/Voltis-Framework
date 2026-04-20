@@ -24,7 +24,7 @@ export class Kernel
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
-private readonly hostname: string;
+    private readonly hostname: string;
     private readonly port: number;
     private serverManager!: ServerManager;
     private serviceContainer!: ServiceContainer;
