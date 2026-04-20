@@ -68,11 +68,14 @@ export class Kernel
         this.router.compile();
         console.log(`Routing initialised with ${this.router.count()} compiled routes.`);
 
-        this.serverManager = new ServerManager(
-            this.router,
-            this.middlewareGlobalRegistry,
-            this.corsRequestProcessor
-        );
+        this.serverManager = new ServerManager({
+            router: this.router,
+            middlewareGlobalRegistry: this.middlewareGlobalRegistry,
+            corsRequestProcessor: this.corsRequestProcessor,
+            serviceContainer: this.serviceContainer,
+            hostname: this.hostname,
+            port: this.port,
+        });
         this.serverManager.boot();
     }
 
