@@ -139,8 +139,11 @@ export class Application
         }
         catch (error)
         {
+            // Print a clear developer-friendly banner, then re-throw so the caller
+            // (typically main.ts) decides whether to exit the process. Keeping the
+            // framework free of process.exit keeps it embeddable and testable.
             this.fatalBootErrorReporter.report("application boot", error);
-            process.exit(1);
+            throw error;
         }
     }
 
@@ -158,8 +161,11 @@ export class Application
         }
         catch (error)
         {
+            // Print a clear developer-friendly banner, then re-throw so the caller
+            // (typically main.ts) decides whether to exit the process. Keeping the
+            // framework free of process.exit keeps it embeddable and testable.
             this.fatalBootErrorReporter.report("application run", error);
-            process.exit(1);
+            throw error;
         }
     }
 }
