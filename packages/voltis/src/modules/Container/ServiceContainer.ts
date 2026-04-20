@@ -63,6 +63,7 @@ export class ServiceContainer
         implementation: ServiceConstructor<InstanceType>
     ): this
     {
+        this.assertTokenDoesNotCollideWithFrameworkInstance(token);
         this.bindingRegistry.register({
             token: token,
             implementation: implementation as ServiceConstructor,
@@ -76,6 +77,7 @@ export class ServiceContainer
         implementation: ServiceConstructor<InstanceType>
     ): this
     {
+        this.assertTokenDoesNotCollideWithFrameworkInstance(token);
         this.bindingRegistry.register({
             token: token,
             implementation: implementation as ServiceConstructor,
@@ -97,6 +99,7 @@ export class ServiceContainer
         implementation: ServiceConstructor<InstanceType>
     ): this
     {
+        this.assertTokenDoesNotCollideWithFrameworkInstance(token);
         this.bindingRegistry.register({
             token: token,
             implementation: implementation as ServiceConstructor,
@@ -179,5 +182,36 @@ export class ServiceContainer
     public getInvocationParameterResolver(): InvocationParameterResolver
     {
         return this.invocationParameterResolver;
+    }
+
+    private assertTokenDoesNotCollideWithFrameworkInstance(token: ServiceToken): void
+    {
+        // Framework instances are resolved by type name before userland bindings in
+        // `resolveStringToken`, so a userland string token matching a framework instance
+        // name (e.g. binding 'Router', 'MiddlewareGlobalRegistry') would be silently
+        // shadowed at resolution time. Fail fast at bind time instead so the conflict
+        // is obvious at the exact `container.bind(...)` call that caused it.
+        //
+        // Constructor-token collisions (a userland class whose .name matches a framework
+        // instance type name) are a separate, more nuanced case tracked by the
+        // "Constructor Name Collision in DependencyResolver ClassKey Lookup" ticket
+        // and are not covered by this guard.
+        // VOLT-112
+        if (typeof token !== "string")
+        {
+            return;
+        }
+
+        if (!this.frameworkInstanceRegistry.hasTypeName(token))
+        {
+            return;
+        }
+
+        throw new Error(
+            `Cannot bind string token '${token}' — it collides with a framework-registered instance of the same name ` +
+            `(e.g. 'Router', 'MiddlewareGlobalRegistry'). Framework instances are resolved first and would silently ` +
+            `shadow your binding at resolution time. Rename your interface token to something unambiguous, ` +
+            `or resolve the framework class directly via its constructor reference.`
+        );
     }
 }
