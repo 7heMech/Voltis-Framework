@@ -114,3 +114,15 @@ export class Kernel
             serviceContainer.registerFrameworkSingleton(CorsRequestProcessor, this.corsRequestProcessor);
         }
     }
+
+    private async loadUserlandModules(): Promise<ModuleRegistrar>
+    {
+        const moduleDiscoverer = new ModuleDiscoverer();
+        const moduleLoader = new ModuleLoader();
+
+        const discoveredModuleFiles = await moduleDiscoverer.discover(this.basePath);
+        const loadedModules = await moduleLoader.loadAll(discoveredModuleFiles);
+
+        return new ModuleRegistrar(loadedModules);
+    }
+}
