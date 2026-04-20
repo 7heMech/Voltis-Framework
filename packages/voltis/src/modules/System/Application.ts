@@ -13,6 +13,8 @@ export class Application
     private environment: string = "";
     private booted: boolean = false;
     private basePath: string = "";
+    private hostname: string;
+    private port: number;
     private kernel!: Kernel;
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
@@ -26,6 +28,8 @@ export class Application
         this.name = options.name ?? "Voltis Application";
         this.environment = options.environment ?? "development";
         this.basePath = options.basePath;
+        this.hostname = options.hostname ?? "0.0.0.0";
+        this.port = options.port ?? 80;
         this.router = new Router();
         this.middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
         this.corsRequestProcessor = new CorsRequestProcessor();
