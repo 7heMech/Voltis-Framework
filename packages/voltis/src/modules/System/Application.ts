@@ -62,7 +62,6 @@ export class Application
             throw new Error("Cannot register routes after the application has booted.");
         }
 
-        // The callback is used to register routes with the router.
         registerRoutes(this.router);
 
         return this;
