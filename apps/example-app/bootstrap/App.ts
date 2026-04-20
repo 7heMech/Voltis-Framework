@@ -1,11 +1,14 @@
 import { App } from 'voltis/system';
 import { corsConfig, globalBeforeMiddleware, globalAfterMiddleware } from '@bootstrap/Kernel';
-import { registerCalendarRoutes } from '@modules/Calendar/Interface/Routes/calendar.routes';
-import { registerCalendarApiRoutes } from '@modules/Calendar/Interface/Routes/calendar-api.routes';
 
 export function createApplication(basePath: string)
 {
-    const app = new App({ basePath });
+    // TODO: Move config to a config file later, like config/app.ts.
+    const app = new App({
+        basePath: basePath,
+        hostname: "0.0.0.0",
+        port: 80,
+    });
 
     app.cors(corsConfig);
 
@@ -19,13 +22,9 @@ export function createApplication(basePath: string)
         app.afterMiddleware(...globalAfterMiddleware);
     }
 
-    // TODO: once module auto-discovery is implemented, route registration will happen
-    // automatically by scanning modules/*/Interface/Routes/*.routes.ts files
-    app.routes((router) =>
-    {
-        registerCalendarRoutes(router);
-        registerCalendarApiRoutes(router);
-    });
+    // TODO: Check if routes are all handled by the modules.
+    // Routes are registered by each module in its boot() hook; auto-discovery of modules
+    // happens at boot via the framework's ModuleDiscoverer.
 
     return app;
 }

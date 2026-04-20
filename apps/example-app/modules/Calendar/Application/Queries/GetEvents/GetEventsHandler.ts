@@ -4,11 +4,16 @@ import type { CalendarEventRepositoryInterface } from '@modules/Calendar/Infrast
 
 export class GetEventsHandler
 {
-    // TODO: constructor(private readonly repository: CalendarEventRepositoryInterface) {}
+    public constructor(private readonly calendarEventRepository: CalendarEventRepositoryInterface)
+    {
+    }
 
     public async handle(query: GetEventsQuery): Promise<CalendarEventDTO[]>
     {
+        void query;
         // TODO: query repository, map entities to DTOs and return
+        const events = await this.calendarEventRepository.all();
+        void events;
         return [];
     }
 }

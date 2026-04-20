@@ -2,7 +2,7 @@ import { createApplication } from '@bootstrap/App';
 
 const app = createApplication(import.meta.dir);
 
-app.boot();
+await app.boot();
 app.run();
 
 // TODO: implement app.shutdown() in the Application class for graceful shutdown

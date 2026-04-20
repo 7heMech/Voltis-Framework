@@ -1,24 +1,27 @@
-export class CalendarModule
-{
-    // TODO: extend Module base class once module system is implemented
+import { Module } from 'voltis/system';
+import type { ServiceContainer } from 'voltis/container';
+import { Router } from 'voltis/http';
 
-    public register(): void
+import { InMemoryCalendarEventRepository } from '@modules/Calendar/Infrastructure/Persistence/InMemoryCalendarEventRepository';
+import { registerCalendarRoutes } from '@modules/Calendar/Interface/Routes/calendar.routes';
+import { registerCalendarApiRoutes } from '@modules/Calendar/Interface/Routes/calendar-api.routes';
+
+export class CalendarModule extends Module
+{
+    public register(container: ServiceContainer): void
     {
-        // Only explicit interface → concrete bindings the container cannot auto-resolve:
-        // TODO: this.bind(CalendarEventRepositoryInterface, CalendarEventRepository);
-        // TODO: this.bind(CalendarSyncServiceInterface, GoogleCalendarAdapter);
-        // Concrete domain services in Domain/Services/ auto-resolve and do not need
-        // explicit bindings here unless they later depend on interfaces.
+        container.bind('CalendarEventRepositoryInterface', InMemoryCalendarEventRepository);
+        // TODO: container.bind('CalendarSyncServiceInterface', GoogleCalendarAdapter);
     }
 
-    public boot(): void
+    public async boot(container: ServiceContainer): Promise<void>
     {
-        // Runs after ALL modules have registered — safe to resolve other services here.
-        // TODO: post-registration setup (subscribe to events, configure services, etc.)
+        const router = await container.resolve(Router);
+        registerCalendarRoutes(router);
+        registerCalendarApiRoutes(router);
     }
 
     // Future optional hooks (all deferred):
-    // routes()     — override auto-discovered route files for this module
     // config()     — declare module config schema/defaults merged with global config
     // middleware() — register module-level middleware aliases or groups
     // events()     — register event listeners/subscribers

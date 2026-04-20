@@ -1,33 +1,50 @@
-import type { Context } from 'voltis/http';
+import { Context, Controller, bindController } from 'voltis/http';
 
-// TODO: extend Controller base class from voltis/http once it exists
-// TODO: wrap export with bindController() once the framework utility is built:
-//   export const CalendarController = bindController(CalendarControllerDefinition);
-export class CalendarController
+import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
+
+class CalendarControllerDefinition extends Controller
 {
-    // TODO: constructor(private readonly getEventsHandler: GetEventsHandler, private readonly createEventHandler: CreateEventHandler) {}
+    private readonly getEventsHandler: GetEventsHandler
+
+    public constructor(getEventsHandler: GetEventsHandler)
+    {
+        super();
+        this.getEventsHandler = getEventsHandler;
+    }
 
     public async index(context: Context): Promise<void>
     {
-        // TODO: dispatch GetEventsQuery via handler, return CalendarEventResource collection
-        context.response.json({ message: 'Calendar events — TODO: implement via GetEventsHandler' });
+        const events = await this.getEventsHandler.handle({});
+        context.response.json({
+            route: 'calendar.index',
+            message: 'Calendar events listing',
+            data: events,
+        });
     }
 
     public async show(context: Context): Promise<void>
     {
-        // TODO: dispatch GetEventQuery via handler, return CalendarEventResource
-        context.response.json({ message: 'Calendar event — TODO: implement via GetEventHandler' });
+        context.response.json({
+            route: 'calendar.show',
+            id: context.request.params.id,
+        });
     }
 
     public async store(context: Context): Promise<void>
     {
-        // TODO: validate via CreateEventRequest, dispatch CreateEventCommand
-        context.response.json({ message: 'Create calendar event — TODO: implement via CreateEventHandler' });
+        context.response.json({
+            route: 'calendar.store',
+            message: 'Create calendar event — TODO: implement via CreateEventHandler',
+        });
     }
 
     public async destroy(context: Context): Promise<void>
     {
-        // TODO: dispatch DeleteEventCommand via handler
-        context.response.json({ message: 'Delete calendar event — TODO: implement via DeleteEventHandler' });
+        context.response.json({
+            route: 'calendar.destroy',
+            id: context.request.params.id,
+        });
     }
 }
+
+export const CalendarController = bindController(CalendarControllerDefinition);
