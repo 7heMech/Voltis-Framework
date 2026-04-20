@@ -183,6 +183,8 @@ router.group("/admin", (group) => {
 
 Route exclusions can remove matching global middleware for one route while leaving the rest of the global stack intact.
 
+> The example below uses `app.routes()` for brevity. The same middleware registration and exclusion APIs work unchanged on routes registered inside a Module's `boot()` hook — see [Routing](./routing.md) for both registration patterns.
+
 ```typescript
 import {
     Middleware,
