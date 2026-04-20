@@ -3,6 +3,12 @@ import { CalendarController } from '@modules/Calendar/Interface/Controllers/Cale
 
 export function registerCalendarRoutes(router: Router): void
 {
+    // Example of a plain function route handler — no controller needed for simple responses.
+    router.get('/health', (context) =>
+    {
+        context.response.json({ status: 'ok' });
+    });
+
     router.group('/calendar', (group) =>
     {
         // TODO: group.middleware(CalendarAuthMiddleware) once middleware groups are wired.
