@@ -7,6 +7,10 @@ export { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 export { Router } from "@voltis/modules/Http/Routing/Router";
 export { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
 
+// Controllers
+export { Controller } from "@voltis/modules/Http/Controllers/Controller";
+export { bindController } from "@voltis/modules/Http/Controllers/ControllerBinder";
+
 // Enums
 export { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 export { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
