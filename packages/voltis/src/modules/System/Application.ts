@@ -128,7 +128,7 @@ export class Application
         this.booted = true;
     }
 
-    public run()
+    public run(): void
     {
         if (!this.booted)
         {
