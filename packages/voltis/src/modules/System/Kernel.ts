@@ -83,4 +83,34 @@ export class Kernel
     {
         this.serverManager.startAll();
     }
-}
+
+    public get container(): ServiceContainer
+    {
+        return this.serviceContainer;
+    }
+
+    private async compileDependencyMap(): Promise<CompiledDependencyMapArtefacts>
+    {
+        const dependencyMapCompiler = new DependencyMapCompiler();
+        return dependencyMapCompiler.compile({ basePath: this.basePath });
+    }
+
+    private createServiceContainer(compiledDependencyMapArtefacts: CompiledDependencyMapArtefacts): ServiceContainer
+    {
+        return new ServiceContainer({
+            basePath: this.basePath,
+            dependencyMap: compiledDependencyMapArtefacts.dependencyMap,
+            classNameIndex: compiledDependencyMapArtefacts.classNameIndex,
+        });
+    }
+
+    private registerFrameworkSingletons(serviceContainer: ServiceContainer): void
+    {
+        serviceContainer.registerFrameworkSingleton(Router, this.router);
+        serviceContainer.registerFrameworkSingleton(MiddlewareGlobalRegistry, this.middlewareGlobalRegistry);
+
+        if (this.corsRequestProcessor !== null)
+        {
+            serviceContainer.registerFrameworkSingleton(CorsRequestProcessor, this.corsRequestProcessor);
+        }
+    }
