@@ -34,11 +34,13 @@ export function bindController<ControllerInstance extends object>(
 
         get(_target, propertyKey)
         {
+            // JS engines routinely probe objects for Symbol properties (Symbol.toPrimitive,
+            // Symbol.toStringTag, Node's inspect symbol, etc.) during logging, template-literal
+            // coercion, and debugger inspection. Returning undefined gracefully lets those
+            // internals work instead of crashing with a confusing error.
             if (typeof propertyKey !== "string")
             {
-                throw new Error(
-                    `Controller action references only support string method names. Attempted to access a non-string property on '${controllerClass.name}'.`
-                );
+                return undefined;
             }
 
             if (disallowedPropertyKeys.has(propertyKey))
