@@ -8,8 +8,9 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
+import type { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 import { Router } from "@voltis/modules/Http/Routing/Router";
+import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import {
     appendTrail,
     createRequestContext,
@@ -56,7 +57,7 @@ function createCorsHttpKernel(globalCorsConfig: CorsConfig | null = null): {
         router,
         middlewareGlobalRegistry,
         corsRequestProcessor,
-        httpKernel: new HttpKernel(router, middlewareGlobalRegistry, corsRequestProcessor),
+        httpKernel: createTestHttpKernel(router, middlewareGlobalRegistry, corsRequestProcessor),
     };
 }
 

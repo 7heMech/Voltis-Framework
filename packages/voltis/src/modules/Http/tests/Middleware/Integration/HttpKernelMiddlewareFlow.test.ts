@@ -4,8 +4,8 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
-import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 import { Router } from "@voltis/modules/Http/Routing/Router";
+import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import {
     appendTrail,
     createRequestContext,
@@ -102,7 +102,7 @@ describe("HttpKernel middleware integration", () => {
         test("runs global middleware around matched requests and preserves after registration order", async () => {
             const router = new Router();
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
-            const httpKernel = new HttpKernel(router, middlewareGlobalRegistry);
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             middlewareGlobalRegistry.registerBeforeMiddleware(GlobalBeforeMiddleware);
             middlewareGlobalRegistry.registerAfterMiddleware(
@@ -131,7 +131,7 @@ describe("HttpKernel middleware integration", () => {
         test("excludes matching global middleware for matched routes but still runs it for unmatched requests", async () => {
             const router = new Router();
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
-            const httpKernel = new HttpKernel(router, middlewareGlobalRegistry);
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             middlewareGlobalRegistry.registerBeforeMiddleware(ExcludedGlobalMiddleware);
 
@@ -161,7 +161,7 @@ describe("HttpKernel middleware integration", () => {
         test("runs the global middleware pipeline for not found, method not allowed, and redirect outcomes", async () => {
             const router = new Router();
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
-            const httpKernel = new HttpKernel(router, middlewareGlobalRegistry);
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             middlewareGlobalRegistry.registerBeforeMiddleware(GlobalBeforeMiddleware);
             middlewareGlobalRegistry.registerAfterMiddleware(FirstGlobalAfterMiddleware);
@@ -211,7 +211,7 @@ describe("HttpKernel middleware integration", () => {
         test("short-circuits route execution when global middleware returns early", async () => {
             const router = new Router();
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
-            const httpKernel = new HttpKernel(router, middlewareGlobalRegistry);
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             middlewareGlobalRegistry.registerBeforeMiddleware(BlockingGlobalMiddleware);
 
@@ -234,7 +234,7 @@ describe("HttpKernel middleware integration", () => {
         test("converts thrown middleware errors into a 500 response", async () => {
             const router = new Router();
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
-            const httpKernel = new HttpKernel(router, middlewareGlobalRegistry);
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
             const errorSpy = spyOn(console, "error").mockImplementation(() => undefined);
 
             router.get("/explode", (context) => {
@@ -262,7 +262,7 @@ describe("HttpKernel middleware integration", () => {
         test("keeps route and global pipeline completion guards isolated per pipeline", async () => {
             const router = new Router();
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
-            const httpKernel = new HttpKernel(router, middlewareGlobalRegistry);
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             LeakingGlobalNextMiddleware.reset();
             LeakingRouteNextMiddleware.reset();
