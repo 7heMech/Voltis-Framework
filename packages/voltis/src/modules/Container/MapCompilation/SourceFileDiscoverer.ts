@@ -1,0 +1,64 @@
+import { join as joinPath } from "node:path";
+
+export type DiscoveredSourceFile = {
+    readonly absolutePath: string;
+    readonly relativePath: string;
+};
+
+const scanRootDirectories: readonly string[] = ["modules", "shared"];
+const excludedFilePatterns: readonly string[] = [
+    "**/node_modules/**",
+    "**/tests/**",
+    "**/*.test.ts",
+    "**/*.spec.ts",
+    "**/dist/**",
+    "**/build/**",
+];
+
+export class SourceFileDiscoverer
+{
+    public async discover(basePath: string): Promise<readonly DiscoveredSourceFile[]>
+    {
+        const discoveredFiles: DiscoveredSourceFile[] = [];
+
+        for (const rootDirectory of scanRootDirectories)
+        {
+            const glob = new Bun.Glob(`${rootDirectory}/**/*.ts`);
+            const scanIterator = glob.scan({
+                cwd: basePath,
+                onlyFiles: true,
+                absolute: false,
+            });
+
+            for await (const relativePath of scanIterator)
+            {
+                if (this.isExcluded(relativePath))
+                {
+                    continue;
+                }
+
+                discoveredFiles.push({
+                    absolutePath: joinPath(basePath, relativePath),
+                    relativePath: relativePath,
+                });
+            }
+        }
+
+        return discoveredFiles;
+    }
+
+    private isExcluded(relativePath: string): boolean
+    {
+        for (const pattern of excludedFilePatterns)
+        {
+            const patternGlob = new Bun.Glob(pattern);
+
+            if (patternGlob.match(relativePath))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

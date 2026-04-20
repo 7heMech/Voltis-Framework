@@ -27,6 +27,7 @@
     ".": "./src/main.ts",
     "./config": "./src/modules/Config/main.ts",
     "./console": "./src/modules/Console/main.ts",
+    "./container": "./src/modules/Container/main.ts",
     "./database": "./src/modules/Database/main.ts",
     "./http": "./src/modules/Http/main.ts",
     "./routing": "./src/modules/Http/Routing/main.ts",
