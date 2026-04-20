@@ -410,6 +410,8 @@ export class Router
             throw new Error("Cannot register routes after the router has been compiled.");
         }
 
+        this.assertHandlerIsValid(handler, method, path);
+
         const routeDefinition: RouteDefinition = Object.freeze({
             method: method,
             path: normaliseRoutePath(path),
@@ -419,6 +421,28 @@ export class Router
         });
 
         this.routeDefinitions.push(routeDefinition);
+    }
+
+    private assertHandlerIsValid(handler: RouteHandler, method: HttpMethod, path: string): void
+    {
+        // A null or undefined handler almost always means a controller action reference
+        // resolved to undefined — typically a typo like `CalendarController.indx` where
+        // the method does not exist on the controller. Fail fast at registration rather
+        // than deferring the error to request dispatch.
+        if (handler === undefined || handler === null)
+        {
+            throw new Error(
+                `Route handler for ${method} ${path} is ${handler === null ? "null" : "undefined"}. ` +
+                `This usually means a controller action reference is invalid — check for a typo or a missing method on the controller.`
+            );
+        }
+
+        if (typeof handler !== "function" && !isControllerActionReference(handler))
+        {
+            throw new Error(
+                `Route handler for ${method} ${path} must be a function or a bound controller action reference.`
+            );
+        }
     }
 
     private freezeRouteDefinitions(): void

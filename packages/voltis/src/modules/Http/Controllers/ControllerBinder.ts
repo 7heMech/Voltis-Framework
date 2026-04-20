@@ -52,11 +52,15 @@ export function bindController<ControllerInstance extends object>(
 
             const prototypeValue = controllerPrototype[propertyKey];
 
+            // Return undefined for any string property that is not a controller method.
+            // JS engines access well-known string properties like `then` to check thenability
+            // (during Promise.resolve, returning from async functions, etc.), and other string
+            // properties during serialisation, inspection, and comparisons. Throwing here would
+            // break those interactions. Typos like `CalendarController.indx` are still caught —
+            // the router rejects undefined handlers at route registration time.
             if (typeof prototypeValue !== "function")
             {
-                throw new Error(
-                    `Method '${propertyKey}' does not exist on controller '${controllerClass.name}' or is not a function.`
-                );
+                return undefined;
             }
 
             const controllerActionReference: ControllerActionReference = {
