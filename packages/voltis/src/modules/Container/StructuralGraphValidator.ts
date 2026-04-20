@@ -42,15 +42,12 @@ export class StructuralGraphValidator
     {
         const rootClassKeys = new Set<string>();
 
-        for (const stringToken of this.bindingRegistry.allStringTokens())
+        // Walk every binding — both string-token (e.g. container.bind('FooInterface', Foo))
+        // and constructor-token (e.g. container.singleton(MyService, MyServiceImpl)) — and
+        // treat each binding's implementation class as a validation root. Missing either
+        // would silently skip unresolvable dependencies until runtime.
+        for (const binding of this.bindingRegistry.allBindings())
         {
-            const binding = this.bindingRegistry.findByToken(stringToken);
-
-            if (binding === null)
-            {
-                continue;
-            }
-
             const rootClassKey = this.findClassKeyForConstructorName(binding.implementation.name);
 
             if (rootClassKey !== null)

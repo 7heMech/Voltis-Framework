@@ -41,9 +41,9 @@ export class BindingRegistry
         return this.findByToken(token) !== null;
     }
 
-    public allStringTokens(): readonly string[]
+    public allBindings(): readonly Binding[]
     {
-        return [...this.stringTokenBindings.keys()];
+        return [...this.stringTokenBindings.values(), ...this.constructorTokenBindings.values()];
     }
 
     private assertStringTokenNotAlreadyRegistered(stringToken: string): void
