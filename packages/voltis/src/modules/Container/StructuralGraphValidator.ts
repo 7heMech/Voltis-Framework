@@ -127,7 +127,23 @@ export class StructuralGraphValidator
 
         if (parameterMetadata.declaredTypeName === null)
         {
-            return;
+            // Parameters with no declared type name (e.g. destructured constructor params
+            // that never resolve to a single type identifier) can only be resolved by the
+            // runtime if they're optional — DependencyResolver.resolveParameter throws the
+            // equivalent error otherwise. Mirror that logic here so the boot-time
+            // validation actually catches the failure with a clear, actionable message
+            // instead of silently deferring it to first-resolution.
+            if (parameterMetadata.isOptional)
+            {
+                return;
+            }
+
+            throw new Error(
+                `Class '${owningClassMetadata.className}' (${owningClassMetadata.classKey}) has a required constructor parameter ` +
+                `'${parameterMetadata.name}' with no declared type annotation (e.g. a destructured parameter). ` +
+                `The container cannot auto-inject parameters without a declared type. ` +
+                `Either make the parameter optional, give it an explicit typed form, or refactor the class so its dependencies are declared as individually-typed constructor parameters.`
+            );
         }
 
         if (this.frameworkInstanceRegistry.hasTypeName(parameterMetadata.declaredTypeName))

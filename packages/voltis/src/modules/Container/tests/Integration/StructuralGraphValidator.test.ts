@@ -185,6 +185,101 @@ describe("StructuralGraphValidator", () => {
             expect(() => validator.validate()).not.toThrow();
         });
 
+        // Regression for a bug where the validator returned early for every parameter
+        // with `declaredTypeName === null` without checking `isOptional`. Meanwhile
+        // DependencyResolver.resolveParameter throws for non-optional null-typed params,
+        // meaning boot-time validation silently green-lit graphs that would crash on
+        // first-resolution. The fix mirrors the resolver's logic: optional null-typed
+        // params still pass (they resolve to undefined at runtime), required null-typed
+        // params throw with an actionable boot-time error.
+        //
+        // This combination is produced for real by ConstructorParameterExtractor and
+        // MethodParameterExtractor for destructured parameters (e.g. `constructor({ a }: ...)`),
+        // which emit `{ name: "<destructured>", declaredTypeName: null, isPrimitive: false }`.
+        test("a required parameter with null declaredTypeName (e.g. destructured) throws at validation with an actionable message", () => {
+            const rootMetadata = createTestClassMetadata({
+                className: "RootServiceClass",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "<destructured>",
+                        declaredTypeName: null,
+                        isOptional: false,
+                        isPrimitive: false,
+                    }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            bindingRegistry.register({
+                token: "RootToken",
+                implementation: RootServiceClass,
+                lifetime: Lifetime.TRANSIENT,
+            });
+
+            const validator = buildValidator({
+                classMetadataEntries: [rootMetadata],
+                bindingRegistry: bindingRegistry,
+            });
+
+            expect(() => validator.validate()).toThrow(/required constructor parameter '<destructured>' with no declared type annotation/);
+        });
+
+        test("an optional parameter with null declaredTypeName still passes validation (regression guard: do not over-throw)", () => {
+            const rootMetadata = createTestClassMetadata({
+                className: "RootServiceClass",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "<destructured>",
+                        declaredTypeName: null,
+                        isOptional: true,
+                        isPrimitive: false,
+                    }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            bindingRegistry.register({
+                token: "RootToken",
+                implementation: RootServiceClass,
+                lifetime: Lifetime.TRANSIENT,
+            });
+
+            const validator = buildValidator({
+                classMetadataEntries: [rootMetadata],
+                bindingRegistry: bindingRegistry,
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+
+        test("the null-typed required throw includes the owning class name and key in the error message (actionable boot-time signal)", () => {
+            const rootMetadata = createTestClassMetadata({
+                className: "RootServiceClass",
+                classKey: "modules/Billing/RootServiceClass.ts#RootServiceClass",
+                filePath: "modules/Billing/RootServiceClass.ts",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "destructuredOptions",
+                        declaredTypeName: null,
+                        isOptional: false,
+                    }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            bindingRegistry.register({
+                token: "RootToken",
+                implementation: RootServiceClass,
+                lifetime: Lifetime.TRANSIENT,
+            });
+
+            const validator = buildValidator({
+                classMetadataEntries: [rootMetadata],
+                bindingRegistry: bindingRegistry,
+            });
+
+            expect(() => validator.validate()).toThrow(/RootServiceClass/);
+            expect(() => validator.validate()).toThrow(/modules\/Billing\/RootServiceClass\.ts#RootServiceClass/);
+            expect(() => validator.validate()).toThrow(/'destructuredOptions'/);
+        });
+
         test("parameter resolved via a framework instance type name passes validation", () => {
             const rootMetadata = createTestClassMetadata({
                 className: "RootServiceClass",

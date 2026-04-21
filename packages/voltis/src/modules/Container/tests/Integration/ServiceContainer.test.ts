@@ -127,6 +127,40 @@ describe("ServiceContainer integration", () => {
 
             expect(() => container.validateGraph()).not.toThrow();
         });
+
+        // Regression for the bug where boot-time validation silently accepted classes
+        // whose constructors take a required destructured parameter (which the extractors
+        // emit as `{ declaredTypeName: null, isPrimitive: false, isOptional: false }`).
+        // DependencyResolver.resolveParameter throws for this shape at runtime, so letting
+        // it pass validation deferred a clear error from boot-time to first-resolution —
+        // defeating the point of the early validation pass.
+        //
+        // Uses the real DestructuredParameter fixture compiled through DependencyMapCompiler,
+        // so this test catches the whole extractor + compiler + validator chain end-to-end.
+        test("throws at validateGraph when a bound class has a required destructured constructor parameter (end-to-end against the real compiler output)", async () => {
+            const artefacts = await buildFixtureDependencyMap();
+
+            const container = new ServiceContainer({
+                basePath: fixtureUserlandBasePath(),
+                dependencyMap: artefacts.dependencyMap,
+                classNameIndex: artefacts.classNameIndex,
+            });
+
+            // The fixture at modules/Destructured/DestructuredParameter.ts declares
+            // `public constructor({ alpha }: { alpha: string })` — a required destructured
+            // parameter. Binding it to any string token seeds the validator's walk and
+            // must now throw at boot rather than at first resolution.
+            const { DestructuredParameter } = await import(
+                // The fixture path is resolved relative to the fixture base path used by
+                // buildFixtureDependencyMap, keeping the runtime import and the compiled
+                // metadata's filePath aligned.
+                `${fixtureUserlandBasePath()}/modules/Destructured/DestructuredParameter.ts`
+            ) as { readonly DestructuredParameter: new (...args: unknown[]) => unknown };
+
+            container.bind("DestructuredParameterToken", DestructuredParameter);
+
+            expect(() => container.validateGraph()).toThrow(/required constructor parameter '<destructured>' with no declared type annotation/);
+        });
     });
 
     describe("getInvocationParameterResolver", () => {
