@@ -3,6 +3,7 @@ import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/R
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { buildFixtureDependencyMap, fixtureUserlandBasePath } from "@voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 
 class ServiceExample
 {
@@ -160,6 +161,249 @@ describe("ServiceContainer integration", () => {
             container.bind("DestructuredParameterToken", DestructuredParameter);
 
             expect(() => container.validateGraph()).toThrow(/required constructor parameter '<destructured>' with no declared type annotation/);
+        });
+    });
+
+    describe("factory bindings", () => {
+        // A class whose constructor requires both a DI-resolvable collaborator and a
+        // primitive config value — the canonical shape factory bindings exist to solve.
+        class ConfiguredService
+        {
+            public constructor(
+                public readonly collaborator: ServiceExample,
+                public readonly apiKey: string
+            )
+            {
+            }
+
+            public describe(): string
+            {
+                return `${this.collaborator.identify()}:${this.apiKey}`;
+            }
+        }
+
+        // ServiceConstructor's signature requires `...args: unknown[]`, so a class with
+        // narrowly-typed constructor params doesn't satisfy it directly. The framework's
+        // public bind-API does the same cast internally — see `ServiceContainer.bind`'s
+        // `implementation as ServiceConstructor`. This local token avoids repeating that
+        // cast at every call site in the tests below.
+        const ConfiguredServiceToken = ConfiguredService as unknown as ServiceConstructor<ConfiguredService>;
+
+        describe("bindFactory (transient)", () => {
+            test("invokes the factory once per resolve and does not cache the result (transient)", async () => {
+                const container = createTestServiceContainer();
+                let invocationCount = 0;
+
+                container.bindFactory("TransientPricing", () => {
+                    invocationCount += 1;
+                    return { id: invocationCount };
+                });
+
+                const first = await container.resolve<{ readonly id: number }>("TransientPricing");
+                const second = await container.resolve<{ readonly id: number }>("TransientPricing");
+
+                expect(first).not.toBe(second);
+                expect(first.id).toBe(1);
+                expect(second.id).toBe(2);
+                expect(invocationCount).toBe(2);
+            });
+
+            test("supports async factories (the container awaits the returned promise)", async () => {
+                const container = createTestServiceContainer();
+
+                container.bindFactory("AsyncToken", async () => {
+                    await new Promise((resolve) => setTimeout(resolve, 1));
+                    return { marker: "async-produced" };
+                });
+
+                const resolved = await container.resolve<{ readonly marker: string }>("AsyncToken");
+
+                expect(resolved.marker).toBe("async-produced");
+            });
+
+            test("passes a FactoryResolutionContext exposing a scoped resolve helper, the container, and the active request store", async () => {
+                const container = createTestServiceContainer();
+                const requestStore = container.createRequestScopedInstanceStore();
+                let observedContainerMatches = false;
+                let observedResolveWorks = false;
+                let observedStoreMatches = false;
+
+                container.requestScoped(ServiceExample, ServiceExample);
+                container.bindFactory("ContextObserver", async (context) => {
+                    observedContainerMatches = context.container === container;
+                    observedStoreMatches = context.requestScopedInstanceStore === requestStore;
+                    const resolved = await context.resolve(ServiceExample);
+                    observedResolveWorks = resolved instanceof ServiceExample;
+                    return { ok: true };
+                });
+
+                await container.resolve("ContextObserver", requestStore);
+
+                expect(observedContainerMatches).toBe(true);
+                expect(observedStoreMatches).toBe(true);
+                expect(observedResolveWorks).toBe(true);
+            });
+
+            test("context.resolve threads the active request-scoped store so request-scoped dependencies are shared within one request", async () => {
+                const container = createTestServiceContainer();
+                const requestStore = container.createRequestScopedInstanceStore();
+
+                container.requestScoped(ServiceExample, ServiceExample);
+                container.bindFactory("RequestScopedConsumer", async (context) => {
+                    const first = await context.resolve(ServiceExample);
+                    const second = await context.resolve(ServiceExample);
+                    return { first: first, second: second };
+                });
+
+                const result = await container.resolve<{
+                    readonly first: ServiceExample;
+                    readonly second: ServiceExample;
+                }>("RequestScopedConsumer", requestStore);
+
+                expect(result.first).toBe(result.second);
+            });
+        });
+
+        describe("bindFactorySingleton", () => {
+            test("invokes the factory at most once and returns the cached instance for every subsequent resolve", async () => {
+                const container = createTestServiceContainer();
+                let invocationCount = 0;
+
+                container.bindFactorySingleton("SingletonConnection", () => {
+                    invocationCount += 1;
+                    return { id: invocationCount };
+                });
+
+                const first = await container.resolve<{ readonly id: number }>("SingletonConnection");
+                const second = await container.resolve<{ readonly id: number }>("SingletonConnection");
+                const third = await container.resolve<{ readonly id: number }>("SingletonConnection");
+
+                expect(first).toBe(second);
+                expect(second).toBe(third);
+                expect(invocationCount).toBe(1);
+            });
+
+            test("coalesces concurrent resolutions of the same singleton factory onto a single in-flight promise (no double construction)", async () => {
+                const container = createTestServiceContainer();
+                let invocationCount = 0;
+
+                container.bindFactorySingleton("RacySingleton", async () => {
+                    invocationCount += 1;
+                    await new Promise((resolve) => setTimeout(resolve, 5));
+                    return { id: invocationCount };
+                });
+
+                const [first, second, third] = await Promise.all([
+                    container.resolve<{ readonly id: number }>("RacySingleton"),
+                    container.resolve<{ readonly id: number }>("RacySingleton"),
+                    container.resolve<{ readonly id: number }>("RacySingleton"),
+                ]);
+
+                expect(first).toBe(second);
+                expect(second).toBe(third);
+                expect(invocationCount).toBe(1);
+            });
+        });
+
+        describe("bindFactoryRequestScoped", () => {
+            test("invokes the factory once per request-scoped store, sharing the instance within a request", async () => {
+                const container = createTestServiceContainer();
+                let invocationCount = 0;
+
+                container.bindFactoryRequestScoped("RequestLogger", () => {
+                    invocationCount += 1;
+                    return { id: invocationCount };
+                });
+
+                const firstStore = container.createRequestScopedInstanceStore();
+                const secondStore = container.createRequestScopedInstanceStore();
+
+                const firstInFirstRequest = await container.resolve("RequestLogger", firstStore);
+                const secondInFirstRequest = await container.resolve("RequestLogger", firstStore);
+                const firstInSecondRequest = await container.resolve("RequestLogger", secondStore);
+
+                expect(firstInFirstRequest).toBe(secondInFirstRequest);
+                expect(firstInFirstRequest).not.toBe(firstInSecondRequest);
+                expect(invocationCount).toBe(2);
+            });
+        });
+
+        describe("construction via factory with mixed DI + primitive arguments (the canonical use case)", () => {
+            test("a factory bound as a singleton can combine a DI-resolved collaborator with a user-supplied primitive", async () => {
+                const container = createTestServiceContainer();
+                container.singleton(ServiceExample, ServiceExample);
+                container.bindFactorySingleton(ConfiguredServiceToken, async (context) => {
+                    const collaborator = await context.resolve(ServiceExample);
+                    return new ConfiguredService(collaborator, "api-key-123");
+                });
+
+                const first = await container.resolve(ConfiguredServiceToken);
+                const second = await container.resolve(ConfiguredServiceToken);
+
+                expect(first).toBe(second);
+                expect(first.describe()).toBe("example:api-key-123");
+            });
+
+            test("a factory-bound constructor token is honoured when the same class appears as another class's declared type (auto-injection respects the factory)", async () => {
+                const container = createTestServiceContainer();
+                container.singleton(ServiceExample, ServiceExample);
+                container.bindFactorySingleton(ConfiguredServiceToken, async (context) => {
+                    const collaborator = await context.resolve(ServiceExample);
+                    return new ConfiguredService(collaborator, "factory-built");
+                });
+
+                // Resolving by constructor-token should dispatch into the factory binding
+                // rather than attempting to construct ConfiguredService via reflection
+                // (which would fail — its constructor takes a required primitive).
+                const resolved = await container.resolve(ConfiguredServiceToken);
+
+                expect(resolved).toBeInstanceOf(ConfiguredService);
+                expect(resolved.describe()).toBe("example:factory-built");
+            });
+        });
+
+        describe("guards and error paths", () => {
+            test("throws if a factory attempts to register a new binding during its execution (factories are for construction, not configuration)", async () => {
+                const container = createTestServiceContainer();
+
+                container.bindFactory("MisbehavingFactory", (context) => {
+                    context.container.bind("IllegalLateBinding", ServiceExample);
+                    return { marker: "unreachable" };
+                });
+
+                await expect(container.resolve("MisbehavingFactory")).rejects.toThrow(
+                    /Cannot register a new binding while a factory is executing/
+                );
+            });
+
+            test("re-raises errors thrown by the user's factory function to the resolve caller", async () => {
+                const container = createTestServiceContainer();
+
+                container.bindFactory("ExplodingFactory", () => {
+                    throw new Error("boom");
+                });
+
+                await expect(container.resolve("ExplodingFactory")).rejects.toThrow(/boom/);
+            });
+
+            test("factory binding registrations reject tokens colliding with framework-registered instances", () => {
+                const container = createTestServiceContainer();
+                container.registerFrameworkSingleton(FrameworkSingletonExample, new FrameworkSingletonExample());
+
+                expect(() => {
+                    container.bindFactory("FrameworkSingletonExample", () => ({ tricked: true }));
+                }).toThrow(/collides with a framework-registered instance/);
+            });
+
+            test("registering a factory binding twice for the same string token throws (no override)", () => {
+                const container = createTestServiceContainer();
+
+                container.bindFactory("DuplicateFactoryToken", () => ({ marker: "first" }));
+
+                expect(() => {
+                    container.bindFactorySingleton("DuplicateFactoryToken", () => ({ marker: "second" }));
+                }).toThrow(/already has a binding for string token 'DuplicateFactoryToken'/);
+            });
         });
     });
 

@@ -1,5 +1,6 @@
 import type { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
 import type { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
+import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
@@ -19,6 +20,11 @@ export class StructuralGraphValidator
     private readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
     private readonly bindingRegistry: BindingRegistry;
     private readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
+    // Precomputed set of class keys whose construction is delegated to a user-supplied
+    // factory. The validator treats these classes as opaque leaves in the graph walk:
+    // their constructor parameters are the factory's responsibility, so we must not
+    // demand reachability for them and must not recurse into their declared dependencies.
+    private readonly factoryBoundClassKeys: ReadonlySet<string>;
 
     public constructor(options: StructuralGraphValidatorOptions)
     {
@@ -26,6 +32,7 @@ export class StructuralGraphValidator
         this.classNameIndex = options.classNameIndex;
         this.bindingRegistry = options.bindingRegistry;
         this.frameworkInstanceRegistry = options.frameworkInstanceRegistry;
+        this.factoryBoundClassKeys = this.collectFactoryBoundClassKeys();
     }
 
     public validate(): void
@@ -42,12 +49,22 @@ export class StructuralGraphValidator
     {
         const rootClassKeys = new Set<string>();
 
-        // Walk every binding — both string-token (e.g. container.bind('FooInterface', Foo))
+        // Walk every class binding — both string-token (e.g. container.bind('FooInterface', Foo))
         // and constructor-token (e.g. container.singleton(MyService, MyServiceImpl)) — and
         // treat each binding's implementation class as a validation root. Missing either
         // would silently skip unresolvable dependencies until runtime.
+        //
+        // Factory bindings are deliberately excluded: they produce instances through an
+        // opaque user-supplied function, so there is no "implementation class" to walk
+        // — the factory is responsible for providing a valid instance and its internal
+        // construction steps are invisible to the dependency-graph walker.
         for (const binding of this.bindingRegistry.allBindings())
         {
+            if (binding.kind === BindingKind.FACTORY)
+            {
+                continue;
+            }
+
             const rootClassKey = this.findClassKeyForConstructorName(binding.implementation.name);
 
             if (rootClassKey !== null)
@@ -57,6 +74,39 @@ export class StructuralGraphValidator
         }
 
         return [...rootClassKeys];
+    }
+
+    private collectFactoryBoundClassKeys(): ReadonlySet<string>
+    {
+        const factoryBoundClassKeys = new Set<string>();
+
+        for (const binding of this.bindingRegistry.allBindings())
+        {
+            if (binding.kind !== BindingKind.FACTORY)
+            {
+                continue;
+            }
+
+            // Only constructor-token factory bindings can be mapped to a class key —
+            // string-token factories produce values addressed purely by name, and the
+            // "treat as opaque leaf" check that matters for them is already handled by
+            // skipping them in collectReachableRootClassKeys.
+            if (typeof binding.token === "string")
+            {
+                continue;
+            }
+
+            const classKey = this.findClassKeyForConstructorName(binding.token.name);
+
+            if (classKey === null)
+            {
+                continue;
+            }
+
+            factoryBoundClassKeys.add(classKey);
+        }
+
+        return factoryBoundClassKeys;
     }
 
     private findClassKeyForConstructorName(constructorName: string): string | null
@@ -91,6 +141,18 @@ export class StructuralGraphValidator
             throw new Error(`Circular dependency detected in dependency graph: ${cyclePath}`);
         }
 
+        // Classes whose construction is delegated to a factory are opaque leaves in the
+        // graph walk. Their constructor parameters are the factory's concern — the
+        // container never invokes their declared constructor, so requiring the declared
+        // parameter types to be resolvable here would produce false-positive validation
+        // errors for exactly the cases factory bindings were introduced to solve
+        // (e.g. a class with required primitive config).
+        if (this.factoryBoundClassKeys.has(classKey))
+        {
+            visitStates.set(classKey, "visited");
+            return;
+        }
+
         const classMetadata = this.dependencyMap.get(classKey);
 
         if (classMetadata === undefined)
@@ -122,7 +184,30 @@ export class StructuralGraphValidator
     {
         if (parameterMetadata.isPrimitive)
         {
-            return;
+            // Required primitive constructor parameters (string, number, boolean, etc.)
+            // cannot be auto-injected by the container — DependencyResolver.resolveParameter
+            // produces `undefined` for every primitive, which silently injects an invalid
+            // value into what the class expected to be a real string/number/etc. The only
+            // correct way to construct such a class is via a factory binding that supplies
+            // the primitives explicitly. Fail at boot if the user has not registered one.
+            //
+            // This check runs only for classes that reached the walk via a CLASS binding
+            // — factory-bound classes are filtered out earlier in `visitNode` before any
+            // parameter is inspected, so a factory binding on the owning class makes this
+            // check unreachable for that class.
+            if (parameterMetadata.isOptional)
+            {
+                return;
+            }
+
+            throw new Error(
+                `Class '${owningClassMetadata.className}' (${owningClassMetadata.classKey}) has a required primitive constructor parameter ` +
+                `'${parameterMetadata.name}: ${parameterMetadata.declaredTypeName}'. ` +
+                `The container cannot auto-inject primitive values (strings, numbers, booleans, etc.). ` +
+                `Register a factory binding for this class that supplies the primitive explicitly, e.g.:\n` +
+                `    container.bindFactorySingleton('${owningClassMetadata.className}Token', (context) => new ${owningClassMetadata.className}(/* pass '${parameterMetadata.name}' here */));\n` +
+                `Or make the parameter optional if its absence is valid at runtime.`
+            );
         }
 
         if (parameterMetadata.declaredTypeName === null)

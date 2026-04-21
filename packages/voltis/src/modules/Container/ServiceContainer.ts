@@ -5,10 +5,12 @@ import { InvocationParameterResolver } from "@voltis/modules/Container/Invocatio
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/SingletonInstanceStore";
 import { StructuralGraphValidator } from "@voltis/modules/Container/StructuralGraphValidator";
+import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceFactory } from "@voltis/modules/Container/Types/ServiceFactory";
 import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
 
 export type ServiceContainerOptions = {
@@ -27,6 +29,13 @@ export class ServiceContainer
     private readonly singletonInstanceStore: SingletonInstanceStore;
     private readonly dependencyResolver: DependencyResolver;
     private readonly invocationParameterResolver: InvocationParameterResolver;
+    // Tracks whether a user-supplied factory is currently executing. Registering new
+    // bindings while a factory is mid-resolution is disallowed — factories are for
+    // construction, not configuration — so every bind*() method asserts this is zero
+    // before registering. A counter (rather than a boolean) correctly handles nested
+    // factory invocations that occur when a factory calls `context.resolve(...)` on a
+    // dependency that is itself factory-bound.
+    private factoryExecutionDepth: number;
 
     public constructor(options: ServiceContainerOptions)
     {
@@ -36,6 +45,7 @@ export class ServiceContainer
         this.bindingRegistry = new BindingRegistry();
         this.frameworkInstanceRegistry = new FrameworkInstanceRegistry();
         this.singletonInstanceStore = new SingletonInstanceStore();
+        this.factoryExecutionDepth = 0;
         this.dependencyResolver = new DependencyResolver({
             basePath: this.basePath,
             bindingRegistry: this.bindingRegistry,
@@ -43,6 +53,10 @@ export class ServiceContainer
             dependencyMap: this.dependencyMap,
             classNameIndex: this.classNameIndex,
             singletonInstanceStore: this.singletonInstanceStore,
+            factoryRunner: (factory, requestScopedInstanceStore) => this.runFactory(
+                factory,
+                requestScopedInstanceStore
+            ),
         });
         this.invocationParameterResolver = new InvocationParameterResolver({
             dependencyResolver: this.dependencyResolver,
@@ -63,8 +77,10 @@ export class ServiceContainer
         implementation: ServiceConstructor<InstanceType>
     ): this
     {
+        this.assertNotRegisteringDuringFactoryExecution();
         this.assertTokenDoesNotCollideWithFrameworkInstance(token);
         this.bindingRegistry.register({
+            kind: BindingKind.CLASS,
             token: token,
             implementation: implementation as ServiceConstructor,
             lifetime: Lifetime.TRANSIENT,
@@ -77,8 +93,10 @@ export class ServiceContainer
         implementation: ServiceConstructor<InstanceType>
     ): this
     {
+        this.assertNotRegisteringDuringFactoryExecution();
         this.assertTokenDoesNotCollideWithFrameworkInstance(token);
         this.bindingRegistry.register({
+            kind: BindingKind.CLASS,
             token: token,
             implementation: implementation as ServiceConstructor,
             lifetime: Lifetime.SINGLETON,
@@ -99,13 +117,78 @@ export class ServiceContainer
         implementation: ServiceConstructor<InstanceType>
     ): this
     {
+        this.assertNotRegisteringDuringFactoryExecution();
         this.assertTokenDoesNotCollideWithFrameworkInstance(token);
         this.bindingRegistry.register({
+            kind: BindingKind.CLASS,
             token: token,
             implementation: implementation as ServiceConstructor,
             lifetime: Lifetime.REQUEST_SCOPED,
         });
         return this;
+    }
+
+    /**
+     * Register a transient factory binding. The factory is invoked once per `resolve()`
+     * call and the returned instance is not cached. Use this for cheap or stateless
+     * services whose construction requires user-supplied configuration.
+     *
+     * The factory may be sync or async. It must not register new bindings during its
+     * execution — register all bindings in a module's `register()` method instead.
+     *
+     * Example:
+     *
+     *   container.bindFactory("PricingStrategy", (context) => {
+     *       return new PricingStrategy({ marginPercent: 12 });
+     *   });
+     */
+    public bindFactory<InstanceType>(
+        token: ServiceToken<InstanceType>,
+        factory: ServiceFactory<InstanceType>
+    ): this
+    {
+        return this.registerFactoryBinding(token, factory, Lifetime.TRANSIENT);
+    }
+
+    /**
+     * Register a singleton factory binding. The factory is invoked at most once for the
+     * lifetime of the container; subsequent `resolve()` calls return the cached instance.
+     * This is the right choice for expensive shared resources (database connections, HTTP
+     * clients, caches) that need configuration-time construction.
+     *
+     * Example:
+     *
+     *   container.bindFactorySingleton("DatabaseConnection", async (context) => {
+     *       const config = await context.resolve(ConfigService);
+     *       return new DatabaseConnection(config.databaseUrl);
+     *   });
+     */
+    public bindFactorySingleton<InstanceType>(
+        token: ServiceToken<InstanceType>,
+        factory: ServiceFactory<InstanceType>
+    ): this
+    {
+        return this.registerFactoryBinding(token, factory, Lifetime.SINGLETON);
+    }
+
+    /**
+     * Register a request-scoped factory binding. The factory is invoked at most once per
+     * request-scoped instance store; every resolution within the same request returns the
+     * same instance. Use for per-request state holders (unit-of-work, request-scoped
+     * loggers, auth context objects) that require construction-time configuration.
+     *
+     * Example:
+     *
+     *   container.bindFactoryRequestScoped("RequestLogger", (context) => {
+     *       return new RequestLogger({ level: "info", requestId: randomUUID() });
+     *   });
+     */
+    public bindFactoryRequestScoped<InstanceType>(
+        token: ServiceToken<InstanceType>,
+        factory: ServiceFactory<InstanceType>
+    ): this
+    {
+        return this.registerFactoryBinding(token, factory, Lifetime.REQUEST_SCOPED);
     }
 
     public has(token: ServiceToken): boolean
@@ -182,6 +265,65 @@ export class ServiceContainer
     public getInvocationParameterResolver(): InvocationParameterResolver
     {
         return this.invocationParameterResolver;
+    }
+
+    private registerFactoryBinding<InstanceType>(
+        token: ServiceToken<InstanceType>,
+        factory: ServiceFactory<InstanceType>,
+        lifetime: Lifetime
+    ): this
+    {
+        this.assertNotRegisteringDuringFactoryExecution();
+        this.assertTokenDoesNotCollideWithFrameworkInstance(token);
+        this.bindingRegistry.register({
+            kind: BindingKind.FACTORY,
+            token: token,
+            factory: factory as ServiceFactory,
+            lifetime: lifetime,
+        });
+        return this;
+    }
+
+    private async runFactory(
+        factory: ServiceFactory,
+        requestScopedInstanceStore: RequestScopedInstanceStore | undefined
+    ): Promise<unknown>
+    {
+        this.factoryExecutionDepth += 1;
+
+        try
+        {
+            return await factory({
+                resolve: (token) => this.resolve(token, requestScopedInstanceStore),
+                container: this,
+                requestScopedInstanceStore: requestScopedInstanceStore,
+            });
+        }
+        finally
+        {
+            this.factoryExecutionDepth -= 1;
+        }
+    }
+
+    private assertNotRegisteringDuringFactoryExecution(): void
+    {
+        if (this.factoryExecutionDepth === 0)
+        {
+            return;
+        }
+
+        // Registering a new binding while a factory is executing would let a single
+        // request re-shape the container mid-resolution, producing behaviour that depends
+        // on the order of resolves and the identity of the requesting thread. Factories
+        // are strictly construction-time — treat any registration attempt as a bug and
+        // fail loudly at the call site so the offending code is obvious in the stack
+        // trace.
+        throw new Error(
+            `Cannot register a new binding while a factory is executing. ` +
+            `Factories must only construct and return instances — move all bind(), singleton(), ` +
+            `requestScoped(), bindFactory(), bindFactorySingleton(), and bindFactoryRequestScoped() ` +
+            `calls to a module's register() method instead.`
+        );
     }
 
     private assertTokenDoesNotCollideWithFrameworkInstance(token: ServiceToken): void

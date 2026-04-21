@@ -1,8 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
 import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import { StructuralGraphValidator } from "@voltis/modules/Container/StructuralGraphValidator";
+import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import type { ServiceFactory } from "@voltis/modules/Container/Types/ServiceFactory";
 import {
     createTestClassMetadata,
     createTestDependencyMap,
@@ -93,6 +95,7 @@ describe("StructuralGraphValidator", () => {
             });
             const bindingRegistry = new BindingRegistry();
             bindingRegistry.register({
+                kind: BindingKind.CLASS,
                 token: "RootInterfaceToken",
                 implementation: RootServiceClass,
                 lifetime: Lifetime.TRANSIENT,
@@ -118,6 +121,7 @@ describe("StructuralGraphValidator", () => {
             });
             const bindingRegistry = new BindingRegistry();
             bindingRegistry.register({
+                kind: BindingKind.CLASS,
                 token: ConstructorBoundService,
                 implementation: ConstructorBoundService,
                 lifetime: Lifetime.SINGLETON,
@@ -133,12 +137,19 @@ describe("StructuralGraphValidator", () => {
     });
 
     describe("parameter resolution matching", () => {
-        test("primitive parameters are ignored during validation (no throw)", () => {
+        // Before this behaviour was tightened, the validator accepted required primitive
+        // parameters and the resolver silently injected `undefined` for them — leaving
+        // the bound class with a broken constructor invariant and no boot-time signal.
+        // Now required primitives must throw at validation because the container cannot
+        // auto-inject them; the user is expected to register a factory binding that
+        // supplies the primitive value explicitly.
+        test("required primitive parameters throw at validation and point the user to bindFactory*", () => {
             const rootMetadata = createTestClassMetadata({
                 className: "RootServiceClass",
+                classKey: "modules/Example/RootServiceClass.ts#RootServiceClass",
                 constructorParameters: [
                     createTestParameterMetadata({
-                        name: "id",
+                        name: "apiKey",
                         declaredTypeName: "string",
                         isPrimitive: true,
                     }),
@@ -146,6 +157,7 @@ describe("StructuralGraphValidator", () => {
             });
             const bindingRegistry = new BindingRegistry();
             bindingRegistry.register({
+                kind: BindingKind.CLASS,
                 token: "RootToken",
                 implementation: RootServiceClass,
                 lifetime: Lifetime.TRANSIENT,
@@ -153,6 +165,171 @@ describe("StructuralGraphValidator", () => {
 
             const validator = buildValidator({
                 classMetadataEntries: [rootMetadata],
+                bindingRegistry: bindingRegistry,
+            });
+
+            expect(() => validator.validate()).toThrow(/required primitive constructor parameter 'apiKey: string'/);
+            expect(() => validator.validate()).toThrow(/RootServiceClass/);
+            expect(() => validator.validate()).toThrow(/bindFactorySingleton/);
+        });
+
+        test("optional primitive parameters still pass validation (the resolver returns undefined for them, which is valid)", () => {
+            const rootMetadata = createTestClassMetadata({
+                className: "RootServiceClass",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "traceId",
+                        declaredTypeName: "string",
+                        isPrimitive: true,
+                        isOptional: true,
+                    }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            bindingRegistry.register({
+                kind: BindingKind.CLASS,
+                token: "RootToken",
+                implementation: RootServiceClass,
+                lifetime: Lifetime.TRANSIENT,
+            });
+
+            const validator = buildValidator({
+                classMetadataEntries: [rootMetadata],
+                bindingRegistry: bindingRegistry,
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+
+        test("a required primitive parameter does NOT throw when the owning class is bound via a constructor-token factory (factory takes responsibility)", () => {
+            // RootServiceClass here has a required primitive constructor param. The user
+            // has elected to build it via a factory, so the container does not walk its
+            // declared parameters at all — the factory is opaque to the graph validator.
+            const rootMetadata = createTestClassMetadata({
+                className: "RootServiceClass",
+                classKey: "modules/Example/RootServiceClass.ts#RootServiceClass",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "apiKey",
+                        declaredTypeName: "string",
+                        isPrimitive: true,
+                    }),
+                ],
+            });
+
+            const classNameIndex = new Map<string, readonly string[]>([
+                [RootServiceClass.name, [rootMetadata.classKey]],
+            ]);
+
+            const bindingRegistry = new BindingRegistry();
+            const factory: ServiceFactory = mock(() => new RootServiceClass());
+            bindingRegistry.register({
+                kind: BindingKind.FACTORY,
+                token: RootServiceClass,
+                factory: factory,
+                lifetime: Lifetime.SINGLETON,
+            });
+
+            const dependencyMap = new Map([[rootMetadata.classKey, rootMetadata]]);
+            const validator = new StructuralGraphValidator({
+                dependencyMap: dependencyMap,
+                classNameIndex: classNameIndex,
+                bindingRegistry: bindingRegistry,
+                frameworkInstanceRegistry: new FrameworkInstanceRegistry(),
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+
+        test("factory-bound classes reached via another class's dependencyKey are treated as opaque leaves (their constructor params are not walked)", () => {
+            // `ConsumerClass` has a dependencyKey pointing at `FactoryBoundService`, which
+            // has an unresolvable required dependency of its own. Without factory-awareness
+            // the validator would recurse into FactoryBoundService and throw; with the
+            // factory binding in place, FactoryBoundService is an opaque leaf and
+            // ConsumerClass validates fine.
+            const factoryBoundMetadata = createTestClassMetadata({
+                className: "FactoryBoundService",
+                classKey: "modules/Example/FactoryBoundService.ts#FactoryBoundService",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "hopelesslyUnresolvable",
+                        declaredTypeName: "NeverBoundType",
+                    }),
+                ],
+            });
+            const consumerMetadata = createTestClassMetadata({
+                className: "ConsumerClass",
+                classKey: "modules/Example/ConsumerClass.ts#ConsumerClass",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "delegate",
+                        declaredTypeName: "FactoryBoundService",
+                        dependencyKey: factoryBoundMetadata.classKey,
+                    }),
+                ],
+            });
+
+            const classNameIndex = new Map<string, readonly string[]>([
+                [RootServiceClass.name, [consumerMetadata.classKey]],
+                ["FactoryBoundService", [factoryBoundMetadata.classKey]],
+            ]);
+            const dependencyMap = new Map([
+                [factoryBoundMetadata.classKey, factoryBoundMetadata],
+                [consumerMetadata.classKey, consumerMetadata],
+            ]);
+
+            const bindingRegistry = new BindingRegistry();
+            bindingRegistry.register({
+                kind: BindingKind.CLASS,
+                token: "ConsumerToken",
+                implementation: RootServiceClass,
+                lifetime: Lifetime.TRANSIENT,
+            });
+
+            class FactoryBoundService {}
+            const factory: ServiceFactory = mock(() => new FactoryBoundService());
+            bindingRegistry.register({
+                kind: BindingKind.FACTORY,
+                token: FactoryBoundService,
+                factory: factory,
+                lifetime: Lifetime.SINGLETON,
+            });
+
+            const validator = new StructuralGraphValidator({
+                dependencyMap: dependencyMap,
+                classNameIndex: classNameIndex,
+                bindingRegistry: bindingRegistry,
+                frameworkInstanceRegistry: new FrameworkInstanceRegistry(),
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+
+        test("string-token factory bindings do not seed the graph walk (regression: only class bindings are validation roots)", () => {
+            // RootServiceClass has an unresolvable required dependency. If string-token
+            // factory bindings were mistakenly treated as validation roots, the walk
+            // would seed from the (unrelated) factory binding and somehow find
+            // RootServiceClass. Instead, with no class binding pointing at it, the walk
+            // should be empty and validation must pass.
+            const unreachableMetadata = createTestClassMetadata({
+                className: "UnreachableService",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "missing",
+                        declaredTypeName: "NeverBoundType",
+                    }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            bindingRegistry.register({
+                kind: BindingKind.FACTORY,
+                token: "SomeFactoryToken",
+                factory: mock(() => ({ marker: "factory-produced" })),
+                lifetime: Lifetime.TRANSIENT,
+            });
+
+            const validator = buildValidator({
+                classMetadataEntries: [unreachableMetadata],
                 bindingRegistry: bindingRegistry,
             });
 
@@ -172,6 +349,7 @@ describe("StructuralGraphValidator", () => {
             });
             const bindingRegistry = new BindingRegistry();
             bindingRegistry.register({
+                kind: BindingKind.CLASS,
                 token: "RootToken",
                 implementation: RootServiceClass,
                 lifetime: Lifetime.TRANSIENT,
@@ -210,6 +388,7 @@ describe("StructuralGraphValidator", () => {
             });
             const bindingRegistry = new BindingRegistry();
             bindingRegistry.register({
+                kind: BindingKind.CLASS,
                 token: "RootToken",
                 implementation: RootServiceClass,
                 lifetime: Lifetime.TRANSIENT,
@@ -237,6 +416,7 @@ describe("StructuralGraphValidator", () => {
             });
             const bindingRegistry = new BindingRegistry();
             bindingRegistry.register({
+                kind: BindingKind.CLASS,
                 token: "RootToken",
                 implementation: RootServiceClass,
                 lifetime: Lifetime.TRANSIENT,
@@ -265,6 +445,7 @@ describe("StructuralGraphValidator", () => {
             });
             const bindingRegistry = new BindingRegistry();
             bindingRegistry.register({
+                kind: BindingKind.CLASS,
                 token: "RootToken",
                 implementation: RootServiceClass,
                 lifetime: Lifetime.TRANSIENT,
@@ -292,6 +473,7 @@ describe("StructuralGraphValidator", () => {
             });
             const bindingRegistry = new BindingRegistry();
             bindingRegistry.register({
+                kind: BindingKind.CLASS,
                 token: "RootToken",
                 implementation: RootServiceClass,
                 lifetime: Lifetime.TRANSIENT,
@@ -320,11 +502,13 @@ describe("StructuralGraphValidator", () => {
             });
             const bindingRegistry = new BindingRegistry();
             bindingRegistry.register({
+                kind: BindingKind.CLASS,
                 token: "RootToken",
                 implementation: RootServiceClass,
                 lifetime: Lifetime.TRANSIENT,
             });
             bindingRegistry.register({
+                kind: BindingKind.CLASS,
                 token: "CollaboratorInterface",
                 implementation: AbsentImplementation,
                 lifetime: Lifetime.TRANSIENT,
@@ -352,6 +536,7 @@ describe("StructuralGraphValidator", () => {
             });
             const bindingRegistry = new BindingRegistry();
             bindingRegistry.register({
+                kind: BindingKind.CLASS,
                 token: "RootToken",
                 implementation: RootServiceClass,
                 lifetime: Lifetime.TRANSIENT,
@@ -393,6 +578,7 @@ describe("StructuralGraphValidator", () => {
 
             const bindingRegistry = new BindingRegistry();
             bindingRegistry.register({
+                kind: BindingKind.CLASS,
                 token: "CycleEntryToken",
                 implementation: RootServiceClass,
                 lifetime: Lifetime.TRANSIENT,

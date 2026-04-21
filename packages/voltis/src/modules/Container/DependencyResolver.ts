@@ -4,12 +4,29 @@ import { CircularDependencyDetector } from "@voltis/modules/Container/CircularDe
 import type { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/SingletonInstanceStore";
+import type { Binding, FactoryBinding } from "@voltis/modules/Container/Types/Binding";
+import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceFactory } from "@voltis/modules/Container/Types/ServiceFactory";
 import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
+
+/**
+ * Callback the DependencyResolver uses to invoke a user-supplied factory.
+ *
+ * Factories need a scoped view of the container (the `FactoryResolutionContext`) that
+ * threads the active request-scoped instance store — so the resolver asks the owning
+ * ServiceContainer to run the factory rather than constructing the context itself. This
+ * keeps the context-construction logic (and the "bindings are frozen during factory
+ * execution" guard) colocated with the container's public bind-API.
+ */
+export type FactoryRunner = (
+    factory: ServiceFactory,
+    requestScopedInstanceStore: RequestScopedInstanceStore | undefined
+) => Promise<unknown>;
 
 export type DependencyResolverOptions = {
     readonly basePath: string;
@@ -18,6 +35,7 @@ export type DependencyResolverOptions = {
     readonly dependencyMap: DependencyMap;
     readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
     readonly singletonInstanceStore: SingletonInstanceStore;
+    readonly factoryRunner: FactoryRunner;
 };
 
 export type ResolveOptions = {
@@ -32,6 +50,7 @@ export class DependencyResolver
     private readonly dependencyMap: DependencyMap;
     private readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
     private readonly singletonInstanceStore: SingletonInstanceStore;
+    private readonly factoryRunner: FactoryRunner;
     private readonly loadedConstructorsByClassKey: Map<string, ServiceConstructor>;
     private readonly inFlightSingletonResolutions: Map<string, Promise<unknown>>;
 
@@ -43,6 +62,7 @@ export class DependencyResolver
         this.dependencyMap = options.dependencyMap;
         this.classNameIndex = options.classNameIndex;
         this.singletonInstanceStore = options.singletonInstanceStore;
+        this.factoryRunner = options.factoryRunner;
         this.loadedConstructorsByClassKey = new Map();
         this.inFlightSingletonResolutions = new Map();
     }
@@ -94,12 +114,7 @@ export class DependencyResolver
             );
         }
 
-        return this.instantiateConcreteClass(
-            binding.implementation,
-            binding.lifetime,
-            resolveOptions,
-            circularDependencyDetector
-        );
+        return this.resolveFromBinding(binding, resolveOptions, circularDependencyDetector);
     }
 
     private async resolveConstructorToken(
@@ -119,17 +134,40 @@ export class DependencyResolver
 
         if (binding !== null)
         {
-            return this.instantiateConcreteClass(
-                binding.implementation,
-                binding.lifetime,
-                resolveOptions,
-                circularDependencyDetector
-            );
+            return this.resolveFromBinding(binding, resolveOptions, circularDependencyDetector);
         }
 
         return this.instantiateConcreteClass(
             constructorToken,
             Lifetime.TRANSIENT,
+            resolveOptions,
+            circularDependencyDetector
+        );
+    }
+
+    /**
+     * Dispatch a binding to the correct resolution path based on its kind.
+     *
+     * Class bindings walk the declared constructor parameters via the dependency map and
+     * produce a new instance through reflection on the class itself. Factory bindings
+     * delegate construction entirely to a user-supplied function; the container still
+     * owns lifetime, caching, and singleton-race coalescing but treats the instance
+     * content as opaque.
+     */
+    private async resolveFromBinding(
+        binding: Binding,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown>
+    {
+        if (binding.kind === BindingKind.FACTORY)
+        {
+            return this.instantiateViaFactory(binding, resolveOptions, circularDependencyDetector);
+        }
+
+        return this.instantiateConcreteClass(
+            binding.implementation,
+            binding.lifetime,
             resolveOptions,
             circularDependencyDetector
         );
@@ -226,6 +264,106 @@ export class DependencyResolver
         {
             circularDependencyDetector.exit(resolutionKey);
         }
+    }
+
+    /**
+     * Resolve a factory binding with full lifetime / caching / race-coalescing semantics.
+     *
+     * Structurally mirrors `instantiateConcreteClass` — cache lookup, singleton race
+     * protection, cache store — but produces the instance by invoking the user-supplied
+     * factory via `factoryRunner` rather than by constructing the class directly.
+     * The resolution key is derived from the binding token (not from any produced class),
+     * so lifetime semantics are keyed to what the user registered, not to whatever the
+     * factory happens to return.
+     */
+    private async instantiateViaFactory(
+        factoryBinding: FactoryBinding,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown>
+    {
+        const resolutionKey = this.buildFactoryResolutionKey(factoryBinding);
+
+        const cachedInstance = this.findCachedInstance(factoryBinding.lifetime, resolutionKey, resolveOptions);
+
+        if (cachedInstance !== undefined)
+        {
+            return cachedInstance;
+        }
+
+        if (factoryBinding.lifetime === Lifetime.SINGLETON)
+        {
+            const existingResolution = this.inFlightSingletonResolutions.get(resolutionKey);
+
+            if (existingResolution !== undefined)
+            {
+                return existingResolution;
+            }
+
+            const resolutionPromise = this.performFactoryInstantiation(
+                factoryBinding,
+                resolutionKey,
+                resolveOptions,
+                circularDependencyDetector
+            );
+
+            this.inFlightSingletonResolutions.set(resolutionKey, resolutionPromise);
+
+            try
+            {
+                return await resolutionPromise;
+            }
+            finally
+            {
+                this.inFlightSingletonResolutions.delete(resolutionKey);
+            }
+        }
+
+        return this.performFactoryInstantiation(
+            factoryBinding,
+            resolutionKey,
+            resolveOptions,
+            circularDependencyDetector
+        );
+    }
+
+    private async performFactoryInstantiation(
+        factoryBinding: FactoryBinding,
+        resolutionKey: string,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown>
+    {
+        circularDependencyDetector.enter(resolutionKey);
+
+        try
+        {
+            const instance = await this.factoryRunner(
+                factoryBinding.factory,
+                resolveOptions.requestScopedInstanceStore
+            );
+
+            this.storeCachedInstance(factoryBinding.lifetime, resolutionKey, instance, resolveOptions);
+
+            return instance;
+        }
+        finally
+        {
+            circularDependencyDetector.exit(resolutionKey);
+        }
+    }
+
+    private buildFactoryResolutionKey(factoryBinding: FactoryBinding): string
+    {
+        // Prefix the token in the resolution key so factory bindings cannot collide with
+        // class-key-derived resolution keys (`modules/...#ClassName`) or the `constructor:`
+        // fallback used for unbound concrete classes.
+        if (typeof factoryBinding.token === "string")
+        {
+            return `factory:string:${factoryBinding.token}`;
+        }
+
+        return `factory:constructor:${factoryBinding.token.name}`;
     }
 
     private async resolveConstructorArguments(
@@ -355,19 +493,15 @@ export class DependencyResolver
 
         const concreteConstructor = await this.loadConstructorForClassKey(classKey, classMetadata);
 
-        // Honour any explicit constructor-token binding (e.g. container.singleton(MyService, MyService))
-        // so its configured implementation and lifetime are respected during auto-injection,
-        // not silently downgraded to a transient instance of the original class.
+        // Honour any explicit binding on the constructor token (e.g. container.singleton(MyService, MyService)
+        // or container.bindFactorySingleton(MyService, factory)) so its configured lifetime
+        // / factory is respected during auto-injection rather than silently downgraded to
+        // a transient class instantiation.
         const constructorBinding = this.bindingRegistry.findByToken(concreteConstructor);
 
         if (constructorBinding !== null)
         {
-            return this.instantiateConcreteClass(
-                constructorBinding.implementation,
-                constructorBinding.lifetime,
-                resolveOptions,
-                circularDependencyDetector
-            );
+            return this.resolveFromBinding(constructorBinding, resolveOptions, circularDependencyDetector);
         }
 
         return this.instantiateConcreteClass(
