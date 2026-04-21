@@ -1,0 +1,235 @@
+# Modules
+
+Modules are the building blocks of a Voltis application. Each module owns a slice of your domain — its services, controllers, routes, and bindings — and is responsible for wiring that slice into the application at startup.
+
+---
+
+## What is a Module?
+
+A module is a class that extends `Module` from `voltis/system`. It has two lifecycle methods:
+
+- `register(container)` — bind your services and interfaces to the container.
+- `boot(container)` — use already-registered services (e.g. register routes, set up listeners).
+
+Voltis auto-discovers module files at boot. You do not need to manually import or register your modules anywhere.
+
+---
+
+## Auto-Discovery
+
+At startup, Voltis scans your application's `modules/` directory for files matching the pattern:
+
+```
+modules/<ModuleName>/<ModuleName>Module.ts
+```
+
+For example:
+
+```
+modules/
+  Calendar/
+    CalendarModule.ts    ← discovered
+  Orders/
+    OrdersModule.ts      ← discovered
+  Billing/
+    BillingModule.ts     ← discovered
+```
+
+Rules:
+- The file must be one level deep: `modules/<Name>/<Name>Module.ts`.
+- Each module directory must contain **exactly one** `*Module.ts` file.
+- The class inside the file must extend `Module` from `voltis/system`.
+
+---
+
+## Creating a Module
+
+```typescript
+import { Module } from "voltis/system";
+import type { ServiceContainer } from "voltis/container";
+
+export class CalendarModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        // Bind services and interfaces here
+    }
+
+    public async boot(container: ServiceContainer): Promise<void>
+    {
+        // Register routes, start listeners, etc.
+    }
+}
+```
+
+Import from:
+
+| Import | Provides |
+|---|---|
+| `voltis/system` | `Module` base class |
+| `voltis/container` | `ServiceContainer` type |
+| `voltis/http` | `Router`, `Context`, `Controller`, etc. |
+
+---
+
+## The `register()` Hook
+
+`register()` is called for **all** modules before any `boot()` is called. This means every module's bindings are available when `boot()` runs — safe to resolve any registered service.
+
+Use `register()` to:
+- Bind interfaces to concrete implementations.
+- Register singletons, transients, or request-scoped services.
+
+```typescript
+public register(container: ServiceContainer): void
+{
+    container.bind("CalendarEventRepositoryInterface", InMemoryCalendarEventRepository);
+    container.singleton("CalendarAnalyticsService", CalendarAnalyticsService);
+}
+```
+
+Do **not** resolve services in `register()`. Services from other modules may not be bound yet.
+
+---
+
+## The `boot()` Hook
+
+`boot()` runs after all modules have finished `register()`. It receives the same container and can resolve any bound service.
+
+Use `boot()` to:
+- Resolve the `Router` and register routes.
+- Subscribe to events.
+- Perform post-registration setup.
+
+```typescript
+public async boot(container: ServiceContainer): Promise<void>
+{
+    const router = await container.resolve(Router);
+
+    router.group("/calendar", (group) => {
+        group.get("/", CalendarController.index);
+        group.get("/:id", CalendarController.show);
+        group.post("/", CalendarController.store);
+        group.delete("/:id", CalendarController.destroy);
+    });
+}
+```
+
+`boot()` may be `async`. Voltis awaits each module's `boot()` in sequence before starting the server.
+
+---
+
+## Module Lifecycle Order
+
+At startup, Voltis runs the following steps in order:
+
+1. Scan and discover all `*Module.ts` files.
+2. Load and instantiate each module class.
+3. Call `register(container)` on **all** modules (in discovery order).
+4. Validate the dependency graph.
+5. Call `boot(container)` on **all** modules (in discovery order).
+6. Compile the route table.
+7. Start the server.
+
+This ordering guarantees that all bindings are available before any module boots, and all routes are registered before the server accepts requests.
+
+---
+
+## Full Module Example
+
+```typescript
+// modules/Calendar/CalendarModule.ts
+
+import { Module } from "voltis/system";
+import type { ServiceContainer } from "voltis/container";
+import { Router } from "voltis/http";
+
+import { InMemoryCalendarEventRepository } from "./Infrastructure/Persistence/InMemoryCalendarEventRepository";
+import { CalendarController } from "./Interface/Controllers/CalendarController";
+import { registerCalendarRoutes } from "./Interface/Routes/calendar.routes";
+
+export class CalendarModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        container.bind("CalendarEventRepositoryInterface", InMemoryCalendarEventRepository);
+    }
+
+    public async boot(container: ServiceContainer): Promise<void>
+    {
+        const router = await container.resolve(Router);
+        registerCalendarRoutes(router);
+    }
+}
+```
+
+```typescript
+// modules/Calendar/Interface/Routes/calendar.routes.ts
+
+import type { Router } from "voltis/http";
+import { CalendarController } from "../Controllers/CalendarController";
+
+export function registerCalendarRoutes(router: Router): void
+{
+    router.group("/calendar", (group) => {
+        group.get("/", CalendarController.index);
+        group.get("/:id", CalendarController.show);
+        group.post("/", CalendarController.store);
+        group.delete("/:id", CalendarController.destroy);
+    });
+}
+```
+
+---
+
+## Suggested Module Structure
+
+While Voltis does not enforce a directory layout beyond the module file discovery rule, the following structure is recommended for domain-driven organisation:
+
+```
+modules/
+  Calendar/
+    CalendarModule.ts
+    Application/
+      Commands/
+        CreateEvent/
+          CreateEventCommand.ts
+          CreateEventHandler.ts
+      Queries/
+        GetEvents/
+          GetEventsQuery.ts
+          GetEventsHandler.ts
+      DTOs/
+        CalendarEventDTO.ts
+    Domain/
+      Entities/
+        CalendarEvent.ts
+      ValueObjects/
+        EventDate.ts
+    Infrastructure/
+      Persistence/
+        Contracts/
+          CalendarEventRepositoryInterface.ts
+        InMemoryCalendarEventRepository.ts
+    Interface/
+      Controllers/
+        CalendarController.ts
+      Routes/
+        calendar.routes.ts
+      Middleware/
+        CalendarAuthMiddleware.ts
+```
+
+---
+
+## What Happens If Module Discovery Fails?
+
+If a module file contains a syntax error, does not export a class that extends `Module`, or a module directory contains multiple `*Module.ts` files, Voltis will **fail at boot** with a clear error message and terminate the process. The server will not start in an inconsistent state.
+
+---
+
+## Related
+
+- [Service Container](./service-container.md) — how binding and resolution works.
+- [Controllers](./controllers.md) — how to write and register controllers.
+- [Routing](./routing.md) — how to register routes inside a module's `boot()`.

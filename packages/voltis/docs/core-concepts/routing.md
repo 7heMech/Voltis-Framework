@@ -330,9 +330,19 @@ router.group({ prefix: "/", domain: "api.example.com" }, (group) => {
 
 Before the application starts serving requests, all registered routes are compiled into an optimised matching structure. This happens automatically when you call `app.boot()`.
 
+> **Important:** `app.boot()` is asynchronous. Always `await` it before calling `app.run()`. Calling `app.run()` without awaiting `boot()` will start the server before the dependency graph, module bindings, and routes have finished initialising.
+
 ```typescript
-app.boot(); // Routes are compiled here
-app.run();  // Server starts accepting requests
+// Correct — await boot before run
+try
+{
+    await app.boot();
+    app.run();
+}
+catch
+{
+    process.exit(1);
+}
 ```
 
 Once compiled, no new routes can be registered. Attempting to add a route after compilation will throw:
