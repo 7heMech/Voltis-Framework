@@ -59,6 +59,53 @@ describe("FrameworkInstanceRegistry", () => {
             }).toThrow("already has an instance registered for 'FrameworkService'");
         });
 
+        // Regression: two distinct constructors sharing the same `.name` previously
+        // passed the constructor-identity check and silently overwrote the
+        // instancesByTypeName entry while both remained in instancesByConstructor.
+        // findByConstructor and findByTypeName would then disagree about which instance
+        // represented the service. The registry must reject this at registration time.
+        test("registering two distinct constructors with the same .name throws before state is mutated", () => {
+            const registry = new FrameworkInstanceRegistry();
+
+            class CollidingFrameworkServiceFirst
+            {
+                public identify(): string
+                {
+                    return "first";
+                }
+            }
+
+            class CollidingFrameworkServiceSecond
+            {
+                public identify(): string
+                {
+                    return "second";
+                }
+            }
+
+            // Force the two constructors to share a `.name` — simulates the real-world
+            // case of two classes independently declared with the same name across
+            // bundles or post-minification.
+            Object.defineProperty(CollidingFrameworkServiceSecond, "name", {
+                value: "CollidingFrameworkServiceFirst",
+                configurable: true,
+            });
+
+            const firstInstance = new CollidingFrameworkServiceFirst();
+            registry.register(CollidingFrameworkServiceFirst, firstInstance);
+
+            expect(() => {
+                registry.register(CollidingFrameworkServiceSecond, new CollidingFrameworkServiceSecond());
+            }).toThrow(/already has an instance registered under the type name 'CollidingFrameworkServiceFirst'/);
+
+            // The failing registration must not partially mutate state: the original
+            // constructor still resolves to its original instance, and the type-name
+            // lookup still points at the original instance.
+            expect(registry.findByConstructor(CollidingFrameworkServiceFirst)).toBe(firstInstance);
+            expect(registry.findByTypeName("CollidingFrameworkServiceFirst")).toBe(firstInstance);
+            expect(registry.hasConstructor(CollidingFrameworkServiceSecond)).toBe(false);
+        });
+
         test("findByConstructor returns undefined for an unregistered class", () => {
             const registry = new FrameworkInstanceRegistry();
 
