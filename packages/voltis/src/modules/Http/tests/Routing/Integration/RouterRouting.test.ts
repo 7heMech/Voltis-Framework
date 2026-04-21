@@ -356,5 +356,21 @@ describe("Router routing integration", () => {
                 router.compile();
             }).toThrow("Domain and subdomain routing are planned but not yet implemented for /admin/users.");
         });
+
+        test("the default route-handler invoker rejects controller action references because it cannot dispatch them", async () => {
+            const router = new Router();
+            const fakeControllerActionReference = {
+                [Symbol.for("voltis.controller-action-reference")]: true as const,
+                controllerClass: class extends Object {} as unknown as new () => unknown,
+                methodName: "index",
+            };
+
+            router.get("/admin", fakeControllerActionReference as unknown as Parameters<typeof router.get>[1]);
+            router.compile();
+
+            await expect(router.dispatch(createRequestContext("/admin"))).rejects.toThrow(
+                "Router.dispatch() cannot dispatch a controller action reference without an explicit RouteHandlerInvoker."
+            );
+        });
     });
 });
