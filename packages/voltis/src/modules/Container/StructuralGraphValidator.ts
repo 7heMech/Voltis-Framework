@@ -120,7 +120,19 @@ export class StructuralGraphValidator
 
         if (candidates.length > 1)
         {
-            return null;
+            // Mirror DependencyResolver.findClassKeyForConstructor's throw behaviour here.
+            // Previously this silently returned null, which caused the ambiguously-named
+            // class to be skipped from boot-time validation entirely — the user would get
+            // no signal at startup and would only discover the problem on first resolution
+            // via the resolver's runtime throw, defeating the purpose of the early
+            // validation pass. Fail loudly at boot instead so the ambiguity is visible at
+            // the exact point in time the boot-time validator is designed to catch it.
+            throw new Error(
+                `Ambiguous class name '${constructorName}': multiple classes share this name in the scanned userland ` +
+                `(${candidates.join(", ")}). Boot-time graph validation cannot determine which class the binding targets ` +
+                `because the constructor token's .name maps to more than one class. Rename one of the colliding classes ` +
+                `so their .name is unique.`
+            );
         }
 
         return candidates[0] ?? null;

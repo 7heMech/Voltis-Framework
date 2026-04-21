@@ -551,6 +551,116 @@ describe("StructuralGraphValidator", () => {
         });
     });
 
+    describe("ambiguous class names", () => {
+        // Regression for a validator/resolver inconsistency: DependencyResolver throws on
+        // ambiguous constructor-name lookups, but the validator silently returned null
+        // for the same shape, causing ambiguously-named bound classes to be skipped from
+        // boot-time validation entirely. The user then got no warning at startup and
+        // only discovered the problem via the resolver's runtime throw on first resolve.
+        // The validator must fail at boot with a clear, actionable message.
+        test("throws at validateGraph when a class binding's implementation has an ambiguous .name across the scanned userland", () => {
+            const firstCollidingMetadata = createTestClassMetadata({
+                className: "CollidingService",
+                classKey: "modules/First/CollidingService.ts#CollidingService",
+                filePath: "modules/First/CollidingService.ts",
+            });
+            const secondCollidingMetadata = createTestClassMetadata({
+                className: "CollidingService",
+                classKey: "modules/Second/CollidingService.ts#CollidingService",
+                filePath: "modules/Second/CollidingService.ts",
+            });
+
+            // The classNameIndex groups both keys under the shared name — exactly the
+            // shape produced by the real DependencyMapCompiler when two exported classes
+            // in different files share a name.
+            class CollidingService {}
+            const bindingRegistry = new BindingRegistry();
+            bindingRegistry.register({
+                kind: BindingKind.CLASS,
+                token: "CollidingServiceToken",
+                implementation: CollidingService,
+                lifetime: Lifetime.TRANSIENT,
+            });
+
+            const validator = buildValidator({
+                classMetadataEntries: [firstCollidingMetadata, secondCollidingMetadata],
+                bindingRegistry: bindingRegistry,
+            });
+
+            expect(() => validator.validate()).toThrow(/Ambiguous class name 'CollidingService'/);
+            expect(() => validator.validate()).toThrow(/modules\/First\/CollidingService\.ts#CollidingService/);
+            expect(() => validator.validate()).toThrow(/modules\/Second\/CollidingService\.ts#CollidingService/);
+            expect(() => validator.validate()).toThrow(/Rename one of the colliding classes/);
+        });
+
+        test("throws when a constructor-token factory binding references a class whose .name is ambiguous", () => {
+            // Factory bindings hit the same lookup through `collectFactoryBoundClassKeys`,
+            // so the same fix must cover them. This executes during validator construction
+            // (the set of factory-bound leaves is precomputed), so the throw propagates
+            // out of `validateGraph()` before any walk begins.
+            const firstCollidingMetadata = createTestClassMetadata({
+                className: "CollidingFactoryService",
+                classKey: "modules/First/CollidingFactoryService.ts#CollidingFactoryService",
+                filePath: "modules/First/CollidingFactoryService.ts",
+            });
+            const secondCollidingMetadata = createTestClassMetadata({
+                className: "CollidingFactoryService",
+                classKey: "modules/Second/CollidingFactoryService.ts#CollidingFactoryService",
+                filePath: "modules/Second/CollidingFactoryService.ts",
+            });
+
+            class CollidingFactoryService {}
+            const bindingRegistry = new BindingRegistry();
+            bindingRegistry.register({
+                kind: BindingKind.FACTORY,
+                token: CollidingFactoryService,
+                factory: mock(() => new CollidingFactoryService()),
+                lifetime: Lifetime.SINGLETON,
+            });
+
+            // Construction itself triggers the ambiguity check via collectFactoryBoundClassKeys,
+            // so wrap the whole thing in the expectation.
+            expect(() => {
+                buildValidator({
+                    classMetadataEntries: [firstCollidingMetadata, secondCollidingMetadata],
+                    bindingRegistry: bindingRegistry,
+                });
+            }).toThrow(/Ambiguous class name 'CollidingFactoryService'/);
+        });
+
+        test("string-token factory bindings do not trigger the ambiguity check even when a class with the same name is ambiguous elsewhere", () => {
+            // `collectFactoryBoundClassKeys` short-circuits for string-token factory
+            // bindings — there's no constructor to resolve back to a class key, so the
+            // ambiguity lookup simply doesn't run. Guard against a future refactor that
+            // accidentally starts probing by string-token name too.
+            const firstCollidingMetadata = createTestClassMetadata({
+                className: "SomeService",
+                classKey: "modules/First/SomeService.ts#SomeService",
+                filePath: "modules/First/SomeService.ts",
+            });
+            const secondCollidingMetadata = createTestClassMetadata({
+                className: "SomeService",
+                classKey: "modules/Second/SomeService.ts#SomeService",
+                filePath: "modules/Second/SomeService.ts",
+            });
+
+            const bindingRegistry = new BindingRegistry();
+            bindingRegistry.register({
+                kind: BindingKind.FACTORY,
+                token: "SomeUnrelatedStringToken",
+                factory: mock(() => ({ marker: "produced" })),
+                lifetime: Lifetime.TRANSIENT,
+            });
+
+            const validator = buildValidator({
+                classMetadataEntries: [firstCollidingMetadata, secondCollidingMetadata],
+                bindingRegistry: bindingRegistry,
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+    });
+
     describe("cycle detection", () => {
         test("detects A->B->A and includes the full cycle path in the error", () => {
             const classA = createTestClassMetadata({
