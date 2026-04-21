@@ -246,6 +246,17 @@ export class DependencyMapCompiler
 
         for (const extractedClassDefinition of extractedClassDefinitions)
         {
+            // Non-exported classes cannot be imported by name (importedModule[className]
+            // is undefined for anything not named-exported), so DependencyResolver could
+            // never instantiate them. Indexing them only pollutes classNameIndex, causing
+            // spurious "Ambiguous class name" errors in findClassKeyForConstructor and
+            // silent validation skips in StructuralGraphValidator whenever a userland
+            // class happens to share a name with an internal non-exported helper.
+            if (!extractedClassDefinition.isExported)
+            {
+                continue;
+            }
+
             const classKey = CanonicalTypeKeyResolver.buildLocalClassKey(
                 parsedSourceFile.relativePath,
                 extractedClassDefinition.className

@@ -103,6 +103,77 @@ describe("DependencyMapCompiler integration", () => {
         });
     });
 
+    describe("export filtering", () => {
+        // Regression for a bug where non-exported class declarations were added to the
+        // dependency map and classNameIndex. DependencyResolver.loadConstructorForClassKey
+        // reads `importedModule[className]`, which is `undefined` for any class not
+        // named-exported, so indexing them could never succeed — it only created
+        // spurious "Ambiguous class name" errors whenever a userland class shared a
+        // name with an internal non-exported helper.
+        test("still indexes exported classes declared alongside non-exported helpers in the same file", async () => {
+            const compiler = new DependencyMapCompiler();
+
+            const artefacts = await compiler.compile({
+                basePath: fixtureBasePath,
+                useCache: false,
+            });
+
+            expect(artefacts.dependencyMap.has(
+                "modules/ExportFiltering/MixedExports.ts#ExportedFromMixed"
+            )).toBe(true);
+            expect(artefacts.classNameIndex.get("ExportedFromMixed")).toEqual([
+                "modules/ExportFiltering/MixedExports.ts#ExportedFromMixed",
+            ]);
+        });
+
+        test("excludes non-exported classes from the dependency map entirely", async () => {
+            const compiler = new DependencyMapCompiler();
+
+            const artefacts = await compiler.compile({
+                basePath: fixtureBasePath,
+                useCache: false,
+            });
+
+            // Example: `class NonExportedHelper {}` inside MixedExports.ts has no export
+            // keyword and must never appear in the dependency map.
+            expect(artefacts.dependencyMap.has(
+                "modules/ExportFiltering/MixedExports.ts#NonExportedHelper"
+            )).toBe(false);
+        });
+
+        test("excludes non-exported classes from classNameIndex (no lookup key is created)", async () => {
+            const compiler = new DependencyMapCompiler();
+
+            const artefacts = await compiler.compile({
+                basePath: fixtureBasePath,
+                useCache: false,
+            });
+
+            expect(artefacts.classNameIndex.has("NonExportedHelper")).toBe(false);
+        });
+
+        test("a non-exported class whose name collides with exported classes does not add a spurious candidate to classNameIndex", async () => {
+            // The fixture declares `class DuplicateName {}` (no export) in
+            // NonExportedDuplicateName.ts. Before the fix, classNameIndex.get("DuplicateName")
+            // would have three entries — causing DependencyResolver.findClassKeyForConstructor
+            // to throw ambiguity on any legitimate resolve of a class named DuplicateName.
+            // After the fix, only the two genuinely-exported occurrences are recorded.
+            const compiler = new DependencyMapCompiler();
+
+            const artefacts = await compiler.compile({
+                basePath: fixtureBasePath,
+                useCache: false,
+            });
+
+            const duplicateNameKeys = artefacts.classNameIndex.get("DuplicateName") ?? [];
+
+            expect(duplicateNameKeys.length).toBe(2);
+            expect(duplicateNameKeys).not.toContain(
+                "modules/ExportFiltering/NonExportedDuplicateName.ts#DuplicateName"
+            );
+        });
+    });
+
     describe("cache behaviour", () => {
         test("writes a cache file when useCache is true and the cache did not exist", async () => {
             const compiler = new DependencyMapCompiler();
