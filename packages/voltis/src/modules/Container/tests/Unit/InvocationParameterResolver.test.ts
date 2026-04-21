@@ -10,7 +10,7 @@ import {
 
 describe("InvocationParameterResolver", () => {
     describe("resolveMethodParameters", () => {
-        test("returns an empty array when the class has no metadata for the requested method", async () => {
+        test("returns null (metadata missing) when the class has no recorded parameters for the requested method", async () => {
             const container = createTestServiceContainerWith();
             const invocationParameterResolver = container.getInvocationParameterResolver();
 
@@ -24,10 +24,39 @@ describe("InvocationParameterResolver", () => {
                 frameworkParameterProvider: () => undefined,
             });
 
-            expect(arguments_).toEqual([]);
+            expect(arguments_).toBeNull();
         });
 
-        test("returns an empty array when the method has no parameters", async () => {
+        test("distinguishes a zero-parameter method ([]) from a missing method entry (null)", async () => {
+            // The resolver must not conflate "method exists and takes no arguments" with
+            // "method is absent from the class metadata" — the caller's fallback policy
+            // depends on the distinction (e.g. ControllerActionInvoker falls back to
+            // [context] only for the missing case).
+            const container = createTestServiceContainerWith();
+            const invocationParameterResolver = container.getInvocationParameterResolver();
+
+            const methodParameters = new Map<string, readonly ParameterMetadata[]>([["declared", []]]);
+            const ownerClassMetadata = createTestClassMetadata({
+                className: "MixedController",
+                methodParameters: methodParameters,
+            });
+
+            const declaredResult = await invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "declared",
+                frameworkParameterProvider: () => undefined,
+            });
+            const inheritedResult = await invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "inheritedFromBase",
+                frameworkParameterProvider: () => undefined,
+            });
+
+            expect(declaredResult).toEqual([]);
+            expect(inheritedResult).toBeNull();
+        });
+
+        test("returns an empty array when the method exists in metadata with no parameters", async () => {
             const container = createTestServiceContainerWith();
             const invocationParameterResolver = container.getInvocationParameterResolver();
 

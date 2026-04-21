@@ -31,8 +31,13 @@ export class ControllerActionInvoker
             controllerActionReference.controllerClass
         );
 
-        const methodArguments = controllerClassMetadata === null
-            ? [context]
+        // If the class has no metadata at all, or metadata exists but the specific method
+        // is missing from it (e.g. the action is inherited from a base class the extractor
+        // did not scan), fall back to invoking the action with the framework Context alone.
+        // Returning an empty argument list here would silently drop context and crash any
+        // controller action expecting it.
+        const resolvedMethodArguments = controllerClassMetadata === null
+            ? null
             : await invocationParameterResolver.resolveMethodParameters({
                 owningClassMetadata: controllerClassMetadata,
                 methodName: controllerActionReference.methodName,
@@ -42,6 +47,8 @@ export class ControllerActionInvoker
                 ),
                 requestScopedInstanceStore: requestScopedInstanceStore,
             });
+
+        const methodArguments = resolvedMethodArguments ?? [context];
 
         const controllerMethod = (controllerInstance as Record<string, unknown>)[controllerActionReference.methodName];
 

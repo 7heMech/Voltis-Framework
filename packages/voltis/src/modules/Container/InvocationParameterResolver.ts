@@ -30,7 +30,13 @@ export class InvocationParameterResolver
         this.dependencyResolver = options.dependencyResolver;
     }
 
-    public async resolveMethodParameters(resolveArguments: ResolveMethodParametersArguments): Promise<unknown[]>
+    // Returns `null` when the owning class has no parameter metadata recorded for the
+    // requested method (e.g. the method is inherited from a base class the
+    // MethodParameterExtractor did not scan). Returning `null` here, rather than an empty
+    // array, lets the caller distinguish "no arguments" from "metadata missing" and apply
+    // a safe fallback (e.g. invoking a controller action with just the framework Context)
+    // instead of silently dropping every argument.
+    public async resolveMethodParameters(resolveArguments: ResolveMethodParametersArguments): Promise<unknown[] | null>
     {
         const parameterMetadataList = resolveArguments.owningClassMetadata.methodParameters.get(
             resolveArguments.methodName
@@ -38,7 +44,7 @@ export class InvocationParameterResolver
 
         if (parameterMetadataList === undefined)
         {
-            return [];
+            return null;
         }
 
         const resolvedArguments: unknown[] = [];

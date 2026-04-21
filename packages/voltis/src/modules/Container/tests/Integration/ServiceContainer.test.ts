@@ -130,7 +130,7 @@ describe("ServiceContainer integration", () => {
     });
 
     describe("getInvocationParameterResolver", () => {
-        test("returns a resolver that can produce empty arguments for a method with no parameters", async () => {
+        test("returns a resolver that signals missing method metadata with null (so callers can fall back safely)", async () => {
             const container = createTestServiceContainer();
             const invocationParameterResolver = container.getInvocationParameterResolver();
 
@@ -146,7 +146,7 @@ describe("ServiceContainer integration", () => {
                 frameworkParameterProvider: () => undefined,
             });
 
-            expect(args).toEqual([]);
+            expect(args).toBeNull();
         });
     });
 });

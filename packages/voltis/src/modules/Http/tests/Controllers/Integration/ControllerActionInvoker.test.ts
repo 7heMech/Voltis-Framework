@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
+import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { Context } from "@voltis/modules/Http/Context";
 import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
 import {
@@ -35,9 +37,29 @@ class ControllerWithoutMetadata extends Controller
     }
 }
 
+// Simulates a real userland pattern where a base controller defines an action
+// (e.g. `handle`) that subclasses inherit without redeclaring. The MethodParameterExtractor
+// only scans methods declared directly in the subclass's AST node, so the subclass's
+// ClassMetadata.methodParameters will not contain an entry for the inherited `handle` key.
+abstract class BaseHandlerController extends Controller
+{
+    public async handle(context: Context): Promise<void>
+    {
+        context.response.text("base-handled");
+    }
+}
+
+class InheritingController extends BaseHandlerController
+{
+    public async directAction(context: Context): Promise<void>
+    {
+        context.response.text(`direct-${context.request.params.id ?? "none"}`);
+    }
+}
+
 function buildContainerWithControllerMetadata(
-    controllerClass: typeof HelloController,
-    methodParameters: ReadonlyMap<string, readonly import("@voltis/modules/Container/Types/ParameterMetadata").ParameterMetadata[]>
+    controllerClass: ServiceConstructor,
+    methodParameters: ReadonlyMap<string, readonly ParameterMetadata[]>
 ): ServiceContainer
 {
     const controllerMetadata: ClassMetadata = createTestClassMetadata({
@@ -67,7 +89,7 @@ function buildContainerWithoutMetadata(): ServiceContainer
 }
 
 function createActionReference(
-    controllerClass: typeof HelloController | typeof ControllerWithoutMetadata,
+    controllerClass: ServiceConstructor,
     methodName: string
 ): ControllerActionReference
 {
@@ -145,6 +167,85 @@ describe("ControllerActionInvoker integration", () => {
             );
 
             expect(await context.response.toBunResponse().text()).toBe("no-metadata");
+        });
+    });
+
+    describe("fallback when the controller has metadata but the action method is missing from it", () => {
+        // Regression for a bug where metadata was present for the controller class but the
+        // specific action name was absent from ClassMetadata.methodParameters (the common
+        // cause being an action inherited from a base class — MethodParameterExtractor
+        // only scans methods declared directly on the child's AST node).
+        //
+        // Previously, the invocation parameter resolver returned [] in this case, and the
+        // controller action was invoked with zero arguments — silently dropping the
+        // framework Context and crashing any action expecting it.
+        test("passes only the Context as argument for an inherited action that is not in the child's methodParameters map", async () => {
+            // Mimics the real extractor behaviour: only methods declared directly on
+            // InheritingController (directAction) are recorded; `handle` is inherited from
+            // BaseHandlerController and therefore has no entry here.
+            const methodParameters = new Map<string, readonly ParameterMetadata[]>([
+                [
+                    "directAction",
+                    [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(InheritingController, methodParameters);
+            container.registerFrameworkSingleton(InheritingController, new InheritingController());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/inherited");
+
+            await invoker.invoke(
+                createActionReference(InheritingController, "handle"),
+                context,
+                container.createRequestScopedInstanceStore()
+            );
+
+            expect(await context.response.toBunResponse().text()).toBe("base-handled");
+        });
+
+        test("still uses recorded metadata for directly-declared actions on the same controller (does not over-fallback)", async () => {
+            const methodParameters = new Map<string, readonly ParameterMetadata[]>([
+                [
+                    "directAction",
+                    [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(InheritingController, methodParameters);
+            container.registerFrameworkSingleton(InheritingController, new InheritingController());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/inherited/direct?id=42");
+
+            await invoker.invoke(
+                createActionReference(InheritingController, "directAction"),
+                context,
+                container.createRequestScopedInstanceStore()
+            );
+
+            expect(await context.response.toBunResponse().text()).toBe("direct-none");
+        });
+
+        test("falls back to [Context] for a known controller when methodParameters is an empty map (pathological metadata)", async () => {
+            // Covers the degenerate case where the extractor produced an entry for the
+            // class but no method metadata at all — callers must still receive Context
+            // rather than a zero-argument call.
+            const container = buildContainerWithControllerMetadata(
+                HelloController,
+                new Map<string, readonly ParameterMetadata[]>()
+            );
+            container.registerFrameworkSingleton(HelloController, new HelloController());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/hello");
+
+            await invoker.invoke(
+                createActionReference(HelloController, "index"),
+                context,
+                container.createRequestScopedInstanceStore()
+            );
+
+            expect(await context.response.toBunResponse().text()).toBe("hello");
         });
     });
 
