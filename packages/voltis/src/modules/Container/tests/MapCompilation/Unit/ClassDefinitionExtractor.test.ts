@@ -23,10 +23,13 @@ describe("ClassDefinitionExtractor", () => {
 
             expect(extracted).toHaveLength(1);
             expect(extracted[0]?.className).toBe("Foo");
-            expect(extracted[0]?.isExported).toBe(true);
         });
 
-        test("returns one entry per class in file order", () => {
+        test("returns one entry per class in file order, regardless of export status", () => {
+            // Non-exported classes are included because framework patterns such as
+            // `bindController` declare a non-exported definition class and rely on the
+            // container holding its metadata so it can be resolved via direct
+            // constructor reference captured at bindController() call time.
             const extractor = new ClassDefinitionExtractor();
             const sourceFile = parseSource(
                 "export class Alpha {}\nclass Beta {}\nexport class Gamma {}"
@@ -35,7 +38,6 @@ describe("ClassDefinitionExtractor", () => {
             const extracted = extractor.extract(sourceFile);
 
             expect(extracted.map((c) => c.className)).toEqual(["Alpha", "Beta", "Gamma"]);
-            expect(extracted.map((c) => c.isExported)).toEqual([true, false, true]);
         });
 
         test("skips non-class statements (imports, functions, variables, interfaces)", () => {
