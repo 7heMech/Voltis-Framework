@@ -10,17 +10,20 @@ import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOpti
 
 export class Application
 {
-    private name: string = "";
-    private environment: string = "";
-    private booted: boolean = false;
-    private basePath: string = "";
-    private hostname: string;
-    private port: number;
-    private kernel!: Kernel;
+    private readonly name: string;
+    private readonly environment: string;
+    private readonly basePath: string;
+    private readonly hostname: string;
+    private readonly port: number;
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     private readonly corsRequestProcessor: CorsRequestProcessor;
     private readonly fatalBootErrorReporter: FatalBootErrorReporter;
+
+    // Kernel is constructed lazily inside boot() because its construction depends on
+    // values the user may still be assembling (router, middleware, CORS).
+    private kernel!: Kernel;
+    private booted: boolean = false;
     private corsConfigured: boolean = false;
 
     public constructor(options: ApplicationOptions)
