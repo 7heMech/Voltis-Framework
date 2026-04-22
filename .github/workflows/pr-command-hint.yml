@@ -2,7 +2,7 @@ name: PR Command Hint
 
 on:
   pull_request_target:
-    types: [opened, edited, reopened]
+    types: [opened]
 
 permissions:
   pull-requests: write
