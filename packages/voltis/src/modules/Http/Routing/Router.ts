@@ -34,22 +34,6 @@ import type { InferRoutePathParams, JoinRoutePaths } from "@voltis/modules/Http/
  */
 export type RouteHandlerInvoker = (handler: RouteHandler, context: Context) => Promise<void>;
 
-// Default invoker used when `Router.dispatch` is called without one — most commonly by tests.
-// Only supports plain function handlers; throws a clear error if it encounters a controller
-// action reference, directing the caller to use HttpKernel (which provides a proper invoker).
-const defaultPlainHandlerInvoker: RouteHandlerInvoker = async (handler, context) => {
-
-    if (isControllerActionReference(handler))
-    {
-        throw new Error(
-            "Router.dispatch() cannot dispatch a controller action reference without an explicit RouteHandlerInvoker. " +
-            "HttpKernel provides one during normal request handling — tests that need controller dispatch should pass one explicitly."
-        );
-    }
-
-    await (handler as RoutePlainHandler)(context);
-};
-
 export type RouteDispatchResult =
     | {
         status: "matched";
@@ -141,6 +125,25 @@ function createRootRouteDefinitionMetadata(): RouteDefinitionMetadata
 
 export class Router
 {
+    // Default invoker used when `Router.dispatch` or `Router.executeMatchedRoute` is
+    // called without one — most commonly by tests and advanced extension callers.
+    // Only supports plain function handlers; throws a clear error if it encounters a
+    // controller action reference, directing the caller to use HttpKernel (which
+    // provides a proper invoker that can dispatch controller actions via the
+    // container).
+    private static readonly defaultPlainHandlerInvoker: RouteHandlerInvoker = async (handler, context) => {
+
+        if (isControllerActionReference(handler))
+        {
+            throw new Error(
+                "Router.dispatch() cannot dispatch a controller action reference without an explicit RouteHandlerInvoker. " +
+                "HttpKernel provides one during normal request handling — tests that need controller dispatch should pass one explicitly."
+            );
+        }
+
+        await (handler as RoutePlainHandler)(context);
+    };
+
     private readonly routeDefinitions: RouteDefinition[] = [];
     private readonly routeGroupRegistrar: RouteGroupRegistrar<"">;
     private readonly middlewareRunner: MiddlewareRunner;
@@ -335,7 +338,7 @@ export class Router
     public async executeMatchedRoute(
         context: Context,
         handle: MatchedRouteHandle,
-        invokeHandler: RouteHandlerInvoker = defaultPlainHandlerInvoker
+        invokeHandler: RouteHandlerInvoker = Router.defaultPlainHandlerInvoker
     ): Promise<void>
     {
         // The invoker default mirrors `dispatch` so the two public methods have
@@ -355,7 +358,7 @@ export class Router
 
     public async dispatch(
         context: Context,
-        invokeHandler: RouteHandlerInvoker = defaultPlainHandlerInvoker
+        invokeHandler: RouteHandlerInvoker = Router.defaultPlainHandlerInvoker
     ): Promise<RouteDispatchResult>
     {
         const routeResolutionResult = this.resolve(context);
