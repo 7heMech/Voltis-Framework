@@ -1,4 +1,5 @@
 import { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
+import type { CircularDependencyDetector } from "@voltis/modules/Container/CircularDependencyDetector";
 import { DependencyResolver } from "@voltis/modules/Container/DependencyResolver";
 import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import { InvocationParameterResolver } from "@voltis/modules/Container/InvocationParameterResolver";
@@ -53,9 +54,10 @@ export class ServiceContainer
             dependencyMap: this.dependencyMap,
             classNameIndex: this.classNameIndex,
             singletonInstanceStore: this.singletonInstanceStore,
-            factoryRunner: (factory, requestScopedInstanceStore) => this.runFactory(
+            factoryRunner: (factory, requestScopedInstanceStore, circularDependencyDetector) => this.runFactory(
                 factory,
-                requestScopedInstanceStore
+                requestScopedInstanceStore,
+                circularDependencyDetector
             ),
         });
         this.invocationParameterResolver = new InvocationParameterResolver({
@@ -286,15 +288,25 @@ export class ServiceContainer
 
     private async runFactory(
         factory: ServiceFactory,
-        requestScopedInstanceStore: RequestScopedInstanceStore | undefined
+        requestScopedInstanceStore: RequestScopedInstanceStore | undefined,
+        circularDependencyDetector: CircularDependencyDetector
     ): Promise<unknown>
     {
         this.factoryExecutionDepth += 1;
 
         try
         {
+            // `context.resolve(...)` threads the outer resolution's detector through the
+            // factory boundary so cycles spanning `context.resolve` calls are caught. The
+            // `context.container` escape hatch still routes through the public `resolve()`,
+            // which starts a fresh detector — that path is documented as the advanced
+            // escape hatch, and users wanting cycle detection should prefer `context.resolve`.
             return await factory({
-                resolve: (token) => this.resolve(token, requestScopedInstanceStore),
+                resolve: (token) => this.dependencyResolver.resolveWithinActiveResolution(
+                    token,
+                    { requestScopedInstanceStore: requestScopedInstanceStore },
+                    circularDependencyDetector
+                ),
                 container: this,
                 requestScopedInstanceStore: requestScopedInstanceStore,
             });

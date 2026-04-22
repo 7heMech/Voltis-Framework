@@ -25,7 +25,8 @@ import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken"
  */
 export type FactoryRunner = (
     factory: ServiceFactory,
-    requestScopedInstanceStore: RequestScopedInstanceStore | undefined
+    requestScopedInstanceStore: RequestScopedInstanceStore | undefined,
+    circularDependencyDetector: CircularDependencyDetector
 ) => Promise<unknown>;
 
 export type DependencyResolverOptions = {
@@ -73,6 +74,24 @@ export class DependencyResolver
     ): Promise<InstanceType>
     {
         const circularDependencyDetector = new CircularDependencyDetector();
+        const instance = await this.resolveToken(token, resolveOptions, circularDependencyDetector);
+        return instance as InstanceType;
+    }
+
+    /**
+     * Continue a resolution within an already-active cycle detector. Used by
+     * `ServiceContainer.runFactory` to build the `context.resolve` helper that threads
+     * the caller's detector into nested factory execution — without this, each call
+     * across a factory boundary would start a fresh detector and factory-to-factory
+     * cycles would go undetected (stack-overflow on transients, deadlock on singletons
+     * via the in-flight promise map).
+     */
+    public async resolveWithinActiveResolution<InstanceType>(
+        token: ServiceToken<InstanceType>,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<InstanceType>
+    {
         const instance = await this.resolveToken(token, resolveOptions, circularDependencyDetector);
         return instance as InstanceType;
     }
@@ -183,29 +202,60 @@ export class DependencyResolver
         const classKey = this.findClassKeyForConstructor(concreteConstructor);
         const resolutionKey = classKey ?? `constructor:${concreteConstructor.name}`;
 
-        const cachedInstance = this.findCachedInstance(lifetime, resolutionKey, resolveOptions);
+        // Enter the detector before any cache/in-flight checks so a singleton-to-singleton
+        // cycle (A depends on B, B depends on A, both singletons) is caught here rather
+        // than silently deadlocking via the shared in-flight promise below. The detector
+        // also correctly ignores concurrent resolves of the same singleton from separate
+        // top-level `resolve()` calls because each of those starts with its own fresh
+        // detector instance.
+        circularDependencyDetector.enter(resolutionKey);
 
-        if (cachedInstance !== undefined)
+        try
         {
-            return cachedInstance;
-        }
+            const cachedInstance = this.findCachedInstance(lifetime, resolutionKey, resolveOptions);
 
-        // Singleton race protection: coalesce concurrent resolutions of the same singleton
-        // onto a single in-flight Promise. Without this, two concurrent resolutions could
-        // both pass the cache-miss check above, construct distinct instances, and the
-        // second `storeCachedInstance` would silently overwrite the first — violating the
-        // singleton guarantee. Creating and storing the Promise is synchronous (no await
-        // in between), so concurrent callers always see an existing in-flight entry.
-        if (lifetime === Lifetime.SINGLETON)
-        {
-            const existingResolution = this.inFlightSingletonResolutions.get(resolutionKey);
-
-            if (existingResolution !== undefined)
+            if (cachedInstance !== undefined)
             {
-                return existingResolution;
+                return cachedInstance;
             }
 
-            const resolutionPromise = this.performInstantiation(
+            // Singleton race protection: coalesce concurrent resolutions of the same singleton
+            // onto a single in-flight Promise. Without this, two concurrent resolutions could
+            // both pass the cache-miss check above, construct distinct instances, and the
+            // second `storeCachedInstance` would silently overwrite the first — violating the
+            // singleton guarantee. Creating and storing the Promise is synchronous (no await
+            // in between), so concurrent callers always see an existing in-flight entry.
+            if (lifetime === Lifetime.SINGLETON)
+            {
+                const existingResolution = this.inFlightSingletonResolutions.get(resolutionKey);
+
+                if (existingResolution !== undefined)
+                {
+                    return await existingResolution;
+                }
+
+                const resolutionPromise = this.performInstantiation(
+                    concreteConstructor,
+                    classKey,
+                    lifetime,
+                    resolutionKey,
+                    resolveOptions,
+                    circularDependencyDetector
+                );
+
+                this.inFlightSingletonResolutions.set(resolutionKey, resolutionPromise);
+
+                try
+                {
+                    return await resolutionPromise;
+                }
+                finally
+                {
+                    this.inFlightSingletonResolutions.delete(resolutionKey);
+                }
+            }
+
+            return await this.performInstantiation(
                 concreteConstructor,
                 classKey,
                 lifetime,
@@ -213,27 +263,11 @@ export class DependencyResolver
                 resolveOptions,
                 circularDependencyDetector
             );
-
-            this.inFlightSingletonResolutions.set(resolutionKey, resolutionPromise);
-
-            try
-            {
-                return await resolutionPromise;
-            }
-            finally
-            {
-                this.inFlightSingletonResolutions.delete(resolutionKey);
-            }
         }
-
-        return this.performInstantiation(
-            concreteConstructor,
-            classKey,
-            lifetime,
-            resolutionKey,
-            resolveOptions,
-            circularDependencyDetector
-        );
+        finally
+        {
+            circularDependencyDetector.exit(resolutionKey);
+        }
     }
 
     private async performInstantiation(
@@ -245,25 +279,16 @@ export class DependencyResolver
         circularDependencyDetector: CircularDependencyDetector
     ): Promise<unknown>
     {
-        circularDependencyDetector.enter(resolutionKey);
+        const classMetadata = classKey === null ? null : (this.dependencyMap.get(classKey) ?? null);
+        const constructorArguments = classMetadata === null
+            ? []
+            : await this.resolveConstructorArguments(classMetadata, resolveOptions, circularDependencyDetector);
 
-        try
-        {
-            const classMetadata = classKey === null ? null : (this.dependencyMap.get(classKey) ?? null);
-            const constructorArguments = classMetadata === null
-                ? []
-                : await this.resolveConstructorArguments(classMetadata, resolveOptions, circularDependencyDetector);
+        const instance = new concreteConstructor(...constructorArguments);
 
-            const instance = new concreteConstructor(...constructorArguments);
+        this.storeCachedInstance(lifetime, resolutionKey, instance, resolveOptions);
 
-            this.storeCachedInstance(lifetime, resolutionKey, instance, resolveOptions);
-
-            return instance;
-        }
-        finally
-        {
-            circularDependencyDetector.exit(resolutionKey);
-        }
+        return instance;
     }
 
     /**
@@ -284,47 +309,62 @@ export class DependencyResolver
     {
         const resolutionKey = this.buildFactoryResolutionKey(factoryBinding);
 
-        const cachedInstance = this.findCachedInstance(factoryBinding.lifetime, resolutionKey, resolveOptions);
+        // Enter the detector before any cache/in-flight checks so a factory-to-factory
+        // cycle (A's factory calls context.resolve(B); B's factory calls context.resolve(A))
+        // is caught here rather than silently deadlocking through the in-flight singleton
+        // map or stack-overflowing through infinite transient recursion. The detector is
+        // threaded through `ServiceContainer.runFactory` so nested context.resolve calls
+        // reuse this same detector instance across factory boundaries.
+        circularDependencyDetector.enter(resolutionKey);
 
-        if (cachedInstance !== undefined)
+        try
         {
-            return cachedInstance;
-        }
+            const cachedInstance = this.findCachedInstance(factoryBinding.lifetime, resolutionKey, resolveOptions);
 
-        if (factoryBinding.lifetime === Lifetime.SINGLETON)
-        {
-            const existingResolution = this.inFlightSingletonResolutions.get(resolutionKey);
-
-            if (existingResolution !== undefined)
+            if (cachedInstance !== undefined)
             {
-                return existingResolution;
+                return cachedInstance;
             }
 
-            const resolutionPromise = this.performFactoryInstantiation(
+            if (factoryBinding.lifetime === Lifetime.SINGLETON)
+            {
+                const existingResolution = this.inFlightSingletonResolutions.get(resolutionKey);
+
+                if (existingResolution !== undefined)
+                {
+                    return await existingResolution;
+                }
+
+                const resolutionPromise = this.performFactoryInstantiation(
+                    factoryBinding,
+                    resolutionKey,
+                    resolveOptions,
+                    circularDependencyDetector
+                );
+
+                this.inFlightSingletonResolutions.set(resolutionKey, resolutionPromise);
+
+                try
+                {
+                    return await resolutionPromise;
+                }
+                finally
+                {
+                    this.inFlightSingletonResolutions.delete(resolutionKey);
+                }
+            }
+
+            return await this.performFactoryInstantiation(
                 factoryBinding,
                 resolutionKey,
                 resolveOptions,
                 circularDependencyDetector
             );
-
-            this.inFlightSingletonResolutions.set(resolutionKey, resolutionPromise);
-
-            try
-            {
-                return await resolutionPromise;
-            }
-            finally
-            {
-                this.inFlightSingletonResolutions.delete(resolutionKey);
-            }
         }
-
-        return this.performFactoryInstantiation(
-            factoryBinding,
-            resolutionKey,
-            resolveOptions,
-            circularDependencyDetector
-        );
+        finally
+        {
+            circularDependencyDetector.exit(resolutionKey);
+        }
     }
 
     private async performFactoryInstantiation(
@@ -334,23 +374,15 @@ export class DependencyResolver
         circularDependencyDetector: CircularDependencyDetector
     ): Promise<unknown>
     {
-        circularDependencyDetector.enter(resolutionKey);
+        const instance = await this.factoryRunner(
+            factoryBinding.factory,
+            resolveOptions.requestScopedInstanceStore,
+            circularDependencyDetector
+        );
 
-        try
-        {
-            const instance = await this.factoryRunner(
-                factoryBinding.factory,
-                resolveOptions.requestScopedInstanceStore
-            );
+        this.storeCachedInstance(factoryBinding.lifetime, resolutionKey, instance, resolveOptions);
 
-            this.storeCachedInstance(factoryBinding.lifetime, resolutionKey, instance, resolveOptions);
-
-            return instance;
-        }
-        finally
-        {
-            circularDependencyDetector.exit(resolutionKey);
-        }
+        return instance;
     }
 
     private buildFactoryResolutionKey(factoryBinding: FactoryBinding): string

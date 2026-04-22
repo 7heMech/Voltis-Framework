@@ -409,6 +409,93 @@ describe("ServiceContainer integration", () => {
                 }).toThrow(/already has a binding for string token 'DuplicateFactoryToken'/);
             });
         });
+
+        describe("cycle detection across factory boundaries", () => {
+            // Regression for a bug where factory-to-factory cycles were silently
+            // undetected. `DependencyResolver.resolve()` created a fresh cycle detector
+            // per call, and `context.resolve(...)` inside a factory went through the
+            // public resolve path — discarding the caller's detector. The documented
+            // "Circular dependency detected" error never fired: transient factories
+            // stack-overflowed and singleton factories deadlocked via the in-flight
+            // promise coalescing.
+            test("transient factory A → context.resolve(B) → factory B → context.resolve(A) throws Circular dependency detected", async () => {
+                const container = createTestServiceContainer();
+
+                container.bindFactory("CycleA", async (context) => {
+                    return { marker: "A", other: await context.resolve("CycleB") };
+                });
+                container.bindFactory("CycleB", async (context) => {
+                    return { marker: "B", other: await context.resolve("CycleA") };
+                });
+
+                await expect(container.resolve("CycleA")).rejects.toThrow(
+                    /Circular dependency detected.*factory:string:CycleA.*factory:string:CycleB.*factory:string:CycleA/s
+                );
+            });
+
+            test("singleton factory A → context.resolve(B) → factory B → context.resolve(A) throws instead of deadlocking via the in-flight singleton map", async () => {
+                const container = createTestServiceContainer();
+
+                container.bindFactorySingleton("SingletonCycleA", async (context) => {
+                    return { marker: "A", other: await context.resolve("SingletonCycleB") };
+                });
+                container.bindFactorySingleton("SingletonCycleB", async (context) => {
+                    return { marker: "B", other: await context.resolve("SingletonCycleA") };
+                });
+
+                await expect(container.resolve("SingletonCycleA")).rejects.toThrow(
+                    /Circular dependency detected.*factory:string:SingletonCycleA.*factory:string:SingletonCycleA/s
+                );
+            });
+
+            test("mixed class → factory → class cycles are caught by the shared detector", async () => {
+                // A class binding that depends (via factory) on a class that depends back
+                // on the original class. The cycle now spans two binding kinds — the
+                // detector is shared so it still fires.
+                class ClassFactoryEntry
+                {
+                    public constructor(public readonly nested: unknown) {}
+                }
+
+                const container = createTestServiceContainer();
+                container.singleton(ClassFactoryEntry, ClassFactoryEntry);
+                container.bindFactorySingleton("MixedCycleFactory", async (context) => {
+                    return { nested: await context.resolve(ClassFactoryEntry) };
+                });
+
+                // Override the dependency map so ClassFactoryEntry declares a dep on
+                // MixedCycleFactory — closing the cycle through the class's own resolver
+                // param path. We can't reuse the container fabricated by createTestServiceContainer
+                // because it has no metadata for ClassFactoryEntry, so build one inline.
+                const classKey = "modules/Test/ClassFactoryEntry.ts#ClassFactoryEntry";
+                const dependencyMap = new Map([[classKey, createTestClassMetadata({
+                    className: "ClassFactoryEntry",
+                    classKey: classKey,
+                    filePath: "modules/Test/ClassFactoryEntry.ts",
+                    constructorParameters: [
+                        createTestParameterMetadata({
+                            name: "nested",
+                            declaredTypeName: "MixedCycleFactory",
+                        }),
+                    ],
+                })]]);
+                const classNameIndex = new Map([["ClassFactoryEntry", [classKey]]]);
+
+                const cycleContainer = new ServiceContainer({
+                    basePath: process.cwd(),
+                    dependencyMap: dependencyMap,
+                    classNameIndex: classNameIndex,
+                });
+                cycleContainer.singleton(ClassFactoryEntry, ClassFactoryEntry);
+                cycleContainer.bindFactorySingleton("MixedCycleFactory", async (context) => {
+                    return { nested: await context.resolve(ClassFactoryEntry) };
+                });
+
+                await expect(cycleContainer.resolve("MixedCycleFactory")).rejects.toThrow(
+                    /Circular dependency detected/
+                );
+            });
+        });
     });
 
     describe("auto-resolution of classes with primitive constructor parameters", () => {
