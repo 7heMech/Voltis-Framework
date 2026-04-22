@@ -96,7 +96,7 @@ public register(container: ServiceContainer): void
 
 ## Controller Actions
 
-Each public method on a controller can be a controller action. Actions receive a `Context` object as their first parameter (provided by the framework), then any additional DI-resolved dependencies.
+Each public method on a controller can be a controller action. Actions return `Promise<void>` (or `void`) and produce their response by mutating `context.response`.
 
 ```typescript
 public async index(context: Context): Promise<void>
@@ -104,6 +104,28 @@ public async index(context: Context): Promise<void>
     context.response.json({ status: "ok" });
 }
 ```
+
+### Method Parameter Injection
+
+Action parameters follow the same DI rules as constructor parameters, with one addition: the framework itself provides the `Context` object.
+
+- **A parameter typed `Context`** is auto-injected by the framework with the current request's context. Injection is **by type, not position** — if you name the parameter `ctx` or `request`, it still works as long as the declared type is `Context`.
+- **A parameter typed as any other DI-resolvable class or interface** is resolved from the container the same way constructor dependencies are (concrete classes auto-resolve, interfaces need a binding in a module's `register()`).
+- **Primitive parameters** (`string`, `number`, `boolean`, etc.) are **not** supported on action methods and will throw at resolve time. Read primitive values from the request instead:
+
+```typescript
+// ❌ Don't do this — required primitive method params throw
+public async show(context: Context, id: string): Promise<void> { /* … */ }
+
+// ✅ Read primitives from the request
+public async show(context: Context): Promise<void>
+{
+    const id = context.request.params.id;
+    // …
+}
+```
+
+See [Service Container — Notes on Primitive Parameters](./service-container.md#notes-on-primitive-parameters) for the full rule.
 
 ### Accessing Request Data
 
@@ -186,7 +208,7 @@ Plain handlers and controller actions can coexist in the same route group. Use p
 
 The recommended naming convention:
 
-- The **internal class** (before wrapping) is named `<Name>ControllerDefinition` (or any private name).
+- The **internal class** (before wrapping) is named `<Name>ControllerDefinition`.
 - The **exported constant** is named `<Name>Controller` — the one you reference in routes.
 
 ```typescript
@@ -195,7 +217,41 @@ class CalendarControllerDefinition extends Controller { ... }
 export const CalendarController = bindController(CalendarControllerDefinition);
 ```
 
-This keeps the export clean (`CalendarController.index`) while making it clear the definition class itself is not exported directly.
+This keeps the export clean (`CalendarController.index`) and — deliberately — means **the definition class is not exported by name**. Only the wrapped `CalendarController` crosses the module boundary. This is the recommended shape: it prevents userland from accidentally constructing the controller directly and bypassing the container's dependency injection.
+
+Voltis's dependency map retains metadata for non-exported classes specifically to support this pattern, so constructor injection works transparently even though the class itself never appears in a named export.
+
+---
+
+## Inherited Actions
+
+Controllers can extend an intermediate base class that defines shared actions. The child does not need to redeclare the inherited methods — route references still resolve correctly.
+
+```typescript
+abstract class AuthenticatedControllerDefinition extends Controller
+{
+    public async healthcheck(context: Context): Promise<void>
+    {
+        context.response.json({ ok: true });
+    }
+}
+
+class AdminControllerDefinition extends AuthenticatedControllerDefinition
+{
+    public async index(context: Context): Promise<void>
+    {
+        context.response.json({ admin: true });
+    }
+}
+
+export const AdminController = bindController(AdminControllerDefinition);
+
+// Both work:
+router.get("/admin",       AdminController.index);         // declared on child
+router.get("/admin/health", AdminController.healthcheck);  // inherited from base
+```
+
+Inherited actions receive the request `Context` as normal. If the dependency map doesn't contain parameter metadata for an inherited method, the invoker falls back to invoking it with `[context]` — which covers the common "inherited action only takes Context" case without requiring changes.
 
 ---
 
@@ -208,6 +264,40 @@ Controllers are resolved from the container on every request. Their default life
 - If bound as `requestScoped` → one instance per request, disposed after the request completes.
 
 For most controllers, the default (transient) behaviour is correct.
+
+---
+
+## Error Handling
+
+If an action throws (synchronously or via a rejected promise), the HTTP kernel catches the error, logs it, and returns a generic `500 Internal Server Error` response. The controller instance is not reused across requests by default, so a thrown error does not pollute subsequent handling.
+
+```typescript
+public async show(context: Context): Promise<void>
+{
+    const event = await this.repository.findById(context.request.params.id);
+
+    if (event === null)
+    {
+        throw new Error("Event not found");  // → 500 with the framework's default handler
+    }
+
+    context.response.json(event);
+}
+```
+
+Per-controller and per-action exception handlers are on the roadmap (see [Not Yet Supported](#not-yet-supported)). Until then, prefer returning an explicit status from the action itself for recoverable error cases (e.g. `context.response.json({ error: "not found" }, 404)`), and reserve `throw` for genuine server-side faults.
+
+---
+
+## Not Yet Supported
+
+The following controller features are deliberately deferred and will be added in future releases:
+
+- **Controller-level middleware** — declaring middleware once on a controller class that applies to every action. Today, attach middleware at the route or route-group level. See [Middleware](./middleware.md).
+- **Controller-level exception handlers** — declaring a single `handleException()` on a controller that catches errors from any of its actions. Today, the framework's global 500 handler catches unhandled exceptions.
+- **Route parameter auto-binding** — injecting URL params (`/users/:id`) directly into method arguments. Today, read them from `context.request.params.id`.
+
+None of these block shipping your application — they are ergonomic additions.
 
 ---
 
