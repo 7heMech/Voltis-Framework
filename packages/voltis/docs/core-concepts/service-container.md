@@ -458,13 +458,34 @@ Returns `true` if the service has been registered, either as an explicit binding
 
 ## Boot-Time Dependency Graph Validation
 
-Voltis validates the entire dependency graph at boot before accepting any requests. This means:
+Voltis validates the entire dependency graph at boot before accepting any requests. This means you find out about wiring problems at startup, not on the first affected HTTP request.
 
-- Unresolvable dependencies (missing bindings, interfaces with no concrete binding) are **caught immediately** at startup.
-- Circular dependencies (`A → B → A`) are detected and reported with a clear chain path.
-- You always know your dependency graph is consistent before traffic arrives.
+The validator walks every class reachable from a class binding (`container.bind`, `container.singleton`, `container.requestScoped`) and catches:
+
+- **Missing bindings** — an interface-typed parameter with no concrete binding, or a class-typed parameter whose class cannot be found in the dependency map.
+- **Circular dependencies** — `A → B → A`, reported with the full chain path in the error message.
+- **Required primitive constructor parameters with no factory binding** — `string`, `number`, `boolean`, etc. cannot be auto-injected; see [Factory Bindings](#factory-bindings) for the remedy.
+- **Required constructor parameters with no declared type annotation** — typically destructured parameters like `constructor({ alpha }: { alpha: string })`. The container cannot auto-inject values whose type cannot be identified; make the parameter optional, give it a typed form, or refactor into individually-typed constructor parameters.
+- **Ambiguous class names** — two classes in your scanned userland (`modules/` + `shared/`) sharing the same `.name`. The container cannot disambiguate them by constructor reference; rename one.
 
 Validation is structural — no classes are instantiated. It is fast and has no side effects.
+
+Classes that are **only** resolved via factory bindings are opaque leaves in the graph and are not walked — the factory is responsible for producing a valid instance. Classes that are **only** resolved via direct constructor reference (e.g. controllers wired via `bindController`) are not seeded as graph roots either; their constructor-parameter reachability is checked lazily at first resolution by the resolver, using the same rules as the boot-time validator.
+
+### Common Boot and Resolve Errors
+
+A quick-reference table for the errors you are most likely to see and how to fix them.
+
+| Error message (partial) | Cause | Fix |
+| --- | --- | --- |
+| `has an unresolvable constructor parameter '…: SomeInterface'` | A class depends on an interface or class that has no binding and no scanned metadata. | Bind the dependency in a module's `register()` — `container.bind("SomeInterface", SomeImpl)` or `container.singleton(SomeClass, SomeClass)`. |
+| `has a required primitive constructor parameter '…: string'` | A class's constructor declares a required `string` / `number` / `boolean` / etc. The container can never auto-inject primitives. | Register a [factory binding](#factory-bindings) that passes the primitive explicitly: `container.bindFactorySingleton(…, (context) => new MyClass(primitiveValue))`. Or mark the parameter optional if `undefined` is valid. |
+| `Cannot resolve required primitive parameter '…: string'` | Same shape as above but hit by the resolver — either on a class that was only reached via direct constructor reference (no class binding seeded the walk), or on a method parameter (controller action etc.). | Same remedy for constructor params. For method params, read the primitive from the invoking surface (e.g. `context.request.params.id`) instead of expecting it as an auto-injected argument. |
+| `has a required constructor parameter '…' with no declared type annotation` | Typically a required destructured parameter: `constructor({ alpha }: { alpha: string })`. TypeScript erases the inner type shape so the container cannot identify what to inject. | Give the parameter a single declared type (an interface or class), mark it optional, or refactor into individually-typed parameters. |
+| `Ambiguous class name 'Foo': multiple classes share this name …` | Two or more classes in `modules/` or `shared/` have the same `.name`. The container cannot disambiguate them when resolving by constructor reference. | Rename one of the colliding classes so its `.name` is unique. |
+| `Circular dependency detected in dependency graph: A → B → A` | Two or more classes form a construction cycle through their constructors. | Break the cycle — extract a shared abstraction one depends on, invert one of the dependencies, or move the interaction off the construction path (e.g. pass one class into a method on the other, not into its constructor). |
+| `Cannot register a new binding while a factory is executing` | User code inside a factory closure called `container.bind(...)`, `container.bindFactory(...)`, or similar. Factories are for construction only. | Move all binding registrations to a module's `register()` method. |
+| `already has a binding for string token '…'` / `… constructor token '…'` | The same token was registered twice. The container does not support silent override. | Remove the duplicate registration; if intentional, use a distinct token. |
 
 ---
 
@@ -482,11 +503,33 @@ import type { ServiceFactory, FactoryResolutionContext } from "voltis/container"
 
 ---
 
-## Notes on Primitive Constructor Parameters
+## Notes on Primitive Parameters
 
-Primitive types — `string`, `number`, `boolean`, etc. — are **not** injectable via the container. If a class has a required primitive constructor parameter, the container cannot auto-construct it, and the boot-time graph validator will throw with a message directing you to register a [factory binding](#factory-bindings) that supplies the primitive explicitly.
+Primitive types — `string`, `number`, `boolean`, etc. — are **not** injectable via the container. This applies in both places the container resolves parameters:
 
-Optional primitive parameters are allowed — the container passes `undefined` for them at runtime, which matches the TypeScript declaration.
+- **Constructor parameters.** A required primitive constructor parameter is caught at boot by the graph validator, with an error directing you to register a [factory binding](#factory-bindings) that supplies the primitive explicitly.
+- **Method parameters** (controller actions and any other dispatchable surfaces that consume container-resolved arguments). A required primitive method parameter throws at the point of invocation. Controllers should read primitive values from the invoking framework surface instead — e.g. `context.request.params.id` — rather than expecting them as auto-injected method arguments.
+
+Optional primitives are always allowed — the container passes `undefined` for them, which matches the TypeScript declaration.
+
+Example of the recommended shape for a controller action that needs a primitive:
+
+```typescript
+import { Context, Controller, bindController } from "voltis/http";
+
+class UserControllerDefinition extends Controller
+{
+    public async show(context: Context): Promise<void>
+    {
+        const id = context.request.params.id;   // ← primitive comes from the request, not DI
+        context.response.json({ id: id });
+    }
+}
+
+export const UserController = bindController(UserControllerDefinition);
+```
+
+The `bindController(...)` wrapper is the required final step for every controller — it's what turns the definition class into the action references you pass to the router (`router.get("/users/:id", UserController.show)`). See [Controllers](./controllers.md) for the full pattern.
 
 ---
 
