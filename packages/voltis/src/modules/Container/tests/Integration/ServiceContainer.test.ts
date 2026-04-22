@@ -736,6 +736,89 @@ describe("ServiceContainer integration", () => {
         });
     });
 
+    describe("class-key resolution with name collisions (regression)", () => {
+        // Regression for a bug where `resolveByClassKey` knew the exact class key
+        // (e.g. `modules/A/Foo.ts#Foo`) but handed only the constructor reference down
+        // to `instantiateConcreteClass`, which then re-derived the key by `.name`
+        // lookup. When two scanned classes shared a name, this threw a spurious
+        // "Ambiguous class name" error even though the consumer's dependencyKey
+        // already pinned the correct file unambiguously. Boot-time validation passed
+        // because the validator walks by dependencyKey directly.
+        test("a consumer resolves correctly via its dependencyKey even when the target class shares a .name with another scanned class", async () => {
+            class Foo
+            {
+                public identify(): string
+                {
+                    return "the-real-foo";
+                }
+            }
+
+            class Consumer
+            {
+                public constructor(public readonly dep: Foo) {}
+            }
+
+            const fooKeyA = "modules/A/Foo.ts#Foo";
+            const fooKeyB = "modules/B/Foo.ts#Foo";
+            const consumerKey = "modules/Consumer/Consumer.ts#Consumer";
+
+            // Both Foo class keys are in the dependency map with the same className —
+            // classNameIndex therefore has two entries for "Foo", which would trigger
+            // the ambiguity path inside `findClassKeyForConstructor` if the resolver
+            // ever fell back to a name-based lookup.
+            const fooMetadataA = createTestClassMetadata({
+                className: "Foo",
+                classKey: fooKeyA,
+                filePath: "modules/A/Foo.ts",
+            });
+            const fooMetadataB = createTestClassMetadata({
+                className: "Foo",
+                classKey: fooKeyB,
+                filePath: "modules/B/Foo.ts",
+            });
+            const consumerMetadata = createTestClassMetadata({
+                className: "Consumer",
+                classKey: consumerKey,
+                filePath: "modules/Consumer/Consumer.ts",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "dep",
+                        declaredTypeName: "Foo",
+                        dependencyKey: fooKeyA,
+                    }),
+                ],
+            });
+
+            const container = new ServiceContainer({
+                basePath: process.cwd(),
+                dependencyMap: new Map([
+                    [fooKeyA, fooMetadataA],
+                    [fooKeyB, fooMetadataB],
+                    [consumerKey, consumerMetadata],
+                ]),
+                classNameIndex: new Map([
+                    ["Foo", [fooKeyA, fooKeyB]],
+                    ["Consumer", [consumerKey]],
+                ]),
+            });
+
+            // Register Foo as a framework singleton so the resolver reaches it without
+            // needing a real .ts file on disk. The container sees both Foo class-key
+            // metadata entries but resolves Consumer's dep through its recorded
+            // dependencyKey (fooKeyA) — that path must not collapse into the
+            // name-based classNameIndex lookup that would throw ambiguity.
+            const fooInstance = new Foo();
+            container.registerFrameworkSingleton(Foo, fooInstance);
+
+            const resolved = await container.resolve(
+                Consumer as unknown as ServiceConstructor<Consumer>
+            );
+
+            expect(resolved).toBeInstanceOf(Consumer);
+            expect(resolved.dep).toBe(fooInstance);
+        });
+    });
+
     describe("bindController-style non-exported classes (end-to-end auto-injection via direct reference)", () => {
         // Regression for a critical bug where non-exported classes were filtered out of
         // the dependency map. The framework's recommended controller pattern is:

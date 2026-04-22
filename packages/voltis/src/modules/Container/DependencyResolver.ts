@@ -196,10 +196,18 @@ export class DependencyResolver
         concreteConstructor: ServiceConstructor,
         lifetime: Lifetime,
         resolveOptions: ResolveOptions,
-        circularDependencyDetector: CircularDependencyDetector
+        circularDependencyDetector: CircularDependencyDetector,
+        // Optional pre-resolved class key. Callers that already know the exact class key
+        // for `concreteConstructor` (e.g. `resolveByClassKey`, which enters this function
+        // with the key already in hand) should pass it through here. Without this, the
+        // function would fall back to `findClassKeyForConstructor`, which looks up the
+        // constructor by `.name` — and throws "Ambiguous class name" when two scanned
+        // classes happen to share a name, even though the caller already had the correct
+        // key all along.
+        preResolvedClassKey?: string
     ): Promise<unknown>
     {
-        const classKey = this.findClassKeyForConstructor(concreteConstructor);
+        const classKey = preResolvedClassKey ?? this.findClassKeyForConstructor(concreteConstructor);
         const resolutionKey = classKey ?? `constructor:${concreteConstructor.name}`;
 
         // Enter the detector before any cache/in-flight checks so a singleton-to-singleton
@@ -565,7 +573,8 @@ export class DependencyResolver
             concreteConstructor,
             Lifetime.TRANSIENT,
             resolveOptions,
-            circularDependencyDetector
+            circularDependencyDetector,
+            classKey
         );
     }
 
