@@ -530,6 +530,125 @@ describe("ServiceContainer integration", () => {
         });
     });
 
+    describe("class-loader containment guard (security)", () => {
+        // Regression for a security hardening: `loadConstructorForClassKey` previously
+        // handed `classMetadata.filePath` straight to `await import(...)` without
+        // re-checking it against `basePath`. SourceFileDiscoverer enforces in-project
+        // scope during fresh compilation, but DependencyMapCache.read() validates only
+        // the top-level JSON shape — a tampered or corrupted cache file could inject an
+        // arbitrary `filePath` (e.g. "../../etc/payload.ts") that would be resolved to
+        // an absolute path outside the project and imported as code. The guard must
+        // refuse the import before it happens.
+        test("refuses to dynamically import a class whose recorded filePath escapes basePath", async () => {
+            // A real, plausibly-named base path for the project. The guard runs purely
+            // from string comparisons — no file needs to exist on disk because the
+            // containment check throws before `await import(...)` is called.
+            const basePath = "/tmp/voltis-containment-fixture";
+
+            // The malicious class: its classKey is innocuous but filePath escapes
+            // basePath. Mirrors the shape an attacker with write access to
+            // storage/framework/cache/dependency-map.json could inject.
+            const maliciousClassKey = "modules/Evil/EvilService.ts#EvilService";
+            const maliciousClassMetadata = createTestClassMetadata({
+                className: "EvilService",
+                classKey: maliciousClassKey,
+                filePath: "../../../etc/malicious-payload.ts",
+            });
+
+            // A legitimate consumer class that auto-wires the malicious class as a
+            // constructor parameter. Resolving the consumer drives the resolver into
+            // `resolveByClassKey` → `loadConstructorForClassKey`, which is exactly the
+            // code path the guard protects.
+            const consumerClassKey = "modules/Consumer/ConsumerService.ts#ConsumerService";
+            const consumerClassMetadata = createTestClassMetadata({
+                className: "ConsumerService",
+                classKey: consumerClassKey,
+                filePath: "modules/Consumer/ConsumerService.ts",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "evil",
+                        declaredTypeName: "EvilService",
+                        dependencyKey: maliciousClassKey,
+                    }),
+                ],
+            });
+
+            class ConsumerService
+            {
+                public constructor(public readonly evil: unknown) {}
+            }
+
+            const container = new ServiceContainer({
+                basePath: basePath,
+                dependencyMap: new Map([
+                    [maliciousClassKey, maliciousClassMetadata],
+                    [consumerClassKey, consumerClassMetadata],
+                ]),
+                classNameIndex: new Map([
+                    ["EvilService", [maliciousClassKey]],
+                    ["ConsumerService", [consumerClassKey]],
+                ]),
+            });
+
+            await expect(container.resolve(
+                ConsumerService as unknown as ServiceConstructor<ConsumerService>
+            )).rejects.toThrow(
+                /Refusing to load class 'EvilService'.*outside the application base path/s
+            );
+        });
+
+        test("a filePath that stays within basePath is not blocked by the containment guard", async () => {
+            // Regression guard against over-eager rejection: a filePath that resolves
+            // within basePath must not trigger the guard. We let the import proceed and
+            // observe that it fails with the usual "expected a class export" error
+            // (because the file does not actually exist on disk), which confirms we got
+            // past the containment check and into the real import path.
+            const basePath = "/tmp/voltis-containment-fixture";
+
+            const inScopeClassKey = "modules/InScope/InnocuousService.ts#InnocuousService";
+            const inScopeClassMetadata = createTestClassMetadata({
+                className: "InnocuousService",
+                classKey: inScopeClassKey,
+                filePath: "modules/InScope/InnocuousService.ts",
+            });
+
+            const consumerClassKey = "modules/Consumer/ConsumerService.ts#ConsumerService";
+            const consumerClassMetadata = createTestClassMetadata({
+                className: "ConsumerService",
+                classKey: consumerClassKey,
+                filePath: "modules/Consumer/ConsumerService.ts",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "innocuous",
+                        declaredTypeName: "InnocuousService",
+                        dependencyKey: inScopeClassKey,
+                    }),
+                ],
+            });
+
+            class ConsumerService
+            {
+                public constructor(public readonly innocuous: unknown) {}
+            }
+
+            const container = new ServiceContainer({
+                basePath: basePath,
+                dependencyMap: new Map([
+                    [inScopeClassKey, inScopeClassMetadata],
+                    [consumerClassKey, consumerClassMetadata],
+                ]),
+                classNameIndex: new Map([
+                    ["InnocuousService", [inScopeClassKey]],
+                    ["ConsumerService", [consumerClassKey]],
+                ]),
+            });
+
+            await expect(container.resolve(
+                ConsumerService as unknown as ServiceConstructor<ConsumerService>
+            )).rejects.not.toThrow(/outside the application base path/);
+        });
+    });
+
     describe("getInvocationParameterResolver", () => {
         test("returns a resolver that signals missing method metadata with null (so callers can fall back safely)", async () => {
             const container = createTestServiceContainer();

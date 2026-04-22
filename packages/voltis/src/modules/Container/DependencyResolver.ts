@@ -1,4 +1,4 @@
-import { resolve as resolvePath } from "node:path";
+import { isAbsolute as isAbsolutePath, relative as relativePath, resolve as resolvePath } from "node:path";
 import type { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
 import { CircularDependencyDetector } from "@voltis/modules/Container/CircularDependencyDetector";
 import type { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
@@ -550,6 +550,27 @@ export class DependencyResolver
         }
 
         const absoluteModulePath = resolvePath(this.basePath, classMetadata.filePath);
+
+        // Containment guard before dynamic import. `classMetadata.filePath` can reach us
+        // from two sources: (a) fresh compilation, where SourceFileDiscoverer has already
+        // enforced scope to the in-project `modules/` and `shared/` roots, or (b) the
+        // on-disk cache at storage/framework/cache/dependency-map.json. The cache's
+        // top-level-shape validation does not re-verify individual filePath values, so an
+        // attacker (or accidental corruption) with write access to the cache file could
+        // inject `../../etc/payload.ts` and have this line import() it from outside the
+        // project root. Re-assert containment here using the same relative-path technique
+        // `ImportSpecifierResolver.normaliseRelativePath` uses during compilation, so both
+        // code paths converge on the same notion of "in-project".
+        if (this.isOutsideBasePath(absoluteModulePath))
+        {
+            throw new Error(
+                `Refusing to load class '${classMetadata.className}': its recorded file path '${classMetadata.filePath}' ` +
+                `resolves to '${absoluteModulePath}', which is outside the application base path '${this.basePath}'. ` +
+                `This usually indicates a corrupted or tampered dependency-map cache — delete ` +
+                `'storage/framework/cache/dependency-map.json' and rebuild.`
+            );
+        }
+
         const importedModule: Record<string, unknown> = await import(absoluteModulePath);
         const exportedValue = importedModule[classMetadata.className];
 
@@ -565,6 +586,27 @@ export class DependencyResolver
         this.loadedConstructorsByClassKey.set(classKey, concreteConstructor);
 
         return concreteConstructor;
+    }
+
+    private isOutsideBasePath(absolutePath: string): boolean
+    {
+        const relativeFromBase = relativePath(this.basePath, absolutePath);
+
+        // `path.relative` returns "" when the two paths are equal, "foo/bar" for a
+        // nested target, "../…" when the target escapes basePath, or an absolute path
+        // when no relative route exists (e.g. different drive roots). Any of the
+        // latter two shapes means the target lives outside basePath.
+        if (relativeFromBase === "")
+        {
+            return false;
+        }
+
+        if (relativeFromBase.startsWith(".."))
+        {
+            return true;
+        }
+
+        return isAbsolutePath(relativeFromBase);
     }
 
     private findClassKeyForConstructor(concreteConstructor: ServiceConstructor): string | null
