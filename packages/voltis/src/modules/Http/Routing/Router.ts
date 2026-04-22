@@ -335,9 +335,15 @@ export class Router
     public async executeMatchedRoute(
         context: Context,
         handle: MatchedRouteHandle,
-        invokeHandler: RouteHandlerInvoker
+        invokeHandler: RouteHandlerInvoker = defaultPlainHandlerInvoker
     ): Promise<void>
     {
+        // The invoker default mirrors `dispatch` so the two public methods have
+        // symmetric signatures — calling `executeMatchedRoute` without an invoker
+        // falls back to plain-function dispatch (controller action references throw
+        // with a clear error pointing at HttpKernel). This matters for tests and
+        // advanced extension scenarios that want to exercise the middleware +
+        // handler pipeline without going through the full resolve step.
         const routeMiddlewareStack = this.middlewareStackBuilder.buildRouteMiddlewareStack(
             handle.definition
         );
