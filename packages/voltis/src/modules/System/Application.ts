@@ -28,6 +28,7 @@ export class Application
 
     public constructor(options: ApplicationOptions)
     {
+        // TODO: Remove these console.logs and use a structured logger, logging module to be created.
         console.log("Initialising application...");
 
         this.name = options.name ?? "Voltis Application";

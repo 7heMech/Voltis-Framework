@@ -41,6 +41,7 @@ export class Kernel
 
     public async boot(): Promise<void>
     {
+        // TODO: Remove these console.logs and use a structured logger, logging module to be created.
         console.log("Kernel booting...");
 
         console.log("Compiling dependency map...");
