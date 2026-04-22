@@ -106,13 +106,19 @@ describe("InvocationParameterResolver", () => {
             const container = createTestServiceContainerWith();
             const invocationParameterResolver = container.getInvocationParameterResolver();
 
-            const primitiveParameter = createTestParameterMetadata({
+            // Optional primitive: the resolver returns undefined without throwing, which
+            // is the correct delegation outcome for an optional parameter with no
+            // framework-provided value. The test exercises the delegation path itself,
+            // not any specific primitive semantics — required primitives now throw at
+            // the resolver, so they are covered by their own dedicated test below.
+            const optionalPrimitiveParameter = createTestParameterMetadata({
                 name: "label",
                 declaredTypeName: "string",
                 isPrimitive: true,
+                isOptional: true,
             });
             const methodParameters = new Map<string, readonly ParameterMetadata[]>([
-                ["run", [primitiveParameter]],
+                ["run", [optionalPrimitiveParameter]],
             ]);
             const ownerClassMetadata = createTestClassMetadata({
                 className: "Runner",
@@ -128,6 +134,39 @@ describe("InvocationParameterResolver", () => {
             expect(arguments_).toEqual([undefined]);
         });
 
+        // Regression for the bug where DependencyResolver.resolveParameter silently
+        // returned undefined for required primitives — the validator caught this at boot
+        // for classes reachable from explicit class bindings, but method parameters are
+        // invoked via a separate path (InvocationParameterResolver) that bypassed that
+        // validation. Controllers declaring a required primitive method param (e.g.
+        // `show(context: Context, id: string)`) would silently receive undefined for the
+        // primitive, corrupting the invocation with no error. The resolver must now throw
+        // so the mistake is visible at the exact invocation site.
+        test("throws when the framework provider returns undefined for a required primitive parameter", async () => {
+            const container = createTestServiceContainerWith();
+            const invocationParameterResolver = container.getInvocationParameterResolver();
+
+            const requiredPrimitiveParameter = createTestParameterMetadata({
+                name: "id",
+                declaredTypeName: "string",
+                isPrimitive: true,
+                isOptional: false,
+            });
+            const methodParameters = new Map<string, readonly ParameterMetadata[]>([
+                ["show", [requiredPrimitiveParameter]],
+            ]);
+            const ownerClassMetadata = createTestClassMetadata({
+                className: "ShowController",
+                methodParameters: methodParameters,
+            });
+
+            await expect(invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "show",
+                frameworkParameterProvider: () => undefined,
+            })).rejects.toThrow(/Cannot resolve required primitive parameter 'id: string' of 'ShowController'/);
+        });
+
         test("preserves parameter order across mixed framework-provided and DI-resolved sources", async () => {
             const container = createTestServiceContainerWith();
             const invocationParameterResolver = container.getInvocationParameterResolver();
@@ -136,10 +175,13 @@ describe("InvocationParameterResolver", () => {
                 name: "first",
                 declaredTypeName: "Context",
             });
+            // Optional primitive so the middle slot legitimately resolves to undefined
+            // via the optional-primitive branch; a required primitive would now throw.
             const parameterTwo = createTestParameterMetadata({
                 name: "second",
                 declaredTypeName: "number",
                 isPrimitive: true,
+                isOptional: true,
             });
             const parameterThree = createTestParameterMetadata({
                 name: "third",
@@ -180,10 +222,14 @@ describe("InvocationParameterResolver", () => {
                 dependencyResolver: DependencyResolver;
             }).dependencyResolver;
 
+            // Optional primitive so both delegations resolve cleanly — a required
+            // primitive would throw on the first delegation and the spy would only
+            // record one call, breaking the "exactly once per parameter" assertion.
             const primitiveParameter = createTestParameterMetadata({
                 name: "value",
                 declaredTypeName: "string",
                 isPrimitive: true,
+                isOptional: true,
             });
             const methodParameters = new Map<string, readonly ParameterMetadata[]>([
                 ["exec", [primitiveParameter, primitiveParameter]],

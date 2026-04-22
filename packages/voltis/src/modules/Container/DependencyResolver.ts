@@ -423,7 +423,32 @@ export class DependencyResolver
     {
         if (parameterMetadata.isPrimitive)
         {
-            return undefined;
+            // Optional primitives correctly resolve to undefined — that matches the
+            // TypeScript declaration and is a valid runtime value.
+            if (parameterMetadata.isOptional)
+            {
+                return undefined;
+            }
+
+            // Required primitives cannot be auto-injected. StructuralGraphValidator
+            // catches this at boot for classes reachable from an explicit binding, but
+            // the validator has no visibility into classes resolved only via a direct
+            // `container.resolve(X)` call (and therefore never seeded into the walk).
+            // Without this throw, the resolver would silently instantiate the class with
+            // `undefined` where a real string/number/boolean was expected, corrupting the
+            // instance at runtime with no error. Fail loudly here so the bug is visible
+            // at the exact resolution site instead of being deferred into the instance's
+            // own methods where the shape of `undefined` would cause confusing downstream
+            // errors unrelated to the root cause.
+            throw new Error(
+                `Cannot resolve required primitive parameter '${parameterMetadata.name}: ${parameterMetadata.declaredTypeName}' of '${owningClassMetadata.className}'. ` +
+                `The container cannot auto-inject primitive values (strings, numbers, booleans, etc.). ` +
+                `Supply the value explicitly — for constructor parameters, register a factory binding ` +
+                `(container.bindFactorySingleton(...)) that passes the primitive to the constructor; ` +
+                `for method parameters (e.g. controller actions), read the value from the invoking framework ` +
+                `surface instead (e.g. context.request.params). ` +
+                `Alternatively, mark the parameter optional if its absence is valid at runtime.`
+            );
         }
 
         if (parameterMetadata.declaredTypeName === null)

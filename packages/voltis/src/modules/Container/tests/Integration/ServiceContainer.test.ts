@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
-import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import {
+    createTestClassMetadata,
+    createTestParameterMetadata,
+    createTestServiceContainer,
+} from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { buildFixtureDependencyMap, fixtureUserlandBasePath } from "@voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
@@ -404,6 +408,125 @@ describe("ServiceContainer integration", () => {
                     container.bindFactorySingleton("DuplicateFactoryToken", () => ({ marker: "second" }));
                 }).toThrow(/already has a binding for string token 'DuplicateFactoryToken'/);
             });
+        });
+    });
+
+    describe("auto-resolution of classes with primitive constructor parameters", () => {
+        // Regression for a silent-corruption bug: the resolver previously returned
+        // `undefined` unconditionally for every primitive parameter. The validator
+        // correctly threw at boot for required primitives on class-bound classes, but
+        // its coverage stops at explicit bindings — a class resolved via a direct
+        // `container.resolve(SomeClass)` call (no prior bind) slipped past validation
+        // and the resolver silently injected `undefined` into what the class expected
+        // to be a real string/number/boolean. Resolver now mirrors the validator and
+        // throws for required primitives.
+        test("throws at resolve time when an auto-resolved class has a required primitive constructor parameter", async () => {
+            const classKey = "modules/Test/ConfiguredClient.ts#ConfiguredClient";
+            const classMetadata = createTestClassMetadata({
+                className: "ConfiguredClient",
+                classKey: classKey,
+                filePath: "modules/Test/ConfiguredClient.ts",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "apiKey",
+                        declaredTypeName: "string",
+                        isPrimitive: true,
+                        isOptional: false,
+                    }),
+                ],
+            });
+            const container = new ServiceContainer({
+                basePath: process.cwd(),
+                dependencyMap: new Map([[classKey, classMetadata]]),
+                classNameIndex: new Map([["ConfiguredClient", [classKey]]]),
+            });
+
+            // Same class name as the recorded metadata, so the resolver's
+            // findClassKeyForConstructor lookup matches the metadata record and the
+            // constructor-param walk reaches the primitive.
+            class ConfiguredClient
+            {
+                public constructor(public readonly apiKey: string) {}
+            }
+
+            await expect(container.resolve(ConfiguredClient)).rejects.toThrow(
+                /Cannot resolve required primitive parameter 'apiKey: string' of 'ConfiguredClient'/
+            );
+        });
+
+        test("optional primitive constructor parameters still resolve to undefined without throwing", async () => {
+            const classKey = "modules/Test/WithOptionalTag.ts#WithOptionalTag";
+            const classMetadata = createTestClassMetadata({
+                className: "WithOptionalTag",
+                classKey: classKey,
+                filePath: "modules/Test/WithOptionalTag.ts",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "tag",
+                        declaredTypeName: "string",
+                        isPrimitive: true,
+                        isOptional: true,
+                    }),
+                ],
+            });
+            const container = new ServiceContainer({
+                basePath: process.cwd(),
+                dependencyMap: new Map([[classKey, classMetadata]]),
+                classNameIndex: new Map([["WithOptionalTag", [classKey]]]),
+            });
+
+            class WithOptionalTag
+            {
+                public constructor(public readonly tag?: string) {}
+            }
+
+            const resolved = await container.resolve(WithOptionalTag);
+
+            expect(resolved).toBeInstanceOf(WithOptionalTag);
+            expect(resolved.tag).toBeUndefined();
+        });
+
+        test("a class with a required primitive is still resolvable when bound via a factory (the factory supplies the primitive)", async () => {
+            // This documents the escape hatch: the whole point of factory bindings is
+            // to let users construct classes whose primitives the container cannot
+            // auto-inject. Factory-bound classes never reach resolveParameter's primitive
+            // branch because the factory produces the instance directly.
+            const classKey = "modules/Test/StripeStandIn.ts#StripeStandIn";
+            const classMetadata = createTestClassMetadata({
+                className: "StripeStandIn",
+                classKey: classKey,
+                filePath: "modules/Test/StripeStandIn.ts",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "apiKey",
+                        declaredTypeName: "string",
+                        isPrimitive: true,
+                        isOptional: false,
+                    }),
+                ],
+            });
+            const container = new ServiceContainer({
+                basePath: process.cwd(),
+                dependencyMap: new Map([[classKey, classMetadata]]),
+                classNameIndex: new Map([["StripeStandIn", [classKey]]]),
+            });
+
+            class StripeStandIn
+            {
+                public constructor(public readonly apiKey: string) {}
+            }
+
+            container.bindFactorySingleton(
+                StripeStandIn as unknown as ServiceConstructor<StripeStandIn>,
+                () => new StripeStandIn("factory-supplied-api-key")
+            );
+
+            const resolved = await container.resolve(
+                StripeStandIn as unknown as ServiceConstructor<StripeStandIn>
+            );
+
+            expect(resolved).toBeInstanceOf(StripeStandIn);
+            expect(resolved.apiKey).toBe("factory-supplied-api-key");
         });
     });
 
