@@ -101,16 +101,15 @@ describe("DependencyMapCompiler integration", () => {
             expect(duplicateNameKeys).toContain("modules/Collisions/FirstHome/DuplicateName.ts#DuplicateName");
             expect(duplicateNameKeys).toContain("modules/Collisions/SecondHome/DuplicateName.ts#DuplicateName");
         });
-    });
 
-    describe("export filtering", () => {
-        // Regression for a bug where non-exported class declarations were added to the
-        // dependency map and classNameIndex. DependencyResolver.loadConstructorForClassKey
-        // reads `importedModule[className]`, which is `undefined` for any class not
-        // named-exported, so indexing them could never succeed — it only created
-        // spurious "Ambiguous class name" errors whenever a userland class shared a
-        // name with an internal non-exported helper.
-        test("still indexes exported classes declared alongside non-exported helpers in the same file", async () => {
+        // Regression for a critical bug where non-exported classes were filtered out of
+        // the dependency map, breaking the `bindController` pattern: that pattern
+        // deliberately declares a non-exported definition class and exports only a
+        // wrapper value that captures the class reference. The container resolves the
+        // definition via that captured reference, which requires its metadata to be
+        // present in the dependency map and classNameIndex even though the class name
+        // never crosses a module boundary.
+        test("retains metadata for a non-exported class referenced only via a captured value export (bindController pattern)", async () => {
             const compiler = new DependencyMapCompiler();
 
             const artefacts = await compiler.compile({
@@ -118,59 +117,16 @@ describe("DependencyMapCompiler integration", () => {
                 useCache: false,
             });
 
-            expect(artefacts.dependencyMap.has(
-                "modules/ExportFiltering/MixedExports.ts#ExportedFromMixed"
-            )).toBe(true);
-            expect(artefacts.classNameIndex.get("ExportedFromMixed")).toEqual([
-                "modules/ExportFiltering/MixedExports.ts#ExportedFromMixed",
-            ]);
-        });
+            const classKey = "modules/BindController/BoundControllerDefinition.ts#BoundControllerDefinition";
+            expect(artefacts.dependencyMap.has(classKey)).toBe(true);
+            expect(artefacts.classNameIndex.get("BoundControllerDefinition")).toEqual([classKey]);
 
-        test("excludes non-exported classes from the dependency map entirely", async () => {
-            const compiler = new DependencyMapCompiler();
-
-            const artefacts = await compiler.compile({
-                basePath: fixtureBasePath,
-                useCache: false,
-            });
-
-            // Example: `class NonExportedHelper {}` inside MixedExports.ts has no export
-            // keyword and must never appear in the dependency map.
-            expect(artefacts.dependencyMap.has(
-                "modules/ExportFiltering/MixedExports.ts#NonExportedHelper"
-            )).toBe(false);
-        });
-
-        test("excludes non-exported classes from classNameIndex (no lookup key is created)", async () => {
-            const compiler = new DependencyMapCompiler();
-
-            const artefacts = await compiler.compile({
-                basePath: fixtureBasePath,
-                useCache: false,
-            });
-
-            expect(artefacts.classNameIndex.has("NonExportedHelper")).toBe(false);
-        });
-
-        test("a non-exported class whose name collides with exported classes does not add a spurious candidate to classNameIndex", async () => {
-            // The fixture declares `class DuplicateName {}` (no export) in
-            // NonExportedDuplicateName.ts. Before the fix, classNameIndex.get("DuplicateName")
-            // would have three entries — causing DependencyResolver.findClassKeyForConstructor
-            // to throw ambiguity on any legitimate resolve of a class named DuplicateName.
-            // After the fix, only the two genuinely-exported occurrences are recorded.
-            const compiler = new DependencyMapCompiler();
-
-            const artefacts = await compiler.compile({
-                basePath: fixtureBasePath,
-                useCache: false,
-            });
-
-            const duplicateNameKeys = artefacts.classNameIndex.get("DuplicateName") ?? [];
-
-            expect(duplicateNameKeys.length).toBe(2);
-            expect(duplicateNameKeys).not.toContain(
-                "modules/ExportFiltering/NonExportedDuplicateName.ts#DuplicateName"
-            );
+            // Dependency metadata is walked too — the definition class's constructor
+            // takes a BoundControllerCollaborator, which the container will need to
+            // auto-inject when the wrapper value is resolved via direct reference.
+            const classMetadata = artefacts.dependencyMap.get(classKey);
+            expect(classMetadata?.constructorParameters).toHaveLength(1);
+            expect(classMetadata?.constructorParameters[0]?.declaredTypeName).toBe("BoundControllerCollaborator");
         });
     });
 

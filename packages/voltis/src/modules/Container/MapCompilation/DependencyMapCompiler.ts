@@ -246,17 +246,19 @@ export class DependencyMapCompiler
 
         for (const extractedClassDefinition of extractedClassDefinitions)
         {
-            // Non-exported classes cannot be imported by name (importedModule[className]
-            // is undefined for anything not named-exported), so DependencyResolver could
-            // never instantiate them. Indexing them only pollutes classNameIndex, causing
-            // spurious "Ambiguous class name" errors in findClassKeyForConstructor and
-            // silent validation skips in StructuralGraphValidator whenever a userland
-            // class happens to share a name with an internal non-exported helper.
-            if (!extractedClassDefinition.isExported)
-            {
-                continue;
-            }
-
+            // Every declared class is indexed — including non-exported ones. Non-exported
+            // classes are deliberately used by framework patterns such as `bindController`,
+            // which declares a non-exported definition class (e.g. `class FooControllerDefinition`)
+            // and exports only a bound-action proxy wrapping it. The container then resolves
+            // the definition class via the direct constructor reference captured at
+            // bindController() call time, not via a named export — so the class's metadata
+            // must be in the map even though its identifier never crosses a module boundary.
+            //
+            // This has a trade-off: two files declaring a class with the same name (one
+            // exported, one not — or two non-exported) produce a classNameIndex collision
+            // and `DependencyResolver.findClassKeyForConstructor` will throw an "Ambiguous
+            // class name" error when either is resolved by reference. That is the correct
+            // behaviour — a clear rename is the only unambiguous remedy.
             const classKey = CanonicalTypeKeyResolver.buildLocalClassKey(
                 parsedSourceFile.relativePath,
                 extractedClassDefinition.className

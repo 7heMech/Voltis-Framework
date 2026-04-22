@@ -649,6 +649,92 @@ describe("ServiceContainer integration", () => {
         });
     });
 
+    describe("bindController-style non-exported classes (end-to-end auto-injection via direct reference)", () => {
+        // Regression for a critical bug where non-exported classes were filtered out of
+        // the dependency map. The framework's recommended controller pattern is:
+        //
+        //   class FooControllerDefinition extends Controller { constructor(dep: Dep) {} }
+        //   export const FooController = bindController(FooControllerDefinition);
+        //
+        // The definition class is deliberately non-exported so userland cannot accidentally
+        // instantiate it directly — only the bound proxy (which carries a direct reference
+        // to the class) is exposed. At request time the container resolves the controller
+        // by that captured constructor reference. For DI to work, the container MUST have
+        // the class's metadata in its dependency map.
+        //
+        // Previously, a compiler filter dropped non-exported classes entirely. This caused
+        // `findClassKeyForConstructor` to return null, `performInstantiation` to fall back
+        // to `new Ctor()` with no arguments, and every declared dependency was silently
+        // injected as `undefined` — crashing with `TypeError` on first use of the
+        // dependency inside any action.
+        test("resolving a non-exported class via direct reference still walks and injects its declared dependencies", async () => {
+            class BoundControllerCollaboratorStandIn
+            {
+                public identify(): string
+                {
+                    return "collaborator";
+                }
+            }
+
+            class BoundControllerDefinitionStandIn
+            {
+                public constructor(public readonly collaborator: BoundControllerCollaboratorStandIn) {}
+            }
+
+            const collaboratorClassKey = "modules/Fixture/Collaborator.ts#BoundControllerCollaboratorStandIn";
+            const controllerClassKey = "modules/Fixture/Controller.ts#BoundControllerDefinitionStandIn";
+
+            // Mirrors the shape `DependencyMapCompiler` produces for the bindController
+            // pattern: both the non-exported definition class and its dependency are in
+            // the dependency map and classNameIndex.
+            const collaboratorMetadata = createTestClassMetadata({
+                className: "BoundControllerCollaboratorStandIn",
+                classKey: collaboratorClassKey,
+                filePath: "modules/Fixture/Collaborator.ts",
+            });
+            const controllerMetadata = createTestClassMetadata({
+                className: "BoundControllerDefinitionStandIn",
+                classKey: controllerClassKey,
+                filePath: "modules/Fixture/Controller.ts",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "collaborator",
+                        declaredTypeName: "BoundControllerCollaboratorStandIn",
+                        dependencyKey: collaboratorClassKey,
+                    }),
+                ],
+            });
+
+            const container = new ServiceContainer({
+                basePath: process.cwd(),
+                dependencyMap: new Map([
+                    [collaboratorClassKey, collaboratorMetadata],
+                    [controllerClassKey, controllerMetadata],
+                ]),
+                classNameIndex: new Map([
+                    ["BoundControllerCollaboratorStandIn", [collaboratorClassKey]],
+                    ["BoundControllerDefinitionStandIn", [controllerClassKey]],
+                ]),
+            });
+
+            // Register the collaborator as a framework singleton so the resolver can
+            // inject a real instance via the `findByTypeName` path — exactly how userland
+            // dependencies reach a controller's constructor at request time. This avoids
+            // DependencyResolver's `loadConstructorForClassKey` (which requires a real
+            // file on disk), while still exercising the full direct-reference resolve path.
+            const collaborator = new BoundControllerCollaboratorStandIn();
+            container.registerFrameworkSingleton(BoundControllerCollaboratorStandIn, collaborator);
+
+            const resolved = await container.resolve(
+                BoundControllerDefinitionStandIn as unknown as ServiceConstructor<BoundControllerDefinitionStandIn>
+            );
+
+            expect(resolved).toBeInstanceOf(BoundControllerDefinitionStandIn);
+            expect(resolved.collaborator).toBe(collaborator);
+            expect(resolved.collaborator.identify()).toBe("collaborator");
+        });
+    });
+
     describe("getInvocationParameterResolver", () => {
         test("returns a resolver that signals missing method metadata with null (so callers can fall back safely)", async () => {
             const container = createTestServiceContainer();
