@@ -1,5 +1,6 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
@@ -14,52 +15,54 @@ import {
 
 class GlobalBeforeMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         appendTrail(context, "global-before");
-        await next();
+        return next();
     }
 }
 
 class FirstGlobalAfterMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        await next();
+        const response = await next();
         appendTrail(context, "first-global-after");
+        return response;
     }
 }
 
 class SecondGlobalAfterMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        await next();
+        const response = await next();
         appendTrail(context, "second-global-after");
+        return response;
     }
 }
 
 class ExcludedGlobalMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         appendTrail(context, "excluded-global");
-        await next();
+        return next();
     }
 }
 
 class BlockingGlobalMiddleware extends Middleware
 {
-    public handle(context: Context): void
+    public handle(context: Context): HttpResponse
     {
         appendTrail(context, "blocked-global");
-        context.response.text("Blocked by global middleware.", HttpStatus.UNAUTHORIZED);
+        return context.response.text("Blocked by global middleware.", HttpStatus.UNAUTHORIZED);
     }
 }
 
 class ThrowingRouteMiddleware extends Middleware
 {
-    public async handle(_context: Context, _next: MiddlewareNext): Promise<void>
+    public async handle(_context: Context, _next: MiddlewareNext): Promise<HttpResponse>
     {
         throw new Error("Route middleware exploded.");
     }
@@ -74,10 +77,10 @@ class LeakingGlobalNextMiddleware extends Middleware
         this.leakedNext = null;
     }
 
-    public async handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         LeakingGlobalNextMiddleware.leakedNext = next;
-        await next();
+        return next();
     }
 }
 
@@ -90,10 +93,10 @@ class LeakingRouteNextMiddleware extends Middleware
         this.leakedNext = null;
     }
 
-    public async handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         LeakingRouteNextMiddleware.leakedNext = next;
-        await next();
+        return next();
     }
 }
 
@@ -287,6 +290,333 @@ describe("HttpKernel middleware integration", () => {
             await expect(LeakingRouteNextMiddleware.leakedNext!()).rejects.toThrow(
                 "Middleware called next() after the pipeline has already completed."
             );
+        });
+    });
+
+    describe("return-based middleware contract", () => {
+        // The middleware contract has two idiomatic shapes:
+        //   1. short-circuit — return an HttpResponse without calling next()
+        //   2. pass-through or transform — call next() and return its result (optionally mutated)
+        // Every code path must produce an HttpResponse; the runner rejects anything else
+        // at runtime. These tests lock both shapes in.
+
+        test("short-circuit: middleware that returns an HttpResponse without calling next() stops the pipeline", async () => {
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+            let handlerCalled = false;
+
+            class ReturnShortCircuitMiddleware extends Middleware
+            {
+                public handle(context: Context): HttpResponse
+                {
+                    return context.response.text("short-circuit-by-return", HttpStatus.FORBIDDEN);
+                }
+            }
+
+            middlewareGlobalRegistry.registerBeforeMiddleware(ReturnShortCircuitMiddleware);
+
+            router.get("/protected", (context) => {
+                handlerCalled = true;
+                return context.response.text("should not reach handler");
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/protected"));
+
+            expect(response.status).toBe(HttpStatus.FORBIDDEN);
+            expect(await response.text()).toBe("short-circuit-by-return");
+            expect(handlerCalled).toBe(false);
+        });
+
+        test("pass-through: middleware that returns `next()` directly is transparent to the response", async () => {
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+            let middlewareCallCount = 0;
+
+            class PassThroughMiddleware extends Middleware
+            {
+                public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    middlewareCallCount += 1;
+                    return next();
+                }
+            }
+
+            middlewareGlobalRegistry.registerBeforeMiddleware(PassThroughMiddleware);
+
+            router.get("/hello", (context) => {
+                return context.response.text("hello-body", HttpStatus.OK);
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/hello"));
+
+            expect(middlewareCallCount).toBe(1);
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(await response.text()).toBe("hello-body");
+        });
+
+        test("transform: middleware can capture next()'s response, mutate it, and return it", async () => {
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+            class ResponseDecoratorMiddleware extends Middleware
+            {
+                public async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    const response = await next();
+                    response.setHeader("X-Decorated-By", "ResponseDecoratorMiddleware");
+                    return response;
+                }
+            }
+
+            middlewareGlobalRegistry.registerBeforeMiddleware(ResponseDecoratorMiddleware);
+
+            router.get("/decorated", (context) => {
+                return context.response.text("decorated-body");
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/decorated"));
+
+            expect(await response.text()).toBe("decorated-body");
+            expect(response.headers.get("X-Decorated-By")).toBe("ResponseDecoratorMiddleware");
+        });
+    });
+
+    describe("onion chain end-to-end (return contract)", () => {
+        // The onion chain is the central middleware invariant — each layer wraps the
+        // next, before-code runs on the way in, after-code runs on the way out, and
+        // returns propagate back up through every layer. These tests are the end-to-end
+        // regression guard for that invariant under the return-based contract.
+
+        test("three-layer onion: returns from the handler propagate back through every middleware in reverse order", async () => {
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+            class OuterMiddleware extends Middleware
+            {
+                public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    appendTrail(context, "outer-before");
+                    const response = await next();
+                    appendTrail(context, "outer-after");
+                    response.setHeader("X-Trail-Outer", "seen");
+                    return response;
+                }
+            }
+
+            class MiddleMiddleware extends Middleware
+            {
+                public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    appendTrail(context, "middle-before");
+                    const response = await next();
+                    appendTrail(context, "middle-after");
+                    response.setHeader("X-Trail-Middle", "seen");
+                    return response;
+                }
+            }
+
+            class InnerMiddleware extends Middleware
+            {
+                public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    appendTrail(context, "inner-before");
+                    const response = await next();
+                    appendTrail(context, "inner-after");
+                    response.setHeader("X-Trail-Inner", "seen");
+                    return response;
+                }
+            }
+
+            middlewareGlobalRegistry.registerBeforeMiddleware(
+                OuterMiddleware,
+                MiddleMiddleware,
+                InnerMiddleware
+            );
+
+            router.get("/onion", (context) => {
+                appendTrail(context, "handler");
+                return context.response.text("handler-body");
+            });
+            router.compile();
+
+            const requestContext = createRequestContext("/onion");
+            const response = await httpKernel.handle(requestContext);
+
+            // Before-code runs outer → middle → inner → handler;
+            // After-code runs inner → middle → outer on the unwind.
+            expect(readTrail(requestContext)).toEqual([
+                "outer-before",
+                "middle-before",
+                "inner-before",
+                "handler",
+                "inner-after",
+                "middle-after",
+                "outer-after",
+            ]);
+
+            // Every layer saw the handler's response and decorated it on the way back.
+            expect(await response.text()).toBe("handler-body");
+            expect(response.headers.get("X-Trail-Inner")).toBe("seen");
+            expect(response.headers.get("X-Trail-Middle")).toBe("seen");
+            expect(response.headers.get("X-Trail-Outer")).toBe("seen");
+        });
+
+        test("short-circuit in the middle of the onion: outer middleware still runs its after-code with the short-circuit response", async () => {
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+            let handlerCalled = false;
+
+            class OuterMiddleware extends Middleware
+            {
+                public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    appendTrail(context, "outer-before");
+                    const response = await next();
+                    appendTrail(context, "outer-after");
+                    response.setHeader("X-Outer-Ran-After", "yes");
+                    return response;
+                }
+            }
+
+            class ShortCircuitMiddleware extends Middleware
+            {
+                public handle(context: Context): HttpResponse
+                {
+                    appendTrail(context, "short-circuit");
+                    return context.response.text("denied", HttpStatus.FORBIDDEN);
+                }
+            }
+
+            class DeeperMiddleware extends Middleware
+            {
+                public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    appendTrail(context, "deeper-before");
+                    const response = await next();
+                    appendTrail(context, "deeper-after");
+                    return response;
+                }
+            }
+
+            middlewareGlobalRegistry.registerBeforeMiddleware(
+                OuterMiddleware,
+                ShortCircuitMiddleware,
+                DeeperMiddleware
+            );
+
+            router.get("/gated", (context) => {
+                handlerCalled = true;
+                return context.response.text("unreachable");
+            });
+            router.compile();
+
+            const requestContext = createRequestContext("/gated");
+            const response = await httpKernel.handle(requestContext);
+
+            // Deeper middleware and the handler never ran; outer-after did, because it
+            // had already entered the onion before the short-circuit fired.
+            expect(handlerCalled).toBe(false);
+            expect(readTrail(requestContext)).toEqual([
+                "outer-before",
+                "short-circuit",
+                "outer-after",
+            ]);
+
+            // The short-circuit response propagates back up and the outer layer still
+            // decorates it — this is the key reason "return the response" matters for
+            // cross-cutting concerns like CORS, tracing, response-time headers.
+            expect(response.status).toBe(HttpStatus.FORBIDDEN);
+            expect(await response.text()).toBe("denied");
+            expect(response.headers.get("X-Outer-Ran-After")).toBe("yes");
+        });
+
+        test("onion with route-level middleware: global middleware wraps group and route middleware which wrap the handler", async () => {
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+            class GlobalMiddleware extends Middleware
+            {
+                public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    appendTrail(context, "global-before");
+                    const response = await next();
+                    appendTrail(context, "global-after");
+                    return response;
+                }
+            }
+
+            class RouteMiddleware extends Middleware
+            {
+                public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    appendTrail(context, "route-before");
+                    const response = await next();
+                    appendTrail(context, "route-after");
+                    return response;
+                }
+            }
+
+            middlewareGlobalRegistry.registerBeforeMiddleware(GlobalMiddleware);
+
+            router.get("/nested", (context) => {
+                appendTrail(context, "handler");
+                return context.response.text("nested-body");
+            }).middleware(RouteMiddleware);
+            router.compile();
+
+            const requestContext = createRequestContext("/nested");
+            const response = await httpKernel.handle(requestContext);
+
+            expect(readTrail(requestContext)).toEqual([
+                "global-before",
+                "route-before",
+                "handler",
+                "route-after",
+                "global-after",
+            ]);
+            expect(await response.text()).toBe("nested-body");
+        });
+
+        test("a middleware that returns a completely separate HttpResponse instance is honoured (not just context.response)", async () => {
+            // This test locks in that the runner uses the middleware's return, not an
+            // ambient mutation of context.response. A middleware can construct a fresh
+            // HttpResponse (e.g. wrap an upstream response, produce a cached response
+            // from elsewhere) and the framework respects it.
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+            class FreshResponseMiddleware extends Middleware
+            {
+                public handle(): HttpResponse
+                {
+                    const fresh = new HttpResponse();
+                    fresh.setHeader("X-From-Fresh-Instance", "yes");
+                    return fresh.text("fresh-body", HttpStatus.ACCEPTED);
+                }
+            }
+
+            middlewareGlobalRegistry.registerBeforeMiddleware(FreshResponseMiddleware);
+
+            router.get("/fresh", (context) => {
+                return context.response.text("should be replaced");
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/fresh"));
+
+            expect(response.status).toBe(HttpStatus.ACCEPTED);
+            expect(await response.text()).toBe("fresh-body");
+            expect(response.headers.get("X-From-Fresh-Instance")).toBe("yes");
         });
     });
 });

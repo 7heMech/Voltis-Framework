@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import { Router } from "@voltis/modules/Http/Routing/Router";
@@ -12,91 +13,96 @@ import {
 
 class RouteBeforeMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         appendTrail(context, "route-before");
-        await next();
+        return next();
     }
 }
 
 class FirstRouteAfterMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        await next();
+        const response = await next();
         appendTrail(context, "first-route-after");
+        return response;
     }
 }
 
 class SecondRouteAfterMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        await next();
+        const response = await next();
         appendTrail(context, "second-route-after");
+        return response;
     }
 }
 
 class ParentGroupBeforeMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         appendTrail(context, "parent-group-before");
-        await next();
+        return next();
     }
 }
 
 class ChildGroupBeforeMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         appendTrail(context, "child-group-before");
-        await next();
+        return next();
     }
 }
 
 class ParentGroupAfterMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        await next();
+        const response = await next();
         appendTrail(context, "parent-group-after");
+        return response;
     }
 }
 
 class ChildGroupAfterMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        await next();
+        const response = await next();
         appendTrail(context, "child-group-after");
+        return response;
     }
 }
 
 class ExcludedGroupBeforeMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         appendTrail(context, "excluded-group-before");
-        await next();
+        return next();
     }
 }
 
 class ExcludedGroupAfterMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        await next();
+        const response = await next();
         appendTrail(context, "excluded-group-after");
+        return response;
     }
 }
 
 class BlockingRouteMiddleware extends Middleware
 {
-    public handle(context: Context): void
+    public handle(context: Context): HttpResponse
     {
         appendTrail(context, "blocked-route");
-        context.response.text("Blocked by route middleware.", HttpStatus.FORBIDDEN);
+        return context.response.text("Blocked by route middleware.", HttpStatus.FORBIDDEN);
     }
 }
 

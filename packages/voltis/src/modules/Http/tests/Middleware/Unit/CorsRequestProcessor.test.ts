@@ -15,7 +15,7 @@ describe("CorsRequestProcessor", () => {
 
             await corsRequestProcessor.handle(context, async () => {
                 nextCallCount++;
-                context.response.text("Reached next.");
+                return context.response.text("Reached next.");
             });
 
             expect(nextCallCount).toBe(1);
@@ -53,7 +53,7 @@ describe("CorsRequestProcessor", () => {
 
             await corsRequestProcessor.handle(context, async () => {
                 nextCallCount++;
-                context.response.text("Reached next.");
+                return context.response.text("Reached next.");
             });
 
             expect(nextCallCount).toBe(0);

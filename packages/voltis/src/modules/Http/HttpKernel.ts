@@ -65,29 +65,26 @@ export class HttpKernel
                 routeExclusions
             );
 
-            // Capture the HttpResponse produced by the route handler. The middleware
-            // runner's inner callback is void-returning (middleware remains
-            // mutation-based for now), so we thread the return value through a closure.
-            // If a non-matched route is produced, `applyNonMatchedRouteResult` mutates
-            // `context.response` directly and we fall back to that below.
-            let handlerResponse: HttpResponse | null = null;
+            // The middleware runner now returns the HttpResponse produced at the end of
+            // the chain, so we can simply await the result. For matched routes the
+            // response comes from the route handler (via executeMatchedRoute); for
+            // non-matched routes we mutate `context.response` directly and return it.
+            const finalResponse = await this.middlewareRunner.run(context, globalMiddlewareStack, async () => {
 
-            await this.middlewareRunner.run(context, globalMiddlewareStack, async () => {
                 if (routeResolveResult.status === "matched")
                 {
-                    handlerResponse = await this.router.executeMatchedRoute(
+                    return this.router.executeMatchedRoute(
                         context,
                         routeResolveResult.handle,
                         this.createRouteHandlerInvoker(requestScopedInstanceStore)
                     );
                 }
-                else
-                {
-                    this.applyNonMatchedRouteResult(context, routeResolveResult);
-                }
+
+                this.applyNonMatchedRouteResult(context, routeResolveResult);
+                return context.response;
             });
 
-            return this.finaliseResponse(context, handlerResponse);
+            return this.finaliseResponse(context, finalResponse);
         }
         catch (error)
         {

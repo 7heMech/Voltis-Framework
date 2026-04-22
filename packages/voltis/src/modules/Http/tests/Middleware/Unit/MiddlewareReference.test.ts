@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Context } from "@voltis/modules/Http/Context";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
@@ -10,9 +11,9 @@ import {
 
 class ExampleMiddleware extends Middleware
 {
-    public async handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        await next();
+        return next();
     }
 }
 
@@ -28,9 +29,9 @@ describe("MiddlewareReference", () => {
 
         test("returns false for plain object middleware", () => {
             const plainObjectMiddleware = {
-                async handle(_context: Context, next: MiddlewareNext): Promise<void>
+                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
-                    await next();
+                    return next();
                 },
             } satisfies MiddlewareContract;
 
@@ -51,9 +52,9 @@ describe("MiddlewareReference", () => {
 
         test("returns the same plain object middleware instance", () => {
             const plainObjectMiddleware = {
-                async handle(_context: Context, next: MiddlewareNext): Promise<void>
+                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
-                    await next();
+                    return next();
                 },
             } satisfies MiddlewareContract;
 
@@ -62,16 +63,16 @@ describe("MiddlewareReference", () => {
 
         test("does not collapse unrelated plain object middleware instances to the same identity", () => {
             const firstPlainObjectMiddleware = {
-                async handle(_context: Context, next: MiddlewareNext): Promise<void>
+                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
-                    await next();
+                    return next();
                 },
             } satisfies MiddlewareContract;
 
             const secondPlainObjectMiddleware = {
-                async handle(_context: Context, next: MiddlewareNext): Promise<void>
+                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
-                    await next();
+                    return next();
                 },
             } satisfies MiddlewareContract;
 

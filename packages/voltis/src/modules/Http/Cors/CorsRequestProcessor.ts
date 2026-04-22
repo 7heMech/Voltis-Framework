@@ -108,27 +108,27 @@ export class CorsRequestProcessor
         context.set(corsRequestStateKey, corsRequestState);
     }
 
-    public async handle(context: Context, next: () => Promise<void>): Promise<void>
+    public async handle(context: Context, next: () => Promise<HttpResponse>): Promise<HttpResponse>
     {
         const corsRequestState = this.readRequestState(context);
 
         // If CORS state was not prepared, behave as a transparent pass-through middleware.
         if (corsRequestState === null)
         {
-            await next();
-            return;
+            return await next();
         }
 
         // Preflight requests are short-circuited and should not continue into deeper middleware.
         if (corsRequestState.isPreflightRequest)
         {
             this.respondToPreflightRequest(context, corsRequestState);
-            return;
+            return context.response;
         }
 
         // Non-preflight requests continue normally, then receive CORS response headers on unwind.
-        await next();
+        const downstreamResponse = await next();
         this.applySimpleResponseHeaders(context, corsRequestState);
+        return downstreamResponse;
     }
 
     public reapplyCorsHeadersAfterError(context: Context): void

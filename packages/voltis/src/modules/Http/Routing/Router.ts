@@ -376,27 +376,12 @@ export class Router
             handle.definition
         );
 
-        // The middleware runner is mutation-based (its inner callback returns void) so
-        // we capture the handler's returned HttpResponse via a closure and surface it
-        // back to the caller after the pipeline has fully unwound. Middleware that wants
-        // to influence the response continues to do so by mutating `context.response`,
-        // which is how every response method already chains.
-        let handlerResponse: HttpResponse | null = null;
-
-        await this.middlewareRunner.run(context, routeMiddlewareStack, async () => {
-            handlerResponse = await invokeHandler(handle.definition.handler, context);
+        // The middleware runner returns the HttpResponse produced at the end of the
+        // chain (either the handler's own response or a short-circuit response from
+        // upstream middleware), so we can surface it directly to the caller.
+        return await this.middlewareRunner.run(context, routeMiddlewareStack, async () => {
+            return await invokeHandler(handle.definition.handler, context);
         });
-
-        if (handlerResponse === null)
-        {
-            // Short-circuit middleware (e.g. auth middleware that rejects the request
-            // without calling next()) never reaches the handler. Fall back to the
-            // current state of `context.response`, which the short-circuiting middleware
-            // is expected to have populated.
-            return context.response;
-        }
-
-        return handlerResponse;
     }
 
     public async dispatch(

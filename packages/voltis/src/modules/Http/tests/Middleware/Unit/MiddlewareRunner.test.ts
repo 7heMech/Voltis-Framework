@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
@@ -26,11 +27,12 @@ describe("MiddlewareRunner", () => {
         test("short-circuits directly to the destination when the stack is empty", async () => {
             const middlewareResolver = new TrackingMiddlewareResolver();
             const middlewareRunner = new MiddlewareRunner(middlewareResolver);
-            const context = createRequestContext();
+            const context = createRequestContext("/");
             let destinationCallCount = 0;
 
             await middlewareRunner.run(context, [], async () => {
                 destinationCallCount++;
+                return context.response.empty();
             });
 
             expect(destinationCallCount).toBe(1);
@@ -39,28 +41,31 @@ describe("MiddlewareRunner", () => {
 
         test("executes middleware in onion order around the destination", async () => {
             const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
-            const context = createRequestContext();
+            const context = createRequestContext("/");
 
             const firstMiddleware = {
-                async handle(middlewareContext: Context, next: MiddlewareNext): Promise<void>
+                async handle(middlewareContext: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     appendTrail(middlewareContext, "first-before");
-                    await next();
+                    const response = await next();
                     appendTrail(middlewareContext, "first-after");
+                    return response;
                 },
             } satisfies MiddlewareContract;
 
             const secondMiddleware = {
-                async handle(middlewareContext: Context, next: MiddlewareNext): Promise<void>
+                async handle(middlewareContext: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     appendTrail(middlewareContext, "second-before");
-                    await next();
+                    const response = await next();
                     appendTrail(middlewareContext, "second-after");
+                    return response;
                 },
             } satisfies MiddlewareContract;
 
             await middlewareRunner.run(context, [firstMiddleware, secondMiddleware], async () => {
                 appendTrail(context, "destination");
+                return context.response.empty();
             });
 
             expect(readTrail(context)).toEqual([
@@ -72,23 +77,25 @@ describe("MiddlewareRunner", () => {
             ]);
         });
 
-        test("supports middleware that returns the next promise without async/await", async () => {
+        test("supports middleware that chains off the next() promise without async/await", async () => {
             const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
-            const context = createRequestContext();
+            const context = createRequestContext("/");
 
             const middleware = {
-                handle(middlewareContext: Context, next: MiddlewareNext): Promise<void>
+                handle(middlewareContext: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     appendTrail(middlewareContext, "before");
 
-                    return next().then(() => {
+                    return next().then((response) => {
                         appendTrail(middlewareContext, "after");
+                        return response;
                     });
                 },
             } satisfies MiddlewareContract;
 
             await middlewareRunner.run(context, [middleware], async () => {
                 appendTrail(context, "destination");
+                return context.response.empty();
             });
 
             expect(readTrail(context)).toEqual([
@@ -98,58 +105,80 @@ describe("MiddlewareRunner", () => {
             ]);
         });
 
-        test("allows middleware to short-circuit by not calling next()", async () => {
+        test("allows middleware to short-circuit by returning an HttpResponse without calling next()", async () => {
             const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
-            const context = createRequestContext();
+            const context = createRequestContext("/");
             let destinationCalled = false;
 
             const blockingMiddleware = {
-                handle(middlewareContext: Context): void
+                handle(middlewareContext: Context): HttpResponse
                 {
                     appendTrail(middlewareContext, "blocked");
+                    return middlewareContext.response.empty();
                 },
             } satisfies MiddlewareContract;
 
             await middlewareRunner.run(context, [blockingMiddleware], async () => {
                 destinationCalled = true;
+                return context.response.empty();
             });
 
             expect(destinationCalled).toBe(false);
             expect(readTrail(context)).toEqual(["blocked"]);
         });
 
+        test("throws at runtime when a middleware bypasses the type system and returns something other than an HttpResponse", async () => {
+            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
+            const context = createRequestContext("/");
+
+            // Force the compiler to accept the invalid return shape by casting through unknown.
+            // This models what happens when a userland middleware class uses `any` types or
+            // structurally-compatible third-party types that drop the return guarantee.
+            const misbehavingMiddleware = {
+                handle(): unknown
+                {
+                    return { not: "a response" };
+                },
+            } as unknown as MiddlewareContract;
+
+            await expect(middlewareRunner.run(context, [misbehavingMiddleware], async () => {
+                return context.response.empty();
+            })).rejects.toThrow(/Middleware must return an HttpResponse/);
+        });
+
         test("throws when middleware calls next() multiple times", async () => {
             const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
-            const context = createRequestContext();
+            const context = createRequestContext("/");
 
             const invalidMiddleware = {
-                async handle(_context: Context, next: MiddlewareNext): Promise<void>
+                async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     await next();
-                    await next();
+                    return next();
                 },
             } satisfies MiddlewareContract;
 
             await expect(middlewareRunner.run(context, [invalidMiddleware], async () => {
-                return undefined;
+                return context.response.empty();
             })).rejects.toThrow("Middleware cannot call next() multiple times within the same pipeline.");
         });
 
         test("throws when a leaked next() callback is called after the pipeline completes", async () => {
             const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
-            const context = createRequestContext();
+            const context = createRequestContext("/");
             let leakedNext: MiddlewareNext | null = null;
 
             const leakingMiddleware = {
-                async handle(_context: Context, next: MiddlewareNext): Promise<void>
+                async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     leakedNext = next;
-                    await next();
+                    return next();
                 },
             } satisfies MiddlewareContract;
 
             await middlewareRunner.run(context, [leakingMiddleware], async () => {
                 appendTrail(context, "destination");
+                return context.response.empty();
             });
 
             expect(leakedNext).not.toBeNull();
