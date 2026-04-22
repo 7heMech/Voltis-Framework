@@ -317,6 +317,100 @@ Classes constructed via a factory are **opaque leaves** in the dependency graph.
 
 ---
 
+## Third-Party npm Packages
+
+Auto-injection works by scanning your application's `modules/` and `shared/` directories at boot to build the dependency map. **Classes inside `node_modules/` are not scanned**, so a third-party class cannot be auto-resolved by its constructor alone — you must register it explicitly in a module's `register()` method. Three patterns cover the common cases:
+
+### 1. Stateless class, no constructor arguments
+
+Bind the npm class directly under its own constructor token. Any of the lifetime methods work the same way they would for your own classes — pick based on how you want instances shared:
+
+```typescript
+import { Logger } from "some-logger-package";
+
+export class LoggingModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        container.singleton(Logger, Logger);     // shared instance (typical for loggers / SDK clients)
+        // container.bind(Logger, Logger);        // transient — new instance every resolve
+        // container.requestScoped(Logger, Logger); // one instance per HTTP request
+    }
+}
+```
+
+Any class declaring `Logger` as a constructor parameter will receive whatever the registered lifetime dictates. `singleton()` is the common choice for npm libraries (logger clients, HTTP clients, caches, etc.) because you usually want a single shared instance, but `bind()` / `requestScoped()` are equally valid.
+
+### 2. Needs configuration — use a factory (the common case)
+
+Most third-party SDKs (Stripe, database drivers, HTTP clients, mailers, etc.) need API keys, URLs, or pool sizes at construction time. That's exactly what [factory bindings](#factory-bindings) exist for:
+
+```typescript
+import Stripe from "stripe";
+
+export class BillingModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        container.bindFactorySingleton(Stripe, () => {
+            return new Stripe(process.env.STRIPE_API_KEY ?? "", { apiVersion: "2023-10-16" });
+        });
+    }
+}
+```
+
+### 3. Bind your own interface to a third-party adapter
+
+When you want to keep your domain code independent of a specific npm package, define an interface in your own code and wire a thin adapter behind it. Consumers depend on the interface; the npm package stays an implementation detail you can swap in tests or future refactors.
+
+```typescript
+import type { MailerInterface } from "@shared/Mailer/MailerInterface";
+import { Resend } from "resend";
+
+class ResendMailerAdapter implements MailerInterface
+{
+    public constructor(private readonly resend: Resend) {}
+
+    public async send(to: string, subject: string, body: string): Promise<void>
+    {
+        await this.resend.emails.send({ from: "noreply@example.com", to, subject, html: body });
+    }
+}
+
+export class MailModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        container.bindFactorySingleton("MailerInterface", () => {
+            return new ResendMailerAdapter(new Resend(process.env.RESEND_API_KEY ?? ""));
+        });
+    }
+}
+```
+
+Any class declaring `MailerInterface` as a constructor parameter receives the adapter automatically, without ever importing `resend` itself.
+
+### 4. Use it directly — no DI at all
+
+Not every npm package needs to be in the container. If you don't need a shared instance, construction-time configuration, or test substitution via the container, it's perfectly fine to import the package and use it inline like any other library:
+
+```typescript
+import { MarkdownRenderer } from "some-markdown-package";
+
+export class DocumentationService
+{
+    public renderPreview(source: string): string
+    {
+        const renderer = new MarkdownRenderer({ breaks: true });
+        return renderer.render(source);
+    }
+}
+```
+
+The container is opt-in — not every dependency has to flow through it. Reach for a binding when you genuinely benefit from lifetime management (shared singletons, request-scoped state, swappable implementations in tests). For stateless utilities, one-off helpers, or pure value constructors, direct `new ...()` is the simpler choice and there's no cost to the rest of the system.
+
+---
+
 ## Resolving Services
 
 ### Automatic Resolution (Recommended)
