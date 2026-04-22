@@ -18,6 +18,7 @@ describe("Router routing integration", () => {
 
             router.get("/users/:id?/:action?", (context) => {
                 matchedParams.push(context.request.params);
+                return context.response.empty();
             });
 
             router.compile();
@@ -45,12 +46,13 @@ describe("Router routing integration", () => {
             const router = new Router();
             const matchedParams: RouteParamValues[] = [];
 
-            router.get("/files/:kind([a-z]+)/**", () => {
-                return undefined;
+            router.get("/files/:kind([a-z]+)/**", (context) => {
+                return context.response.empty();
             });
 
             router.get("/files/:kind(\\d+)/**", (context) => {
                 matchedParams.push(context.request.params);
+                return context.response.empty();
             });
 
             router.compile();
@@ -76,16 +78,18 @@ describe("Router routing integration", () => {
             const router = new Router();
             const matchedParams: RouteParamValues[] = [];
 
-            router.get("/assets/:kind([a-z]+)/:asset([a-z]+)", () => {
-                return undefined;
+            router.get("/assets/:kind([a-z]+)/:asset([a-z]+)", (context) => {
+                return context.response.empty();
             });
 
             router.get("/assets/:kind(\\d+)/:fileId(\\d+)", (context) => {
                 matchedParams.push(context.request.params);
+                return context.response.empty();
             });
 
             router.post("/assets/:category(\\d+)/:uploadId(\\d+)", (context) => {
                 matchedParams.push(context.request.params);
+                return context.response.empty();
             });
 
             router.compile();
@@ -112,8 +116,8 @@ describe("Router routing integration", () => {
         test("redirects trailing slashes to the canonical path while preserving the query string", async () => {
             const router = new Router();
 
-            router.get("/posts/:id", () => {
-                return undefined;
+            router.get("/posts/:id", (context) => {
+                return context.response.empty();
             });
 
             router.compile();
@@ -133,6 +137,7 @@ describe("Router routing integration", () => {
 
             router.get("/health", (context) => {
                 handledRequestMethods.push(context.request.method);
+                return context.response.empty();
             });
 
             router.compile();
@@ -154,8 +159,8 @@ describe("Router routing integration", () => {
         test("returns a method-not-allowed result with the bucket allow header", async () => {
             const router = new Router();
 
-            router.get("/health", () => {
-                return undefined;
+            router.get("/health", (context) => {
+                return context.response.empty();
             });
 
             router.compile();
@@ -178,6 +183,7 @@ describe("Router routing integration", () => {
                 apiRoutes.group("/v1", (versionedRoutes) => {
                     versionedRoutes.get("/users/:id", (context) => {
                         matchedParams.push(context.request.params);
+                        return context.response.empty();
                     });
                 });
             });
@@ -202,6 +208,7 @@ describe("Router routing integration", () => {
 
             router.head("/ping", (context) => {
                 handledMethods.push(context.request.method);
+                return context.response.empty();
             });
 
             router.compile();
@@ -220,6 +227,7 @@ describe("Router routing integration", () => {
 
             router.put("/users/:id", (context) => {
                 handledMethods.push(context.request.method);
+                return context.response.empty();
             });
 
             router.compile();
@@ -238,6 +246,7 @@ describe("Router routing integration", () => {
 
             router.patch("/users/:id", (context) => {
                 handledMethods.push(context.request.method);
+                return context.response.empty();
             });
 
             router.compile();
@@ -256,6 +265,7 @@ describe("Router routing integration", () => {
 
             router.delete("/users/:id", (context) => {
                 handledMethods.push(context.request.method);
+                return context.response.empty();
             });
 
             router.compile();
@@ -274,6 +284,7 @@ describe("Router routing integration", () => {
 
             router.options("/users", (context) => {
                 handledMethods.push(context.request.method);
+                return context.response.empty();
             });
 
             router.compile();
@@ -291,9 +302,9 @@ describe("Router routing integration", () => {
         test("returns the number of registered route definitions before compilation", () => {
             const router = new Router();
 
-            router.get("/users", () => undefined);
-            router.post("/users", () => undefined);
-            router.get("/posts", () => undefined);
+            router.get("/users", (context) => context.response.empty());
+            router.post("/users", (context) => context.response.empty());
+            router.get("/posts", (context) => context.response.empty());
 
             expect(router.count()).toBe(3);
         });
@@ -302,8 +313,8 @@ describe("Router routing integration", () => {
             const router = new Router();
 
             // /users/:id? expands to two compiled routes: /users and /users/:id
-            router.get("/users/:id?", () => undefined);
-            router.post("/users", () => undefined);
+            router.get("/users/:id?", (context) => context.response.empty());
+            router.post("/users", (context) => context.response.empty());
 
             router.compile();
 
@@ -315,8 +326,8 @@ describe("Router routing integration", () => {
         test("rejects dispatch attempts before the router has been compiled", async () => {
             const router = new Router();
 
-            router.get("/users", () => {
-                return undefined;
+            router.get("/users", (context) => {
+                return context.response.empty();
             });
 
             await expect(router.dispatch(createRequestContext("/users"))).rejects.toThrow(
@@ -327,15 +338,15 @@ describe("Router routing integration", () => {
         test("prevents registering new routes after compilation", () => {
             const router = new Router();
 
-            router.get("/users", () => {
-                return undefined;
+            router.get("/users", (context) => {
+                return context.response.empty();
             });
 
             router.compile();
 
             expect(() => {
-                router.get("/posts", () => {
-                    return undefined;
+                router.get("/posts", (context) => {
+                    return context.response.empty();
                 });
             }).toThrow("Cannot register routes after the router has been compiled.");
         });
@@ -347,8 +358,8 @@ describe("Router routing integration", () => {
                 prefix: "/admin",
                 domain: "admin.voltis.test",
             }, (adminRoutes) => {
-                adminRoutes.get("/users", () => {
-                    return undefined;
+                adminRoutes.get("/users", (context) => {
+                    return context.response.empty();
                 });
             });
 
@@ -384,8 +395,9 @@ describe("Router routing integration", () => {
             const router = new Router();
             let handlerInvocations = 0;
 
-            router.get("/health", () => {
+            router.get("/health", (context) => {
                 handlerInvocations += 1;
+                return context.response.empty();
             });
 
             router.compile();
@@ -428,6 +440,55 @@ describe("Router routing integration", () => {
             await expect(router.executeMatchedRoute(context, resolveResult.handle)).rejects.toThrow(
                 "Router.dispatch() cannot dispatch a controller action reference without an explicit RouteHandlerInvoker."
             );
+        });
+    });
+
+    describe("plain handler return contract", () => {
+        // The RoutePlainHandler type accepts both shapes: returning an HttpResponse
+        // explicitly, or returning nothing and mutating context.response directly.
+        // This pair of tests locks both paths in.
+        test("handler that returns an HttpResponse has its return value used to finalise the response", async () => {
+            const router = new Router();
+
+            router.get("/explicit", (context) => {
+                return context.response.text("explicit-return");
+            });
+            router.compile();
+
+            const context = createRequestContext("/explicit");
+            const resolveResult = router.resolve(context);
+
+            if (resolveResult.status !== "matched")
+            {
+                throw new Error("Fixture route did not match — test is misconfigured.");
+            }
+
+            const response = await router.executeMatchedRoute(context, resolveResult.handle);
+
+            expect(await response.toBunResponse().text()).toBe("explicit-return");
+        });
+
+        test("handler that returns nothing and only mutates context.response still produces the response (invoker falls back to context.response)", async () => {
+            const router = new Router();
+
+            router.get("/mutation-only", (context) => {
+                context.response.text("mutation-only");
+                // Deliberately no return — exercises the void path of RoutePlainHandler.
+            });
+            router.compile();
+
+            const context = createRequestContext("/mutation-only");
+            const resolveResult = router.resolve(context);
+
+            if (resolveResult.status !== "matched")
+            {
+                throw new Error("Fixture route did not match — test is misconfigured.");
+            }
+
+            const response = await router.executeMatchedRoute(context, resolveResult.handle);
+
+            expect(response).toBe(context.response);
+            expect(await response.toBunResponse().text()).toBe("mutation-only");
         });
     });
 });

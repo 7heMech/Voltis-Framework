@@ -35,7 +35,7 @@ describe("CorsRequestProcessor", () => {
             });
 
             router.post("/secure", (context) => {
-                context.response.text("Route handler reached.");
+                return context.response.text("Route handler reached.");
             });
             router.compile();
 

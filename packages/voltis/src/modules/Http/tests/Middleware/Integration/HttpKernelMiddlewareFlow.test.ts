@@ -112,7 +112,7 @@ describe("HttpKernel middleware integration", () => {
 
             router.get("/dashboard", (context) => {
                 appendTrail(context, "handler");
-                context.response.empty();
+                return context.response.empty();
             });
             router.compile();
 
@@ -137,7 +137,7 @@ describe("HttpKernel middleware integration", () => {
 
             router.get("/public", (context) => {
                 appendTrail(context, "handler");
-                context.response.empty();
+                return context.response.empty();
             }).withoutMiddleware(ExcludedGlobalMiddleware);
             router.compile();
 
@@ -168,11 +168,11 @@ describe("HttpKernel middleware integration", () => {
 
             router.get("/articles", (context) => {
                 appendTrail(context, "handler");
-                context.response.empty();
+                return context.response.empty();
             });
             router.get("/posts/:id", (context) => {
                 appendTrail(context, "handler");
-                context.response.empty();
+                return context.response.empty();
             });
             router.compile();
 
@@ -217,7 +217,7 @@ describe("HttpKernel middleware integration", () => {
 
             router.get("/private", (context) => {
                 appendTrail(context, "handler");
-                context.response.empty();
+                return context.response.empty();
             });
             router.compile();
 
@@ -239,7 +239,7 @@ describe("HttpKernel middleware integration", () => {
 
             router.get("/explode", (context) => {
                 appendTrail(context, "handler");
-                context.response.empty();
+                return context.response.empty();
             }).middleware(ThrowingRouteMiddleware);
             router.compile();
 
@@ -270,7 +270,7 @@ describe("HttpKernel middleware integration", () => {
             middlewareGlobalRegistry.registerBeforeMiddleware(LeakingGlobalNextMiddleware);
 
             router.get("/leak", (context) => {
-                context.response.empty();
+                return context.response.empty();
             }).middleware(LeakingRouteNextMiddleware);
             router.compile();
 

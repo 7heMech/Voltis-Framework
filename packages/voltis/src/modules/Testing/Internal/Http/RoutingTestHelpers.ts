@@ -1,4 +1,5 @@
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import {
     DynamicRoutePatternCompiler,
 } from "@voltis/modules/Http/Routing/Dynamic/DynamicRoutePatternCompiler";
@@ -24,7 +25,7 @@ export const defaultRouteDefinitionMetadata = Object.freeze({
 }) as RouteDefinitionMetadata;
 
 const noopRouteHandler: RouteHandler = () => {
-    return undefined;
+    return new HttpResponse();
 };
 
 export function createRouteDefinition(

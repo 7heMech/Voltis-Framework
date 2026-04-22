@@ -120,7 +120,7 @@ Route files accept either a controller action (target) or an inline closure (alw
 
 ```typescript
 // TODO: router.get('/calendar', CalendarController.index)   ← target once DI is ready
-router.get('/calendar', (context) => { context.response.json({ ... }); });  ← always valid
+router.get('/calendar', (context) => { return context.response.json({ ... }); });  ← always valid
 ```
 
 ## CLI commands and jobs

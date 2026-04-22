@@ -116,7 +116,7 @@ Each route method returns a `RouteDefinitionBuilder`, which lets you attach rout
 
 ```typescript
 router.get("/dashboard", (context) => {
-    context.response.text("Dashboard");
+    return context.response.text("Dashboard");
 })
     .middleware(GlobalAuthMiddleware)
     .afterMiddleware(ResponseLogMiddleware);
@@ -126,7 +126,7 @@ To remove matching middleware from a specific route, use `withoutMiddleware(...)
 
 ```typescript
 router.get("/public", (context) => {
-    context.response.text("Public");
+    return context.response.text("Public");
 }).withoutMiddleware(GlobalAuthMiddleware);
 ```
 
@@ -150,11 +150,11 @@ router.group("/admin", (group) => {
     group.afterMiddleware(AdminAuditMiddleware);
 
     group.get("/users", (context) => {
-        context.response.text("Users");
+        return context.response.text("Users");
     });
 
     group.get("/settings", (context) => {
-        context.response.text("Settings");
+        return context.response.text("Settings");
     });
 });
 ```
@@ -171,7 +171,7 @@ router.group("/admin", (group) => {
         publicGroup.withoutMiddleware(AdminAuthMiddleware);
 
         publicGroup.get("/status", (context) => {
-            context.response.text("OK");
+            return context.response.text("OK");
         });
     });
 });
@@ -224,13 +224,13 @@ app.afterMiddleware(GlobalLogMiddleware);
 
 app.routes((router) => {
     router.get("/public", (context) => {
-        context.response.json({
+        return context.response.json({
             trail: context.get<string[]>("middlewareTrail") ?? [],
         });
     }).withoutMiddleware(GlobalAuthMiddleware);
 
     router.get("/dashboard", (context) => {
-        context.response.json({
+        return context.response.json({
             trail: context.get<string[]>("middlewareTrail") ?? [],
         });
     });
@@ -399,7 +399,7 @@ export class RequestIdMiddleware extends Middleware
 router.get("/profile", (context) => {
     const requestId = context.get<string>("requestId");
 
-    context.response.json({
+    return context.response.json({
         requestId: requestId ?? null,
     });
 });

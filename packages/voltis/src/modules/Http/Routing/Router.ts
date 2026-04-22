@@ -1,5 +1,6 @@
 import type { Context } from "@voltis/modules/Http/Context";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
@@ -31,8 +32,12 @@ import type { InferRoutePathParams, JoinRoutePaths } from "@voltis/modules/Http/
  * to dispatch both plain function handlers and `ControllerActionReference` objects, while
  * the router itself stays focused on routing concerns and holds no knowledge of controllers
  * or the service container.
+ *
+ * Handlers return the `HttpResponse` they produced. The invoker propagates that value up
+ * so `HttpKernel` can finalise the HTTP response from the handler's return rather than
+ * from a mutation-observation side channel.
  */
-export type RouteHandlerInvoker = (handler: RouteHandler, context: Context) => Promise<void>;
+export type RouteHandlerInvoker = (handler: RouteHandler, context: Context) => Promise<HttpResponse>;
 
 export type RouteDispatchResult =
     | {
@@ -141,7 +146,27 @@ export class Router
             );
         }
 
-        await (handler as RoutePlainHandler)(context);
+        const response = await (handler as RoutePlainHandler)(context);
+
+        // Handlers may either return an HttpResponse (recommended) or return nothing
+        // and mutate `context.response` in place. Fall back to the mutated context
+        // response in the void case. Any other return shape is a runtime error — the
+        // RoutePlainHandler type rejects them at compile time, but the runtime check
+        // catches handlers cast through `unknown` or hand-rolled references.
+        if (response === undefined)
+        {
+            return context.response;
+        }
+
+        if (!(response instanceof HttpResponse))
+        {
+            throw new Error(
+                `Route handler must either return an HttpResponse (e.g. \`return context.response.json(...)\`) or return nothing and mutate \`context.response\` directly. ` +
+                `Received '${typeof response}' instead.`
+            );
+        }
+
+        return response;
     };
 
     private readonly routeDefinitions: RouteDefinition[] = [];
@@ -339,7 +364,7 @@ export class Router
         context: Context,
         handle: MatchedRouteHandle,
         invokeHandler: RouteHandlerInvoker = Router.defaultPlainHandlerInvoker
-    ): Promise<void>
+    ): Promise<HttpResponse>
     {
         // The invoker default mirrors `dispatch` so the two public methods have
         // symmetric signatures — calling `executeMatchedRoute` without an invoker
@@ -351,9 +376,27 @@ export class Router
             handle.definition
         );
 
+        // The middleware runner is mutation-based (its inner callback returns void) so
+        // we capture the handler's returned HttpResponse via a closure and surface it
+        // back to the caller after the pipeline has fully unwound. Middleware that wants
+        // to influence the response continues to do so by mutating `context.response`,
+        // which is how every response method already chains.
+        let handlerResponse: HttpResponse | null = null;
+
         await this.middlewareRunner.run(context, routeMiddlewareStack, async () => {
-            await invokeHandler(handle.definition.handler, context);
+            handlerResponse = await invokeHandler(handle.definition.handler, context);
         });
+
+        if (handlerResponse === null)
+        {
+            // Short-circuit middleware (e.g. auth middleware that rejects the request
+            // without calling next()) never reaches the handler. Fall back to the
+            // current state of `context.response`, which the short-circuiting middleware
+            // is expected to have populated.
+            return context.response;
+        }
+
+        return handlerResponse;
     }
 
     public async dispatch(

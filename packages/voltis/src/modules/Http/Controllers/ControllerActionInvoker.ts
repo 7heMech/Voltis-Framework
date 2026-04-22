@@ -3,6 +3,7 @@ import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifet
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 import type { Context } from "@voltis/modules/Http/Context";
 import type { ControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 
 const frameworkProvidedTypeNames: ReadonlySet<string> = new Set(["Context", "RouteContext"]);
 
@@ -19,7 +20,7 @@ export class ControllerActionInvoker
         controllerActionReference: ControllerActionReference,
         context: Context,
         requestScopedInstanceStore: RequestScopedInstanceStore
-    ): Promise<void>
+    ): Promise<HttpResponse>
     {
         const controllerInstance = await this.serviceContainer.resolve(
             controllerActionReference.controllerClass,
@@ -64,10 +65,32 @@ export class ControllerActionInvoker
             methodArguments
         );
 
-        if (methodResult instanceof Promise)
+        const awaitedResult = methodResult instanceof Promise
+            ? await methodResult
+            : methodResult;
+
+        // Actions may either return an HttpResponse (recommended — compile-time
+        // contract that a response was produced) or return nothing and rely on mutating
+        // `context.response` directly. If the action returned nothing, fall back to the
+        // mutated context response. Any other return shape is a runtime error — the
+        // BoundControllerActions type filter catches this at compile time, but the
+        // runtime check covers bypass paths (methods reached through untyped casts,
+        // dynamically attached methods, inherited methods whose types were invisible).
+        if (awaitedResult === undefined)
         {
-            await methodResult;
+            return context.response;
         }
+
+        if (!(awaitedResult instanceof HttpResponse))
+        {
+            throw new Error(
+                `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' must either return an HttpResponse ` +
+                `(e.g. \`return context.response.json(...)\`) or return nothing and mutate \`context.response\` directly. ` +
+                `Received '${typeof awaitedResult}' instead.`
+            );
+        }
+
+        return awaitedResult;
     }
 
     private provideFrameworkParameter(parameterMetadata: ParameterMetadata, context: Context): unknown

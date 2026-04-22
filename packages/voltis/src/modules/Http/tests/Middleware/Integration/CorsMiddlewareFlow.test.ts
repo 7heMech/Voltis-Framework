@@ -75,7 +75,7 @@ describe("CorsMiddleware integration", () => {
 
             router.post("/secure", (context) => {
                 appendTrail(context, "handler");
-                context.response.empty();
+                return context.response.empty();
             }).middleware(RouteMarkerMiddleware);
             router.compile();
 
@@ -112,7 +112,7 @@ describe("CorsMiddleware integration", () => {
 
             router.post("/secure", (context) => {
                 appendTrail(context, "handler");
-                context.response.empty();
+                return context.response.empty();
             }).middleware(RouteMarkerMiddleware);
             router.compile();
 
@@ -143,11 +143,11 @@ describe("CorsMiddleware integration", () => {
                 });
 
                 group.get("/group", (context) => {
-                    context.response.empty();
+                    return context.response.empty();
                 });
 
                 group.get("/route", (context) => {
-                    context.response.setHeader("X-Route-Override", "true").empty();
+                    return context.response.setHeader("X-Route-Override", "true").empty();
                 }).cors({
                     origins: ["http://route.voltis.test"],
                     methods: [HttpMethod.GET],
@@ -155,7 +155,7 @@ describe("CorsMiddleware integration", () => {
                 });
 
                 group.get("/open", (context) => {
-                    context.response.empty();
+                    return context.response.empty();
                 }).withoutCors();
             });
 
@@ -198,7 +198,7 @@ describe("CorsMiddleware integration", () => {
 
             router.options("/diagnostics", (context) => {
                 appendTrail(context, "options-handler");
-                context.response.text("Options route reached.");
+                return context.response.text("Options route reached.");
             });
             router.compile();
 
@@ -261,7 +261,7 @@ describe("CorsMiddleware integration", () => {
             });
 
             router.get("/profile", (context) => {
-                context.response.json({ user: "luke" });
+                return context.response.json({ user: "luke" });
             });
             router.compile();
 
@@ -300,7 +300,7 @@ describe("CorsMiddleware integration", () => {
             });
 
             router.get("/data", (context) => {
-                context.response
+                return context.response
                     .setHeader("X-Trace-Id", "abc123")
                     .setHeader("X-Request-Id", "req-42")
                     .json({ ok: true });
@@ -326,7 +326,7 @@ describe("CorsMiddleware integration", () => {
             });
 
             router.post("/secure", (context) => {
-                context.response.empty();
+                return context.response.empty();
             });
             router.compile();
 
@@ -353,7 +353,7 @@ describe("CorsMiddleware integration", () => {
             });
 
             router.post("/secure", (context) => {
-                context.response.empty();
+                return context.response.empty();
             });
             router.compile();
 
@@ -381,7 +381,7 @@ describe("CorsMiddleware integration", () => {
             });
 
             router.get("/data", (context) => {
-                context.response.json({ ok: true });
+                return context.response.json({ ok: true });
             });
             router.compile();
 
@@ -401,7 +401,7 @@ describe("CorsMiddleware integration", () => {
             });
 
             router.get("/public", (context) => {
-                context.response.json({ ok: true });
+                return context.response.json({ ok: true });
             });
             router.compile();
 

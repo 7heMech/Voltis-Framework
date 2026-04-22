@@ -24,7 +24,7 @@ export class CalendarModule extends Module
         const router = await container.resolve(Router);
 
         router.get("/calendar", (context) => {
-            context.response.json({ events: [] });
+            return context.response.json({ events: [] });
         });
     }
 }
@@ -43,7 +43,7 @@ const app = new App({ basePath: import.meta.dir });
 
 app.routes((router) => {
     router.get("/hello", (context) => {
-        context.response.text("Hello, world!");
+        return context.response.text("Hello, world!");
     });
 });
 
@@ -52,6 +52,45 @@ app.run();
 ```
 
 Both approaches can be used together — `app.routes()` runs during the application's configuration phase, and module `boot()` hooks run afterwards during the kernel boot sequence. Either way, all routes must be registered before `app.boot()` compiles them.
+
+---
+
+## Route Handler Contract
+
+Plain-function handlers may produce a response in one of two shapes:
+
+### Recommended: return an `HttpResponse`
+
+`return context.response.json(...)` — gives you a compile-time guarantee that every code path produced a response. Every response method on `context.response` mutates the response and returns it, so this shape is also the most natural to write.
+
+```typescript
+router.get("/health", (context) => {
+    return context.response.json({ status: "ok" });
+});
+```
+
+### Allowed: return nothing and mutate `context.response`
+
+Mutate `context.response` directly and return nothing — the framework uses the mutated response to finalise. This shape is lighter when the handler only tweaks headers/status, but you lose the compile-time "did I produce a response on every branch?" check.
+
+```typescript
+router.get("/health", (context) => {
+    context.response.json({ status: "ok" });
+});
+```
+
+### What's *not* allowed
+
+Returning anything other than an `HttpResponse` or `void` is a compile-time error:
+
+```typescript
+// ❌ Compile-time error — handler returns a plain object, not HttpResponse | void
+router.get("/health", () => ({ status: "ok" }));
+```
+
+The runtime invoker also guards against bypass paths (handlers cast through `unknown`, for example) with a clear error message.
+
+The same contract applies to controller actions — see [Controllers](./controllers.md).
 
 ---
 
@@ -92,7 +131,7 @@ A route handler is a function that receives a `context` object and optionally re
 ```typescript
 router.get("/users/:id", async (context) => {
     const user = await fetchUser(context.request.params.id);
-    context.response.json(user);
+    return context.response.json(user);
 });
 ```
 
@@ -119,7 +158,7 @@ Named parameters capture a single path segment. They are prefixed with `:` and a
 ```typescript
 router.get("/users/:id", (context) => {
     const { id } = context.request.params;
-    context.response.json({ userId: id });
+    return context.response.json({ userId: id });
 });
 ```
 
@@ -142,7 +181,7 @@ A parameter can be made optional by appending `?` to its name. Optional paramete
 // Matches: /articles, /articles/my-slug
 router.get("/articles/:slug?", (context) => {
     const slug = context.request.params.slug; // string | undefined
-    context.response.json({ slug: slug ?? null });
+    return context.response.json({ slug: slug ?? null });
 });
 ```
 
@@ -207,7 +246,7 @@ The `**` greedy wildcard matches the rest of the path from that segment onwards,
 // Matches /files/a, /files/a/b/c/d, /files/docs/2025/report.pdf
 router.get("/files/**", (context) => {
     const filePath = context.request.params.greedyWildcard;
-    context.response.json({ path: filePath });
+    return context.response.json({ path: filePath });
 });
 ```
 
@@ -228,11 +267,11 @@ The simplest form of a group is a path prefix:
 ```typescript
 router.group("/admin", (group) => {
     group.get("/dashboard", (context) => {
-        context.response.json({ page: "dashboard" });
+        return context.response.json({ page: "dashboard" });
     });
 
     group.get("/users", (context) => {
-        context.response.json({ page: "users" });
+        return context.response.json({ page: "users" });
     });
 });
 ```
@@ -395,33 +434,33 @@ const app = new App({ basePath: import.meta.dir });
 app.routes((router) => {
     // Static routes
     router.get("/", (context) => {
-        context.response.html("<h1>Welcome to Voltis</h1>");
+        return context.response.html("<h1>Welcome to Voltis</h1>");
     });
 
     // Named parameters with TypeScript inference
     router.get("/users/:id", (context) => {
-        context.response.json({ userId: context.request.params.id });
+        return context.response.json({ userId: context.request.params.id });
     });
 
     // Constrained parameter — only matches numeric IDs
     router.get("/orders/:id(\\d+)", (context) => {
-        context.response.json({ orderId: context.request.params.id });
+        return context.response.json({ orderId: context.request.params.id });
     });
 
     // Optional parameter
     router.get("/articles/:slug?", (context) => {
-        context.response.json({ slug: context.request.params.slug ?? null });
+        return context.response.json({ slug: context.request.params.slug ?? null });
     });
 
     // Greedy wildcard — captures the full file path
     router.get("/storage/**", (context) => {
-        context.response.json({ file: context.request.params.greedyWildcard });
+        return context.response.json({ file: context.request.params.greedyWildcard });
     });
 
     // Route group with shared prefix
     router.group("/admin", (admin) => {
         admin.get("/dashboard", (context) => {
-            context.response.json({ page: "dashboard" });
+            return context.response.json({ page: "dashboard" });
         });
 
         admin.group("/users", (users) => {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
@@ -10,7 +11,7 @@ type CapturedRegistration = {
     metadata: RouteDefinitionMetadata;
 };
 
-const noopHandler: RouteHandler = () => undefined;
+const noopHandler: RouteHandler = () => new HttpResponse();
 
 function createTrackingRegistrar(): {
     registrar: (method: HttpMethod, path: string, handler: RouteHandler, metadata: RouteDefinitionMetadata) => void;

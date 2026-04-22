@@ -5,6 +5,7 @@ import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMa
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { Context } from "@voltis/modules/Http/Context";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
 import {
     controllerActionReferenceBrand,
@@ -18,22 +19,22 @@ import {
 
 class HelloController extends Controller
 {
-    public async index(context: Context): Promise<void>
+    public async index(context: Context): Promise<HttpResponse>
     {
-        context.response.text("hello");
+        return context.response.text("hello");
     }
 
-    public async show(context: Context): Promise<void>
+    public async show(context: Context): Promise<HttpResponse>
     {
-        context.response.text(`id-${context.request.params.id ?? "unknown"}`);
+        return context.response.text(`id-${context.request.params.id ?? "unknown"}`);
     }
 }
 
 class ControllerWithoutMetadata extends Controller
 {
-    public async index(context: Context): Promise<void>
+    public async index(context: Context): Promise<HttpResponse>
     {
-        context.response.text("no-metadata");
+        return context.response.text("no-metadata");
     }
 }
 
@@ -43,17 +44,17 @@ class ControllerWithoutMetadata extends Controller
 // ClassMetadata.methodParameters will not contain an entry for the inherited `handle` key.
 abstract class BaseHandlerController extends Controller
 {
-    public async handle(context: Context): Promise<void>
+    public async handle(context: Context): Promise<HttpResponse>
     {
-        context.response.text("base-handled");
+        return context.response.text("base-handled");
     }
 }
 
 class InheritingController extends BaseHandlerController
 {
-    public async directAction(context: Context): Promise<void>
+    public async directAction(context: Context): Promise<HttpResponse>
     {
-        context.response.text(`direct-${context.request.params.id ?? "none"}`);
+        return context.response.text(`direct-${context.request.params.id ?? "none"}`);
     }
 }
 
@@ -263,6 +264,108 @@ describe("ControllerActionInvoker integration", () => {
                     container.createRequestScopedInstanceStore()
                 )
             ).rejects.toThrow(/does not have a method named 'missingMethod'/);
+        });
+    });
+
+    describe("return contract (HttpResponse or void)", () => {
+        // Actions have two equally-valid shapes: (a) return an HttpResponse explicitly,
+        // (b) return nothing and mutate `context.response` directly. The invoker must
+        // produce the same final response for both shapes, falling back to the mutated
+        // context response when the action returns void.
+        class VoidReturningController extends Controller
+        {
+            // Deliberately declared to return void — this is the "mutation-only" shape.
+            // The invoker must still surface the mutated `context.response`.
+            public async index(context: Context): Promise<void>
+            {
+                context.response.text("void-returning");
+            }
+        }
+
+        class ExplicitReturnController extends Controller
+        {
+            public async index(context: Context): Promise<HttpResponse>
+            {
+                return context.response.text("explicit-returning");
+            }
+        }
+
+        class MisbehavingController extends Controller
+        {
+            // Intentionally returns something that isn't an HttpResponse. Cast through
+            // `as unknown as HttpResponse` would normally be needed to satisfy the
+            // type, but we invoke via the framework's untyped action-reference path to
+            // confirm the invoker's runtime guard catches the bypass.
+            public async index(_context: Context): Promise<HttpResponse>
+            {
+                return { not: "a response" } as unknown as HttpResponse;
+            }
+        }
+
+        test("action returning void makes the invoker fall back to the mutated context.response", async () => {
+            const methodParameters = new Map([
+                [
+                    "index",
+                    [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(VoidReturningController, methodParameters);
+            container.registerFrameworkSingleton(VoidReturningController, new VoidReturningController());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/void");
+
+            const result = await invoker.invoke(
+                createActionReference(VoidReturningController, "index"),
+                context,
+                container.createRequestScopedInstanceStore()
+            );
+
+            expect(result).toBe(context.response);
+            expect(await context.response.toBunResponse().text()).toBe("void-returning");
+        });
+
+        test("action returning an HttpResponse explicitly is used as-is (and equals context.response for chained responses)", async () => {
+            const methodParameters = new Map([
+                [
+                    "index",
+                    [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(ExplicitReturnController, methodParameters);
+            container.registerFrameworkSingleton(ExplicitReturnController, new ExplicitReturnController());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/explicit");
+
+            const result = await invoker.invoke(
+                createActionReference(ExplicitReturnController, "index"),
+                context,
+                container.createRequestScopedInstanceStore()
+            );
+
+            expect(result).toBeInstanceOf(HttpResponse);
+            expect(await result.toBunResponse().text()).toBe("explicit-returning");
+        });
+
+        test("action returning something that is neither HttpResponse nor void throws a clear runtime error", async () => {
+            const methodParameters = new Map([
+                [
+                    "index",
+                    [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(MisbehavingController, methodParameters);
+            container.registerFrameworkSingleton(MisbehavingController, new MisbehavingController());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/broken");
+
+            await expect(invoker.invoke(
+                createActionReference(MisbehavingController, "index"),
+                context,
+                container.createRequestScopedInstanceStore()
+            )).rejects.toThrow(/must either return an HttpResponse .* or return nothing and mutate/);
         });
     });
 });

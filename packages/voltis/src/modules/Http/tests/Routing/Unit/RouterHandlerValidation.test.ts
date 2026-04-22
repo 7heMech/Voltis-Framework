@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { bindController } from "@voltis/modules/Http/Controllers/ControllerBinder";
 import { Controller } from "@voltis/modules/Http/Controllers/Controller";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 
 class ExampleController extends Controller
 {
-    public index(): void
+    public index(): HttpResponse
     {
-        // no-op
+        return new HttpResponse();
     }
 }
 
@@ -44,7 +45,7 @@ describe("Router handler validation at registration time", () => {
             const router = new Router();
 
             expect(() => {
-                router.get("/foo", () => undefined);
+                router.get("/foo", (context) => context.response.empty());
             }).not.toThrow();
         });
 

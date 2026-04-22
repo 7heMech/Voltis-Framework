@@ -515,14 +515,14 @@ Optional primitives are always allowed — the container passes `undefined` for 
 Example of the recommended shape for a controller action that needs a primitive:
 
 ```typescript
-import { Context, Controller, bindController } from "voltis/http";
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
 
 class UserControllerDefinition extends Controller
 {
-    public async show(context: Context): Promise<void>
+    public async show(context: Context): Promise<HttpResponse>
     {
         const id = context.request.params.id;   // ← primitive comes from the request, not DI
-        context.response.json({ id: id });
+        return context.response.json({ id: id });
     }
 }
 

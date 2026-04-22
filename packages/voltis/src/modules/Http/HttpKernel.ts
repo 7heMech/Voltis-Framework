@@ -5,6 +5,7 @@ import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/Contro
 import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
@@ -64,10 +65,17 @@ export class HttpKernel
                 routeExclusions
             );
 
+            // Capture the HttpResponse produced by the route handler. The middleware
+            // runner's inner callback is void-returning (middleware remains
+            // mutation-based for now), so we thread the return value through a closure.
+            // If a non-matched route is produced, `applyNonMatchedRouteResult` mutates
+            // `context.response` directly and we fall back to that below.
+            let handlerResponse: HttpResponse | null = null;
+
             await this.middlewareRunner.run(context, globalMiddlewareStack, async () => {
                 if (routeResolveResult.status === "matched")
                 {
-                    await this.router.executeMatchedRoute(
+                    handlerResponse = await this.router.executeMatchedRoute(
                         context,
                         routeResolveResult.handle,
                         this.createRouteHandlerInvoker(requestScopedInstanceStore)
@@ -79,7 +87,7 @@ export class HttpKernel
                 }
             });
 
-            return this.finaliseResponse(context);
+            return this.finaliseResponse(context, handlerResponse);
         }
         catch (error)
         {
@@ -94,7 +102,7 @@ export class HttpKernel
                 this.corsRequestProcessor.reapplyCorsHeadersAfterError(context);
             }
 
-            return this.finaliseResponse(context);
+            return this.finaliseResponse(context, null);
         }
         finally
         {
@@ -129,28 +137,54 @@ export class HttpKernel
         requestScopedInstanceStore: RequestScopedInstanceStore
     ): RouteHandlerInvoker
     {
-        return async (handler: RouteHandler, context: Context): Promise<void> => {
+        return async (handler: RouteHandler, context: Context): Promise<HttpResponse> => {
 
             if (isControllerActionReference(handler))
             {
-                await this.controllerActionInvoker.invoke(handler, context, requestScopedInstanceStore);
-                return;
+                return this.controllerActionInvoker.invoke(handler, context, requestScopedInstanceStore);
             }
 
-            await (handler as RoutePlainHandler)(context);
+            const response = await (handler as RoutePlainHandler)(context);
+
+            // Handlers may either return an HttpResponse (recommended) or return
+            // nothing and mutate `context.response` in place. See RoutePlainHandler
+            // for the full contract.
+            if (response === undefined)
+            {
+                return context.response;
+            }
+
+            if (!(response instanceof HttpResponse))
+            {
+                throw new Error(
+                    `Route handler must either return an HttpResponse (e.g. \`return context.response.json(...)\`) or return nothing and mutate \`context.response\` directly. ` +
+                    `Received '${typeof response}' instead.`
+                );
+            }
+
+            return response;
         };
     }
 
-    private finaliseResponse(context: Context): Response
+    private finaliseResponse(context: Context, handlerResponse: HttpResponse | null): Response
     {
+        // Prefer the handler's explicitly-returned response over the ambient
+        // `context.response` mutation state. In the common case the two are the same
+        // instance (because `context.response.json(...)` returns `this`), but allowing
+        // the returned response to win lets advanced handlers construct and return an
+        // entirely separate HttpResponse if they want to. When `handlerResponse` is
+        // null — non-matched routes, error paths, short-circuiting middleware — we
+        // fall back to the mutated `context.response`, which those paths populate.
+        const finalResponse = handlerResponse ?? context.response;
+
         if (context.request.isMethod(HttpMethod.HEAD))
         {
             return new Response(null, {
-                status: context.response.status,
-                headers: context.response.headers,
+                status: finalResponse.status,
+                headers: finalResponse.headers,
             });
         }
 
-        return context.response.toBunResponse();
+        return finalResponse.toBunResponse();
     }
 }

@@ -107,6 +107,7 @@ describe("Router middleware integration", () => {
 
             router.get("/dashboard", (context) => {
                 appendTrail(context, "handler");
+                return context.response.empty();
             })
                 .middleware(RouteBeforeMiddleware)
                 .afterMiddleware(FirstRouteAfterMiddleware, SecondRouteAfterMiddleware);
@@ -137,6 +138,7 @@ describe("Router middleware integration", () => {
                     reportsGroup.afterMiddleware(ChildGroupAfterMiddleware);
                     reportsGroup.get("/daily", (context) => {
                         appendTrail(context, "handler");
+                        return context.response.empty();
                     });
                 });
             });
@@ -165,6 +167,7 @@ describe("Router middleware integration", () => {
 
                 adminGroup.get("/public", (context) => {
                     appendTrail(context, "handler");
+                    return context.response.empty();
                 }).withoutMiddleware(ExcludedGroupBeforeMiddleware, ExcludedGroupAfterMiddleware);
             });
 
@@ -184,6 +187,7 @@ describe("Router middleware integration", () => {
 
             router.get("/private", (context) => {
                 appendTrail(context, "handler");
+                return context.response.empty();
             }).middleware(BlockingRouteMiddleware);
 
             router.compile();
@@ -200,8 +204,8 @@ describe("Router middleware integration", () => {
 
         test("rejects route middleware mutations after the router has been compiled", () => {
             const router = new Router();
-            const routeDefinitionBuilder = router.get("/users", () => {
-                return undefined;
+            const routeDefinitionBuilder = router.get("/users", (context) => {
+                return context.response.empty();
             });
 
             router.compile();
