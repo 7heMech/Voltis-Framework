@@ -238,7 +238,7 @@ describe("HttpKernel middleware integration", () => {
             const router = new Router();
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
-            const errorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+            spyOn(console, "error").mockImplementation(() => undefined);
 
             router.get("/explode", (context) => {
                 appendTrail(context, "handler");
