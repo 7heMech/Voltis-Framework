@@ -1,0 +1,101 @@
+import { describe, expect, test } from "bun:test";
+import { bindController } from "@voltis/modules/Http/Controllers/ControllerBinder";
+import {
+    isControllerActionReference,
+} from "@voltis/modules/Http/Controllers/ControllerActionReference";
+import { Controller } from "@voltis/modules/Http/Controllers/Controller";
+
+class SampleController extends Controller
+{
+    public index(): void
+    {
+        // no-op
+    }
+
+    public show(): void
+    {
+        // no-op
+    }
+}
+
+describe("ControllerBinder", () => {
+    describe("bindController proxy", () => {
+        test("returns a ControllerActionReference when a valid method name is accessed", () => {
+            const bound = bindController(SampleController);
+
+            const indexReference = bound.index;
+
+            expect(isControllerActionReference(indexReference)).toBe(true);
+            expect(indexReference.controllerClass).toBe(SampleController);
+            expect(indexReference.methodName).toBe("index");
+        });
+
+        test("produces distinct references for different methods", () => {
+            const bound = bindController(SampleController);
+
+            expect(bound.index.methodName).toBe("index");
+            expect(bound.show.methodName).toBe("show");
+        });
+    });
+
+    describe("disallowed string keys", () => {
+        test.each([
+            ["constructor"],
+            ["prototype"],
+            ["__proto__"],
+            ["name"],
+            ["length"],
+            ["apply"],
+            ["bind"],
+            ["call"],
+            ["toString"],
+            ["valueOf"],
+        ])("throws when the disallowed property '%p' is accessed", (disallowedKey) => {
+            const bound = bindController(SampleController) as unknown as Record<string, unknown>;
+
+            expect(() => bound[disallowedKey]).toThrow(
+                new RegExp(`'${disallowedKey}' on 'SampleController' is not a valid controller action reference`)
+            );
+        });
+    });
+
+    describe("non-method string keys (typos)", () => {
+        test("returns undefined (does not throw) for a non-method string key — regression for Promise.resolve compatibility", () => {
+            const bound = bindController(SampleController) as unknown as Record<string, unknown>;
+
+            expect(bound["indx"]).toBeUndefined();
+        });
+
+        test("returns undefined for the 'then' key so Promise.resolve(boundController) does not reject", async () => {
+            const bound = bindController(SampleController) as unknown as Record<string, unknown>;
+
+            expect(bound["then"]).toBeUndefined();
+
+            await expect(Promise.resolve(bound)).resolves.toBe(bound);
+        });
+
+        test("returning a bound controller from an async function resolves without throwing", async () => {
+            const bound = bindController(SampleController);
+
+            const resolved = await (async (): Promise<typeof bound> => bound)();
+
+            expect(resolved).toBe(bound);
+        });
+    });
+
+    describe("symbol keys", () => {
+        test("Symbol.toPrimitive, Symbol.toStringTag, and Node inspect symbol access returns undefined (no throw)", () => {
+            const bound = bindController(SampleController) as unknown as Record<symbol, unknown>;
+
+            expect(bound[Symbol.toPrimitive]).toBeUndefined();
+            expect(bound[Symbol.toStringTag]).toBeUndefined();
+            expect(bound[Symbol.for("nodejs.util.inspect.custom")]).toBeUndefined();
+        });
+
+        test("isControllerActionReference returns false for a bound controller (symbol brand access returns undefined)", () => {
+            const bound = bindController(SampleController);
+
+            expect(isControllerActionReference(bound)).toBe(false);
+        });
+    });
+});

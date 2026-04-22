@@ -6,7 +6,35 @@ Routing in Voltis maps incoming HTTP requests to handler functions. Routes are r
 
 ## Registering Routes
 
-Routes are defined inside the `app.routes()` callback, which receives a `Router` instance. You must call `app.routes()` before calling `app.boot()` — routes cannot be registered after the application has been compiled and started.
+Voltis supports two ways to register routes: inside a userland module's `boot()` hook (recommended), or via the application-level `app.routes()` callback. Both receive the same `Router` instance and both must run before `app.boot()` finalises the routing table.
+
+### Recommended: Inside a Module's `boot()` Hook
+
+The preferred way to register routes is inside a userland module's `boot()` method. The framework auto-discovers `*Module.ts` files at startup and calls their lifecycle hooks with the service container. This keeps route registration colocated with the rest of the module's domain code (controllers, services, repositories) and scales naturally as your app grows.
+
+```typescript
+import { Module } from "voltis/system";
+import type { ServiceContainer } from "voltis/container";
+import { Router } from "voltis/http";
+
+export class CalendarModule extends Module
+{
+    public async boot(container: ServiceContainer): Promise<void>
+    {
+        const router = await container.resolve(Router);
+
+        router.get("/calendar", (context) => {
+            context.response.json({ events: [] });
+        });
+    }
+}
+```
+
+See [Modules](./modules.md) for the full module lifecycle (register, boot, etc.).
+
+### Alternative: `app.routes()` Callback
+
+You can also register routes at the application level using `app.routes()`. This is convenient for small apps or routes that do not naturally belong to any single module.
 
 ```typescript
 import { App } from "voltis/system";
@@ -19,9 +47,11 @@ app.routes((router) => {
     });
 });
 
-app.boot();
+await app.boot();
 app.run();
 ```
+
+Both approaches can be used together — `app.routes()` runs during the application's configuration phase, and module `boot()` hooks run afterwards during the kernel boot sequence. Either way, all routes must be registered before `app.boot()` compiles them.
 
 ---
 
@@ -300,9 +330,19 @@ router.group({ prefix: "/", domain: "api.example.com" }, (group) => {
 
 Before the application starts serving requests, all registered routes are compiled into an optimised matching structure. This happens automatically when you call `app.boot()`.
 
+> **Important:** `app.boot()` is asynchronous. Always `await` it before calling `app.run()`. Calling `app.run()` without awaiting `boot()` will start the server before the dependency graph, module bindings, and routes have finished initialising.
+
 ```typescript
-app.boot(); // Routes are compiled here
-app.run();  // Server starts accepting requests
+// Correct — await boot before run
+try
+{
+    await app.boot();
+    app.run();
+}
+catch
+{
+    process.exit(1);
+}
 ```
 
 Once compiled, no new routes can be registered. Attempting to add a route after compilation will throw:
@@ -344,6 +384,8 @@ Allow: GET, HEAD, POST
 ---
 
 ## Full Example
+
+The example below uses `app.routes()` for compactness, but the same registration calls work unchanged inside a Module's `boot()` hook (see [Registering Routes](#registering-routes)).
 
 ```typescript
 import { App } from "voltis/system";

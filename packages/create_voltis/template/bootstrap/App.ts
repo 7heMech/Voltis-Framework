@@ -3,7 +3,11 @@ import { corsConfig, globalBeforeMiddleware, globalAfterMiddleware } from '@boot
 
 export function createApplication(basePath: string)
 {
-    const app = new App({ basePath });
+    const app = new App({
+        basePath: basePath,
+        hostname: "0.0.0.0",
+        port: 3000,
+    });
 
     app.cors(corsConfig);
 
@@ -17,13 +21,9 @@ export function createApplication(basePath: string)
         app.afterMiddleware(...globalAfterMiddleware);
     }
 
-    // TODO: once module auto-discovery is implemented, route registration will happen
-    // automatically by scanning modules/*/Interface/Routes/*.routes.ts files.
-    // Until then, import and register module route files here:
-    app.routes((router) =>
-    {
-        // e.g. registerUserRoutes(router);
-    });
+    // Routes are registered by each module in its boot() hook.
+    // Add your modules under modules/<ModuleName>/<ModuleName>Module.ts
+    // and the framework will auto-discover and boot them at startup.
 
     return app;
 }

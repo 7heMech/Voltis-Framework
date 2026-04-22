@@ -356,5 +356,78 @@ describe("Router routing integration", () => {
                 router.compile();
             }).toThrow("Domain and subdomain routing are planned but not yet implemented for /admin/users.");
         });
+
+        test("the default route-handler invoker rejects controller action references because it cannot dispatch them", async () => {
+            const router = new Router();
+            const fakeControllerActionReference = {
+                [Symbol.for("voltis.controller-action-reference")]: true as const,
+                controllerClass: class extends Object {} as unknown as new () => unknown,
+                methodName: "index",
+            };
+
+            router.get("/admin", fakeControllerActionReference as unknown as Parameters<typeof router.get>[1]);
+            router.compile();
+
+            await expect(router.dispatch(createRequestContext("/admin"))).rejects.toThrow(
+                "Router.dispatch() cannot dispatch a controller action reference without an explicit RouteHandlerInvoker."
+            );
+        });
+    });
+
+    describe("executeMatchedRoute default invoker", () => {
+        // Regression guard for API symmetry between `dispatch` and `executeMatchedRoute`.
+        // Both are public methods that end up invoking a handler via a RouteHandlerInvoker;
+        // both now default to the plain-handler invoker when one is not supplied so test
+        // authors and advanced callers aren't forced to pass the framework's internal
+        // invoker just to execute a plain-function handler.
+        test("executeMatchedRoute runs the handler using the plain-handler default when no invoker is supplied", async () => {
+            const router = new Router();
+            let handlerInvocations = 0;
+
+            router.get("/health", () => {
+                handlerInvocations += 1;
+            });
+
+            router.compile();
+
+            const context = createRequestContext("/health");
+            const resolveResult = router.resolve(context);
+
+            if (resolveResult.status !== "matched")
+            {
+                throw new Error("Fixture route did not match — test is misconfigured.");
+            }
+
+            await router.executeMatchedRoute(context, resolveResult.handle);
+
+            expect(handlerInvocations).toBe(1);
+        });
+
+        test("executeMatchedRoute with the default invoker rejects controller action references with the same error dispatch() does", async () => {
+            const router = new Router();
+            const fakeControllerActionReference = {
+                [Symbol.for("voltis.controller-action-reference")]: true as const,
+                controllerClass: class extends Object {} as unknown as new () => unknown,
+                methodName: "show",
+            };
+
+            router.get(
+                "/admin",
+                fakeControllerActionReference as unknown as Parameters<typeof router.get>[1]
+            );
+            router.compile();
+
+            const context = createRequestContext("/admin");
+            const resolveResult = router.resolve(context);
+
+            if (resolveResult.status !== "matched")
+            {
+                throw new Error("Fixture route did not match — test is misconfigured.");
+            }
+
+            await expect(router.executeMatchedRoute(context, resolveResult.handle)).rejects.toThrow(
+                "Router.dispatch() cannot dispatch a controller action reference without an explicit RouteHandlerInvoker."
+            );
+        });
     });
 });

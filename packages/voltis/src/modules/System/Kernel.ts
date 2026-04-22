@@ -1,43 +1,137 @@
-import { ServerManager } from "@voltis/modules/Server/ServerManager";
+import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import type { CompiledDependencyMapArtefacts } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { ServerManager } from "@voltis/modules/Server/ServerManager";
+import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
+import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
+import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
+
+export type KernelOptions = {
+    readonly basePath: string;
+    readonly router: Router;
+    readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
+    readonly corsRequestProcessor: CorsRequestProcessor | null;
+    readonly hostname: string;
+    readonly port: number;
+};
 
 export class Kernel
 {
-    private serverManager!: ServerManager;
+    private readonly basePath: string;
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
+    private readonly hostname: string;
+    private readonly port: number;
+    private serverManager!: ServerManager;
+    private serviceContainer!: ServiceContainer;
 
-    public constructor(
-        router: Router,
-        middlewareGlobalRegistry: MiddlewareGlobalRegistry,
-        corsRequestProcessor: CorsRequestProcessor | null = null
-    )
+    public constructor(options: KernelOptions)
     {
-        this.router = router;
-        this.middlewareGlobalRegistry = middlewareGlobalRegistry;
-        this.corsRequestProcessor = corsRequestProcessor;
+        this.basePath = options.basePath;
+        this.router = options.router;
+        this.middlewareGlobalRegistry = options.middlewareGlobalRegistry;
+        this.corsRequestProcessor = options.corsRequestProcessor;
+        this.hostname = options.hostname;
+        this.port = options.port;
     }
 
-    public boot()
+    public async boot(): Promise<void>
     {
+        // TODO: Remove these console.logs and use a structured logger, logging module to be created.
         console.log("Kernel booting...");
-        console.log("Initialising routing...");
+
+        console.log("Compiling dependency map...");
+        const compiledDependencyMapArtefacts = await this.compileDependencyMap();
+        console.log(`Dependency map compiled with ${compiledDependencyMapArtefacts.dependencyMap.size} classes.`);
+
+        this.serviceContainer = this.createServiceContainer(compiledDependencyMapArtefacts);
+        this.registerFrameworkSingletons(this.serviceContainer);
+
+        console.log("Discovering userland modules...");
+        const moduleRegistrar = await this.loadUserlandModules();
+        console.log(`Discovered ${moduleRegistrar.moduleCount()} userland modules.`);
+
+        console.log("Registering module bindings...");
+        moduleRegistrar.registerAll(this.serviceContainer);
+
+        console.log("Validating dependency graph...");
+        this.serviceContainer.validateGraph();
+        console.log("Dependency graph validation succeeded.");
+
+        console.log("Booting modules...");
+        await moduleRegistrar.bootAll(this.serviceContainer);
+
+        console.log("Compiling routes...");
         this.router.compile();
         console.log(`Routing initialised with ${this.router.count()} compiled routes.`);
 
-        this.serverManager = new ServerManager(
-            this.router,
-            this.middlewareGlobalRegistry,
-            this.corsRequestProcessor
-        );
+        this.serverManager = new ServerManager({
+            router: this.router,
+            middlewareGlobalRegistry: this.middlewareGlobalRegistry,
+            corsRequestProcessor: this.corsRequestProcessor,
+            serviceContainer: this.serviceContainer,
+            hostname: this.hostname,
+            port: this.port,
+        });
         this.serverManager.boot();
     }
 
-    public run()
+    public run(): void
     {
         this.serverManager.startAll();
+    }
+
+    public get container(): ServiceContainer
+    {
+        // The service container is assigned during boot(). Accessing it before boot completes
+        // returns undefined at runtime despite the TypeScript type claiming ServiceContainer.
+        // Guard against misuse with a clear error so the problem surfaces immediately.
+        if (this.serviceContainer === undefined)
+        {
+            throw new Error("Cannot access the service container before the kernel has booted.");
+        }
+
+        return this.serviceContainer;
+    }
+
+    private async compileDependencyMap(): Promise<CompiledDependencyMapArtefacts>
+    {
+        const dependencyMapCompiler = new DependencyMapCompiler();
+        return dependencyMapCompiler.compile({ basePath: this.basePath });
+    }
+
+    private createServiceContainer(compiledDependencyMapArtefacts: CompiledDependencyMapArtefacts): ServiceContainer
+    {
+        return new ServiceContainer({
+            basePath: this.basePath,
+            dependencyMap: compiledDependencyMapArtefacts.dependencyMap,
+            classNameIndex: compiledDependencyMapArtefacts.classNameIndex,
+        });
+    }
+
+    private registerFrameworkSingletons(serviceContainer: ServiceContainer): void
+    {
+        serviceContainer.registerFrameworkSingleton(Router, this.router);
+        serviceContainer.registerFrameworkSingleton(MiddlewareGlobalRegistry, this.middlewareGlobalRegistry);
+
+        if (this.corsRequestProcessor !== null)
+        {
+            serviceContainer.registerFrameworkSingleton(CorsRequestProcessor, this.corsRequestProcessor);
+        }
+    }
+
+    private async loadUserlandModules(): Promise<ModuleRegistrar>
+    {
+        const moduleDiscoverer = new ModuleDiscoverer();
+        const moduleLoader = new ModuleLoader();
+
+        const discoveredModuleFiles = await moduleDiscoverer.discover(this.basePath);
+        const loadedModules = await moduleLoader.loadAll(discoveredModuleFiles);
+
+        return new ModuleRegistrar(loadedModules);
     }
 }

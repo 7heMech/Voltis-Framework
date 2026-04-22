@@ -85,6 +85,8 @@ Important notes:
 
 You can override the default policy on a route or route group using `.cors(...)`:
 
+> The examples below use `app.routes()` for brevity. The same `.cors(...)` and `.withoutCors()` APIs work unchanged on routes and groups registered inside a Module's `boot()` hook — see [Routing](../core-concepts/routing.md) for both registration patterns.
+
 ```typescript
 app.routes((router) => {
     router.group("/api", (group) => {

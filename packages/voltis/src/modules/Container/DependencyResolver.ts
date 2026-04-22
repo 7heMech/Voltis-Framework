@@ -1,0 +1,710 @@
+import { isAbsolute as isAbsolutePath, relative as relativePath, resolve as resolvePath } from "node:path";
+import type { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
+import { CircularDependencyDetector } from "@voltis/modules/Container/CircularDependencyDetector";
+import type { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
+import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/SingletonInstanceStore";
+import type { Binding, FactoryBinding } from "@voltis/modules/Container/Types/Binding";
+import { BindingKind } from "@voltis/modules/Container/Types/Binding";
+import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
+import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
+import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
+import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceFactory } from "@voltis/modules/Container/Types/ServiceFactory";
+import type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
+
+/**
+ * Callback the DependencyResolver uses to invoke a user-supplied factory.
+ *
+ * Factories need a scoped view of the container (the `FactoryResolutionContext`) that
+ * threads the active request-scoped instance store — so the resolver asks the owning
+ * ServiceContainer to run the factory rather than constructing the context itself. This
+ * keeps the context-construction logic (and the "bindings are frozen during factory
+ * execution" guard) colocated with the container's public bind-API.
+ */
+export type FactoryRunner = (
+    factory: ServiceFactory,
+    requestScopedInstanceStore: RequestScopedInstanceStore | undefined,
+    circularDependencyDetector: CircularDependencyDetector
+) => Promise<unknown>;
+
+export type DependencyResolverOptions = {
+    readonly basePath: string;
+    readonly bindingRegistry: BindingRegistry;
+    readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
+    readonly dependencyMap: DependencyMap;
+    readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
+    readonly singletonInstanceStore: SingletonInstanceStore;
+    readonly factoryRunner: FactoryRunner;
+};
+
+export type ResolveOptions = {
+    readonly requestScopedInstanceStore?: RequestScopedInstanceStore | undefined;
+};
+
+export class DependencyResolver
+{
+    private readonly basePath: string;
+    private readonly bindingRegistry: BindingRegistry;
+    private readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
+    private readonly dependencyMap: DependencyMap;
+    private readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
+    private readonly singletonInstanceStore: SingletonInstanceStore;
+    private readonly factoryRunner: FactoryRunner;
+    private readonly loadedConstructorsByClassKey: Map<string, ServiceConstructor>;
+    private readonly inFlightSingletonResolutions: Map<string, Promise<unknown>>;
+
+    public constructor(options: DependencyResolverOptions)
+    {
+        this.basePath = options.basePath;
+        this.bindingRegistry = options.bindingRegistry;
+        this.frameworkInstanceRegistry = options.frameworkInstanceRegistry;
+        this.dependencyMap = options.dependencyMap;
+        this.classNameIndex = options.classNameIndex;
+        this.singletonInstanceStore = options.singletonInstanceStore;
+        this.factoryRunner = options.factoryRunner;
+        this.loadedConstructorsByClassKey = new Map();
+        this.inFlightSingletonResolutions = new Map();
+    }
+
+    public async resolve<InstanceType>(
+        token: ServiceToken<InstanceType>,
+        resolveOptions: ResolveOptions = {}
+    ): Promise<InstanceType>
+    {
+        const circularDependencyDetector = new CircularDependencyDetector();
+        const instance = await this.resolveToken(token, resolveOptions, circularDependencyDetector);
+        return instance as InstanceType;
+    }
+
+    /**
+     * Continue a resolution within an already-active cycle detector. Used by
+     * `ServiceContainer.runFactory` to build the `context.resolve` helper that threads
+     * the caller's detector into nested factory execution — without this, each call
+     * across a factory boundary would start a fresh detector and factory-to-factory
+     * cycles would go undetected (stack-overflow on transients, deadlock on singletons
+     * via the in-flight promise map).
+     */
+    public async resolveWithinActiveResolution<InstanceType>(
+        token: ServiceToken<InstanceType>,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<InstanceType>
+    {
+        const instance = await this.resolveToken(token, resolveOptions, circularDependencyDetector);
+        return instance as InstanceType;
+    }
+
+    private async resolveToken(
+        token: ServiceToken,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown>
+    {
+        if (typeof token === "string")
+        {
+            return this.resolveStringToken(token, resolveOptions, circularDependencyDetector);
+        }
+
+        return this.resolveConstructorToken(token, resolveOptions, circularDependencyDetector);
+    }
+
+    private async resolveStringToken(
+        stringToken: string,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown>
+    {
+        const frameworkInstance = this.frameworkInstanceRegistry.findByTypeName(stringToken);
+
+        if (frameworkInstance !== undefined)
+        {
+            return frameworkInstance;
+        }
+
+        const binding = this.bindingRegistry.findByToken(stringToken);
+
+        if (binding === null)
+        {
+            throw new Error(
+                `No binding registered for string token '${stringToken}'. ` +
+                `Register it with container.bind('${stringToken}', YourImplementation) in a module's register() method.`
+            );
+        }
+
+        return this.resolveFromBinding(binding, resolveOptions, circularDependencyDetector);
+    }
+
+    private async resolveConstructorToken(
+        constructorToken: ServiceConstructor,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown>
+    {
+        const frameworkInstance = this.frameworkInstanceRegistry.findByConstructor(constructorToken);
+
+        if (frameworkInstance !== undefined)
+        {
+            return frameworkInstance;
+        }
+
+        const binding = this.bindingRegistry.findByToken(constructorToken);
+
+        if (binding !== null)
+        {
+            return this.resolveFromBinding(binding, resolveOptions, circularDependencyDetector);
+        }
+
+        return this.instantiateConcreteClass(
+            constructorToken,
+            Lifetime.TRANSIENT,
+            resolveOptions,
+            circularDependencyDetector
+        );
+    }
+
+    /**
+     * Dispatch a binding to the correct resolution path based on its kind.
+     *
+     * Class bindings walk the declared constructor parameters via the dependency map and
+     * produce a new instance through reflection on the class itself. Factory bindings
+     * delegate construction entirely to a user-supplied function; the container still
+     * owns lifetime, caching, and singleton-race coalescing but treats the instance
+     * content as opaque.
+     */
+    private async resolveFromBinding(
+        binding: Binding,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown>
+    {
+        if (binding.kind === BindingKind.FACTORY)
+        {
+            return this.instantiateViaFactory(binding, resolveOptions, circularDependencyDetector);
+        }
+
+        return this.instantiateConcreteClass(
+            binding.implementation,
+            binding.lifetime,
+            resolveOptions,
+            circularDependencyDetector
+        );
+    }
+
+    private async instantiateConcreteClass(
+        concreteConstructor: ServiceConstructor,
+        lifetime: Lifetime,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector,
+        // Optional pre-resolved class key. Callers that already know the exact class key
+        // for `concreteConstructor` (e.g. `resolveByClassKey`, which enters this function
+        // with the key already in hand) should pass it through here. Without this, the
+        // function would fall back to `findClassKeyForConstructor`, which looks up the
+        // constructor by `.name` — and throws "Ambiguous class name" when two scanned
+        // classes happen to share a name, even though the caller already had the correct
+        // key all along.
+        preResolvedClassKey?: string
+    ): Promise<unknown>
+    {
+        const classKey = preResolvedClassKey ?? this.findClassKeyForConstructor(concreteConstructor);
+        const resolutionKey = classKey ?? `constructor:${concreteConstructor.name}`;
+
+        // Enter the detector before any cache/in-flight checks so a singleton-to-singleton
+        // cycle (A depends on B, B depends on A, both singletons) is caught here rather
+        // than silently deadlocking via the shared in-flight promise below. The detector
+        // also correctly ignores concurrent resolves of the same singleton from separate
+        // top-level `resolve()` calls because each of those starts with its own fresh
+        // detector instance.
+        circularDependencyDetector.enter(resolutionKey);
+
+        try
+        {
+            const cachedInstance = this.findCachedInstance(lifetime, resolutionKey, resolveOptions);
+
+            if (cachedInstance !== undefined)
+            {
+                return cachedInstance;
+            }
+
+            // Singleton race protection: coalesce concurrent resolutions of the same singleton
+            // onto a single in-flight Promise. Without this, two concurrent resolutions could
+            // both pass the cache-miss check above, construct distinct instances, and the
+            // second `storeCachedInstance` would silently overwrite the first — violating the
+            // singleton guarantee. Creating and storing the Promise is synchronous (no await
+            // in between), so concurrent callers always see an existing in-flight entry.
+            if (lifetime === Lifetime.SINGLETON)
+            {
+                const existingResolution = this.inFlightSingletonResolutions.get(resolutionKey);
+
+                if (existingResolution !== undefined)
+                {
+                    return await existingResolution;
+                }
+
+                const resolutionPromise = this.performInstantiation(
+                    concreteConstructor,
+                    classKey,
+                    lifetime,
+                    resolutionKey,
+                    resolveOptions,
+                    circularDependencyDetector
+                );
+
+                this.inFlightSingletonResolutions.set(resolutionKey, resolutionPromise);
+
+                try
+                {
+                    return await resolutionPromise;
+                }
+                finally
+                {
+                    this.inFlightSingletonResolutions.delete(resolutionKey);
+                }
+            }
+
+            return await this.performInstantiation(
+                concreteConstructor,
+                classKey,
+                lifetime,
+                resolutionKey,
+                resolveOptions,
+                circularDependencyDetector
+            );
+        }
+        finally
+        {
+            circularDependencyDetector.exit(resolutionKey);
+        }
+    }
+
+    private async performInstantiation(
+        concreteConstructor: ServiceConstructor,
+        classKey: string | null,
+        lifetime: Lifetime,
+        resolutionKey: string,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown>
+    {
+        const classMetadata = classKey === null ? null : (this.dependencyMap.get(classKey) ?? null);
+        const constructorArguments = classMetadata === null
+            ? []
+            : await this.resolveConstructorArguments(classMetadata, resolveOptions, circularDependencyDetector);
+
+        const instance = new concreteConstructor(...constructorArguments);
+
+        this.storeCachedInstance(lifetime, resolutionKey, instance, resolveOptions);
+
+        return instance;
+    }
+
+    /**
+     * Resolve a factory binding with full lifetime / caching / race-coalescing semantics.
+     *
+     * Structurally mirrors `instantiateConcreteClass` — cache lookup, singleton race
+     * protection, cache store — but produces the instance by invoking the user-supplied
+     * factory via `factoryRunner` rather than by constructing the class directly.
+     * The resolution key is derived from the binding token (not from any produced class),
+     * so lifetime semantics are keyed to what the user registered, not to whatever the
+     * factory happens to return.
+     */
+    private async instantiateViaFactory(
+        factoryBinding: FactoryBinding,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown>
+    {
+        const resolutionKey = this.buildFactoryResolutionKey(factoryBinding);
+
+        // Enter the detector before any cache/in-flight checks so a factory-to-factory
+        // cycle (A's factory calls context.resolve(B); B's factory calls context.resolve(A))
+        // is caught here rather than silently deadlocking through the in-flight singleton
+        // map or stack-overflowing through infinite transient recursion. The detector is
+        // threaded through `ServiceContainer.runFactory` so nested context.resolve calls
+        // reuse this same detector instance across factory boundaries.
+        circularDependencyDetector.enter(resolutionKey);
+
+        try
+        {
+            const cachedInstance = this.findCachedInstance(factoryBinding.lifetime, resolutionKey, resolveOptions);
+
+            if (cachedInstance !== undefined)
+            {
+                return cachedInstance;
+            }
+
+            if (factoryBinding.lifetime === Lifetime.SINGLETON)
+            {
+                const existingResolution = this.inFlightSingletonResolutions.get(resolutionKey);
+
+                if (existingResolution !== undefined)
+                {
+                    return await existingResolution;
+                }
+
+                const resolutionPromise = this.performFactoryInstantiation(
+                    factoryBinding,
+                    resolutionKey,
+                    resolveOptions,
+                    circularDependencyDetector
+                );
+
+                this.inFlightSingletonResolutions.set(resolutionKey, resolutionPromise);
+
+                try
+                {
+                    return await resolutionPromise;
+                }
+                finally
+                {
+                    this.inFlightSingletonResolutions.delete(resolutionKey);
+                }
+            }
+
+            return await this.performFactoryInstantiation(
+                factoryBinding,
+                resolutionKey,
+                resolveOptions,
+                circularDependencyDetector
+            );
+        }
+        finally
+        {
+            circularDependencyDetector.exit(resolutionKey);
+        }
+    }
+
+    private async performFactoryInstantiation(
+        factoryBinding: FactoryBinding,
+        resolutionKey: string,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown>
+    {
+        const instance = await this.factoryRunner(
+            factoryBinding.factory,
+            resolveOptions.requestScopedInstanceStore,
+            circularDependencyDetector
+        );
+
+        this.storeCachedInstance(factoryBinding.lifetime, resolutionKey, instance, resolveOptions);
+
+        return instance;
+    }
+
+    private buildFactoryResolutionKey(factoryBinding: FactoryBinding): string
+    {
+        // Prefix the token in the resolution key so factory bindings cannot collide with
+        // class-key-derived resolution keys (`modules/...#ClassName`) or the `constructor:`
+        // fallback used for unbound concrete classes.
+        if (typeof factoryBinding.token === "string")
+        {
+            return `factory:string:${factoryBinding.token}`;
+        }
+
+        return `factory:constructor:${factoryBinding.token.name}`;
+    }
+
+    private async resolveConstructorArguments(
+        classMetadata: ClassMetadata,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown[]>
+    {
+        const resolvedArguments: unknown[] = [];
+
+        for (const parameterMetadata of classMetadata.constructorParameters)
+        {
+            resolvedArguments.push(
+                await this.resolveParameter(
+                    parameterMetadata,
+                    classMetadata,
+                    resolveOptions,
+                    circularDependencyDetector
+                )
+            );
+        }
+
+        return resolvedArguments;
+    }
+
+    /**
+     * Public entry point for resolving a single parameter value during a method invocation
+     * (e.g. controller action arguments). Creates a fresh cycle detector internally since each
+     * top-level invocation parameter is an independent resolution subtree — any genuine cycle
+     * will be caught inside the parameter's own subtree via `resolveConstructorArguments`.
+     *
+     * This is the method callers outside the container (e.g. `InvocationParameterResolver`)
+     * should use. The internal `resolveParameter` helper is kept private so external callers
+     * cannot pass in mismatched `CircularDependencyDetector` instances.
+     */
+    public async resolveInvocationParameter(
+        parameterMetadata: ParameterMetadata,
+        owningClassMetadata: ClassMetadata,
+        resolveOptions: ResolveOptions
+    ): Promise<unknown>
+    {
+        const circularDependencyDetector = new CircularDependencyDetector();
+        return this.resolveParameter(
+            parameterMetadata,
+            owningClassMetadata,
+            resolveOptions,
+            circularDependencyDetector
+        );
+    }
+
+    private async resolveParameter(
+        parameterMetadata: ParameterMetadata,
+        owningClassMetadata: ClassMetadata,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown>
+    {
+        if (parameterMetadata.isPrimitive)
+        {
+            // Optional primitives correctly resolve to undefined — that matches the
+            // TypeScript declaration and is a valid runtime value.
+            if (parameterMetadata.isOptional)
+            {
+                return undefined;
+            }
+
+            // Required primitives cannot be auto-injected. StructuralGraphValidator
+            // catches this at boot for classes reachable from an explicit binding, but
+            // the validator has no visibility into classes resolved only via a direct
+            // `container.resolve(X)` call (and therefore never seeded into the walk).
+            // Without this throw, the resolver would silently instantiate the class with
+            // `undefined` where a real string/number/boolean was expected, corrupting the
+            // instance at runtime with no error. Fail loudly here so the bug is visible
+            // at the exact resolution site instead of being deferred into the instance's
+            // own methods where the shape of `undefined` would cause confusing downstream
+            // errors unrelated to the root cause.
+            throw new Error(
+                `Cannot resolve required primitive parameter '${parameterMetadata.name}: ${parameterMetadata.declaredTypeName}' of '${owningClassMetadata.className}'. ` +
+                `The container cannot auto-inject primitive values (strings, numbers, booleans, etc.). ` +
+                `Supply the value explicitly — for constructor parameters, register a factory binding ` +
+                `(container.bindFactorySingleton(...)) that passes the primitive to the constructor; ` +
+                `for method parameters (e.g. controller actions), read the value from the invoking framework ` +
+                `surface instead (e.g. context.request.params). ` +
+                `Alternatively, mark the parameter optional if its absence is valid at runtime.`
+            );
+        }
+
+        if (parameterMetadata.declaredTypeName === null)
+        {
+            if (parameterMetadata.isOptional)
+            {
+                return undefined;
+            }
+
+            throw new Error(
+                `Cannot resolve parameter '${parameterMetadata.name}' of '${owningClassMetadata.className}': no type annotation.`
+            );
+        }
+
+        const frameworkInstance = this.frameworkInstanceRegistry.findByTypeName(parameterMetadata.declaredTypeName);
+
+        if (frameworkInstance !== undefined)
+        {
+            return frameworkInstance;
+        }
+
+        if (this.bindingRegistry.has(parameterMetadata.declaredTypeName))
+        {
+            return this.resolveStringToken(
+                parameterMetadata.declaredTypeName,
+                resolveOptions,
+                circularDependencyDetector
+            );
+        }
+
+        if (parameterMetadata.dependencyKey !== null)
+        {
+            return this.resolveByClassKey(
+                parameterMetadata.dependencyKey,
+                resolveOptions,
+                circularDependencyDetector
+            );
+        }
+
+        if (parameterMetadata.isOptional)
+        {
+            return undefined;
+        }
+
+        throw new Error(
+            `Cannot resolve parameter '${parameterMetadata.name}: ${parameterMetadata.declaredTypeName}' of '${owningClassMetadata.className}'. ` +
+            `No framework instance, binding or known class metadata matches this parameter. ` +
+            `Consider explicitly binding '${parameterMetadata.declaredTypeName}' in a module's register() method.`
+        );
+    }
+
+    private async resolveByClassKey(
+        classKey: string,
+        resolveOptions: ResolveOptions,
+        circularDependencyDetector: CircularDependencyDetector
+    ): Promise<unknown>
+    {
+        const classMetadata = this.dependencyMap.get(classKey);
+
+        if (classMetadata === undefined)
+        {
+            throw new Error(
+                `No class metadata found for canonical key '${classKey}'. ` +
+                `This should never happen after structural validation — it indicates a compiler bug.`
+            );
+        }
+
+        const concreteConstructor = await this.loadConstructorForClassKey(classKey, classMetadata);
+
+        // Honour any explicit binding on the constructor token (e.g. container.singleton(MyService, MyService)
+        // or container.bindFactorySingleton(MyService, factory)) so its configured lifetime
+        // / factory is respected during auto-injection rather than silently downgraded to
+        // a transient class instantiation.
+        const constructorBinding = this.bindingRegistry.findByToken(concreteConstructor);
+
+        if (constructorBinding !== null)
+        {
+            return this.resolveFromBinding(constructorBinding, resolveOptions, circularDependencyDetector);
+        }
+
+        return this.instantiateConcreteClass(
+            concreteConstructor,
+            Lifetime.TRANSIENT,
+            resolveOptions,
+            circularDependencyDetector,
+            classKey
+        );
+    }
+
+    private async loadConstructorForClassKey(
+        classKey: string,
+        classMetadata: ClassMetadata
+    ): Promise<ServiceConstructor>
+    {
+        const cachedConstructor = this.loadedConstructorsByClassKey.get(classKey);
+
+        if (cachedConstructor !== undefined)
+        {
+            return cachedConstructor;
+        }
+
+        const absoluteModulePath = resolvePath(this.basePath, classMetadata.filePath);
+
+        // Containment guard before dynamic import. `classMetadata.filePath` can reach us
+        // from two sources: (a) fresh compilation, where SourceFileDiscoverer has already
+        // enforced scope to the in-project `modules/` and `shared/` roots, or (b) the
+        // on-disk cache at storage/framework/cache/dependency-map.json. The cache's
+        // top-level-shape validation does not re-verify individual filePath values, so an
+        // attacker (or accidental corruption) with write access to the cache file could
+        // inject `../../etc/payload.ts` and have this line import() it from outside the
+        // project root. Re-assert containment here using the same relative-path technique
+        // `ImportSpecifierResolver.normaliseRelativePath` uses during compilation, so both
+        // code paths converge on the same notion of "in-project".
+        if (this.isOutsideBasePath(absoluteModulePath))
+        {
+            throw new Error(
+                `Refusing to load class '${classMetadata.className}': its recorded file path '${classMetadata.filePath}' ` +
+                `resolves to '${absoluteModulePath}', which is outside the application base path '${this.basePath}'. ` +
+                `This usually indicates a corrupted or tampered dependency-map cache — delete ` +
+                `'storage/framework/cache/dependency-map.json' and rebuild.`
+            );
+        }
+
+        const importedModule: Record<string, unknown> = await import(absoluteModulePath);
+        const exportedValue = importedModule[classMetadata.className];
+
+        if (typeof exportedValue !== "function")
+        {
+            throw new Error(
+                `Expected a class export '${classMetadata.className}' in file '${classMetadata.filePath}' but found none. ` +
+                `Ensure the class is exported from its source file.`
+            );
+        }
+
+        const concreteConstructor = exportedValue as ServiceConstructor;
+        this.loadedConstructorsByClassKey.set(classKey, concreteConstructor);
+
+        return concreteConstructor;
+    }
+
+    private isOutsideBasePath(absolutePath: string): boolean
+    {
+        const relativeFromBase = relativePath(this.basePath, absolutePath);
+
+        // `path.relative` returns "" when the two paths are equal, "foo/bar" for a
+        // nested target, "../…" when the target escapes basePath, or an absolute path
+        // when no relative route exists (e.g. different drive roots). Any of the
+        // latter two shapes means the target lives outside basePath.
+        if (relativeFromBase === "")
+        {
+            return false;
+        }
+
+        if (relativeFromBase.startsWith(".."))
+        {
+            return true;
+        }
+
+        return isAbsolutePath(relativeFromBase);
+    }
+
+    private findClassKeyForConstructor(concreteConstructor: ServiceConstructor): string | null
+    {
+        const candidateClassKeys = this.classNameIndex.get(concreteConstructor.name);
+
+        if (candidateClassKeys === undefined || candidateClassKeys.length === 0)
+        {
+            return null;
+        }
+
+        if (candidateClassKeys.length > 1)
+        {
+            throw new Error(
+                `Ambiguous class name '${concreteConstructor.name}': multiple classes share this name in the scanned userland (${candidateClassKeys.join(", ")}). ` +
+                `Use an explicit binding to resolve this ambiguity.`
+            );
+        }
+
+        return candidateClassKeys[0] ?? null;
+    }
+
+    private findCachedInstance(
+        lifetime: Lifetime,
+        resolutionKey: string,
+        resolveOptions: ResolveOptions
+    ): unknown
+    {
+        if (lifetime === Lifetime.SINGLETON)
+        {
+            return this.singletonInstanceStore.get(resolutionKey);
+        }
+
+        if (lifetime === Lifetime.REQUEST_SCOPED)
+        {
+            return resolveOptions.requestScopedInstanceStore?.get(resolutionKey);
+        }
+
+        return undefined;
+    }
+
+    private storeCachedInstance(
+        lifetime: Lifetime,
+        resolutionKey: string,
+        instance: unknown,
+        resolveOptions: ResolveOptions
+    ): void
+    {
+        if (lifetime === Lifetime.SINGLETON)
+        {
+            this.singletonInstanceStore.set(resolutionKey, instance);
+            return;
+        }
+
+        if (lifetime === Lifetime.REQUEST_SCOPED)
+        {
+            resolveOptions.requestScopedInstanceStore?.set(resolutionKey, instance);
+        }
+    }
+}

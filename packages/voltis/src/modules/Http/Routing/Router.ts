@@ -17,12 +17,22 @@ import { RouteCompiler } from "@voltis/modules/Http/Routing/RouteCompiler";
 import { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
 import { RegexRouteMatcher } from "@voltis/modules/Http/Routing/RegexRouteMatcher";
 import { StaticRouteTable } from "@voltis/modules/Http/Routing/StaticRouteTable";
+import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteGroupOptions } from "@voltis/modules/Http/Routing/Types/RouteGroupOptions";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import type { InferRoutePathParams, JoinRoutePaths } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
+
+/**
+ * Callback the router invokes to dispatch a matched route's handler after its middleware
+ * stack has run. Callers (typically `HttpKernel`) provide an implementation that knows how
+ * to dispatch both plain function handlers and `ControllerActionReference` objects, while
+ * the router itself stays focused on routing concerns and holds no knowledge of controllers
+ * or the service container.
+ */
+export type RouteHandlerInvoker = (handler: RouteHandler, context: Context) => Promise<void>;
 
 export type RouteDispatchResult =
     | {
@@ -115,6 +125,25 @@ function createRootRouteDefinitionMetadata(): RouteDefinitionMetadata
 
 export class Router
 {
+    // Default invoker used when `Router.dispatch` or `Router.executeMatchedRoute` is
+    // called without one — most commonly by tests and advanced extension callers.
+    // Only supports plain function handlers; throws a clear error if it encounters a
+    // controller action reference, directing the caller to use HttpKernel (which
+    // provides a proper invoker that can dispatch controller actions via the
+    // container).
+    private static readonly defaultPlainHandlerInvoker: RouteHandlerInvoker = async (handler, context) => {
+
+        if (isControllerActionReference(handler))
+        {
+            throw new Error(
+                "Router.dispatch() cannot dispatch a controller action reference without an explicit RouteHandlerInvoker. " +
+                "HttpKernel provides one during normal request handling — tests that need controller dispatch should pass one explicitly."
+            );
+        }
+
+        await (handler as RoutePlainHandler)(context);
+    };
+
     private readonly routeDefinitions: RouteDefinition[] = [];
     private readonly routeGroupRegistrar: RouteGroupRegistrar<"">;
     private readonly middlewareRunner: MiddlewareRunner;
@@ -306,18 +335,31 @@ export class Router
         };
     }
 
-    public async executeMatchedRoute(context: Context, handle: MatchedRouteHandle): Promise<void>
+    public async executeMatchedRoute(
+        context: Context,
+        handle: MatchedRouteHandle,
+        invokeHandler: RouteHandlerInvoker = Router.defaultPlainHandlerInvoker
+    ): Promise<void>
     {
+        // The invoker default mirrors `dispatch` so the two public methods have
+        // symmetric signatures — calling `executeMatchedRoute` without an invoker
+        // falls back to plain-function dispatch (controller action references throw
+        // with a clear error pointing at HttpKernel). This matters for tests and
+        // advanced extension scenarios that want to exercise the middleware +
+        // handler pipeline without going through the full resolve step.
         const routeMiddlewareStack = this.middlewareStackBuilder.buildRouteMiddlewareStack(
             handle.definition
         );
 
         await this.middlewareRunner.run(context, routeMiddlewareStack, async () => {
-            await handle.handler(context);
+            await invokeHandler(handle.definition.handler, context);
         });
     }
 
-    public async dispatch(context: Context): Promise<RouteDispatchResult>
+    public async dispatch(
+        context: Context,
+        invokeHandler: RouteHandlerInvoker = Router.defaultPlainHandlerInvoker
+    ): Promise<RouteDispatchResult>
     {
         const routeResolutionResult = this.resolve(context);
 
@@ -328,7 +370,7 @@ export class Router
             return routeResolutionResult;
         }
 
-        await this.executeMatchedRoute(context, routeResolutionResult.handle);
+        await this.executeMatchedRoute(context, routeResolutionResult.handle, invokeHandler);
 
         return routeMatchedResult;
     }
@@ -362,6 +404,8 @@ export class Router
             throw new Error("Cannot register routes after the router has been compiled.");
         }
 
+        this.assertHandlerIsValid(handler, method, path);
+
         const routeDefinition: RouteDefinition = Object.freeze({
             method: method,
             path: normaliseRoutePath(path),
@@ -371,6 +415,28 @@ export class Router
         });
 
         this.routeDefinitions.push(routeDefinition);
+    }
+
+    private assertHandlerIsValid(handler: RouteHandler, method: HttpMethod, path: string): void
+    {
+        // A null or undefined handler almost always means a controller action reference
+        // resolved to undefined — typically a typo like `CalendarController.indx` where
+        // the method does not exist on the controller. Fail fast at registration rather
+        // than deferring the error to request dispatch.
+        if (handler === undefined || handler === null)
+        {
+            throw new Error(
+                `Route handler for ${method} ${path} is ${handler === null ? "null" : "undefined"}. ` +
+                `This usually means a controller action reference is invalid — check for a typo or a missing method on the controller.`
+            );
+        }
+
+        if (typeof handler !== "function" && !isControllerActionReference(handler))
+        {
+            throw new Error(
+                `Route handler for ${method} ${path} must be a function or a bound controller action reference.`
+            );
+        }
     }
 
     private freezeRouteDefinitions(): void

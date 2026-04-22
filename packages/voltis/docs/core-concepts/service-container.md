@@ -1,0 +1,594 @@
+# Service Container
+
+The Voltis Service Container is a first-class Dependency Injection (DI) container — the central mechanism through which services are registered, resolved, and wired together throughout your application.
+
+---
+
+## What is Dependency Injection?
+
+**Dependency Injection (DI)** is a design pattern where a class receives its dependencies from an external source rather than constructing them itself. Instead of writing:
+
+```typescript
+class OrderService {
+    private readonly repository = new OrderRepository(); // tight coupling
+}
+```
+
+You declare what you need, and the container provides it:
+
+```typescript
+class OrderService {
+    public constructor(
+        private readonly repository: OrderRepositoryInterface // injected
+    ) {}
+}
+```
+
+**Inversion of Control (IoC)** is the broader principle underlying DI: instead of your code controlling its dependencies, you invert control — the framework decides when and how to build and connect objects.
+
+The Voltis Service Container implements both: you describe your bindings and lifetimes, and the container walks the dependency graph, creates all necessary objects, and injects them automatically at runtime — **without decorators, without reflection hacks, and without listing parameters as strings**.
+
+---
+
+## How Voltis Resolves Dependencies
+
+Voltis uses a **boot-time static analysis** approach rather than TypeScript decorators (e.g. `@Injectable`). At startup, the framework:
+
+1. Scans your `modules/` and `shared/` directories with the TypeScript compiler API.
+2. Builds an in-memory **dependency map** — a registry of every class, its constructor parameters, and their TypeScript types.
+3. Uses that map to walk dependency chains and auto-inject dependencies at runtime.
+
+This means:
+
+- No decorator boilerplate on every class.
+- Full TypeScript type information is used.
+- Cycles and missing dependencies are detected **at boot**, before any request is served.
+
+The dependency map is cached on disk and only rebuilt when source files change, keeping startup fast even in large applications.
+
+---
+
+## Accessing the Container
+
+The container is available inside a module's `register()` and `boot()` methods. You do not create a container manually — Voltis manages it for you.
+
+```typescript
+import { Module } from "voltis/system";
+import type { ServiceContainer } from "voltis/container";
+
+export class BillingModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        // register your bindings here
+    }
+
+    public async boot(container: ServiceContainer): Promise<void>
+    {
+        // use already-registered services here
+    }
+}
+```
+
+See [Modules](./modules.md) for full lifecycle documentation.
+
+---
+
+## Registering Bindings
+
+### Binding an Interface to a Concrete Class
+
+When a class depends on an **interface** (which TypeScript erases at runtime), you must explicitly bind the interface name to a concrete implementation. Voltis uses the **interface name as a string token**:
+
+```typescript
+import { InMemoryOrderRepository } from "@modules/Orders/Infrastructure/Persistence/InMemoryOrderRepository";
+
+export class OrdersModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        container.bind("OrderRepositoryInterface", InMemoryOrderRepository);
+    }
+}
+```
+
+When any class has a constructor parameter typed as `OrderRepositoryInterface`, Voltis will resolve and inject the bound `InMemoryOrderRepository` automatically.
+
+### Concrete Class Bindings
+
+Concrete classes with no ambiguity can be bound directly using the class constructor as the token:
+
+```typescript
+container.bind(EmailService, EmailService);
+```
+
+Both string and constructor tokens are valid. For interfaces (which are erased at runtime), string tokens are required.
+
+---
+
+## Service Lifetimes
+
+Every binding has a **lifetime** that controls how instances are created and reused.
+
+### `container.bind()` — Transient
+
+A new instance is created every time the service is resolved. This is the default.
+
+```typescript
+container.bind("OrderRepositoryInterface", InMemoryOrderRepository);
+container.transient("OrderRepositoryInterface", InMemoryOrderRepository); // identical
+```
+
+Use transient for stateless or cheap-to-create services.
+
+### `container.singleton()` — Singleton
+
+One instance is created and then reused for the entire application lifetime.
+
+```typescript
+container.singleton("DatabaseConnection", DatabaseConnection);
+```
+
+Use singletons for expensive shared resources like database connections, configuration objects, or caches.
+
+### `container.requestScoped()` — Request-Scoped
+
+One instance per HTTP request. All classes resolved during the same request share the same instance. Instances are disposed when the request finishes.
+
+```typescript
+container.requestScoped("UnitOfWork", UnitOfWork);
+```
+
+Use request-scoped for objects that hold per-request state (e.g. a unit of work tracking database changes within a single request).
+
+---
+
+## Factory Bindings
+
+Some classes cannot be constructed automatically by the container — most commonly because their constructors take a mix of DI-injectable dependencies **and** primitive configuration values (strings, numbers, booleans). Voltis provides **factory bindings** for these cases: you supply a function that constructs the instance, and the container still owns lifetime, caching, and injection.
+
+### When to Use a Factory Binding
+
+Use a factory binding when **any** of the following is true:
+
+- The class requires a primitive constructor parameter (API keys, URLs, ports, flags). The container cannot auto-inject primitives.
+- The class requires configuration computed from another service at construction time.
+- You need async setup during construction (e.g. opening a connection before the instance is usable).
+- You want to hand-pick which of several implementations to return based on runtime state.
+
+If a class is reachable from a class binding (e.g. `container.singleton(...)`) and has a **required primitive** constructor parameter with no factory binding, the boot-time graph validator throws a clear error directing you here. The error looks roughly like this:
+
+```text
+Class 'StripeBillingClient' (modules/Billing/.../StripeBillingClient.ts#StripeBillingClient)
+has a required primitive constructor parameter 'apiKey: string'. The container cannot
+auto-inject primitive values (strings, numbers, booleans, etc.). Register a factory
+binding for this class that supplies the primitive explicitly, e.g.:
+    container.bindFactorySingleton('StripeBillingClientToken', (context) => new StripeBillingClient(/* pass 'apiKey' here */));
+Or make the parameter optional if its absence is valid at runtime.
+```
+
+If you see this at boot, either register a factory binding for the class (see below) or — if the primitive is genuinely optional — mark the parameter optional (`apiKey?: string`) so the resolver can correctly pass `undefined`.
+
+### The Three Lifetime Variants
+
+Factory bindings mirror the three class-binding lifetimes one-for-one:
+
+```typescript
+container.bindFactory("PricingStrategy", (context) => {
+    return new PricingStrategy({ marginPercent: 12 });
+});
+
+container.bindFactorySingleton("DatabaseConnection", async (context) => {
+    const config = await context.resolve(ConfigService);
+    return new DatabaseConnection(config.databaseUrl);
+});
+
+container.bindFactoryRequestScoped("RequestLogger", (context) => {
+    return new RequestLogger({ level: "info", requestId: randomUUID() });
+});
+```
+
+| Method                              | Factory invoked              | Instance cached              |
+| ----------------------------------- | ---------------------------- | ---------------------------- |
+| `container.bindFactory`             | Once per `resolve()` call    | Not cached (transient)       |
+| `container.bindFactorySingleton`    | At most once, ever           | For the container's lifetime |
+| `container.bindFactoryRequestScoped`| Once per request-scoped store | For the duration of one request |
+
+Every factory binding method also calls the same token-collision guard that the class bindings use — registering a factory binding on a string token that collides with a framework-registered instance (e.g. `Router`) throws immediately at the bind call site.
+
+### Token Types
+
+Like class bindings (`container.bind`, `container.singleton`, `container.requestScoped`), every factory binding method accepts either a **string token** or a **class constructor** as its first argument:
+
+```typescript
+// String token — for interfaces, which TypeScript erases at runtime
+container.bindFactorySingleton("DatabaseConnectionInterface", async (context) => {
+    return new PostgresConnection(process.env.DATABASE_URL ?? "");
+});
+
+// Constructor token — preferred for concrete classes (type-safe, refactor-safe)
+container.bindFactorySingleton(PostgresConnection, async (context) => {
+    return new PostgresConnection(process.env.DATABASE_URL ?? "");
+});
+```
+
+Use strings for interfaces, constructors for concrete classes — the same rule as class bindings.
+
+### The `FactoryResolutionContext`
+
+Every factory receives a single `context` argument with three members:
+
+```typescript
+import type { FactoryResolutionContext } from "voltis/container";
+
+container.bindFactorySingleton("InvoiceRenderer", async (context: FactoryResolutionContext) => {
+    // Preferred: scoped resolve helper that auto-threads the active request-scoped store
+    const templates = await context.resolve(TemplateService);
+
+    // Escape hatch: the full ServiceContainer, for APIs not exposed through context
+    if (!context.container.has("PdfEngine")) {
+        throw new Error("PdfEngine must be registered before InvoiceRenderer is resolved.");
+    }
+
+    // Raw handle to the active request store, for advanced threading
+    void context.requestScopedInstanceStore;
+
+    return new InvoiceRenderer(templates);
+});
+```
+
+- **`context.resolve(token)`** — The preferred API for resolving other services inside a factory. It automatically threads the active request-scoped store so request-scoped dependencies are shared correctly within one request. Accepts an optional type parameter (`context.resolve<HttpClientInterface>("HttpClientInterface")`) so string-token resolves stay type-safe without a manual cast.
+- **`context.container`** — The underlying `ServiceContainer` for the rare cases you need something beyond `resolve` (e.g. `context.container.has(...)`).
+- **`context.requestScopedInstanceStore`** — Whether this is defined depends on the top-level `container.resolve(...)` call that triggered this factory, not on the factory's own lifetime. If the caller passed a store (e.g. during HTTP request handling), it's forwarded here regardless of whether the factory is transient, singleton, or request-scoped. If the caller didn't pass one (e.g. during module `boot()` or any plain `container.resolve(token)`), this is `undefined`. Most factories should just use `context.resolve(...)`, which handles the threading automatically.
+
+### Sync and Async Factories
+
+Factories may return their instance **synchronously or asynchronously** — the container awaits the result uniformly:
+
+```typescript
+// Sync
+container.bindFactory("SyncWidget", () => new Widget({ colour: "red" }));
+
+// Async
+container.bindFactorySingleton("DatabaseConnection", async (context) => {
+    const config = await context.resolve(ConfigService);
+    const connection = await DatabaseConnection.open(config.databaseUrl);
+    return connection;
+});
+```
+
+### Rules for Factories
+
+Factories are a narrow escape hatch for construction. Three rules the container enforces at runtime:
+
+1. **Factories must not register new bindings.** Calling `container.bind(...)`, `container.bindFactory(...)`, or any of their siblings from inside a factory throws immediately. Factories are for construction, not configuration — register all bindings in a module's `register()` method.
+
+2. **Concurrent resolutions of the same singleton factory are coalesced.** If two requests both try to resolve a singleton-factory binding at the same moment, the container invokes the factory exactly once and both callers receive the same instance. You do not need to add your own locking inside the factory.
+
+3. **Cycles are detected.** If factory A resolves factory B which resolves factory A (directly or transitively), the container throws a `Circular dependency detected` error with the full cycle path. The cycle detector is shared with normal class-based DI, so any mixed cycle (class → factory → class) is caught too.
+
+### When a Factory Throws
+
+If your factory function throws (synchronously or via a rejected promise), the error propagates out of the originating `container.resolve(...)` call. The container **does not cache failures**:
+
+- **Transient** factories are not cached in any lifetime, so failure is a no-op for the cache.
+- **Singleton** factories clear their in-flight entry in a `finally` block before rethrowing. The next `resolve()` call re-runs the factory from scratch.
+- **Request-scoped** factories do not populate the request store on failure. Any subsequent resolution within the same request will attempt the factory again.
+
+This means a transient failure (e.g. a one-off network error during async setup) doesn't poison the container — retrying usually just works:
+
+```typescript
+container.bindFactorySingleton("DatabaseConnection", async (context) => {
+    // If this rejects, the singleton cache is not populated and the next
+    // container.resolve("DatabaseConnection") will retry the whole factory.
+    return await DatabaseConnection.open(process.env.DATABASE_URL ?? "");
+});
+```
+
+### Combining DI with Primitives (the canonical pattern)
+
+```typescript
+export class StripeBillingClient
+{
+    public constructor(
+        private readonly httpClient: HttpClientInterface,  // DI-injectable
+        private readonly apiKey: string,                   // primitive — needs factory
+        private readonly environment: "live" | "test"      // primitive — needs factory
+    ) {}
+}
+
+export class BillingModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        container.bindFactorySingleton(StripeBillingClient, async (context) => {
+            const httpClient = await context.resolve<HttpClientInterface>("HttpClientInterface");
+            return new StripeBillingClient(httpClient, process.env.STRIPE_API_KEY ?? "", "live");
+        });
+    }
+}
+```
+
+When another class declares `StripeBillingClient` as a constructor parameter, auto-injection dispatches through the factory binding — the container never tries to build the class by reflection.
+
+### Factory-Bound Classes and Graph Validation
+
+Classes constructed via a factory are **opaque leaves** in the dependency graph. The boot-time validator does not walk their declared constructor parameters because the factory is responsible for producing a valid instance. This is what lets factory bindings solve the required-primitive case without false-positive validation errors.
+
+---
+
+## Third-Party npm Packages
+
+Auto-injection works by scanning your application's `modules/` and `shared/` directories at boot to build the dependency map. **Classes inside `node_modules/` are not scanned**, so a third-party class cannot be auto-resolved by its constructor alone — you must register it explicitly in a module's `register()` method. Three patterns cover the common cases:
+
+### 1. Stateless class, no constructor arguments
+
+Bind the npm class directly under its own constructor token. Any of the lifetime methods work the same way they would for your own classes — pick based on how you want instances shared:
+
+```typescript
+import { Logger } from "some-logger-package";
+
+export class LoggingModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        container.singleton(Logger, Logger);     // shared instance (typical for loggers / SDK clients)
+        // container.bind(Logger, Logger);        // transient — new instance every resolve
+        // container.requestScoped(Logger, Logger); // one instance per HTTP request
+    }
+}
+```
+
+Any class declaring `Logger` as a constructor parameter will receive whatever the registered lifetime dictates. `singleton()` is the common choice for npm libraries (logger clients, HTTP clients, caches, etc.) because you usually want a single shared instance, but `bind()` / `requestScoped()` are equally valid.
+
+### 2. Needs configuration — use a factory (the common case)
+
+Most third-party SDKs (Stripe, database drivers, HTTP clients, mailers, etc.) need API keys, URLs, or pool sizes at construction time. That's exactly what [factory bindings](#factory-bindings) exist for:
+
+```typescript
+import Stripe from "stripe";
+
+export class BillingModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        container.bindFactorySingleton(Stripe, () => {
+            return new Stripe(process.env.STRIPE_API_KEY ?? "", { apiVersion: "2023-10-16" });
+        });
+    }
+}
+```
+
+### 3. Bind your own interface to a third-party adapter
+
+When you want to keep your domain code independent of a specific npm package, define an interface in your own code and wire a thin adapter behind it. Consumers depend on the interface; the npm package stays an implementation detail you can swap in tests or future refactors.
+
+```typescript
+import type { MailerInterface } from "@shared/Mailer/MailerInterface";
+import { Resend } from "resend";
+
+class ResendMailerAdapter implements MailerInterface
+{
+    public constructor(private readonly resend: Resend) {}
+
+    public async send(to: string, subject: string, body: string): Promise<void>
+    {
+        await this.resend.emails.send({ from: "noreply@example.com", to, subject, html: body });
+    }
+}
+
+export class MailModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        container.bindFactorySingleton("MailerInterface", () => {
+            return new ResendMailerAdapter(new Resend(process.env.RESEND_API_KEY ?? ""));
+        });
+    }
+}
+```
+
+Any class declaring `MailerInterface` as a constructor parameter receives the adapter automatically, without ever importing `resend` itself.
+
+### 4. Use it directly — no DI at all
+
+Not every npm package needs to be in the container. If you don't need a shared instance, construction-time configuration, or test substitution via the container, it's perfectly fine to import the package and use it inline like any other library:
+
+```typescript
+import { MarkdownRenderer } from "some-markdown-package";
+
+export class DocumentationService
+{
+    public renderPreview(source: string): string
+    {
+        const renderer = new MarkdownRenderer({ breaks: true });
+        return renderer.render(source);
+    }
+}
+```
+
+The container is opt-in — not every dependency has to flow through it. Reach for a binding when you genuinely benefit from lifetime management (shared singletons, request-scoped state, swappable implementations in tests). For stateless utilities, one-off helpers, or pure value constructors, direct `new ...()` is the simpler choice and there's no cost to the rest of the system.
+
+---
+
+## Resolving Services
+
+### Automatic Resolution (Recommended)
+
+You rarely resolve services directly. Simply declare what your class needs in its constructor, and Voltis injects it automatically:
+
+```typescript
+export class InvoiceService
+{
+    public constructor(
+        private readonly repository: InvoiceRepositoryInterface,
+        private readonly mailer: MailServiceInterface
+    ) {}
+}
+```
+
+As long as `InvoiceRepositoryInterface` and `MailServiceInterface` are bound in a module, Voltis resolves the full chain automatically.
+
+### Manual Resolution
+
+You can also resolve directly from the container when you need runtime access, for example inside a module's `boot()` hook:
+
+```typescript
+public async boot(container: ServiceContainer): Promise<void>
+{
+    const router = await container.resolve(Router);
+    router.get("/invoices", InvoiceController.index);
+}
+```
+
+`container.resolve()` is async because the first resolution of a class may need to dynamically import its module.
+
+---
+
+## Checking Whether a Service is Bound
+
+```typescript
+container.has("OrderRepositoryInterface");     // string token check
+container.has(EmailService);                   // constructor token check
+```
+
+Returns `true` if the service has been registered, either as an explicit binding or as a framework-registered instance. Factory bindings are treated identically to class bindings for this check — `has()` does not distinguish between them.
+
+---
+
+## Boot-Time Dependency Graph Validation
+
+Voltis validates the entire dependency graph at boot before accepting any requests. This means you find out about wiring problems at startup, not on the first affected HTTP request.
+
+The validator walks every class reachable from a class binding (`container.bind`, `container.singleton`, `container.requestScoped`) and catches:
+
+- **Missing bindings** — an interface-typed parameter with no concrete binding, or a class-typed parameter whose class cannot be found in the dependency map.
+- **Circular dependencies** — `A → B → A`, reported with the full chain path in the error message.
+- **Required primitive constructor parameters with no factory binding** — `string`, `number`, `boolean`, etc. cannot be auto-injected; see [Factory Bindings](#factory-bindings) for the remedy.
+- **Required constructor parameters with no declared type annotation** — typically destructured parameters like `constructor({ alpha }: { alpha: string })`. The container cannot auto-inject values whose type cannot be identified; make the parameter optional, give it a typed form, or refactor into individually-typed constructor parameters.
+- **Ambiguous class names** — two classes in your scanned userland (`modules/` + `shared/`) sharing the same `.name`. The container cannot disambiguate them by constructor reference; rename one.
+
+Validation is structural — no classes are instantiated. It is fast and has no side effects.
+
+Classes that are **only** resolved via factory bindings are opaque leaves in the graph and are not walked — the factory is responsible for producing a valid instance. Classes that are **only** resolved via direct constructor reference (e.g. controllers wired via `bindController`) are not seeded as graph roots either; their constructor-parameter reachability is checked lazily at first resolution by the resolver, using the same rules as the boot-time validator.
+
+### Common Boot and Resolve Errors
+
+A quick-reference table for the errors you are most likely to see and how to fix them.
+
+| Error message (partial) | Cause | Fix |
+| --- | --- | --- |
+| `has an unresolvable constructor parameter '…: SomeInterface'` | A class depends on an interface or class that has no binding and no scanned metadata. | Bind the dependency in a module's `register()` — `container.bind("SomeInterface", SomeImpl)` or `container.singleton(SomeClass, SomeClass)`. |
+| `has a required primitive constructor parameter '…: string'` | A class's constructor declares a required `string` / `number` / `boolean` / etc. The container can never auto-inject primitives. | Register a [factory binding](#factory-bindings) that passes the primitive explicitly: `container.bindFactorySingleton(…, (context) => new MyClass(primitiveValue))`. Or mark the parameter optional if `undefined` is valid. |
+| `Cannot resolve required primitive parameter '…: string'` | Same shape as above but hit by the resolver — either on a class that was only reached via direct constructor reference (no class binding seeded the walk), or on a method parameter (controller action etc.). | Same remedy for constructor params. For method params, read the primitive from the invoking surface (e.g. `context.request.params.id`) instead of expecting it as an auto-injected argument. |
+| `has a required constructor parameter '…' with no declared type annotation` | Typically a required destructured parameter: `constructor({ alpha }: { alpha: string })`. TypeScript erases the inner type shape so the container cannot identify what to inject. | Give the parameter a single declared type (an interface or class), mark it optional, or refactor into individually-typed parameters. |
+| `Ambiguous class name 'Foo': multiple classes share this name …` | Two or more classes in `modules/` or `shared/` have the same `.name`. The container cannot disambiguate them when resolving by constructor reference. | Rename one of the colliding classes so its `.name` is unique. |
+| `Circular dependency detected in dependency graph: A → B → A` | Two or more classes form a construction cycle through their constructors. | Break the cycle — extract a shared abstraction one depends on, invert one of the dependencies, or move the interaction off the construction path (e.g. pass one class into a method on the other, not into its constructor). |
+| `Cannot register a new binding while a factory is executing` | User code inside a factory closure called `container.bind(...)`, `container.bindFactory(...)`, or similar. Factories are for construction only. | Move all binding registrations to a module's `register()` method. |
+| `already has a binding for string token '…'` / `… constructor token '…'` | The same token was registered twice. The container does not support silent override. | Remove the duplicate registration; if intentional, use a distinct token. |
+
+---
+
+## Importing from `voltis/container`
+
+The container API is available from `voltis/container`:
+
+```typescript
+import type { ServiceContainer } from "voltis/container";
+import { Lifetime } from "voltis/container";
+import type { ServiceToken } from "voltis/container";
+import type { ServiceConstructor } from "voltis/container";
+import type { ServiceFactory, FactoryResolutionContext } from "voltis/container";
+```
+
+---
+
+## Notes on Primitive Parameters
+
+Primitive types — `string`, `number`, `boolean`, etc. — are **not** injectable via the container. This applies in both places the container resolves parameters:
+
+- **Constructor parameters.** A required primitive constructor parameter is caught at boot by the graph validator, with an error directing you to register a [factory binding](#factory-bindings) that supplies the primitive explicitly.
+- **Method parameters** (controller actions and any other dispatchable surfaces that consume container-resolved arguments). A required primitive method parameter throws at the point of invocation. Controllers should read primitive values from the invoking framework surface instead — e.g. `context.request.params.id` — rather than expecting them as auto-injected method arguments.
+
+Optional primitives are always allowed — the container passes `undefined` for them, which matches the TypeScript declaration.
+
+Example of the recommended shape for a controller action that needs a primitive:
+
+```typescript
+import { Context, Controller, bindController } from "voltis/http";
+
+class UserControllerDefinition extends Controller
+{
+    public async show(context: Context): Promise<void>
+    {
+        const id = context.request.params.id;   // ← primitive comes from the request, not DI
+        context.response.json({ id: id });
+    }
+}
+
+export const UserController = bindController(UserControllerDefinition);
+```
+
+The `bindController(...)` wrapper is the required final step for every controller — it's what turns the definition class into the action references you pass to the router (`router.get("/users/:id", UserController.show)`). See [Controllers](./controllers.md) for the full pattern.
+
+---
+
+## Notes on Interface-Only Files
+
+TypeScript interfaces are erased at runtime. A file that contains only an interface (no class or value export) produces no class entry in the dependency map. This is expected — interfaces exist only for typing. Always bind their concrete implementations in a module's `register()` method.
+
+---
+
+## Full Example
+
+```typescript
+// modules/Orders/OrdersModule.ts
+
+import { Module } from "voltis/system";
+import type { ServiceContainer } from "voltis/container";
+import { Router } from "voltis/http";
+
+import { InMemoryOrderRepository } from "./Infrastructure/Persistence/InMemoryOrderRepository";
+import { OrderController } from "./Interface/Controllers/OrderController";
+
+export class OrdersModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        // Bind the interface → concrete implementation
+        container.bind("OrderRepositoryInterface", InMemoryOrderRepository);
+
+        // Register a singleton shared across the whole application
+        container.singleton("OrderNotificationService", OrderNotificationService);
+    }
+
+    public async boot(container: ServiceContainer): Promise<void>
+    {
+        const router = await container.resolve(Router);
+
+        // Register routes for this module
+        router.group("/orders", (group) => {
+            group.get("/", OrderController.index);
+            group.get("/:id", OrderController.show);
+            group.post("/", OrderController.store);
+        });
+    }
+}
+```
+
+```typescript
+// modules/Orders/Application/Services/OrderService.ts
+
+export class OrderService
+{
+    // Injected automatically by Voltis — no decorator needed
+    public constructor(
+        private readonly repository: OrderRepositoryInterface
+    ) {}
+
+    public async getAll(): Promise<Order[]>
+    {
+        return this.repository.all();
+    }
+}
+```
