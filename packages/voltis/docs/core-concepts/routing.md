@@ -57,11 +57,11 @@ Both approaches can be used together — `app.routes()` runs during the applicat
 
 ## Route Handler Contract
 
-Plain-function handlers may produce a response in one of two shapes:
+A route handler produces its response in one of two shapes.
 
-### Recommended: return an `HttpResponse`
+### Shape 1: Return an `HttpResponse` (recommended)
 
-`return context.response.json(...)` — gives you a compile-time guarantee that every code path produced a response. Every response method on `context.response` mutates the response and returns it, so this shape is also the most natural to write.
+`return context.response.json(...)` — every response method on `context.response` mutates the response and returns it, so this is both the shortest and safest form. Declaring `Promise<HttpResponse>` gives you a compile-time guarantee that every code path returns.
 
 ```typescript
 router.get("/health", (context) => {
@@ -69,26 +69,63 @@ router.get("/health", (context) => {
 });
 ```
 
-### Allowed: return nothing and mutate `context.response`
+### Shape 2: Return nothing (`void`)
 
-Mutate `context.response` directly and return nothing — the framework uses the mutated response to finalise. This shape is lighter when the handler only tweaks headers/status, but you lose the compile-time "did I produce a response on every branch?" check.
+If a handler genuinely has no response body to produce — a fire-and-forget trigger, a webhook acknowledgement — declare `Promise<void>` (or no declared return) and don't return. The framework synthesises a fresh empty `HttpResponse` (200 OK, empty body):
 
 ```typescript
-router.get("/health", (context) => {
-    context.response.json({ status: "ok" });
+router.post("/events/trigger", async (context) => {
+    await enqueueBackgroundJob(context.request.body);
+    // no response body — framework returns an empty 200 for you
+});
+```
+
+### The Important Rule: Void Returns Ignore `context.response`
+
+When a handler returns void, the framework does **not** forward ambient mutations on `context.response` into the final response. The response you get is always a fresh empty `HttpResponse`:
+
+```typescript
+// ❌ Footgun — handler returns nothing, so context.response.json(...) is IGNORED.
+//    The client receives an empty 200, not the JSON payload.
+router.get("/users/:id", (context) => {
+    context.response.json({ id: context.request.params.id });
+});
+
+// ✅ Either return the response explicitly...
+router.get("/users/:id", (context) => {
+    return context.response.json({ id: context.request.params.id });
+});
+
+// ✅ ...or, if you really meant void, don't touch context.response.
+router.post("/events/trigger", async (context) => {
+    await enqueueBackgroundJob(context.request.body);
+});
+```
+
+This is deliberate. Under a "fall back to `context.response`" rule, a forgotten `return` after `context.response.json(...)` would silently ship the mutated payload and the bug would never surface. Under the current rule, the payload is visibly missing on the first request — the bug announces itself immediately.
+
+### Returning A Fresh `HttpResponse`
+
+Handlers aren't required to return `context.response`. You can construct a fresh `HttpResponse` if you want total control — for example, when wrapping an upstream `fetch` response or serving a pre-built cached response. The framework uses your returned value verbatim:
+
+```typescript
+router.get("/cached", () => {
+    return new HttpResponse()
+        .setHeader("X-Cache", "HIT")
+        .json(cachedPayload);
 });
 ```
 
 ### What's *not* allowed
 
-Returning anything other than an `HttpResponse` or `void` is a compile-time error:
+Returning anything that is neither an `HttpResponse` nor `void` is a compile-time error:
 
 ```typescript
 // ❌ Compile-time error — handler returns a plain object, not HttpResponse | void
 router.get("/health", () => ({ status: "ok" }));
 ```
 
-The runtime invoker also guards against bypass paths (handlers cast through `unknown`, for example) with a clear error message.
+The runtime invoker also guards against bypass paths — handlers cast through `unknown`, handlers typed as `any`, or hand-rolled `RouteHandler` references that skip the type check — with a clear error message naming the received return type.
 
 The same contract applies to controller actions — see [Controllers](./controllers.md).
 
@@ -126,7 +163,7 @@ You do not need to register a separate `HEAD` route for every `GET` route. If an
 
 ## Route Handlers
 
-A route handler is a function that receives a `context` object and optionally returns a `Promise`. The handler is responsible for writing a response.
+A route handler is a function that receives a `context` object and either returns an `HttpResponse` or returns nothing. See [Route Handler Contract](#route-handler-contract) above for the full semantics.
 
 ```typescript
 router.get("/users/:id", async (context) => {
@@ -135,12 +172,12 @@ router.get("/users/:id", async (context) => {
 });
 ```
 
-The handler type is:
+The plain-function handler type is:
 
 ```typescript
-type RouteHandler<RouteParams extends object = RouteParamValues> = (
+type RoutePlainHandler<RouteParams extends object = RouteParamValues> = (
     context: RouteContext<RouteParams>
-) => void | Promise<void>;
+) => HttpResponse | void | Promise<HttpResponse | void>;
 ```
 
 `RouteContext` is a narrowed version of the full `Context` type where `context.request` is typed with your specific route parameter shape, giving you full TypeScript autocompletion on `context.request.params`.

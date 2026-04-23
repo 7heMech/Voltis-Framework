@@ -20,12 +20,30 @@ const disallowedPropertyKeys: ReadonlySet<PropertyKey> = new Set([
 
 /**
  * Exposes a controller class's public methods as controller action references, filtered
- * to only those methods whose return type is compatible with a route handler: either
- * `HttpResponse` (recommended — gives you a compile-time guarantee that every code path
- * produced a response) or `void` (mutate `context.response` directly and let the
- * framework fall back to the mutated state). Methods returning any other type are
- * filtered out, so passing them to the router causes a TypeScript error at the route
- * registration site.
+ * to only those methods whose return type is compatible with a route handler — methods
+ * that return an `HttpResponse`, nothing (`void`), or a promise of either.
+ *
+ * The return contract is:
+ *
+ * - **Return an `HttpResponse`** (recommended). `return context.response.json(...)` is
+ *   the idiomatic form. Every response method on `context.response` returns `this`, so
+ *   this shape is also the shortest. Declaring `Promise<HttpResponse>` gives you the
+ *   compile-time guarantee that every branch returned.
+ *
+ * - **Return `void`** when the action genuinely has no response body to produce
+ *   (fire-and-forget jobs, webhook acknowledgements, etc.). The framework synthesises
+ *   a fresh empty `HttpResponse` for you.
+ *
+ * Ambient mutations on `context.response` are **never** used as a fallback when the
+ * action returns void — the framework uses a fresh empty response instead. This
+ * deliberately refuses to silently patch up the "mutate context.response and forget
+ * to return" anti-pattern, which is the single easiest way to accidentally ship an
+ * empty response when you meant to ship a JSON payload.
+ *
+ * Methods returning any other type (objects, strings, etc.) are filtered out of the
+ * bound-action proxy, so passing them to the router produces a TypeScript error at
+ * the route registration site. The runtime invoker also throws if a bypass slips
+ * through (for example, via an `any` return type or a cast through `unknown`).
  */
 export type BoundControllerActions<ControllerInstance extends object> = {
     readonly [MethodName in keyof ControllerInstance as ControllerInstance[MethodName] extends

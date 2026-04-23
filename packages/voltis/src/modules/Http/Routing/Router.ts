@@ -148,20 +148,22 @@ export class Router
 
         const response = await (handler as RoutePlainHandler)(context);
 
-        // Handlers may either return an HttpResponse (recommended) or return nothing
-        // and mutate `context.response` in place. Fall back to the mutated context
-        // response in the void case. Any other return shape is a runtime error — the
-        // RoutePlainHandler type rejects them at compile time, but the runtime check
-        // catches handlers cast through `unknown` or hand-rolled references.
+        // A handler has two valid shapes: return an HttpResponse (recommended) or
+        // return void (when the handler genuinely has no response body to produce).
+        // When void is returned the framework synthesises a fresh empty HttpResponse
+        // — `context.response` mutations are intentionally NOT used as a fallback,
+        // so the "mutate context.response and forget to return" anti-pattern drops
+        // its mutations visibly instead of silently shipping an empty response with
+        // the user's payload missing. See RoutePlainHandler for the full contract.
         if (response === undefined)
         {
-            return context.response;
+            return new HttpResponse();
         }
 
         if (!(response instanceof HttpResponse))
         {
             throw new Error(
-                `Route handler must either return an HttpResponse (e.g. \`return context.response.json(...)\`) or return nothing and mutate \`context.response\` directly. ` +
+                `Route handler must either return an HttpResponse (e.g. \`return context.response.json(...)\`) or return nothing. ` +
                 `Received '${typeof response}' instead.`
             );
         }

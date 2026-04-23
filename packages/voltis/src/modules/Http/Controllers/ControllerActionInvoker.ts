@@ -69,23 +69,27 @@ export class ControllerActionInvoker
             ? await methodResult
             : methodResult;
 
-        // Actions may either return an HttpResponse (recommended — compile-time
-        // contract that a response was produced) or return nothing and rely on mutating
-        // `context.response` directly. If the action returned nothing, fall back to the
-        // mutated context response. Any other return shape is a runtime error — the
-        // BoundControllerActions type filter catches this at compile time, but the
-        // runtime check covers bypass paths (methods reached through untyped casts,
-        // dynamically attached methods, inherited methods whose types were invisible).
+        // An action has two valid shapes: return an HttpResponse (recommended) or
+        // return void (when the action genuinely has no response body to produce).
+        // When void is returned the framework synthesises a fresh empty HttpResponse
+        // — `context.response` mutations are intentionally NOT used as a fallback,
+        // so the "mutate context.response and forget to return" anti-pattern drops
+        // its mutations visibly instead of silently shipping an empty response with
+        // the user's payload missing. See BoundControllerActions for the full contract.
         if (awaitedResult === undefined)
         {
-            return context.response;
+            return new HttpResponse();
         }
 
+        // Anything else is a bypass of the type system — methods reached via an
+        // untyped cast, dynamically-attached methods, inherited methods whose types
+        // were invisible to the extractor, or actions whose declared return type is
+        // `any`. Throw a clear error so the bug surfaces loudly.
         if (!(awaitedResult instanceof HttpResponse))
         {
             throw new Error(
                 `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' must either return an HttpResponse ` +
-                `(e.g. \`return context.response.json(...)\`) or return nothing and mutate \`context.response\` directly. ` +
+                `(e.g. \`return context.response.json(...)\`) or return nothing. ` +
                 `Received '${typeof awaitedResult}' instead.`
             );
         }

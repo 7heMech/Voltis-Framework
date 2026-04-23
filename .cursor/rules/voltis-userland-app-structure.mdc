@@ -109,11 +109,16 @@ Controllers use instance methods. The target route syntax is `CalendarController
 
 ```typescript
 // modules/Calendar/Interface/Controllers/CalendarController.ts
-export class CalendarController {
-    async index(context: Context): Promise<void> { }
-    async show(context: Context): Promise<void> { }
+class CalendarControllerDefinition extends Controller {
+    async index(context: Context): Promise<HttpResponse> {
+        return context.response.json({ events: [] });
+    }
+    async show(context: Context): Promise<HttpResponse> {
+        return context.response.json({ id: context.request.params.id });
+    }
 }
-// TODO: export const CalendarController = bindController(CalendarControllerDefinition);
+
+export const CalendarController = bindController(CalendarControllerDefinition);
 ```
 
 Route files accept either a controller action (target) or an inline closure (always valid):

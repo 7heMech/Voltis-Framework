@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
@@ -444,9 +445,11 @@ describe("Router routing integration", () => {
     });
 
     describe("plain handler return contract", () => {
-        // The RoutePlainHandler type accepts both shapes: returning an HttpResponse
-        // explicitly, or returning nothing and mutating context.response directly.
-        // This pair of tests locks both paths in.
+        // Handlers have two valid shapes: return an HttpResponse (recommended) or
+        // return void (for handlers that genuinely have no response body). Void
+        // returns produce a fresh empty HttpResponse — context.response mutations
+        // are deliberately NOT used as a fallback, so the "mutate context.response
+        // and forget to return" anti-pattern drops its mutations visibly.
         test("handler that returns an HttpResponse has its return value used to finalise the response", async () => {
             const router = new Router();
 
@@ -468,16 +471,22 @@ describe("Router routing integration", () => {
             expect(await response.toBunResponse().text()).toBe("explicit-return");
         });
 
-        test("handler that returns nothing and only mutates context.response still produces the response (invoker falls back to context.response)", async () => {
+        test("handler that returns a fresh HttpResponse instance is honoured (not context.response)", async () => {
+            // This locks in that the invoker uses the handler's return value rather
+            // than ambient context.response mutations — the key reason the contract
+            // is return-based: a handler can construct a totally fresh response (for
+            // example, wrapping an upstream fetch result or a cached response) and
+            // the framework will use it verbatim.
             const router = new Router();
+            const freshResponse = new HttpResponse();
+            freshResponse.text("fresh-body", HttpStatus.ACCEPTED);
 
-            router.get("/mutation-only", (context) => {
-                context.response.text("mutation-only");
-                // Deliberately no return — exercises the void path of RoutePlainHandler.
+            router.get("/fresh", () => {
+                return freshResponse;
             });
             router.compile();
 
-            const context = createRequestContext("/mutation-only");
+            const context = createRequestContext("/fresh");
             const resolveResult = router.resolve(context);
 
             if (resolveResult.status !== "matched")
@@ -487,8 +496,90 @@ describe("Router routing integration", () => {
 
             const response = await router.executeMatchedRoute(context, resolveResult.handle);
 
-            expect(response).toBe(context.response);
-            expect(await response.toBunResponse().text()).toBe("mutation-only");
+            expect(response).toBe(freshResponse);
+            expect(response).not.toBe(context.response);
+            expect(response.status).toBe(HttpStatus.ACCEPTED);
+        });
+
+        test("void-returning handler produces a fresh empty HttpResponse", async () => {
+            const router = new Router();
+
+            router.get("/void", () => {
+                // deliberately no return — handler has no response body to produce
+            });
+            router.compile();
+
+            const context = createRequestContext("/void");
+            const resolveResult = router.resolve(context);
+
+            if (resolveResult.status !== "matched")
+            {
+                throw new Error("Fixture route did not match — test is misconfigured.");
+            }
+
+            const response = await router.executeMatchedRoute(context, resolveResult.handle);
+
+            expect(response).toBeInstanceOf(HttpResponse);
+            expect(response).not.toBe(context.response);
+            expect(await response.toBunResponse().text()).toBe("");
+        });
+
+        test("handler that mutates context.response but forgets to return drops its mutations (returns fresh empty HttpResponse)", async () => {
+            // Critical regression guard for the "mutate-and-forget-return"
+            // anti-pattern at the plain-handler layer. Mirrors the controller test
+            // of the same name — same semantics, different entrypoint.
+            const router = new Router();
+
+            router.get("/mutate-then-forget", (context) => {
+                context.response.text("mutations-that-should-be-ignored");
+                context.response.setHeader("X-Silently-Dropped", "yes");
+                // deliberately no return
+            });
+            router.compile();
+
+            const context = createRequestContext("/mutate-then-forget");
+            const resolveResult = router.resolve(context);
+
+            if (resolveResult.status !== "matched")
+            {
+                throw new Error("Fixture route did not match — test is misconfigured.");
+            }
+
+            const response = await router.executeMatchedRoute(context, resolveResult.handle);
+
+            expect(response).toBeInstanceOf(HttpResponse);
+            expect(response).not.toBe(context.response);
+            expect(await response.toBunResponse().text()).toBe("");
+            expect(response.headers.get("X-Silently-Dropped")).toBeNull();
+
+            // Sanity check: the mutation happened on context.response — we simply
+            // don't use it as a fallback.
+            expect(await context.response.toBunResponse().text()).toBe("mutations-that-should-be-ignored");
+        });
+
+        test("handler that bypasses the type system and returns a non-HttpResponse non-void value throws a clear runtime error", async () => {
+            const router = new Router();
+
+            // Cast through `unknown` to simulate a handler that escapes the
+            // RoutePlainHandler compile-time check (e.g. returned via an `any`
+            // type, or a structurally compatible third-party function).
+            const misbehavingHandler = ((): unknown => {
+                return { not: "a response" };
+            }) as unknown as (context: unknown) => HttpResponse;
+
+            router.get("/misbehaving", misbehavingHandler);
+            router.compile();
+
+            const context = createRequestContext("/misbehaving");
+            const resolveResult = router.resolve(context);
+
+            if (resolveResult.status !== "matched")
+            {
+                throw new Error("Fixture route did not match — test is misconfigured.");
+            }
+
+            await expect(router.executeMatchedRoute(context, resolveResult.handle))
+                .rejects.toThrow(/Route handler must either return an HttpResponse .* or return nothing/);
         });
     });
 });

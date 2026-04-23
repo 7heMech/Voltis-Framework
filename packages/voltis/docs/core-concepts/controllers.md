@@ -32,7 +32,7 @@ Two things are required:
 1. Extend `Controller`.
 2. Export the result of `bindController(YourControllerDefinition)` — this creates the action references used to register routes.
 
-Action methods may produce a response in one of two shapes — see [Controller Actions](#controller-actions) below for the full contract. The recommended shape (shown above) is to `return context.response.json(...)` so TypeScript can verify every code path produces a response.
+Every action must either **return an `HttpResponse`** or declare `Promise<void>` if it has no response body to produce — see [Controller Actions](#controller-actions) below for the full contract. The framework deliberately ignores `context.response` mutations when an action returns void, so the "mutate-then-forget-return" anti-pattern can't silently ship an empty response with your payload missing.
 
 ---
 
@@ -98,11 +98,11 @@ public register(container: ServiceContainer): void
 
 ## Controller Actions
 
-Each public method on a controller can be a controller action. Actions may produce their response in one of two shapes:
+Each public method on a controller can be a controller action. Every action produces its response in one of two shapes.
 
 ### Shape 1: Return an `HttpResponse` (recommended)
 
-Declare `Promise<HttpResponse>` as the return type and `return` the response. This is the recommended shape because it gives you a **compile-time guarantee** that every code path produces a response — "forgot to respond on this branch" becomes a TypeScript error rather than a silent empty-200 at runtime.
+Declare `Promise<HttpResponse>` as the return type and `return` the response. Every response method on `context.response` (`json`, `text`, `html`, `empty`, `redirect`, etc.) mutates the response **and** returns it, so `return context.response.json(...)` is the idiomatic form — same object, same state, just made explicit.
 
 ```typescript
 public async index(context: Context): Promise<HttpResponse>
@@ -111,24 +111,70 @@ public async index(context: Context): Promise<HttpResponse>
 }
 ```
 
-Every response method (`json`, `text`, `html`, `empty`, `redirect`, etc.) mutates `context.response` **and** returns it, so `return context.response.json(...)` is the idiomatic form — same object, same state, just made explicit.
+This is the recommended shape because:
 
-### Shape 2: Return nothing and mutate `context.response`
+1. **TypeScript guarantees coverage.** Declaring `Promise<HttpResponse>` makes the compiler verify every code path returns a response — "forgot to return on this branch" becomes a compile error rather than a runtime surprise.
+2. **No split between mutation and return.** The mutation (`.json(...)`) and the return live on the same object, so nothing can be silently lost.
 
-If you prefer, you can declare `Promise<void>` and just mutate `context.response` directly. The framework falls back to the mutated response when the action returns nothing.
+### Shape 2: Return nothing (`void`)
+
+If an action genuinely has no response body to produce — a fire-and-forget trigger, a webhook acknowledgement, a handler that just returns a bare 200 — declare `Promise<void>` and don't return:
 
 ```typescript
-public async index(context: Context): Promise<void>
+public async triggerBackgroundJob(_context: Context): Promise<void>
 {
-    context.response.json({ status: "ok" });
+    await this.backgroundJobQueue.enqueue(/* ... */);
+    // no response body needed — framework returns a fresh empty HttpResponse
 }
 ```
 
-This shape is lighter when an action only tweaks headers or status, but you lose the compile-time guarantee that the action actually produced a response. Prefer Shape 1 unless you have a reason to use this form.
+When an action returns void, the framework **synthesises a fresh empty `HttpResponse`** (200 OK, no headers, no body). Use this only when you truly want an empty response.
+
+### The Important Rule: Void Returns Ignore `context.response`
+
+When an action returns void, the framework does **not** forward ambient mutations on `context.response` into the final response:
+
+```typescript
+// ❌ Footgun — action returns void, so context.response.json(...) is IGNORED.
+//    The client receives an empty 200, not the JSON payload.
+public async show(context: Context): Promise<void>
+{
+    context.response.json({ id: context.request.params.id });
+}
+
+// ✅ Either return the response explicitly...
+public async show(context: Context): Promise<HttpResponse>
+{
+    return context.response.json({ id: context.request.params.id });
+}
+
+// ✅ ...or, if you really meant void, don't touch context.response.
+public async trigger(_context: Context): Promise<void>
+{
+    await this.jobs.enqueue(/* ... */);
+}
+```
+
+This is a deliberate design choice. Under a "fall back to `context.response`" rule, a forgotten `return` after `context.response.json(...)` would silently ship the mutated payload and the bug would never surface. Under the current rule, the payload is visibly missing on the first request — the bug announces itself immediately.
 
 ### What's *not* allowed
 
-Returning anything other than an `HttpResponse` (or `void`) is a type error at the route registration site — `bindController` filters method return types, so `router.get("/x", MyController.badAction)` fails to compile if `badAction` returns a plain object, a string, etc. The runtime invoker also guards against bypass paths with a clear error message.
+Returning anything other than an `HttpResponse` or `void` is a type error at the route registration site — `bindController` filters method return types, so `router.get("/x", MyController.badAction)` fails to compile if `badAction` returns a plain object, a string, etc. The runtime invoker also guards against bypass paths (methods cast through `unknown`, `any` returns, etc.) with a clear error message naming the action and the received type.
+
+### Returning A Fresh `HttpResponse` Instance
+
+Actions aren't required to return `context.response`. If you have a reason to construct a completely separate response (for example, wrapping an upstream fetch result, returning a cached response from elsewhere, or using a pre-built response builder), you can:
+
+```typescript
+public async show(context: Context): Promise<HttpResponse>
+{
+    return new HttpResponse()
+        .setHeader("X-Source", "cache")
+        .json(cachedPayload);
+}
+```
+
+The invoker uses your returned value verbatim, so nothing relies on implicit `context.response` state.
 
 ### Method Parameter Injection
 
@@ -140,13 +186,13 @@ Action parameters follow the same DI rules as constructor parameters, with one a
 
 ```typescript
 // ❌ Don't do this — required primitive method params throw
-public async show(context: Context, id: string): Promise<void> { /* … */ }
+public async show(context: Context, id: string): Promise<HttpResponse> { /* … */ }
 
 // ✅ Read primitives from the request
-public async show(context: Context): Promise<void>
+public async show(context: Context): Promise<HttpResponse>
 {
     const id = context.request.params.id;
-    // …
+    return context.response.json({ id });
 }
 ```
 
@@ -219,11 +265,11 @@ export function registerCalendarRoutes(router: Router): void
 
 ## Plain Function Handlers vs Controllers
 
-You are not required to use controllers for every route. Voltis supports plain function handlers inline:
+You are not required to use controllers for every route. Voltis supports plain function handlers inline — they follow the same return contract as controller actions:
 
 ```typescript
 router.get("/health", (context) => {
-    context.response.json({ status: "ok" });
+    return context.response.json({ status: "ok" });
 });
 ```
 
