@@ -1,5 +1,37 @@
 {
+    "compilerOptions": {
+        "lib": ["ESNext"],
+        "target": "esnext",
+        "module": "esnext",
+        "moduleResolution": "bundler",
+        "moduleDetection": "force",
+        "allowImportingTsExtensions": true,
+        "allowSyntheticDefaultImports": true,
+        "forceConsistentCasingInFileNames": true,
+        "strict": true,
+        "noImplicitAny": true,
+        "strictNullChecks": true,
+        "skipLibCheck": true,
+        "noEmit": true,
+        "experimentalDecorators": true,
+        "emitDecoratorMetadata": true,
+        "jsx": "react-jsx",
+        "types": ["bun"],
+        "typeRoots": [
+            "./packages/voltis/node_modules/@types",
+            "./node_modules/@types"
+        ],
+        "paths": {
+            "@voltis/*":    ["./packages/voltis/src/*"],
+            "@app/*":       ["./apps/example-app/*"],
+            "@modules/*":   ["./apps/example-app/modules/*"],
+            "@shared/*":    ["./apps/example-app/shared/*"],
+            "@config/*":    ["./apps/example-app/config/*"],
+            "@bootstrap/*": ["./apps/example-app/bootstrap/*"]
+        }
+    },
     "exclude": [
-        "packages/create_voltis/template"
+        "packages/create_voltis/template",
+        "**/node_modules/**"
     ]
 }
