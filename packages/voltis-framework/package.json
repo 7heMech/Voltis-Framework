@@ -23,6 +23,9 @@
   "os": [
     "linux"
   ],
+  "engines": {
+    "bun": ">=1.3.13"
+  },
   "exports": {
     ".": "./src/main.ts",
     "./config": "./src/modules/Config/main.ts",
