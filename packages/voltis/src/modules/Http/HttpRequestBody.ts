@@ -170,7 +170,10 @@ export class HttpRequestBody
             }
         });
 
-        return await Bun.readableStreamToFormData(stream, contentType);
+        const boundaryMatch = contentType.match(/boundary=([^\s;]+)/i);
+        const boundary = boundaryMatch !== null ? boundaryMatch[1] : undefined;
+
+        return await Bun.readableStreamToFormData(stream, boundary);
     }
 
     private async copyBytes(): Promise<Uint8Array>
