@@ -14,8 +14,8 @@ Voltis is a monorepo containing the framework core, tooling, and a showcase appl
 
 ```
 packages/
-  voltis/               — the framework core (publishable as the `voltis` package)
-  create_voltis/        — the scaffolding CLI and canonical app template (publishable as `create-voltis`)
+  voltis-framework/     — the framework core (publishable as the `voltis` package)
+  create-voltis/        — the scaffolding CLI and canonical app template (publishable as `create-voltis`)
     template/           — canonical blueprint for a new Voltis app
 
 apps/
@@ -26,11 +26,11 @@ apps/
 
 ## Packages
 
-### `packages/voltis`
+### `packages/voltis-framework`
 
-The Voltis framework core. All framework modules (HTTP, routing, middleware, etc.) live here.
+The Voltis framework core (publishable as the `voltis` npm package). All framework modules (HTTP, routing, middleware, etc.) live here.
 
-### `packages/create_voltis`
+### `packages/create-voltis`
 
 The `create-voltis` CLI. Voltis requires **Bun** — Node.js is not supported. Run the scaffolding CLI with:
 
@@ -38,7 +38,7 @@ The `create-voltis` CLI. Voltis requires **Bun** — Node.js is not supported. R
 bunx create-voltis my-app
 ```
 
-This scaffolds a new app from `packages/create_voltis/template/`.
+This scaffolds a new app from `packages/create-voltis/template/`.
 
 The `template/` directory is the **canonical blueprint** for a Voltis application. It is the minimal, opinionated starting point that reflects the correct userland structure for a Voltis app. When the recommended app structure changes, the template is the first place to update.
 
@@ -53,7 +53,7 @@ The `template/` directory is the **canonical blueprint** for a Voltis applicatio
 
 ### Structure
 
-The example-app must follow the same userland architecture defined in `packages/create_voltis/template/`. The template is the canonical blueprint; the example-app is a richer, populated expression of the same structure.
+The example-app must follow the same userland architecture defined in `packages/create-voltis/template/`. The template is the canonical blueprint; the example-app is a richer, populated expression of the same structure.
 
 The userland structure also includes:
 
@@ -83,7 +83,7 @@ Only commit code that is stable and working. Temporary local changes must be cle
 
 ### Relationship to documentation
 
-Documentation code examples are written directly within the docs (`packages/voltis/docs`). The example-app is not the default source for all documentation examples.
+Documentation code examples are written directly within the docs (`packages/voltis-framework/docs`). The example-app is not the default source for all documentation examples.
 
 The example-app may be referenced in documentation as further reading or to point to a larger, working implementation when a concise inline example would not be sufficient.
 
@@ -91,7 +91,7 @@ The example-app may be referenced in documentation as further reading or to poin
 
 ## Versioning
 
-`packages/voltis` and `packages/create_voltis` are developed in the same monorepo and are always kept in sync. The template's `package.json` dependency on `voltis` should reflect the current framework version. Both packages are updated together on release.
+`packages/voltis-framework` and `packages/create-voltis` are developed in the same monorepo and are always kept in sync. The template's `package.json` dependency on `voltis` should reflect the current framework version. Both packages are updated together on release.
 
 ---
 

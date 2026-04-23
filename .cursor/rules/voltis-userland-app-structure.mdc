@@ -1,11 +1,11 @@
 ---
-description: Voltis userland app structure — MVC+DDD hybrid. Read when working in apps/example-app/, packages/create_voltis/template/, or when creating or extending modules, controllers, routes, repositories, domain classes, or shared base classes.
+description: Voltis userland app structure — MVC+DDD hybrid. Read when working in apps/example-app/, packages/create-voltis/template/, or when creating or extending modules, controllers, routes, repositories, domain classes, or shared base classes.
 alwaysApply: false
 ---
 
 # Voltis Userland App Structure
 
-Voltis apps follow a modular MVC+DDD hybrid structure. The app is organised into self-contained modules under `modules/`, with shared domain primitives under `shared/`. The canonical skeleton lives in `packages/create_voltis/template/` and is also expressed in `apps/example-app/`.
+Voltis apps follow a modular MVC+DDD hybrid structure. The app is organised into self-contained modules under `modules/`, with shared domain primitives under `shared/`. The canonical skeleton lives in `packages/create-voltis/template/` and is also expressed in `apps/example-app/`.
 
 ## Top-level structure
 

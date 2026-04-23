@@ -76,7 +76,7 @@ src/modules/System/
 
 Voltis may include internal testing helpers under:
 
-packages/voltis/src/modules/Testing/Internal/
+packages/voltis-framework/src/modules/Testing/Internal/
 
 This is for:
 - shared test utilities

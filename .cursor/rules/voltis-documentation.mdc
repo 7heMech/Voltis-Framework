@@ -16,7 +16,7 @@ It is not internal implementation documentation. Documentation should be written
 
 ## Documentation location
 
-- All Voltis documentation lives in `packages/voltis/docs`
+- All Voltis documentation lives in `packages/voltis-framework/docs`
 - Documentation is written in structured markdown files
 - It is designed to later be moved into a documentation website
 
@@ -128,7 +128,7 @@ TODO: This feature is planned but not yet implemented.
 
 ## Cursor behaviour
 
-When generating or refactoring significant Voltis framework code, always consider whether documentation should also be created or updated under `packages/voltis/docs`.
+When generating or refactoring significant Voltis framework code, always consider whether documentation should also be created or updated under `packages/voltis-framework/docs`.
 
 For major work, documentation should be treated as part of completion, not an optional afterthought.
 
@@ -141,14 +141,14 @@ Cursor should:
 
 Voltis documentation includes two important navigation files:
 
-1. `packages/voltis/README.md` — framework entry point
-2. `packages/voltis/docs/README.md` — documentation index (table of contents)
+1. `packages/voltis-framework/README.md` — framework entry point
+2. `packages/voltis-framework/docs/README.md` — documentation index (table of contents)
 
 These files must stay in sync with the documentation structure.
 
 ### Framework README updates
 
-The `packages/voltis/README.md` file contains a documentation section that links to the docs directory and may include a high-level structure or table of contents.
+The `packages/voltis-framework/README.md` file contains a documentation section that links to the docs directory and may include a high-level structure or table of contents.
 
 When documentation structure changes, Cursor may:
 
@@ -162,7 +162,7 @@ Only update the documentation-related section when necessary.
 
 ### Documentation index updates
 
-The `packages/voltis/docs/README.md` file is the main documentation index.
+The `packages/voltis-framework/docs/README.md` file is the main documentation index.
 
 It must:
 
