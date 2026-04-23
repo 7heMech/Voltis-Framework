@@ -25,38 +25,196 @@ Middleware can:
 
 ## Defining Middleware
 
-The normal userland pattern is to extend the `Middleware` base class and implement `handle(context, next)`.
+Extend the `Middleware` base class and implement `handle(context, next)`. Every middleware must return an `HttpResponse` — either one you produce yourself (short-circuit) or the one you got back from `next()` (pass-through or transform). This gives you a compile-time guarantee that every branch of your middleware produced a response.
 
 ```typescript
 import {
     HttpStatus,
     Middleware,
     type Context,
+    type HttpResponse,
     type MiddlewareNext,
 } from "voltis/http";
 
 export class GlobalAuthMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         const authorizationHeader = context.request.header("Authorization");
 
         if (authorizationHeader === null)
         {
-            context.response.text("Unauthorized", HttpStatus.UNAUTHORIZED);
-            return;
+            return context.response.text("Unauthorized", HttpStatus.UNAUTHORIZED);
         }
 
-        await next();
+        return next();
     }
 }
 ```
 
-Important points:
+### Return Contract
 
-- returning without `await next()` short-circuits the inner pipeline
-- `await next()` continues to the next middleware or the route handler
-- any code after `await next()` runs on the way back out of the onion
+Every `handle()` call must return `context.response`. There are two idiomatic shapes:
+
+1. **Short-circuit** — return `context.response` without calling `next()`. The request never reaches deeper middleware or the route handler. Use this for auth rejections, rate-limit denials, maintenance-mode notices, and so on:
+
+    ```typescript
+    if (!authorized) {
+        return context.response.text("Unauthorized", HttpStatus.UNAUTHORIZED);
+    }
+    ```
+
+2. **Continue (pass-through or transform)** — call `next()` to advance the pipeline and return its result. `next()` always returns `context.response`, so the simplest form is a bare `return next()`. When you want to inspect or mutate the response produced downstream, capture it first:
+
+    ```typescript
+    const response = await next();
+    response.setHeader("X-Response-Time", elapsed);
+    return response;
+    ```
+
+    Every cross-cutting decorator — CORS headers, trace IDs, timing, compression, error envelopes — fits this shape.
+
+Returning anything other than `context.response` is rejected — at compile time for non-`HttpResponse` returns (the `MiddlewareContract` type guards this), and at runtime for a fresh `HttpResponse` instance (the runner throws because it would silently strip framework decorators written to `context.response`).
+
+### Common Patterns
+
+**Short-circuit with an explicit response:**
+
+```typescript
+return context.response.json({ error: "rate limit exceeded" }, HttpStatus.TOO_MANY_REQUESTS);
+```
+
+**Pre-processing (run before the handler, then continue):**
+
+```typescript
+context.set("requestId", crypto.randomUUID());
+return next();
+```
+
+**Error-translation (convert downstream errors into a specific response):**
+
+```typescript
+try {
+    return await next();
+}
+catch (error) {
+    if (error instanceof ValidationError) {
+        return context.response.json({ errors: error.issues }, HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+    throw error;
+}
+```
+
+### Mutating The Response (Three Equivalent Patterns)
+
+The most common kind of middleware just adds a header, trace ID, or timing value to the outgoing response. There are three ways to write this. All three produce the same result — pick the one that fits your taste.
+
+> Important semantic note: `return response` **after** `await next()` is not a short-circuit. Short-circuit only happens when you don't call `next()`. Once `next()` has been awaited, the chain already ran; `return` is just forwarding its result back up the onion.
+>
+> Also important: every request has exactly one response object (`context.response`) and every middleware, handler, and controller action returns that instance. `next()` always returns `context.response`, so capturing its return and mutating it is safe — you're operating on the same object everyone else in the chain is too.
+
+#### Pattern 1 — One-liner (chainable)
+
+`HttpResponse` mutators like `setHeader`, `setStatus`, `appendHeader`, and `setContentType` return `this`, so you can chain directly off `next()`:
+
+```typescript
+export class PoweredByMiddleware extends Middleware
+{
+    public async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        return (await next()).setHeader("X-Powered-By", "Voltis");
+    }
+}
+```
+
+Use this when you only need the returned response and one (or a few chained) mutations. It's the shortest form.
+
+#### Pattern 2 — Capture, mutate, return
+
+When you need to run logic against the returned response — reading its status, branching on content type, computing a header from timing state — capture it first:
+
+```typescript
+export class ResponseTimingMiddleware extends Middleware
+{
+    public async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        const startedAt = Date.now();
+        const response = await next();
+        response.setHeader("X-Response-Time", `${Date.now() - startedAt}ms`);
+        return response;
+    }
+}
+```
+
+This is the most explicit form and the one to reach for any time the "after" side does more than a single chained call. It's the same pattern the first-party `CorsRequestProcessor` uses to write CORS headers onto the response on the way out of the onion.
+
+#### Pattern 3 — Mutate `context.response`, then continue
+
+You can also mutate `context.response` *before* calling `next()` and just return `next()`:
+
+```typescript
+export class PoweredByMiddleware extends Middleware
+{
+    public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        context.response.setHeader("X-Powered-By", "Voltis");
+        return next();
+    }
+}
+```
+
+This works because `context.response` is the single response instance for the request — the same one every handler and middleware returns, and the same one `next()` produces. Your pre-set header lives on that object and survives back up the onion whether downstream code mutates it further or not.
+
+All three patterns are equally safe under the strict `context.response`-only contract. Pick on readability alone.
+
+#### Quick Reference
+
+| Goal | Pattern |
+|------|---------|
+| Add a single header to every response | `return (await next()).setHeader("X-Powered-By", "Voltis");` |
+| Decorate the response with logic that reads it | `const r = await next(); r.setHeader(...); return r;` |
+| Pre-mutate `context.response` and continue | `context.response.setHeader(...); return next();` |
+
+### `return next()` Vs `return await next()`
+
+Both forms work and both produce the same response in the happy path, because `handle()` is `async` and the runner awaits whatever it returns. The difference matters for error handling and stack traces.
+
+**When there is no `try/catch` and no post-`next()` code**, either form is fine:
+
+```typescript
+return next();         // shortest, equivalent in this case
+return await next();   // also fine; marginally better stack traces
+```
+
+**When there is a `try/catch` around `next()`, you must use `return await next()`.** Without the `await`, your function returns the promise *before* it rejects, so the `catch` block never sees the error:
+
+```typescript
+// BROKEN — the catch never runs. The promise rejects after this function has
+// already returned, so the rejection escapes the try/catch entirely.
+try {
+    return next();
+}
+catch (error) {
+    return context.response.text("Server error", 500);
+}
+
+// CORRECT — await forces the rejection to surface inside this frame so the
+// catch can handle it.
+try {
+    return await next();
+}
+catch (error) {
+    return context.response.text("Server error", 500);
+}
+```
+
+This is the single most important gotcha in the middleware contract. Any middleware that wraps `next()` in a `try/catch`, a `try/finally`, or any other control-flow block that reacts to downstream errors must use `return await next()`.
+
+**When you need the resolved response** — to inspect, mutate, or compose with other values — you already write `await next()`, so the question doesn't come up.
+
+**Guidance**: if you always write `return await next()`, you can't accidentally introduce the try/catch footgun later, and you get better stack traces when something deeper throws. If you prefer the shorter `return next()` for pure pass-through, that's fine too — just remember to upgrade to `return await` the moment you add error handling around it.
+
+> Why the newer TS guidance favours `return await`: historically the `no-return-await` ESLint rule flagged `return await foo()` as redundant. V8 and the TypeScript team reversed that guidance because `return await` keeps the current async frame on the stack when the inner promise rejects, giving cleaner stack traces that point at your middleware rather than just the runner. The modern `@typescript-eslint/return-await` rule with `"always"` or `"error-handling-correctness-only"` encodes this.
 
 ### Class And Instance References
 
@@ -116,7 +274,7 @@ Each route method returns a `RouteDefinitionBuilder`, which lets you attach rout
 
 ```typescript
 router.get("/dashboard", (context) => {
-    context.response.text("Dashboard");
+    return context.response.text("Dashboard");
 })
     .middleware(GlobalAuthMiddleware)
     .afterMiddleware(ResponseLogMiddleware);
@@ -126,7 +284,7 @@ To remove matching middleware from a specific route, use `withoutMiddleware(...)
 
 ```typescript
 router.get("/public", (context) => {
-    context.response.text("Public");
+    return context.response.text("Public");
 }).withoutMiddleware(GlobalAuthMiddleware);
 ```
 
@@ -150,11 +308,11 @@ router.group("/admin", (group) => {
     group.afterMiddleware(AdminAuditMiddleware);
 
     group.get("/users", (context) => {
-        context.response.text("Users");
+        return context.response.text("Users");
     });
 
     group.get("/settings", (context) => {
-        context.response.text("Settings");
+        return context.response.text("Settings");
     });
 });
 ```
@@ -171,7 +329,7 @@ router.group("/admin", (group) => {
         publicGroup.withoutMiddleware(AdminAuthMiddleware);
 
         publicGroup.get("/status", (context) => {
-            context.response.text("OK");
+            return context.response.text("OK");
         });
     });
 });
@@ -189,29 +347,30 @@ Route exclusions can remove matching global middleware for one route while leavi
 import {
     Middleware,
     type Context,
+    type HttpResponse,
     type MiddlewareNext,
 } from "voltis/http";
 import { App } from "voltis/system";
 
 class GlobalAuthMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         const middlewareTrail = context.get<string[]>("middlewareTrail") ?? [];
         middlewareTrail.push("global-auth");
         context.set("middlewareTrail", middlewareTrail);
 
-        await next();
+        return next();
     }
 }
 
 class GlobalLogMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        await next();
-
-        context.response.setHeader("X-Trail", "global-log");
+        const response = await next();
+        response.setHeader("X-Trail", "global-log");
+        return response;
     }
 }
 
@@ -224,13 +383,13 @@ app.afterMiddleware(GlobalLogMiddleware);
 
 app.routes((router) => {
     router.get("/public", (context) => {
-        context.response.json({
+        return context.response.json({
             trail: context.get<string[]>("middlewareTrail") ?? [],
         });
     }).withoutMiddleware(GlobalAuthMiddleware);
 
     router.get("/dashboard", (context) => {
-        context.response.json({
+        return context.response.json({
             trail: context.get<string[]>("middlewareTrail") ?? [],
         });
     });
@@ -288,11 +447,11 @@ The actual before/after behaviour still comes from where your code is placed rel
 ```typescript
 export class RequestLoggerMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         console.log(`Incoming request: ${context.request.method} ${context.request.path}`);
 
-        await next();
+        return next();
     }
 }
 ```
@@ -302,11 +461,11 @@ export class RequestLoggerMiddleware extends Middleware
 ```typescript
 export class ResponseHeaderMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        await next();
-
-        context.response.setHeader("X-Framework", "Voltis");
+        const response = await next();
+        response.setHeader("X-Framework", "Voltis");
+        return response;
     }
 }
 ```
@@ -316,14 +475,16 @@ export class ResponseHeaderMiddleware extends Middleware
 ```typescript
 export class RequestTimingMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         const startedAt = Date.now();
 
-        await next();
+        const response = await next();
 
         const durationInMilliseconds = Date.now() - startedAt;
-        context.response.setHeader("X-Response-Time", `${durationInMilliseconds}ms`);
+        response.setHeader("X-Response-Time", `${durationInMilliseconds}ms`);
+
+        return response;
     }
 }
 ```
@@ -353,31 +514,30 @@ For after middleware, Voltis reverses the internal after stack so post-handler e
 
 ## Short-Circuiting Requests
 
-Middleware can stop the request pipeline by returning a response early instead of calling `next()`.
+Middleware can stop the request pipeline by **returning an `HttpResponse`** instead of calling `next()`. This is the explicit, self-documenting way to express "deny this request and produce a response":
 
 ```typescript
 import { HttpStatus } from "voltis/http";
 
 export class BlockPreviewMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         if (context.request.queryParam("blocked") === "1")
         {
-            context.response.text("Preview blocked by middleware.", HttpStatus.FORBIDDEN);
-            return;
+            return context.response.text("Preview blocked by middleware.", HttpStatus.FORBIDDEN);
         }
 
-        await next();
+        return next();
     }
 }
 ```
 
-When middleware returns early:
+When middleware short-circuits by returning a response:
 
 - inner middleware is skipped
 - the route handler is skipped
-- outer middleware that already entered the onion can still continue their post-`next()` work if they awaited deeper layers before the short-circuit happened
+- outer middleware that already entered the onion still runs its post-`next()` code with the short-circuit response threaded through — so response decorators like "X-Response-Time" still apply
 
 ---
 
@@ -388,18 +548,18 @@ Middleware and route handlers can share per-request state through the `Context`.
 ```typescript
 export class RequestIdMiddleware extends Middleware
 {
-    public async handle(context: Context, next: MiddlewareNext): Promise<void>
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         context.set("requestId", crypto.randomUUID());
 
-        await next();
+        return next();
     }
 }
 
 router.get("/profile", (context) => {
     const requestId = context.get<string>("requestId");
 
-    context.response.json({
+    return context.response.json({
         requestId: requestId ?? null,
     });
 });

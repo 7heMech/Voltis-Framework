@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Context } from "@voltis/modules/Http/Context";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
@@ -7,7 +8,7 @@ import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/
 
 class FirstMiddleware extends Middleware
 {
-    public handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         return next();
     }
@@ -15,7 +16,7 @@ class FirstMiddleware extends Middleware
 
 class SecondMiddleware extends Middleware
 {
-    public handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         return next();
     }
@@ -23,7 +24,7 @@ class SecondMiddleware extends Middleware
 
 class ThirdMiddleware extends Middleware
 {
-    public handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         return next();
     }
@@ -31,7 +32,7 @@ class ThirdMiddleware extends Middleware
 
 class FourthMiddleware extends Middleware
 {
-    public handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         return next();
     }
@@ -39,7 +40,7 @@ class FourthMiddleware extends Middleware
 
 class DuplicateIdentityMiddleware extends Middleware
 {
-    public handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         return next();
     }
@@ -48,7 +49,7 @@ class DuplicateIdentityMiddleware extends Middleware
 function createPlainObjectMiddleware(): MiddlewareReference
 {
     return {
-        handle(_context: Context, next: MiddlewareNext): Promise<void>
+        handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
         {
             return next();
         },

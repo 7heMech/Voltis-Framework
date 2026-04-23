@@ -1,4 +1,4 @@
-import { Context, Controller, bindController } from 'voltis/http';
+import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
 
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 
@@ -12,38 +12,39 @@ class CalendarControllerDefinition extends Controller
         this.getEventsHandler = getEventsHandler;
     }
 
-    public async index(context: Context): Promise<void>
+    public async index(context: Context): Promise<HttpResponse>
     {
         const events = await this.getEventsHandler.handle({});
-        context.response.json({
+        return context.response.json({
             route: 'calendar.index',
             message: 'Calendar events listing',
             data: events,
         });
     }
 
-    public async show(context: Context): Promise<void>
+    public async show(context: Context): Promise<HttpResponse>
     {
-        context.response.json({
+        return context.response.json({
             route: 'calendar.show',
             id: context.request.params.id,
         });
     }
 
-    public async store(context: Context): Promise<void>
+    public async store(context: Context): Promise<HttpResponse>
     {
-        context.response.json({
+        return context.response.json({
             route: 'calendar.store',
             message: 'Create calendar event — TODO: implement via CreateEventHandler',
         });
     }
 
-    public async destroy(context: Context): Promise<void>
+    public async destroy(context: Context): Promise<HttpResponse>
     {
-        context.response.json({
-            route: 'calendar.destroy',
-            id: context.request.params.id,
-        });
+        // TODO: wire this up to a DeleteEventHandler once it exists. The idiomatic
+        // DELETE response is 204 No Content — `empty()` defaults to 204, or use
+        // `noContent()` as a semantic alias for the same result.
+        void context.request.params.id;
+        return context.response.empty();
     }
 }
 

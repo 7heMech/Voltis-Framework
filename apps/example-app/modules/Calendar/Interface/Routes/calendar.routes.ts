@@ -6,7 +6,7 @@ export function registerCalendarRoutes(router: Router): void
     // Example of a plain function route handler — no controller needed for simple responses.
     router.get('/health', (context) =>
     {
-        context.response.json({ status: 'ok' });
+        return context.response.json({ status: 'ok' });
     });
 
     router.group('/calendar', (group) =>

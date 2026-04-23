@@ -4,17 +4,18 @@ import {
     isControllerActionReference,
 } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import { Controller } from "@voltis/modules/Http/Controllers/Controller";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 
 class SampleController extends Controller
 {
-    public index(): void
+    public index(): HttpResponse
     {
-        // no-op
+        return new HttpResponse();
     }
 
-    public show(): void
+    public show(): HttpResponse
     {
-        // no-op
+        return new HttpResponse();
     }
 }
 

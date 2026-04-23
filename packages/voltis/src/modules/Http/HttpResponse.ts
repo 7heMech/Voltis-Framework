@@ -125,13 +125,35 @@ export class HttpResponse
     }
 
     /**
-     * Send an empty response with a status code
+     * Send an empty response with a status code. Defaults to 204 No Content.
+     *
+     *     context.response.empty();     // 204 No Content
+     *     context.response.empty(200);  // 200 OK with no body
+     *
+     * For the "no content" semantic specifically, the {@link noContent} alias reads
+     * more clearly.
      */
     public empty(status: HttpStatus = HttpStatus.NO_CONTENT): this
     {
         this.responseStatus = status;
         this.responseBody = null;
         return this;
+    }
+
+    /**
+     * Semantic alias for {@link empty} with a 204 No Content status. Prefer
+     * {@link empty} in code unless the "no content" semantic is the specific
+     * contract you want to highlight (e.g. `DELETE` responses, fire-and-forget
+     * webhook acknowledgements).
+     *
+     *     return context.response.noContent();           // 204 No Content
+     *     // equivalent to:
+     *     return context.response.empty();               // 204 No Content
+     *     return context.response.empty(HttpStatus.NO_CONTENT);
+     */
+    public noContent(): this
+    {
+        return this.empty(HttpStatus.NO_CONTENT);
     }
 
     /**

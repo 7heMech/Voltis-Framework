@@ -5,6 +5,8 @@ import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMa
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { Context } from "@voltis/modules/Http/Context";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
 import {
     controllerActionReferenceBrand,
@@ -18,22 +20,22 @@ import {
 
 class HelloController extends Controller
 {
-    public async index(context: Context): Promise<void>
+    public async index(context: Context): Promise<HttpResponse>
     {
-        context.response.text("hello");
+        return context.response.text("hello");
     }
 
-    public async show(context: Context): Promise<void>
+    public async show(context: Context): Promise<HttpResponse>
     {
-        context.response.text(`id-${context.request.params.id ?? "unknown"}`);
+        return context.response.text(`id-${context.request.params.id ?? "unknown"}`);
     }
 }
 
 class ControllerWithoutMetadata extends Controller
 {
-    public async index(context: Context): Promise<void>
+    public async index(context: Context): Promise<HttpResponse>
     {
-        context.response.text("no-metadata");
+        return context.response.text("no-metadata");
     }
 }
 
@@ -43,17 +45,17 @@ class ControllerWithoutMetadata extends Controller
 // ClassMetadata.methodParameters will not contain an entry for the inherited `handle` key.
 abstract class BaseHandlerController extends Controller
 {
-    public async handle(context: Context): Promise<void>
+    public async handle(context: Context): Promise<HttpResponse>
     {
-        context.response.text("base-handled");
+        return context.response.text("base-handled");
     }
 }
 
 class InheritingController extends BaseHandlerController
 {
-    public async directAction(context: Context): Promise<void>
+    public async directAction(context: Context): Promise<HttpResponse>
     {
-        context.response.text(`direct-${context.request.params.id ?? "none"}`);
+        return context.response.text(`direct-${context.request.params.id ?? "none"}`);
     }
 }
 
@@ -263,6 +265,211 @@ describe("ControllerActionInvoker integration", () => {
                     container.createRequestScopedInstanceStore()
                 )
             ).rejects.toThrow(/does not have a method named 'missingMethod'/);
+        });
+    });
+
+    describe("return contract (strict context.response)", () => {
+        // Every request has exactly one response object — `context.response`. Actions
+        // must return it. Returning a fresh HttpResponse, returning void, or forgetting
+        // to return entirely all throw a runtime error. For "no body" responses use
+        // `context.response.empty()` (204 by default) or its `noContent()` alias.
+        class ExplicitReturnController extends Controller
+        {
+            public async index(context: Context): Promise<HttpResponse>
+            {
+                return context.response.text("explicit-returning");
+            }
+        }
+
+        class EmptyResponseController extends Controller
+        {
+            // Idiomatic shape for actions that have no response body — a fire-and-forget
+            // trigger, webhook acknowledgement, or `DELETE /resource`. `empty()` defaults
+            // to 204 but any status can be passed explicitly.
+            public async destroy(context: Context): Promise<HttpResponse>
+            {
+                return context.response.empty();  // 204 No Content (default)
+            }
+        }
+
+        class NoContentAliasController extends Controller
+        {
+            // `noContent()` is a semantic alias for `empty(204)`. Functionally identical.
+            public async destroy(context: Context): Promise<HttpResponse>
+            {
+                return context.response.noContent();
+            }
+        }
+
+        class ForgotReturnController extends Controller
+        {
+            // Regression guard for the "mutate-and-forget-return" bug class. TypeScript's
+            // `Promise<HttpResponse>` should catch this at compile time, but the runtime
+            // guard covers cases where the type system is bypassed (e.g. `any` return
+            // type on an overridden method, `unknown` casts, etc.). We force the bypass
+            // here via an unknown cast so the test actually exercises the runtime path.
+            public index(context: Context): Promise<HttpResponse>
+            {
+                context.response.text("mutations-never-land");
+                return undefined as unknown as Promise<HttpResponse>;
+            }
+        }
+
+        class FreshInstanceController extends Controller
+        {
+            // Regression guard for the CORS-decorator-loss footgun. Returning a fresh
+            // HttpResponse would silently strip any framework middleware that writes to
+            // context.response on the way out (CORS Access-Control-Allow-Origin, etc.).
+            public async index(_context: Context): Promise<HttpResponse>
+            {
+                return new HttpResponse().json({ should: "throw" });
+            }
+        }
+
+        class MisbehavingController extends Controller
+        {
+            // Returns something that is not an HttpResponse at all — caught at runtime
+            // by the type-guard check in the invoker.
+            public async index(_context: Context): Promise<HttpResponse>
+            {
+                return { not: "a response" } as unknown as HttpResponse;
+            }
+        }
+
+        test("action returning context.response has its return used to finalise the response", async () => {
+            const methodParameters = new Map([
+                [
+                    "index",
+                    [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(ExplicitReturnController, methodParameters);
+            container.registerFrameworkSingleton(ExplicitReturnController, new ExplicitReturnController());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/explicit");
+
+            const result = await invoker.invoke(
+                createActionReference(ExplicitReturnController, "index"),
+                context,
+                container.createRequestScopedInstanceStore()
+            );
+
+            expect(result).toBe(context.response);
+            expect(await result.toBunResponse().text()).toBe("explicit-returning");
+        });
+
+        test("action returning context.response.empty() produces a 204 No Content response", async () => {
+            const methodParameters = new Map([
+                [
+                    "destroy",
+                    [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(EmptyResponseController, methodParameters);
+            container.registerFrameworkSingleton(EmptyResponseController, new EmptyResponseController());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/empty");
+
+            const result = await invoker.invoke(
+                createActionReference(EmptyResponseController, "destroy"),
+                context,
+                container.createRequestScopedInstanceStore()
+            );
+
+            expect(result).toBe(context.response);
+            expect(result.status).toBe(HttpStatus.NO_CONTENT);
+            expect(await result.toBunResponse().text()).toBe("");
+        });
+
+        test("action returning context.response.noContent() is equivalent to empty() and produces 204", async () => {
+            const methodParameters = new Map([
+                [
+                    "destroy",
+                    [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(NoContentAliasController, methodParameters);
+            container.registerFrameworkSingleton(NoContentAliasController, new NoContentAliasController());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/no-content");
+
+            const result = await invoker.invoke(
+                createActionReference(NoContentAliasController, "destroy"),
+                context,
+                container.createRequestScopedInstanceStore()
+            );
+
+            expect(result).toBe(context.response);
+            expect(result.status).toBe(HttpStatus.NO_CONTENT);
+            expect(await result.toBunResponse().text()).toBe("");
+        });
+
+        test("action that forgets to return throws a clear runtime error naming the action and suggesting empty()", async () => {
+            // Regression guard for the "mutate-and-forget-return" anti-pattern. Under
+            // earlier drafts of this contract the invoker silently fell back to
+            // context.response, hiding the bug. Now the framework fails loudly with an
+            // error that names the action and points at `empty()`/`noContent()` as the
+            // fix for actions that really wanted a no-body response.
+            const methodParameters = new Map([
+                [
+                    "index",
+                    [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(ForgotReturnController, methodParameters);
+            container.registerFrameworkSingleton(ForgotReturnController, new ForgotReturnController());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/forgot");
+
+            await expect(invoker.invoke(
+                createActionReference(ForgotReturnController, "index"),
+                context,
+                container.createRequestScopedInstanceStore()
+            )).rejects.toThrow(/ForgotReturnController\.index.*did not return an HttpResponse.*context\.response\.empty\(\)/s);
+        });
+
+        test("action returning a fresh HttpResponse instance throws a clear runtime error", async () => {
+            const methodParameters = new Map([
+                [
+                    "index",
+                    [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(FreshInstanceController, methodParameters);
+            container.registerFrameworkSingleton(FreshInstanceController, new FreshInstanceController());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/fresh");
+
+            await expect(invoker.invoke(
+                createActionReference(FreshInstanceController, "index"),
+                context,
+                container.createRequestScopedInstanceStore()
+            )).rejects.toThrow(/FreshInstanceController\.index.*returned a different HttpResponse instance than `context\.response`/);
+        });
+
+        test("action returning something that is not an HttpResponse at all throws a clear runtime error", async () => {
+            const methodParameters = new Map([
+                [
+                    "index",
+                    [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(MisbehavingController, methodParameters);
+            container.registerFrameworkSingleton(MisbehavingController, new MisbehavingController());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/broken");
+
+            await expect(invoker.invoke(
+                createActionReference(MisbehavingController, "index"),
+                context,
+                container.createRequestScopedInstanceStore()
+            )).rejects.toThrow(/must return `context\.response`/);
         });
     });
 });

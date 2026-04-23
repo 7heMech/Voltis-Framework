@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Context } from "@voltis/modules/Http/Context";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import {
@@ -9,7 +10,7 @@ import {
 
 class ExampleMiddleware extends Middleware
 {
-    public handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         return next();
     }
@@ -33,7 +34,7 @@ describe("RouteMiddleware", () => {
     describe("cloneRouteMiddlewareDefinition", () => {
         test("clones middleware arrays without sharing references", () => {
             const plainObjectMiddleware = {
-                handle(_context: Context, next: MiddlewareNext): Promise<void>
+                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     return next();
                 },

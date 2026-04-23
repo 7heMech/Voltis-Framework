@@ -1,5 +1,6 @@
 import type { Context } from "@voltis/modules/Http/Context";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
@@ -22,6 +23,7 @@ import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDe
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteGroupOptions } from "@voltis/modules/Http/Routing/Types/RouteGroupOptions";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerInvoker";
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import type { InferRoutePathParams, JoinRoutePaths } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
 
@@ -31,8 +33,12 @@ import type { InferRoutePathParams, JoinRoutePaths } from "@voltis/modules/Http/
  * to dispatch both plain function handlers and `ControllerActionReference` objects, while
  * the router itself stays focused on routing concerns and holds no knowledge of controllers
  * or the service container.
+ *
+ * Handlers return the `HttpResponse` they produced. The invoker propagates that value up
+ * so `HttpKernel` can finalise the HTTP response from the handler's return rather than
+ * from a mutation-observation side channel.
  */
-export type RouteHandlerInvoker = (handler: RouteHandler, context: Context) => Promise<void>;
+export type RouteHandlerInvoker = (handler: RouteHandler, context: Context) => Promise<HttpResponse>;
 
 export type RouteDispatchResult =
     | {
@@ -131,6 +137,8 @@ export class Router
     // controller action reference, directing the caller to use HttpKernel (which
     // provides a proper invoker that can dispatch controller actions via the
     // container).
+    private static readonly plainHandlerInvoker = new PlainHandlerInvoker();
+
     private static readonly defaultPlainHandlerInvoker: RouteHandlerInvoker = async (handler, context) => {
 
         if (isControllerActionReference(handler))
@@ -141,7 +149,7 @@ export class Router
             );
         }
 
-        await (handler as RoutePlainHandler)(context);
+        return Router.plainHandlerInvoker.invoke(handler as RoutePlainHandler, context);
     };
 
     private readonly routeDefinitions: RouteDefinition[] = [];
@@ -339,7 +347,7 @@ export class Router
         context: Context,
         handle: MatchedRouteHandle,
         invokeHandler: RouteHandlerInvoker = Router.defaultPlainHandlerInvoker
-    ): Promise<void>
+    ): Promise<HttpResponse>
     {
         // The invoker default mirrors `dispatch` so the two public methods have
         // symmetric signatures — calling `executeMatchedRoute` without an invoker
@@ -351,8 +359,11 @@ export class Router
             handle.definition
         );
 
-        await this.middlewareRunner.run(context, routeMiddlewareStack, async () => {
-            await invokeHandler(handle.definition.handler, context);
+        // The middleware runner returns the HttpResponse produced at the end of the
+        // chain (either the handler's own response or a short-circuit response from
+        // upstream middleware), so we can surface it directly to the caller.
+        return await this.middlewareRunner.run(context, routeMiddlewareStack, async () => {
+            return await invokeHandler(handle.definition.handler, context);
         });
     }
 

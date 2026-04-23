@@ -13,7 +13,7 @@ import {
     createInheritedRouteCorsDefinition,
 } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import type { RouteDefinition, RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
-import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 
 export const defaultRouteDefinitionMetadata = Object.freeze({
     namePrefix: null,
@@ -23,9 +23,7 @@ export const defaultRouteDefinitionMetadata = Object.freeze({
     cors: createInheritedRouteCorsDefinition(),
 }) as RouteDefinitionMetadata;
 
-const noopRouteHandler: RouteHandler = () => {
-    return undefined;
-};
+const noopRouteHandler: RoutePlainHandler = (context) => context.response.empty();
 
 export function createRouteDefinition(
     method: HttpMethod,

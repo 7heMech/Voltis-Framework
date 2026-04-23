@@ -15,7 +15,7 @@ describe("CorsRequestProcessor", () => {
 
             await corsRequestProcessor.handle(context, async () => {
                 nextCallCount++;
-                context.response.text("Reached next.");
+                return context.response.text("Reached next.");
             });
 
             expect(nextCallCount).toBe(1);
@@ -35,7 +35,7 @@ describe("CorsRequestProcessor", () => {
             });
 
             router.post("/secure", (context) => {
-                context.response.text("Route handler reached.");
+                return context.response.text("Route handler reached.");
             });
             router.compile();
 
@@ -53,7 +53,7 @@ describe("CorsRequestProcessor", () => {
 
             await corsRequestProcessor.handle(context, async () => {
                 nextCallCount++;
-                context.response.text("Reached next.");
+                return context.response.text("Reached next.");
             });
 
             expect(nextCallCount).toBe(0);

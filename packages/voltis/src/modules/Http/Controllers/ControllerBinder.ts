@@ -1,4 +1,5 @@
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import {
     controllerActionReferenceBrand,
     type ControllerActionReference,
@@ -17,9 +18,37 @@ const disallowedPropertyKeys: ReadonlySet<PropertyKey> = new Set([
     "valueOf",
 ]);
 
+/**
+ * Exposes a controller class's public methods as controller action references, filtered
+ * to only those methods whose return type is compatible with a route handler — methods
+ * that return an `HttpResponse` (synchronously or asynchronously).
+ *
+ * Every request has a single response object — `context.response` — and every action
+ * must return that instance. No other return shape is valid:
+ *
+ * - **Return `context.response`** (required). `return context.response.json(...)` is
+ *   the idiomatic form. For no-body responses use `empty()` (defaults to 204) or its
+ *   `noContent()` alias. Declaring `Promise<HttpResponse>` gives you a compile-time
+ *   guarantee that every branch returns.
+ *
+ * Methods returning `void`, returning a fresh `HttpResponse`, or returning any other
+ * type are filtered out of the bound-action proxy at compile time — passing them to
+ * the router produces a TypeScript error at the route registration site. The runtime
+ * invoker also throws if a bypass slips through (for example, via an `any` return
+ * type or a cast through `unknown`), or if a fresh `HttpResponse` instance is
+ * returned — the latter would silently strip framework decorators such as CORS
+ * headers that live on `context.response`.
+ *
+ * ### Why strict `context.response`?
+ *
+ * Any framework-level middleware that decorates responses on the way out of the
+ * onion — CORS headers, response timing, tracing, compression — writes to
+ * `context.response`. Pinning the action contract to that single instance
+ * guarantees every decorator lands on the final response.
+ */
 export type BoundControllerActions<ControllerInstance extends object> = {
     readonly [MethodName in keyof ControllerInstance as ControllerInstance[MethodName] extends
-    (...args: never) => unknown
+    (...args: never) => HttpResponse | Promise<HttpResponse>
         ? MethodName
         : never]: ControllerActionReference;
 };

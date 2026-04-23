@@ -96,13 +96,13 @@ app.routes((router) => {
         });
 
         group.get("/reports", (context) => {
-            context.response.json({
+            return context.response.json({
                 reports: [],
             });
         });
 
         group.get("/public-status", (context) => {
-            context.response.json({
+            return context.response.json({
                 ok: true,
             });
         }).withoutCors();
@@ -127,7 +127,7 @@ You can configure CORS directly on a route or group even if you do not want a gl
 ```typescript
 app.routes((router) => {
     router.get("/webhook-preview", (context) => {
-        context.response.text("Preview");
+        return context.response.text("Preview");
     }).cors({
         origins: ["http://localhost:5173"],
         methods: ["GET"],
@@ -221,7 +221,7 @@ app.routes((router) => {
         });
 
         group.get("/users", (context) => {
-            context.response.json({ users: [] });
+            return context.response.json({ users: [] });
         });
     });
 });

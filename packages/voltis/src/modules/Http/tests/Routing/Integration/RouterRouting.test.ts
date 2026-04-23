@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
@@ -18,6 +19,7 @@ describe("Router routing integration", () => {
 
             router.get("/users/:id?/:action?", (context) => {
                 matchedParams.push(context.request.params);
+                return context.response.empty();
             });
 
             router.compile();
@@ -45,12 +47,13 @@ describe("Router routing integration", () => {
             const router = new Router();
             const matchedParams: RouteParamValues[] = [];
 
-            router.get("/files/:kind([a-z]+)/**", () => {
-                return undefined;
+            router.get("/files/:kind([a-z]+)/**", (context) => {
+                return context.response.empty();
             });
 
             router.get("/files/:kind(\\d+)/**", (context) => {
                 matchedParams.push(context.request.params);
+                return context.response.empty();
             });
 
             router.compile();
@@ -76,16 +79,18 @@ describe("Router routing integration", () => {
             const router = new Router();
             const matchedParams: RouteParamValues[] = [];
 
-            router.get("/assets/:kind([a-z]+)/:asset([a-z]+)", () => {
-                return undefined;
+            router.get("/assets/:kind([a-z]+)/:asset([a-z]+)", (context) => {
+                return context.response.empty();
             });
 
             router.get("/assets/:kind(\\d+)/:fileId(\\d+)", (context) => {
                 matchedParams.push(context.request.params);
+                return context.response.empty();
             });
 
             router.post("/assets/:category(\\d+)/:uploadId(\\d+)", (context) => {
                 matchedParams.push(context.request.params);
+                return context.response.empty();
             });
 
             router.compile();
@@ -112,8 +117,8 @@ describe("Router routing integration", () => {
         test("redirects trailing slashes to the canonical path while preserving the query string", async () => {
             const router = new Router();
 
-            router.get("/posts/:id", () => {
-                return undefined;
+            router.get("/posts/:id", (context) => {
+                return context.response.empty();
             });
 
             router.compile();
@@ -133,6 +138,7 @@ describe("Router routing integration", () => {
 
             router.get("/health", (context) => {
                 handledRequestMethods.push(context.request.method);
+                return context.response.empty();
             });
 
             router.compile();
@@ -154,8 +160,8 @@ describe("Router routing integration", () => {
         test("returns a method-not-allowed result with the bucket allow header", async () => {
             const router = new Router();
 
-            router.get("/health", () => {
-                return undefined;
+            router.get("/health", (context) => {
+                return context.response.empty();
             });
 
             router.compile();
@@ -178,6 +184,7 @@ describe("Router routing integration", () => {
                 apiRoutes.group("/v1", (versionedRoutes) => {
                     versionedRoutes.get("/users/:id", (context) => {
                         matchedParams.push(context.request.params);
+                        return context.response.empty();
                     });
                 });
             });
@@ -202,6 +209,7 @@ describe("Router routing integration", () => {
 
             router.head("/ping", (context) => {
                 handledMethods.push(context.request.method);
+                return context.response.empty();
             });
 
             router.compile();
@@ -220,6 +228,7 @@ describe("Router routing integration", () => {
 
             router.put("/users/:id", (context) => {
                 handledMethods.push(context.request.method);
+                return context.response.empty();
             });
 
             router.compile();
@@ -238,6 +247,7 @@ describe("Router routing integration", () => {
 
             router.patch("/users/:id", (context) => {
                 handledMethods.push(context.request.method);
+                return context.response.empty();
             });
 
             router.compile();
@@ -256,6 +266,7 @@ describe("Router routing integration", () => {
 
             router.delete("/users/:id", (context) => {
                 handledMethods.push(context.request.method);
+                return context.response.empty();
             });
 
             router.compile();
@@ -274,6 +285,7 @@ describe("Router routing integration", () => {
 
             router.options("/users", (context) => {
                 handledMethods.push(context.request.method);
+                return context.response.empty();
             });
 
             router.compile();
@@ -291,9 +303,9 @@ describe("Router routing integration", () => {
         test("returns the number of registered route definitions before compilation", () => {
             const router = new Router();
 
-            router.get("/users", () => undefined);
-            router.post("/users", () => undefined);
-            router.get("/posts", () => undefined);
+            router.get("/users", (context) => context.response.empty());
+            router.post("/users", (context) => context.response.empty());
+            router.get("/posts", (context) => context.response.empty());
 
             expect(router.count()).toBe(3);
         });
@@ -302,8 +314,8 @@ describe("Router routing integration", () => {
             const router = new Router();
 
             // /users/:id? expands to two compiled routes: /users and /users/:id
-            router.get("/users/:id?", () => undefined);
-            router.post("/users", () => undefined);
+            router.get("/users/:id?", (context) => context.response.empty());
+            router.post("/users", (context) => context.response.empty());
 
             router.compile();
 
@@ -315,8 +327,8 @@ describe("Router routing integration", () => {
         test("rejects dispatch attempts before the router has been compiled", async () => {
             const router = new Router();
 
-            router.get("/users", () => {
-                return undefined;
+            router.get("/users", (context) => {
+                return context.response.empty();
             });
 
             await expect(router.dispatch(createRequestContext("/users"))).rejects.toThrow(
@@ -327,15 +339,15 @@ describe("Router routing integration", () => {
         test("prevents registering new routes after compilation", () => {
             const router = new Router();
 
-            router.get("/users", () => {
-                return undefined;
+            router.get("/users", (context) => {
+                return context.response.empty();
             });
 
             router.compile();
 
             expect(() => {
-                router.get("/posts", () => {
-                    return undefined;
+                router.get("/posts", (context) => {
+                    return context.response.empty();
                 });
             }).toThrow("Cannot register routes after the router has been compiled.");
         });
@@ -347,8 +359,8 @@ describe("Router routing integration", () => {
                 prefix: "/admin",
                 domain: "admin.voltis.test",
             }, (adminRoutes) => {
-                adminRoutes.get("/users", () => {
-                    return undefined;
+                adminRoutes.get("/users", (context) => {
+                    return context.response.empty();
                 });
             });
 
@@ -384,8 +396,9 @@ describe("Router routing integration", () => {
             const router = new Router();
             let handlerInvocations = 0;
 
-            router.get("/health", () => {
+            router.get("/health", (context) => {
                 handlerInvocations += 1;
+                return context.response.empty();
             });
 
             router.compile();
@@ -428,6 +441,154 @@ describe("Router routing integration", () => {
             await expect(router.executeMatchedRoute(context, resolveResult.handle)).rejects.toThrow(
                 "Router.dispatch() cannot dispatch a controller action reference without an explicit RouteHandlerInvoker."
             );
+        });
+    });
+
+    describe("plain handler return contract (strict context.response)", () => {
+        // Every handler must return context.response. Void returns, fresh HttpResponse
+        // returns, and other return shapes all throw at runtime. For no-body responses,
+        // `return context.response.empty()` (204 by default) is the idiom.
+        test("handler that returns context.response has its return used to finalise the response", async () => {
+            const router = new Router();
+
+            router.get("/explicit", (context) => {
+                return context.response.text("explicit-return");
+            });
+            router.compile();
+
+            const context = createRequestContext("/explicit");
+            const resolveResult = router.resolve(context);
+
+            if (resolveResult.status !== "matched")
+            {
+                throw new Error("Fixture route did not match — test is misconfigured.");
+            }
+
+            const response = await router.executeMatchedRoute(context, resolveResult.handle);
+
+            expect(response).toBe(context.response);
+            expect(await response.toBunResponse().text()).toBe("explicit-return");
+        });
+
+        test("handler that returns context.response.empty() produces a 204 No Content response", async () => {
+            // Idiomatic shape for handlers with no response body (DELETE routes,
+            // fire-and-forget triggers, webhook acknowledgements).
+            const router = new Router();
+
+            router.get("/empty", (context) => {
+                return context.response.empty();
+            });
+            router.compile();
+
+            const context = createRequestContext("/empty");
+            const resolveResult = router.resolve(context);
+
+            if (resolveResult.status !== "matched")
+            {
+                throw new Error("Fixture route did not match — test is misconfigured.");
+            }
+
+            const response = await router.executeMatchedRoute(context, resolveResult.handle);
+
+            expect(response).toBe(context.response);
+            expect(response.status).toBe(HttpStatus.NO_CONTENT);
+            expect(await response.toBunResponse().text()).toBe("");
+        });
+
+        test("handler that returns context.response.noContent() is equivalent to empty() and produces 204", async () => {
+            const router = new Router();
+
+            router.get("/no-content", (context) => {
+                return context.response.noContent();
+            });
+            router.compile();
+
+            const context = createRequestContext("/no-content");
+            const resolveResult = router.resolve(context);
+
+            if (resolveResult.status !== "matched")
+            {
+                throw new Error("Fixture route did not match — test is misconfigured.");
+            }
+
+            const response = await router.executeMatchedRoute(context, resolveResult.handle);
+
+            expect(response).toBe(context.response);
+            expect(response.status).toBe(HttpStatus.NO_CONTENT);
+            expect(await response.toBunResponse().text()).toBe("");
+        });
+
+        test("handler that forgets to return throws a clear runtime error suggesting empty()", async () => {
+            // Regression guard: under earlier drafts the invoker silently fell back to
+            // context.response when a handler forgot to return, which hid the bug. The
+            // strict contract now fails loudly with guidance toward `empty()`/`noContent()`.
+            const router = new Router();
+
+            // Cast through `unknown` to bypass the RoutePlainHandler compile-time
+            // check — this models a handler that escapes typing (e.g. via `any`).
+            const forgotReturnHandler = ((context: Context): unknown => {
+                context.response.text("mutations-never-land");
+                return undefined;
+            }) as unknown as (context: unknown) => HttpResponse;
+
+            router.get("/forgot-return", forgotReturnHandler);
+            router.compile();
+
+            const context = createRequestContext("/forgot-return");
+            const resolveResult = router.resolve(context);
+
+            if (resolveResult.status !== "matched")
+            {
+                throw new Error("Fixture route did not match — test is misconfigured.");
+            }
+
+            await expect(router.executeMatchedRoute(context, resolveResult.handle))
+                .rejects.toThrow(/did not return an HttpResponse.*context\.response\.empty\(\)/s);
+        });
+
+        test("handler that returns a fresh HttpResponse instance throws a clear runtime error", async () => {
+            // Regression guard for the CORS footgun: a fresh HttpResponse return
+            // silently strips headers written to context.response by framework
+            // middleware (e.g. CorsRequestProcessor's Access-Control-Allow-Origin).
+            const router = new Router();
+
+            router.get("/fresh", () => {
+                return new HttpResponse().text("should-throw", HttpStatus.ACCEPTED);
+            });
+            router.compile();
+
+            const context = createRequestContext("/fresh");
+            const resolveResult = router.resolve(context);
+
+            if (resolveResult.status !== "matched")
+            {
+                throw new Error("Fixture route did not match — test is misconfigured.");
+            }
+
+            await expect(router.executeMatchedRoute(context, resolveResult.handle))
+                .rejects.toThrow(/returned a different HttpResponse instance than `context\.response`/);
+        });
+
+        test("handler that bypasses the type system and returns a non-HttpResponse value throws a clear runtime error", async () => {
+            const router = new Router();
+
+            const misbehavingHandler = ((): unknown => {
+                return { not: "a response" };
+            }) as unknown as (context: unknown) => HttpResponse;
+
+            router.get("/misbehaving", misbehavingHandler);
+            router.compile();
+
+            const context = createRequestContext("/misbehaving");
+            const resolveResult = router.resolve(context);
+
+            if (resolveResult.status !== "matched")
+            {
+                throw new Error("Fixture route did not match — test is misconfigured.");
+            }
+
+            await expect(router.executeMatchedRoute(context, resolveResult.handle))
+                .rejects.toThrow(/Route handler must return `context\.response`/);
         });
     });
 });

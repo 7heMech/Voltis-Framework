@@ -5,6 +5,7 @@ import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/Contro
 import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
@@ -13,6 +14,7 @@ import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/Middle
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandlerInvoker, RouteResolveResult } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerInvoker";
 
 export type HttpKernelOptions = {
     readonly router: Router;
@@ -30,6 +32,7 @@ export class HttpKernel
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
     private readonly serviceContainer: ServiceContainer;
     private readonly controllerActionInvoker: ControllerActionInvoker;
+    private readonly plainHandlerInvoker: PlainHandlerInvoker;
 
     public constructor(options: HttpKernelOptions)
     {
@@ -40,6 +43,7 @@ export class HttpKernel
         this.corsRequestProcessor = options.corsRequestProcessor;
         this.serviceContainer = options.serviceContainer;
         this.controllerActionInvoker = new ControllerActionInvoker(this.serviceContainer);
+        this.plainHandlerInvoker = new PlainHandlerInvoker();
     }
 
     public async handle(context: Context): Promise<Response>
@@ -64,22 +68,26 @@ export class HttpKernel
                 routeExclusions
             );
 
-            await this.middlewareRunner.run(context, globalMiddlewareStack, async () => {
+            // The middleware runner now returns the HttpResponse produced at the end of
+            // the chain, so we can simply await the result. For matched routes the
+            // response comes from the route handler (via executeMatchedRoute); for
+            // non-matched routes we mutate `context.response` directly and return it.
+            const finalResponse = await this.middlewareRunner.run(context, globalMiddlewareStack, async () => {
+
                 if (routeResolveResult.status === "matched")
                 {
-                    await this.router.executeMatchedRoute(
+                    return this.router.executeMatchedRoute(
                         context,
                         routeResolveResult.handle,
                         this.createRouteHandlerInvoker(requestScopedInstanceStore)
                     );
                 }
-                else
-                {
-                    this.applyNonMatchedRouteResult(context, routeResolveResult);
-                }
+
+                this.applyNonMatchedRouteResult(context, routeResolveResult);
+                return context.response;
             });
 
-            return this.finaliseResponse(context);
+            return this.finaliseResponse(context, finalResponse);
         }
         catch (error)
         {
@@ -94,7 +102,7 @@ export class HttpKernel
                 this.corsRequestProcessor.reapplyCorsHeadersAfterError(context);
             }
 
-            return this.finaliseResponse(context);
+            return this.finaliseResponse(context, null);
         }
         finally
         {
@@ -129,28 +137,39 @@ export class HttpKernel
         requestScopedInstanceStore: RequestScopedInstanceStore
     ): RouteHandlerInvoker
     {
-        return async (handler: RouteHandler, context: Context): Promise<void> => {
+        return async (handler: RouteHandler, context: Context): Promise<HttpResponse> => {
 
             if (isControllerActionReference(handler))
             {
-                await this.controllerActionInvoker.invoke(handler, context, requestScopedInstanceStore);
-                return;
+                return this.controllerActionInvoker.invoke(handler, context, requestScopedInstanceStore);
             }
 
-            await (handler as RoutePlainHandler)(context);
+            return await this.plainHandlerInvoker.invoke(handler as RoutePlainHandler, context);
         };
     }
 
-    private finaliseResponse(context: Context): Response
+    private finaliseResponse(context: Context, handlerResponse: HttpResponse | null): Response
     {
+        // On a successful dispatch path, handlerResponse is always context.response —
+        // the runtime guards in PlainHandlerInvoker, ControllerActionInvoker, and
+        // MiddlewareRunner all throw if anything other than context.response is
+        // returned, so the two are guaranteed to be the same instance.
+        //
+        // handlerResponse is null only for the null-case paths — error handling,
+        // non-matched routes, and any short-circuiting that bypasses normal dispatch.
+        // Those paths populate context.response directly (e.g. the 404/405 setters
+        // and the catch-block reset), so falling back to context.response here is
+        // always correct.
+        const finalResponse = handlerResponse ?? context.response;
+
         if (context.request.isMethod(HttpMethod.HEAD))
         {
             return new Response(null, {
-                status: context.response.status,
-                headers: context.response.headers,
+                status: finalResponse.status,
+                headers: finalResponse.headers,
             });
         }
 
-        return context.response.toBunResponse();
+        return finalResponse.toBunResponse();
     }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import type { Context } from "@voltis/modules/Http/Context";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
@@ -15,7 +16,7 @@ import { createRouteDefinition } from "@voltis/modules/Testing/Internal/Http/Rou
 
 class FirstBeforeMiddleware extends Middleware
 {
-    public handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         return next();
     }
@@ -23,7 +24,7 @@ class FirstBeforeMiddleware extends Middleware
 
 class SecondBeforeMiddleware extends Middleware
 {
-    public handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         return next();
     }
@@ -31,7 +32,7 @@ class SecondBeforeMiddleware extends Middleware
 
 class FirstAfterMiddleware extends Middleware
 {
-    public handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         return next();
     }
@@ -39,7 +40,7 @@ class FirstAfterMiddleware extends Middleware
 
 class SecondAfterMiddleware extends Middleware
 {
-    public handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         return next();
     }
@@ -47,7 +48,7 @@ class SecondAfterMiddleware extends Middleware
 
 class ClassIdentityMiddleware extends Middleware
 {
-    public handle(_context: Context, next: MiddlewareNext): Promise<void>
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
         return next();
     }
@@ -56,7 +57,7 @@ class ClassIdentityMiddleware extends Middleware
 function createPlainObjectMiddleware(): MiddlewareContract
 {
     return {
-        handle(_context: Context, next: MiddlewareNext): Promise<void>
+        handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
         {
             return next();
         },

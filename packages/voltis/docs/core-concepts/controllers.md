@@ -9,18 +9,18 @@ Controllers are classes that handle HTTP requests for a specific area of your ap
 A controller is a class that extends `Controller` from `voltis/http`. Each public method is an **action** that handles one route.
 
 ```typescript
-import { Context, Controller, bindController } from "voltis/http";
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
 
 class UserControllerDefinition extends Controller
 {
-    public async index(context: Context): Promise<void>
+    public async index(context: Context): Promise<HttpResponse>
     {
-        context.response.json({ users: [] });
+        return context.response.json({ users: [] });
     }
 
-    public async show(context: Context): Promise<void>
+    public async show(context: Context): Promise<HttpResponse>
     {
-        context.response.json({ id: context.request.params.id });
+        return context.response.json({ id: context.request.params.id });
     }
 }
 
@@ -31,6 +31,8 @@ Two things are required:
 
 1. Extend `Controller`.
 2. Export the result of `bindController(YourControllerDefinition)` — this creates the action references used to register routes.
+
+Every action must **return `context.response`** — see [Controller Actions](#controller-actions) below for the full contract. Every request has exactly one response object (`context.response`) and actions must return that instance. For actions with no response body, use `return context.response.empty()` (defaults to 204 No Content) or its `noContent()` alias. Pinning the contract to `context.response` guarantees that framework decorators such as CORS headers (written during the middleware unwind) always reach the final response.
 
 ---
 
@@ -59,7 +61,7 @@ At request time, Voltis resolves the controller from the container, injects its 
 Controllers support constructor injection. Declare your dependencies and Voltis resolves them automatically from the container — no decorators needed.
 
 ```typescript
-import { Context, Controller, bindController } from "voltis/http";
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
 import { GetEventsHandler } from "@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler";
 
 class CalendarControllerDefinition extends Controller
@@ -71,10 +73,10 @@ class CalendarControllerDefinition extends Controller
         super();
     }
 
-    public async index(context: Context): Promise<void>
+    public async index(context: Context): Promise<HttpResponse>
     {
         const events = await this.getEventsHandler.handle({});
-        context.response.json({ data: events });
+        return context.response.json({ data: events });
     }
 }
 
@@ -96,14 +98,106 @@ public register(container: ServiceContainer): void
 
 ## Controller Actions
 
-Each public method on a controller can be a controller action. Actions return `Promise<void>` (or `void`) and produce their response by mutating `context.response`.
+Every public method on a controller is a controller action, and every action must return `context.response`. No exceptions: void returns, fresh `HttpResponse` returns, and other return shapes are all rejected. This one rule eliminates a whole class of bugs (mutations that commit without a return, silent header loss, double-send overwrites) and keeps the mental model tiny: "return is the only way to commit a response".
+
+### Returning A Response
+
+Declare `Promise<HttpResponse>` as the return type and return `context.response`. Every response method on `context.response` (`json`, `text`, `html`, `empty`, `redirect`, etc.) mutates the response **and** returns `this`, so `return context.response.json(...)` is the idiomatic form — one statement that both sets the body and returns the response instance.
 
 ```typescript
-public async index(context: Context): Promise<void>
+public async index(context: Context): Promise<HttpResponse>
 {
-    context.response.json({ status: "ok" });
+    return context.response.json({ status: "ok" });
 }
 ```
+
+Declaring `Promise<HttpResponse>` lets TypeScript verify every branch returns — "forgot to return on this branch" becomes a compile error rather than a runtime surprise.
+
+### Responses With No Body
+
+For actions that genuinely have no response body — `DELETE` endpoints, fire-and-forget triggers, webhook acknowledgements — use `context.response.empty()`. It defaults to `204 No Content` and you can pass an explicit status if you want a different one:
+
+```typescript
+public async destroy(context: Context): Promise<HttpResponse>
+{
+    await this.service.delete(context.request.params.id);
+    return context.response.empty();          // 204 No Content (default)
+}
+
+public async putIdempotent(context: Context): Promise<HttpResponse>
+{
+    await this.service.update(context.request.params.id, await context.request.json());
+    return context.response.empty(200);       // 200 OK with no body
+}
+```
+
+There is also a `noContent()` alias which is semantically identical to `empty()` (both produce a 204 with an empty body). `empty()` is the preferred canonical name; `noContent()` is useful when the semantic intent reads more clearly in context:
+
+```typescript
+// Both produce a 204 No Content — pick whichever reads better.
+return context.response.empty();
+return context.response.noContent();
+```
+
+### The Important Rule: No Void Returns, No Fresh `HttpResponse`, No Hidden Mutations
+
+Every action must explicitly return `context.response`. The framework rejects every other shape at compile time or runtime:
+
+```typescript
+// ❌ Compile error — Promise<HttpResponse> requires every path to return.
+public async show(context: Context): Promise<HttpResponse>
+{
+    context.response.json({ id: context.request.params.id });
+    // missing return
+}
+
+// ❌ Filtered out of BoundControllerActions — void-returning methods can't be
+//    referenced by the router. Passing `MyController.show` to router.get(...)
+//    fails to compile.
+public async show(context: Context): Promise<void>
+{
+    context.response.json({ id: context.request.params.id });
+}
+
+// ❌ Runtime error — the action returned a different HttpResponse instance.
+public async show(_context: Context): Promise<HttpResponse>
+{
+    return new HttpResponse().json({ id: 42 });
+}
+
+// ✅ Correct — return context.response explicitly.
+public async show(context: Context): Promise<HttpResponse>
+{
+    return context.response.json({ id: context.request.params.id });
+}
+```
+
+Why this is enforced so strictly:
+
+- **No hidden control flow.** The return is the only way to commit a response. There's no "if you mutated context.response, the framework will use that" rule to remember. If you didn't return it, it didn't happen.
+- **No double-send bugs.** Mutations like `context.response.json(payload1)` followed by `context.response.json(payload2)` in a later branch can never be "both" — you return exactly one response.
+- **No silent decorator loss.** Framework middleware (CORS, response timing, tracing) writes to `context.response` on the way out of the onion. Pinning handler returns to that single instance guarantees every decorator lands on the final response.
+
+### Building A Response From External Data
+
+If you need to build a response from external data (wrapping an upstream `fetch` result, serving a cached payload), copy the data onto `context.response` rather than constructing a new instance:
+
+```typescript
+public async proxy(context: Context): Promise<HttpResponse>
+{
+    const upstream = await fetch("https://example.com/data");
+    return context.response
+        .setStatus(upstream.status)
+        .setBody(await upstream.text())
+        .setContentType(upstream.headers.get("content-type") ?? "application/octet-stream");
+}
+```
+
+### What's *not* allowed
+
+- **Returning `void` (forgot a return, or declared `Promise<void>`).** Compile error on `Promise<HttpResponse>`. Filtered out of `BoundControllerActions` for void declarations — route registration fails to compile. Runtime error if a bypass slips through.
+- **Returning a fresh `HttpResponse` instance** (any `HttpResponse` that isn't `context.response`). Runtime error naming the action.
+- **Returning any other type** (objects, strings, numbers, etc.). Filtered out at compile time; runtime guard covers bypass paths.
 
 ### Method Parameter Injection
 
@@ -115,13 +209,13 @@ Action parameters follow the same DI rules as constructor parameters, with one a
 
 ```typescript
 // ❌ Don't do this — required primitive method params throw
-public async show(context: Context, id: string): Promise<void> { /* … */ }
+public async show(context: Context, id: string): Promise<HttpResponse> { /* … */ }
 
 // ✅ Read primitives from the request
-public async show(context: Context): Promise<void>
+public async show(context: Context): Promise<HttpResponse>
 {
     const id = context.request.params.id;
-    // …
+    return context.response.json({ id });
 }
 ```
 
@@ -132,29 +226,31 @@ See [Service Container — Notes on Primitive Parameters](./service-container.md
 Use `context.request` to read headers, body, route parameters, and query strings:
 
 ```typescript
-public async show(context: Context): Promise<void>
+public async show(context: Context): Promise<HttpResponse>
 {
     const id = context.request.params.id;
-    context.response.json({ id });
+    return context.response.json({ id });
 }
 
-public async store(context: Context): Promise<void>
+public async store(context: Context): Promise<HttpResponse>
 {
     const body = await context.request.json();
     // validate and process...
-    context.response.json({ created: true }, 201);
+    return context.response.json({ created: true }, 201);
 }
 ```
 
 ### Writing Responses
 
-Use `context.response` to write the response:
+Every response method on `context.response` returns the response itself, so pair each one with a `return`:
 
 ```typescript
-context.response.json({ data: [] });            // JSON response (200)
-context.response.json({ error: "not found" }, 404); // JSON with status code
-context.response.text("Hello, world!");          // Plain text
-context.response.html("<h1>Hello</h1>");         // HTML
+return context.response.json({ data: [] });            // JSON response (200)
+return context.response.json({ error: "not found" }, 404); // JSON with status code
+return context.response.text("Hello, world!");          // Plain text
+return context.response.html("<h1>Hello</h1>");         // HTML
+return context.response.empty();                         // 204 No Content
+return context.response.redirect("/login");              // 302 redirect
 ```
 
 ---
@@ -192,11 +288,11 @@ export function registerCalendarRoutes(router: Router): void
 
 ## Plain Function Handlers vs Controllers
 
-You are not required to use controllers for every route. Voltis supports plain function handlers inline:
+You are not required to use controllers for every route. Voltis supports plain function handlers inline — they follow the same return contract as controller actions:
 
 ```typescript
 router.get("/health", (context) => {
-    context.response.json({ status: "ok" });
+    return context.response.json({ status: "ok" });
 });
 ```
 
@@ -230,17 +326,17 @@ Controllers can extend an intermediate base class that defines shared actions. T
 ```typescript
 abstract class AuthenticatedControllerDefinition extends Controller
 {
-    public async healthcheck(context: Context): Promise<void>
+    public async healthcheck(context: Context): Promise<HttpResponse>
     {
-        context.response.json({ ok: true });
+        return context.response.json({ ok: true });
     }
 }
 
 class AdminControllerDefinition extends AuthenticatedControllerDefinition
 {
-    public async index(context: Context): Promise<void>
+    public async index(context: Context): Promise<HttpResponse>
     {
-        context.response.json({ admin: true });
+        return context.response.json({ admin: true });
     }
 }
 
@@ -272,7 +368,7 @@ For most controllers, the default (transient) behaviour is correct.
 If an action throws (synchronously or via a rejected promise), the HTTP kernel catches the error, logs it, and returns a generic `500 Internal Server Error` response. The controller instance is not reused across requests by default, so a thrown error does not pollute subsequent handling.
 
 ```typescript
-public async show(context: Context): Promise<void>
+public async show(context: Context): Promise<HttpResponse>
 {
     const event = await this.repository.findById(context.request.params.id);
 
@@ -281,11 +377,11 @@ public async show(context: Context): Promise<void>
         throw new Error("Event not found");  // → 500 with the framework's default handler
     }
 
-    context.response.json(event);
+    return context.response.json(event);
 }
 ```
 
-Per-controller and per-action exception handlers are on the roadmap (see [Not Yet Supported](#not-yet-supported)). Until then, prefer returning an explicit status from the action itself for recoverable error cases (e.g. `context.response.json({ error: "not found" }, 404)`), and reserve `throw` for genuine server-side faults.
+Per-controller and per-action exception handlers are on the roadmap (see [Not Yet Supported](#not-yet-supported)). Until then, prefer returning an explicit status from the action itself for recoverable error cases (e.g. `return context.response.json({ error: "not found" }, 404)`), and reserve `throw` for genuine server-side faults.
 
 ---
 
@@ -317,7 +413,7 @@ import type { Context } from "voltis/http";
 ```typescript
 // modules/Orders/Interface/Controllers/OrderController.ts
 
-import { Context, Controller, bindController } from "voltis/http";
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
 import { GetOrdersHandler } from "@modules/Orders/Application/Queries/GetOrders/GetOrdersHandler";
 import { CreateOrderHandler } from "@modules/Orders/Application/Commands/CreateOrder/CreateOrderHandler";
 
@@ -331,24 +427,24 @@ class OrderControllerDefinition extends Controller
         super();
     }
 
-    public async index(context: Context): Promise<void>
+    public async index(context: Context): Promise<HttpResponse>
     {
         const orders = await this.getOrdersHandler.handle({});
-        context.response.json({ data: orders });
+        return context.response.json({ data: orders });
     }
 
-    public async show(context: Context): Promise<void>
+    public async show(context: Context): Promise<HttpResponse>
     {
         const id = context.request.params.id;
         // ... resolve and return a single order
-        context.response.json({ id });
+        return context.response.json({ id });
     }
 
-    public async store(context: Context): Promise<void>
+    public async store(context: Context): Promise<HttpResponse>
     {
         const body = await context.request.json();
         await this.createOrderHandler.handle({ ...body });
-        context.response.json({ created: true }, 201);
+        return context.response.json({ created: true }, 201);
     }
 }
 
