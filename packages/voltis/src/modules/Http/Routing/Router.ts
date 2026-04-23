@@ -23,7 +23,7 @@ import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDe
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteGroupOptions } from "@voltis/modules/Http/Routing/Types/RouteGroupOptions";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { invokePlainHandler } from "@voltis/modules/Http/Routing/InvokePlainHandler";
+import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerInvoker";
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import type { InferRoutePathParams, JoinRoutePaths } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
 
@@ -137,6 +137,8 @@ export class Router
     // controller action reference, directing the caller to use HttpKernel (which
     // provides a proper invoker that can dispatch controller actions via the
     // container).
+    private static readonly plainHandlerInvoker = new PlainHandlerInvoker();
+
     private static readonly defaultPlainHandlerInvoker: RouteHandlerInvoker = async (handler, context) => {
 
         if (isControllerActionReference(handler))
@@ -147,9 +149,7 @@ export class Router
             );
         }
 
-        const response = await invokePlainHandler(handler as RoutePlainHandler, context);
-
-        return response;
+        return Router.plainHandlerInvoker.invoke(handler as RoutePlainHandler, context);
     };
 
     private readonly routeDefinitions: RouteDefinition[] = [];

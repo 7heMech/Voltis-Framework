@@ -14,7 +14,7 @@ import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/Middle
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandlerInvoker, RouteResolveResult } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { invokePlainHandler } from "@voltis/modules/Http/Routing/InvokePlainHandler";
+import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerInvoker";
 
 export type HttpKernelOptions = {
     readonly router: Router;
@@ -32,6 +32,7 @@ export class HttpKernel
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
     private readonly serviceContainer: ServiceContainer;
     private readonly controllerActionInvoker: ControllerActionInvoker;
+    private readonly plainHandlerInvoker: PlainHandlerInvoker;
 
     public constructor(options: HttpKernelOptions)
     {
@@ -42,6 +43,7 @@ export class HttpKernel
         this.corsRequestProcessor = options.corsRequestProcessor;
         this.serviceContainer = options.serviceContainer;
         this.controllerActionInvoker = new ControllerActionInvoker(this.serviceContainer);
+        this.plainHandlerInvoker = new PlainHandlerInvoker();
     }
 
     public async handle(context: Context): Promise<Response>
@@ -142,14 +144,14 @@ export class HttpKernel
                 return this.controllerActionInvoker.invoke(handler, context, requestScopedInstanceStore);
             }
 
-            return await invokePlainHandler(handler as RoutePlainHandler, context);
+            return await this.plainHandlerInvoker.invoke(handler as RoutePlainHandler, context);
         };
     }
 
     private finaliseResponse(context: Context, handlerResponse: HttpResponse | null): Response
     {
         // On a successful dispatch path, handlerResponse is always context.response —
-        // the runtime guards in invokePlainHandler, ControllerActionInvoker, and
+        // the runtime guards in PlainHandlerInvoker, ControllerActionInvoker, and
         // MiddlewareRunner all throw if anything other than context.response is
         // returned, so the two are guaranteed to be the same instance.
         //
