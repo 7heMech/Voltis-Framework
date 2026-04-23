@@ -162,15 +162,15 @@ export class HttpRequestBody
         }
 
         const bodyBytes = await this.readBytes();
-        const formDataRequest = new Request("http://voltis.local", {
-            method: "POST",
-            headers: new Headers({
-                "Content-Type": contentType
-            }),
-            body: bodyBytes,
+        const stream = new ReadableStream({
+            start(controller)
+            {
+                controller.enqueue(bodyBytes);
+                controller.close();
+            }
         });
 
-        return await formDataRequest.formData();
+        return await Bun.readableStreamToFormData(stream, contentType);
     }
 
     private async copyBytes(): Promise<Uint8Array>
