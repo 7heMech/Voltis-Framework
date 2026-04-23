@@ -28,7 +28,7 @@ Both roles are equally valid. The example-app must serve both.
 
 ## Structure rule
 
-`apps/example-app/` must always follow the same userland architecture as `packages/create_voltis/template/`.
+`apps/example-app/` must always follow the same userland architecture as `packages/create-voltis/template/`.
 
 The template is the **canonical blueprint**. The example-app is a populated expression of the same structure.
 
@@ -48,6 +48,6 @@ When the template structure changes, the example-app directory layout must be up
 
 ## Canonical blueprint
 
-`packages/create_voltis/template/` is the single source of truth for what a new Voltis app looks like.
+`packages/create-voltis/template/` is the single source of truth for what a new Voltis app looks like.
 
 The example-app must reflect that same structure, populated with real working examples.

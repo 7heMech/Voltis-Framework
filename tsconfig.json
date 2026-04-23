@@ -18,11 +18,11 @@
         "jsx": "react-jsx",
         "types": ["bun"],
         "typeRoots": [
-            "./packages/voltis/node_modules/@types",
+            "./packages/voltis-framework/node_modules/@types",
             "./node_modules/@types"
         ],
         "paths": {
-            "@voltis/*":    ["./packages/voltis/src/*"],
+            "@voltis/*":    ["./packages/voltis-framework/src/*"],
             "@app/*":       ["./apps/example-app/*"],
             "@modules/*":   ["./apps/example-app/modules/*"],
             "@shared/*":    ["./apps/example-app/shared/*"],
@@ -31,7 +31,7 @@
         }
     },
     "exclude": [
-        "packages/create_voltis/template",
+        "packages/create-voltis/template",
         "**/node_modules/**"
     ]
 }

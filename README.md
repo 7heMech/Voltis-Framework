@@ -28,9 +28,9 @@ Voltis is a combination of two words. The first one being "Voltage", this links 
 
 ## Documentation
 
-Framework documentation lives in `packages/voltis/docs/`.
+Framework documentation lives in `packages/voltis-framework/docs/`.
 
-- [`docs/README.md`](./packages/voltis/docs/README.md) — documentation index and table of contents
+- [`docs/README.md`](./packages/voltis-framework/docs/README.md) — documentation index and table of contents
 
 ### Structure
 
@@ -50,12 +50,12 @@ Documentation is written alongside framework development and is designed to be m
 
 Voltis uses Bun’s built-in test runner for internal framework testing.
 
-Tests are organised per module and live alongside the framework code inside `packages/voltis/src/modules/`:
+Tests are organised per module and live alongside the framework code inside `packages/voltis-framework/src/modules/`:
 
-- `packages/voltis/src/modules/Http/tests/`
-- `packages/voltis/src/modules/Database/tests/`
-- `packages/voltis/src/modules/Security/tests/`
-- `packages/voltis/src/modules/System/tests/`
+- `packages/voltis-framework/src/modules/Http/tests/`
+- `packages/voltis-framework/src/modules/Database/tests/`
+- `packages/voltis-framework/src/modules/Security/tests/`
+- `packages/voltis-framework/src/modules/System/tests/`
 
 Each module contains its own `Unit/` and `Integration/` tests, with sub-areas grouped by feature or component when needed, such as `Http/tests/Routing/`.
 
