@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
-import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
@@ -186,6 +186,26 @@ describe("MiddlewareRunner", () => {
             await expect(leakedNext!()).rejects.toThrow(
                 "Middleware called next() after the pipeline has already completed."
             );
+        });
+
+        test("throws when a middleware returns a fresh HttpResponse instance instead of context.response", async () => {
+            // Unit-level regression guard for the CORS/decorator footgun. A middleware
+            // constructing a fresh HttpResponse and returning it would otherwise silently
+            // bypass any framework decorator that writes to context.response (CORS
+            // headers, response timing, tracing). The runner rejects this loudly.
+            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
+            const context = createRequestContext("/");
+
+            const freshInstanceMiddleware = {
+                handle(): HttpResponse
+                {
+                    return new HttpResponse().text("fresh-instance");
+                },
+            } satisfies MiddlewareContract;
+
+            await expect(middlewareRunner.run(context, [freshInstanceMiddleware], async () => {
+                return context.response.empty();
+            })).rejects.toThrow(/returned a different HttpResponse instance than `context\.response`/);
         });
     });
 });

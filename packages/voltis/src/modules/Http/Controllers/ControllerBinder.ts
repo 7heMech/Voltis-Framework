@@ -21,33 +21,34 @@ const disallowedPropertyKeys: ReadonlySet<PropertyKey> = new Set([
 /**
  * Exposes a controller class's public methods as controller action references, filtered
  * to only those methods whose return type is compatible with a route handler — methods
- * that return an `HttpResponse`, nothing (`void`), or a promise of either.
+ * that return an `HttpResponse` (synchronously or asynchronously).
  *
- * The return contract is:
+ * Every request has a single response object — `context.response` — and every action
+ * must return that instance. No other return shape is valid:
  *
- * - **Return an `HttpResponse`** (recommended). `return context.response.json(...)` is
- *   the idiomatic form. Every response method on `context.response` returns `this`, so
- *   this shape is also the shortest. Declaring `Promise<HttpResponse>` gives you the
- *   compile-time guarantee that every branch returned.
+ * - **Return `context.response`** (required). `return context.response.json(...)` is
+ *   the idiomatic form. For no-body responses use `empty()` (defaults to 204) or its
+ *   `noContent()` alias. Declaring `Promise<HttpResponse>` gives you a compile-time
+ *   guarantee that every branch returns.
  *
- * - **Return `void`** when the action genuinely has no response body to produce
- *   (fire-and-forget jobs, webhook acknowledgements, etc.). The framework synthesises
- *   a fresh empty `HttpResponse` for you.
+ * Methods returning `void`, returning a fresh `HttpResponse`, or returning any other
+ * type are filtered out of the bound-action proxy at compile time — passing them to
+ * the router produces a TypeScript error at the route registration site. The runtime
+ * invoker also throws if a bypass slips through (for example, via an `any` return
+ * type or a cast through `unknown`), or if a fresh `HttpResponse` instance is
+ * returned — the latter would silently strip framework decorators such as CORS
+ * headers that live on `context.response`.
  *
- * Ambient mutations on `context.response` are **never** used as a fallback when the
- * action returns void — the framework uses a fresh empty response instead. This
- * deliberately refuses to silently patch up the "mutate context.response and forget
- * to return" anti-pattern, which is the single easiest way to accidentally ship an
- * empty response when you meant to ship a JSON payload.
+ * ### Why strict `context.response`?
  *
- * Methods returning any other type (objects, strings, etc.) are filtered out of the
- * bound-action proxy, so passing them to the router produces a TypeScript error at
- * the route registration site. The runtime invoker also throws if a bypass slips
- * through (for example, via an `any` return type or a cast through `unknown`).
+ * Any framework-level middleware that decorates responses on the way out of the
+ * onion — CORS headers, response timing, tracing, compression — writes to
+ * `context.response`. Pinning the action contract to that single instance
+ * guarantees every decorator lands on the final response.
  */
 export type BoundControllerActions<ControllerInstance extends object> = {
     readonly [MethodName in keyof ControllerInstance as ControllerInstance[MethodName] extends
-    (...args: never) => HttpResponse | void | Promise<HttpResponse | void>
+    (...args: never) => HttpResponse | Promise<HttpResponse>
         ? MethodName
         : never]: ControllerActionReference;
 };

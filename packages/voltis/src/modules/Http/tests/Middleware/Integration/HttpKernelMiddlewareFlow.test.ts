@@ -586,14 +586,19 @@ describe("HttpKernel middleware integration", () => {
             expect(await response.text()).toBe("nested-body");
         });
 
-        test("a middleware that returns a completely separate HttpResponse instance is honoured (not just context.response)", async () => {
-            // This test locks in that the runner uses the middleware's return, not an
-            // ambient mutation of context.response. A middleware can construct a fresh
-            // HttpResponse (e.g. wrap an upstream response, produce a cached response
-            // from elsewhere) and the framework respects it.
+        test("middleware that returns a fresh HttpResponse instance (not context.response) throws — preventing silent loss of CORS/tracing headers", async () => {
+            // Regression guard for the CORS/decorator footgun: before the contract was
+            // tightened, a middleware that returned `return new HttpResponse()...` would
+            // silently strip headers written to context.response by framework
+            // decorators (e.g. CorsRequestProcessor's applySimpleResponseHeaders). The
+            // runner must now reject fresh instances loudly.
+            //
+            // HttpKernel.handle catches thrown errors and converts them to a 500
+            // response, so we verify the 500 surfaces AND console.error was called.
             const router = new Router();
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+            const errorSpy = spyOn(console, "error").mockImplementation(() => undefined);
 
             class FreshResponseMiddleware extends Middleware
             {
@@ -608,15 +613,90 @@ describe("HttpKernel middleware integration", () => {
             middlewareGlobalRegistry.registerBeforeMiddleware(FreshResponseMiddleware);
 
             router.get("/fresh", (context) => {
-                return context.response.text("should be replaced");
+                return context.response.text("should be reached but replaced by error");
             });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/fresh"));
+            try
+            {
+                const response = await httpKernel.handle(createRequestContext("/fresh"));
 
-            expect(response.status).toBe(HttpStatus.ACCEPTED);
-            expect(await response.text()).toBe("fresh-body");
-            expect(response.headers.get("X-From-Fresh-Instance")).toBe("yes");
+                expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(await response.text()).toBe("Internal Server Error");
+                expect(errorSpy).toHaveBeenCalledWith(
+                    "HTTP kernel failed to handle the request.",
+                    expect.objectContaining({
+                        message: expect.stringMatching(/returned a different HttpResponse instance than `context\.response`/),
+                    })
+                );
+            }
+            finally
+            {
+                mock.restore();
+            }
+        });
+
+        test("plain handler that forgets to return surfaces as a 500 at the HttpKernel boundary with the empty()-suggestion error logged", async () => {
+            // End-to-end guard: a handler whose type is bypassed and returns undefined
+            // must not silently ship mutations through the rest of the pipeline. The
+            // invoker throws, HttpKernel catches, and the client sees a 500 with the
+            // framework's diagnostic message logged so developers can spot the root
+            // cause quickly.
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+            const errorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+
+            // Cast through `unknown` to bypass the RoutePlainHandler type-level
+            // guarantee — this models a handler that escapes TypeScript via `any`,
+            // a structurally-compatible third-party function, or similar.
+            const forgotReturnHandler = ((context: Context): unknown => {
+                context.response.text("mutations-never-land");
+                return undefined;
+            }) as unknown as (context: unknown) => HttpResponse;
+
+            router.get("/forgot-return", forgotReturnHandler);
+            router.compile();
+
+            try
+            {
+                const response = await httpKernel.handle(createRequestContext("/forgot-return"));
+
+                expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(await response.text()).toBe("Internal Server Error");
+                expect(errorSpy).toHaveBeenCalledWith(
+                    "HTTP kernel failed to handle the request.",
+                    expect.objectContaining({
+                        message: expect.stringMatching(/did not return an HttpResponse.*context\.response\.empty\(\)/s),
+                    })
+                );
+            }
+            finally
+            {
+                mock.restore();
+            }
+        });
+
+        test("handler returning context.response.empty() produces a 204 No Content through the full HttpKernel + middleware pipeline", async () => {
+            // End-to-end validation of the idiomatic no-body shape. The response
+            // goes through global middleware, Router dispatch, and HttpKernel
+            // response finalisation — all layers must preserve the 204 status and
+            // empty body.
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+            router.delete("/users/:id", (context) => {
+                return context.response.empty();
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(
+                createRequestContext("/users/42", { method: "DELETE" })
+            );
+
+            expect(response.status).toBe(HttpStatus.NO_CONTENT);
+            expect(await response.text()).toBe("");
         });
     });
 });

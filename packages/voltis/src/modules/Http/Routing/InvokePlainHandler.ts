@@ -3,29 +3,29 @@ import type { Context } from "@voltis/modules/Http/Context";
 import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 
 /**
- * Invokes a plain-function route handler and normalises its return value into a
- * concrete `HttpResponse`.
+ * Invokes a plain-function route handler and returns its `HttpResponse`.
  *
- * The RoutePlainHandler contract allows two return shapes:
+ * The RoutePlainHandler contract has a single strict rule: there is exactly one
+ * response object per request — `context.response` — and every handler must return
+ * it. The recommended form is a `return` off a `context.response.*` chain, e.g.
+ * `return context.response.json(...)`. For no-body responses the idiom is
+ * `return context.response.empty()` (204 by default) or its `noContent()` alias.
  *
- * - **Return an `HttpResponse`** — used directly.
- * - **Return nothing (`void`)** — the framework synthesises a fresh empty
- *   `HttpResponse` (200 OK, no headers, no body).
+ * Every other return shape is rejected at runtime:
  *
- * `context.response` mutations are intentionally NOT used as a fallback when the
- * handler returns void. A handler that mutates `context.response` and forgets to
- * return silently drops those mutations, making the "mutate-and-forget-return"
- * anti-pattern immediately visible rather than silently masking it.
+ * - **Forgot to return (`undefined`)** — throws. The TypeScript contract
+ *   (`Promise<HttpResponse>`) should catch this at compile time; the runtime guard
+ *   is for cases that bypass the type (e.g. methods typed `any`, `unknown` casts,
+ *   or handlers whose return type was `void`).
+ * - **Returned a fresh `HttpResponse`** — throws. A fresh instance would silently
+ *   bypass any framework middleware that writes to `context.response` during the
+ *   onion unwind (CORS headers, response timing, tracing, etc.). Copy onto
+ *   `context.response` instead.
+ * - **Returned anything else** (plain object, string, etc.) — throws.
  *
- * Anything other than `HttpResponse` or `void` throws a loud runtime error with
- * the received type named — this covers handlers that bypass the type system via
- * an `any`/`unknown` cast.
- *
- * This helper is extracted to eliminate verbatim duplication between
- * `Router.defaultPlainHandlerInvoker` and `HttpKernel.createRouteHandlerInvoker`.
- * Both entry-points behave identically for plain handlers; centralising the logic
- * here ensures that future changes to the error message or void behaviour are
- * applied consistently in both paths.
+ * This helper is shared between `Router.defaultPlainHandlerInvoker` and
+ * `HttpKernel.createRouteHandlerInvoker` to guarantee both entry-points enforce
+ * the contract identically.
  */
 export async function invokePlainHandler(
     handler: RoutePlainHandler,
@@ -36,14 +36,29 @@ export async function invokePlainHandler(
 
     if (response === undefined)
     {
-        return new HttpResponse();
+        throw new Error(
+            "Route handler did not return an HttpResponse. Every handler must return `context.response` " +
+            "(e.g. `return context.response.json(...)`); for empty responses use `context.response.empty()` " +
+            "(204 by default) or `context.response.noContent()`. A forgotten `return` is the most likely cause."
+        );
     }
 
     if (!(response instanceof HttpResponse))
     {
         throw new Error(
-            `Route handler must either return an HttpResponse (e.g. \`return context.response.json(...)\`) or return nothing. ` +
+            `Route handler must return \`context.response\` (e.g. \`return context.response.json(...)\`, ` +
+            `or \`return context.response.empty()\` for 204 No Content). ` +
             `Received '${typeof response}' instead.`
+        );
+    }
+
+    if (response !== context.response)
+    {
+        throw new Error(
+            "Route handler returned a different HttpResponse instance than `context.response`. " +
+            "Every request has a single response object (`context.response`) and handlers must return it. " +
+            "Constructing a fresh `HttpResponse` and returning it would silently strip framework decorators such as CORS headers — " +
+            "copy your data onto `context.response` instead (e.g. `context.response.setStatus(...).setBody(...)`)."
         );
     }
 

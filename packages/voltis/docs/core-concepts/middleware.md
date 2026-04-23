@@ -54,9 +54,9 @@ export class GlobalAuthMiddleware extends Middleware
 
 ### Return Contract
 
-Every `handle()` call must return an `HttpResponse`. There are two idiomatic shapes:
+Every `handle()` call must return `context.response`. There are two idiomatic shapes:
 
-1. **Short-circuit** — return an `HttpResponse` without calling `next()`. The request never reaches deeper middleware or the route handler. Use this for auth rejections, rate-limit denials, maintenance-mode notices, and so on:
+1. **Short-circuit** — return `context.response` without calling `next()`. The request never reaches deeper middleware or the route handler. Use this for auth rejections, rate-limit denials, maintenance-mode notices, and so on:
 
     ```typescript
     if (!authorized) {
@@ -64,7 +64,7 @@ Every `handle()` call must return an `HttpResponse`. There are two idiomatic sha
     }
     ```
 
-2. **Continue (pass-through or transform)** — call `next()` to advance the pipeline and return its result. The simplest form is a bare `return next()`. When you want to inspect or mutate the response produced downstream, capture it first:
+2. **Continue (pass-through or transform)** — call `next()` to advance the pipeline and return its result. `next()` always returns `context.response`, so the simplest form is a bare `return next()`. When you want to inspect or mutate the response produced downstream, capture it first:
 
     ```typescript
     const response = await next();
@@ -74,7 +74,7 @@ Every `handle()` call must return an `HttpResponse`. There are two idiomatic sha
 
     Every cross-cutting decorator — CORS headers, trace IDs, timing, compression, error envelopes — fits this shape.
 
-Returning anything other than an `HttpResponse` is a TypeScript error at the class declaration. If something bypasses the type system (e.g. casting through `unknown`, declaring `any` returns, or forgetting a `return`) the runner throws a loud runtime error naming the two valid shapes.
+Returning anything other than `context.response` is rejected — at compile time for non-`HttpResponse` returns (the `MiddlewareContract` type guards this), and at runtime for a fresh `HttpResponse` instance (the runner throws because it would silently strip framework decorators written to `context.response`).
 
 ### Common Patterns
 
@@ -107,11 +107,13 @@ catch (error) {
 
 ### Mutating The Response (Three Equivalent Patterns)
 
-The most common kind of middleware just adds a header, trace ID, or timing value to the outgoing response. There are three ways to write this. Pick the one that fits your taste — all three produce the same result in typical Voltis code. The differences are ergonomic and, in one case, a robustness trade-off.
+The most common kind of middleware just adds a header, trace ID, or timing value to the outgoing response. There are three ways to write this. All three produce the same result — pick the one that fits your taste.
 
 > Important semantic note: `return response` **after** `await next()` is not a short-circuit. Short-circuit only happens when you don't call `next()`. Once `next()` has been awaited, the chain already ran; `return` is just forwarding its result back up the onion.
+>
+> Also important: every request has exactly one response object (`context.response`) and every middleware, handler, and controller action returns that instance. `next()` always returns `context.response`, so capturing its return and mutating it is safe — you're operating on the same object everyone else in the chain is too.
 
-#### Pattern 1 — One-liner (chainable, always safe)
+#### Pattern 1 — One-liner (chainable)
 
 `HttpResponse` mutators like `setHeader`, `setStatus`, `appendHeader`, and `setContentType` return `this`, so you can chain directly off `next()`:
 
@@ -125,9 +127,9 @@ export class PoweredByMiddleware extends Middleware
 }
 ```
 
-Use this when you only need the returned response and one (or a few chained) mutations. It's the shortest bulletproof form.
+Use this when you only need the returned response and one (or a few chained) mutations. It's the shortest form.
 
-#### Pattern 2 — Capture, mutate, return (always safe)
+#### Pattern 2 — Capture, mutate, return
 
 When you need to run logic against the returned response — reading its status, branching on content type, computing a header from timing state — capture it first:
 
@@ -144,11 +146,11 @@ export class ResponseTimingMiddleware extends Middleware
 }
 ```
 
-This is the most explicit form and the one to reach for any time the "after" side does more than a single chained call. It's the same pattern first-party `CorsRequestProcessor` uses to write CORS headers onto whatever response the chain produced.
+This is the most explicit form and the one to reach for any time the "after" side does more than a single chained call. It's the same pattern the first-party `CorsRequestProcessor` uses to write CORS headers onto the response on the way out of the onion.
 
 #### Pattern 3 — Mutate `context.response`, then continue
 
-You can also mutate the shared `context.response` *before* calling `next()` and just return `next()`:
+You can also mutate `context.response` *before* calling `next()` and just return `next()`:
 
 ```typescript
 export class PoweredByMiddleware extends Middleware
@@ -161,19 +163,17 @@ export class PoweredByMiddleware extends Middleware
 }
 ```
 
-This works because handlers that write to the response via chained helpers — `context.response.text(...)`, `.json(...)`, `.redirect(...)` — all return the **same** `context.response` instance. Your pre-set header lives on that object and survives back up the onion.
+This works because `context.response` is the single response instance for the request — the same one every handler and middleware returns, and the same one `next()` produces. Your pre-set header lives on that object and survives back up the onion whether downstream code mutates it further or not.
 
-**Caveat** — this pattern is *not* bulletproof. If any middleware or handler deeper in the chain returns a **fresh** `HttpResponse` (for example: `return new HttpResponse().json(...)`, a cached response served from an upstream store, or a proxied `fetch` result), your mutation sits on `context.response` but the framework uses the freshly-returned instance — so your header won't appear on the final response.
-
-For userland code where you control the handlers and they all use the `context.response` chain, Pattern 3 is fine and reads naturally. For framework-level or library-level middleware that can't make assumptions about what deeper code returns, prefer Pattern 1 or Pattern 2.
+All three patterns are equally safe under the strict `context.response`-only contract. Pick on readability alone.
 
 #### Quick Reference
 
-| Goal | Pattern | Always safe? |
-|------|---------|--------------|
-| Add a single header to every response | `return (await next()).setHeader("X-Powered-By", "Voltis");` | Yes |
-| Decorate the response with logic that reads it | `const r = await next(); r.setHeader(...); return r;` | Yes |
-| Pre-mutate `context.response` and continue | `context.response.setHeader(...); return next();` | Only when downstream code uses the `context.response` chain |
+| Goal | Pattern |
+|------|---------|
+| Add a single header to every response | `return (await next()).setHeader("X-Powered-By", "Voltis");` |
+| Decorate the response with logic that reads it | `const r = await next(); r.setHeader(...); return r;` |
+| Pre-mutate `context.response` and continue | `context.response.setHeader(...); return next();` |
 
 ### `return next()` Vs `return await next()`
 

@@ -72,6 +72,22 @@ export class MiddlewareRunner
                 );
             }
 
+            // Every request has exactly one response object — `context.response`. Middleware
+            // must return that instance (either by returning `context.response.X(...)` directly
+            // to short-circuit, or by returning the value produced by `next()`, which is also
+            // `context.response`). Returning a fresh HttpResponse would silently bypass any
+            // framework decorator that wrote to `context.response` (CORS headers, response
+            // timing, tracing) and introduce hard-to-trace output bugs.
+            if (result !== context.response)
+            {
+                throw new Error(
+                    "Middleware returned a different HttpResponse instance than `context.response`. " +
+                    "Every request has a single response object (`context.response`) and middleware must return it — " +
+                    "either via `return context.response.X(...)` (short-circuit) or `return next()` / `return await next()` (pass-through or transform). " +
+                    "Constructing a fresh `HttpResponse` and returning it would silently strip framework decorators such as CORS headers."
+                );
+            }
+
             return result;
         };
 

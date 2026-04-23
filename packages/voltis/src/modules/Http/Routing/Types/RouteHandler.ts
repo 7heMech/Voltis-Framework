@@ -11,45 +11,45 @@ export type RouteContext<RouteParams extends object = RouteParamValues> = Omit<C
 /**
  * Handler signature for plain-function routes.
  *
- * A handler produces its response in one of two shapes:
+ * Every request has exactly one response object — `context.response` — and every
+ * handler must return that instance. No other return shape is valid: returning a
+ * fresh `HttpResponse`, returning a plain object, or forgetting to return entirely
+ * all result in a loud error (compile-time where possible, runtime otherwise).
  *
- * 1. **Return an `HttpResponse`** (recommended). Every response method on
- *    `context.response` returns `this`, so `return context.response.json(...)` is the
- *    idiomatic form. TypeScript verifies every code path of a `Promise<HttpResponse>`
- *    handler actually returns a response — "forgot to return" becomes a compile error
- *    rather than a silent empty-200 at runtime.
+ * The idiomatic form is a single `return` off a `context.response.*` chain:
  *
- * 2. **Return nothing (`void`)** when the handler genuinely has no response body to
- *    produce (fire-and-forget background triggers, webhooks that acknowledge with a
- *    bare 200, etc.). The framework synthesises a fresh empty `HttpResponse` for you.
+ *     router.get("/users", (context) => {
+ *         return context.response.json({ users: [] });
+ *     });
  *
- * ### `context.response` mutations are NOT used as a fallback
+ * For actions with no response body, use `empty()` (or its `noContent()` alias):
  *
- * Crucially, when the handler returns `void`, the framework does **not** forward
- * ambient mutations on `context.response` into the final response. A handler that
- * mutates `context.response` and forgets to return silently drops those mutations —
- * the returned response is always a fresh empty `HttpResponse`. This is deliberate:
- * the "mutate-and-forget-return" anti-pattern is the single easiest way to silently
- * ship an empty response when you meant to ship a JSON payload, so the framework
- * refuses to silently patch it up.
+ *     router.delete("/users/:id", (context) => {
+ *         await deleteUser(context.request.params.id);
+ *         return context.response.empty();           // 204 No Content (default)
+ *         // or: return context.response.noContent(); // reads more semantic
+ *         // or: return context.response.empty(200);  // 200 with no body
+ *     });
  *
- * If you want to produce a response, you must return one:
+ * ### Why `context.response` only?
  *
- *     // ✅ returns the mutated response
- *     return context.response.json({ ... });
+ * Framework-level middleware that decorates responses on the way out of the onion
+ * — CORS headers, response timing, tracing, compression — writes to
+ * `context.response`. Pinning handler returns to that single instance guarantees
+ * every decorator lands on the final response, and eliminates the entire class of
+ * bugs where mutations committed without being returned silently disappear (or,
+ * worse, silently overwrite each other).
  *
- *     // ❌ compile error — Promise<HttpResponse> must return
- *     // public async show(context: Context): Promise<HttpResponse> {
- *     //     context.response.json({ ... });
- *     // }
+ * If you need to build a response from external data (wrapping an upstream `fetch`,
+ * serving a cached payload), copy the data onto `context.response`:
  *
- * Returning anything that is neither an `HttpResponse` nor `void` is a type error at
- * the route registration site, and the runtime invoker throws if something slips
- * through via an `any`/`unknown` cast.
+ *     return context.response
+ *         .setStatus(upstream.status)
+ *         .setBody(await upstream.text());
  */
 export type RoutePlainHandler<RouteParams extends object = RouteParamValues> = (
     context: RouteContext<RouteParams>
-) => HttpResponse | void | Promise<HttpResponse | void>;
+) => HttpResponse | Promise<HttpResponse>;
 
 export type RouteHandler<RouteParams extends object = RouteParamValues> =
     | RoutePlainHandler<RouteParams>

@@ -5,12 +5,12 @@ import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/Middl
 /**
  * Contract every middleware must satisfy.
  *
- * Every `handle` call must return an `HttpResponse`. There are exactly two idiomatic
- * shapes — both are explicit about what the middleware produces:
+ * Every request has exactly one response object — `context.response` — and every
+ * middleware returns that instance. There are exactly two idiomatic shapes:
  *
- * 1. **Short-circuit** — return an `HttpResponse` without calling `next()`. The request
- *    never reaches deeper middleware or the route handler. This is the clearest way to
- *    express "stop here and produce this response":
+ * 1. **Short-circuit** — return `context.response` without calling `next()`. The
+ *    request never reaches deeper middleware or the route handler. Use this for
+ *    auth rejections, rate-limit denials, and similar stop-here cases:
  *
  *        public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
  *        {
@@ -19,7 +19,8 @@ import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/Middl
  *        }
  *
  * 2. **Continue or transform** — call `next()` to advance the chain, optionally
- *    mutate the returned `HttpResponse`, and return it:
+ *    inspect/mutate the returned response, and return it. `next()` always returns
+ *    `context.response`, so the mutation and the return land on the same object:
  *
  *        public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
  *        {
@@ -31,6 +32,14 @@ import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/Middl
  *    The simple pass-through case is just `return next()` — every framework concept
  *    that "decorates" responses (CORS headers, trace IDs, timing, compression, error
  *    envelopes, etc.) fits this shape.
+ *
+ * ### Middleware must NOT return a fresh `HttpResponse`
+ *
+ * Returning any `HttpResponse` instance that isn't `context.response` is rejected
+ * at runtime. Constructing `new HttpResponse()` and returning it would silently
+ * bypass any framework decorator that writes to `context.response` (CORS headers,
+ * tracing, response timing, etc.). By pinning the contract to `context.response`,
+ * decorators always land on the right object.
  */
 export interface MiddlewareContract
 {

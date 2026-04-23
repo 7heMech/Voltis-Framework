@@ -69,28 +69,38 @@ export class ControllerActionInvoker
             ? await methodResult
             : methodResult;
 
-        // An action has two valid shapes: return an HttpResponse (recommended) or
-        // return void (when the action genuinely has no response body to produce).
-        // When void is returned the framework synthesises a fresh empty HttpResponse
-        // — `context.response` mutations are intentionally NOT used as a fallback,
-        // so the "mutate context.response and forget to return" anti-pattern drops
-        // its mutations visibly instead of silently shipping an empty response with
-        // the user's payload missing. See BoundControllerActions for the full contract.
+        // Every action must return `context.response`. The BoundControllerActions
+        // type filter rejects void-returning methods at compile time, but the runtime
+        // guard covers bypass paths — methods reached through untyped casts, `any`
+        // returns, dynamically-attached methods, inherited methods whose types were
+        // invisible to the extractor, or forgotten returns in otherwise well-typed
+        // code. See BoundControllerActions for the full contract.
         if (awaitedResult === undefined)
         {
-            return new HttpResponse();
+            throw new Error(
+                `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' did not return an HttpResponse. ` +
+                "Every action must return `context.response` (e.g. `return context.response.json(...)`); " +
+                "for empty responses use `context.response.empty()` (204 by default) or `context.response.noContent()`. " +
+                "A forgotten `return` is the most likely cause."
+            );
         }
 
-        // Anything else is a bypass of the type system — methods reached via an
-        // untyped cast, dynamically-attached methods, inherited methods whose types
-        // were invisible to the extractor, or actions whose declared return type is
-        // `any`. Throw a clear error so the bug surfaces loudly.
         if (!(awaitedResult instanceof HttpResponse))
         {
             throw new Error(
-                `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' must either return an HttpResponse ` +
-                `(e.g. \`return context.response.json(...)\`) or return nothing. ` +
+                `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' must return \`context.response\` ` +
+                `(e.g. \`return context.response.json(...)\`, or \`return context.response.empty()\` for 204 No Content). ` +
                 `Received '${typeof awaitedResult}' instead.`
+            );
+        }
+
+        if (awaitedResult !== context.response)
+        {
+            throw new Error(
+                `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' returned a different HttpResponse instance than \`context.response\`. ` +
+                "Every request has a single response object (`context.response`) and actions must return it. " +
+                "Constructing a fresh `HttpResponse` and returning it would silently strip framework decorators such as CORS headers — " +
+                "copy your data onto `context.response` instead (e.g. `context.response.setStatus(...).setBody(...)`)."
             );
         }
 

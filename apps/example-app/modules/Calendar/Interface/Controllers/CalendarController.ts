@@ -40,10 +40,11 @@ class CalendarControllerDefinition extends Controller
 
     public async destroy(context: Context): Promise<HttpResponse>
     {
-        return context.response.json({
-            route: 'calendar.destroy',
-            id: context.request.params.id,
-        });
+        // TODO: wire this up to a DeleteEventHandler once it exists. The idiomatic
+        // DELETE response is 204 No Content — `empty()` defaults to 204, or use
+        // `noContent()` as a semantic alias for the same result.
+        void context.request.params.id;
+        return context.response.empty();
     }
 }
 
