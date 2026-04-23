@@ -4,7 +4,7 @@ export class HttpResponse
 {
     private responseStatus: HttpStatus;
     private responseHeaders: Headers;
-    private responseBody: BodyInit | null;
+    private responseBody: Bun.BodyInit | null;
 
     public constructor()
     {
@@ -32,7 +32,7 @@ export class HttpResponse
     /**
      * Get the response body
      */
-    public get body(): BodyInit | null
+    public get body(): Bun.BodyInit | null
     {
         return this.responseBody;
     }
@@ -76,7 +76,7 @@ export class HttpResponse
     /**
      * Set the response body
      */
-    public setBody(body: BodyInit | null): this
+    public setBody(body: Bun.BodyInit | null): this
     {
         this.responseBody = body;
         return this;
