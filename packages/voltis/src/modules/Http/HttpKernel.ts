@@ -148,13 +148,16 @@ export class HttpKernel
 
     private finaliseResponse(context: Context, handlerResponse: HttpResponse | null): Response
     {
-        // Prefer the handler's explicitly-returned response over the ambient
-        // `context.response` mutation state. In the common case the two are the same
-        // instance (because `context.response.json(...)` returns `this`), but allowing
-        // the returned response to win lets advanced handlers construct and return an
-        // entirely separate HttpResponse if they want to. When `handlerResponse` is
-        // null — non-matched routes, error paths, short-circuiting middleware — we
-        // fall back to the mutated `context.response`, which those paths populate.
+        // On a successful dispatch path, handlerResponse is always context.response —
+        // the runtime guards in invokePlainHandler, ControllerActionInvoker, and
+        // MiddlewareRunner all throw if anything other than context.response is
+        // returned, so the two are guaranteed to be the same instance.
+        //
+        // handlerResponse is null only for the null-case paths — error handling,
+        // non-matched routes, and any short-circuiting that bypasses normal dispatch.
+        // Those paths populate context.response directly (e.g. the 404/405 setters
+        // and the catch-block reset), so falling back to context.response here is
+        // always correct.
         const finalResponse = handlerResponse ?? context.response;
 
         if (context.request.isMethod(HttpMethod.HEAD))
