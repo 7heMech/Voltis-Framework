@@ -1,3 +1,5 @@
+import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
+
 interface RequestWithBytes extends Request
 {
     bytes(): Promise<Uint8Array>;
@@ -154,26 +156,44 @@ export class HttpRequestBody
 
     private async parseFormData(): Promise<FormData>
     {
-        const contentType = this.originalRequest.headers.get("Content-Type");
+        const rawContentType = this.originalRequest.headers.get("Content-Type");
 
-        if (contentType === null)
+        if (rawContentType === null)
         {
             throw new Error("Cannot parse request body as form data because the Content-Type header is missing.");
         }
 
+        const contentType = ContentTypeHeader.parse(rawContentType);
         const bodyBytes = await this.readBytes();
-        const stream = new ReadableStream({
+        const stream = this.createBodyStream(bodyBytes);
+
+        if (contentType.mediaType === "application/x-www-form-urlencoded")
+        {
+            return await Bun.readableStreamToFormData(stream);
+        }
+
+        if (contentType.mediaType === "multipart/form-data")
+        {
+            if (contentType.boundary === undefined || contentType.boundary.length === 0)
+            {
+                throw new Error("Cannot parse request body as multipart form data because the boundary parameter is missing or invalid.");
+            }
+
+            return await Bun.readableStreamToFormData(stream, contentType.boundary);
+        }
+
+        throw new Error(`Cannot parse request body as form data because Content-Type "${contentType.mediaType}" is unsupported. Use "multipart/form-data" or "application/x-www-form-urlencoded".`);
+    }
+
+    private createBodyStream(bodyBytes: Uint8Array): ReadableStream<Uint8Array>
+    {
+        return new ReadableStream({
             start: function(controller)
             {
                 controller.enqueue(bodyBytes);
                 controller.close();
             }
         });
-
-        const boundaryMatch = contentType.match(/boundary=([^\s;]+)/i);
-        const boundary = boundaryMatch !== null ? boundaryMatch[1] : undefined;
-
-        return await Bun.readableStreamToFormData(stream, boundary);
     }
 
     private async copyBytes(): Promise<Uint8Array>
