@@ -163,7 +163,7 @@ export class HttpRequestBody
 
         const bodyBytes = await this.readBytes();
         const stream = new ReadableStream({
-            start(controller)
+            start: function(controller)
             {
                 controller.enqueue(bodyBytes);
                 controller.close();
