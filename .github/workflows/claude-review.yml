@@ -201,6 +201,7 @@ jobs:
             - No silently swallowed exceptions at the framework level
 
             **Feedback format**
+            - Every inline comment must open with a **short issue title on its own line** in bold, formatted so it can be used directly as a commit title — e.g. `**Remove stale void-fallback from ControllerActionInvoker**` or `**Guard against null context.response in error path**`. Keep it under ~60 characters, imperative mood, specific enough to be meaningful out of context.
             - Be specific: reference line numbers or short code quotes only when it helps the author locate the issue quickly.
             - Label severity: blocking (must fix), important (should fix), or suggestion (optional). Do not inflate severity.
             - One comment thread per theme when possible — avoid scattering duplicate observations.
