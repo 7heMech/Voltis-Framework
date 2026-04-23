@@ -23,6 +23,7 @@ import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDe
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteGroupOptions } from "@voltis/modules/Http/Routing/Types/RouteGroupOptions";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { invokePlainHandler } from "@voltis/modules/Http/Routing/InvokePlainHandler";
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import type { InferRoutePathParams, JoinRoutePaths } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
 
@@ -146,27 +147,7 @@ export class Router
             );
         }
 
-        const response = await (handler as RoutePlainHandler)(context);
-
-        // A handler has two valid shapes: return an HttpResponse (recommended) or
-        // return void (when the handler genuinely has no response body to produce).
-        // When void is returned the framework synthesises a fresh empty HttpResponse
-        // — `context.response` mutations are intentionally NOT used as a fallback,
-        // so the "mutate context.response and forget to return" anti-pattern drops
-        // its mutations visibly instead of silently shipping an empty response with
-        // the user's payload missing. See RoutePlainHandler for the full contract.
-        if (response === undefined)
-        {
-            return new HttpResponse();
-        }
-
-        if (!(response instanceof HttpResponse))
-        {
-            throw new Error(
-                `Route handler must either return an HttpResponse (e.g. \`return context.response.json(...)\`) or return nothing. ` +
-                `Received '${typeof response}' instead.`
-            );
-        }
+        const response = await invokePlainHandler(handler as RoutePlainHandler, context);
 
         return response;
     };
