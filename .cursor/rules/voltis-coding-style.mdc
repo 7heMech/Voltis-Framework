@@ -38,6 +38,22 @@ alwaysApply: true
 - Use meaningful error messages
 - Do not silently swallow framework-level failures
 
+## Object literals
+
+Never use shorthand method syntax in object literals. Always use the explicit `key: function(params)` form so the intent is immediately clear when reading.
+
+```typescript
+// ❌ BAD
+const source = {
+    start(controller) { controller.close(); }
+};
+
+// ✅ GOOD
+const source = {
+    start: function(controller) { controller.close(); }
+};
+```
+
 ## Reference-First Wiring
 
 Prefer class/instance references over string aliases for framework wiring and configuration; use strings only when required by an explicit external API or standard.
