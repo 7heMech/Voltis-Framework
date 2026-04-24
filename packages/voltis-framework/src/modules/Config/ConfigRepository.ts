@@ -1,0 +1,163 @@
+import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
+import type { ConfigTree } from "@voltis/modules/Config/Types/ConfigTree";
+
+type LookupResult =
+    | { readonly found: true; readonly value: unknown }
+    | { readonly found: false };
+
+export class ConfigRepository
+{
+    private readonly configTree: ConfigTree;
+
+    public constructor()
+    {
+        this.configTree = {};
+    }
+
+    public get<ValueType = unknown>(key: string): ValueType | undefined;
+    public get<ValueType = unknown>(key: string, defaultValue: ValueType): ValueType;
+    public get<ValueType = unknown>(key: string, defaultValue?: ValueType): ValueType | undefined
+    {
+        const lookupResult = this.lookup(key);
+
+        if (lookupResult.found)
+        {
+            return lookupResult.value as ValueType;
+        }
+
+        return defaultValue;
+    }
+
+    public getOrFail<ValueType = unknown>(key: string): ValueType
+    {
+        const lookupResult = this.lookup(key);
+
+        if (!lookupResult.found)
+        {
+            throw new ConfigKeyMissingError(key);
+        }
+
+        return lookupResult.value as ValueType;
+    }
+
+    public has(key: string): boolean
+    {
+        return this.lookup(key).found;
+    }
+
+    public set(key: string, value: unknown): void
+    {
+        const segments = this.splitKeySegments(key);
+
+        if (segments.length === 0)
+        {
+            throw new Error("Cannot set config with an empty key.");
+        }
+
+        let currentNode: Record<string, unknown> = this.configTree;
+
+        for (let segmentIndex = 0; segmentIndex < segments.length - 1; segmentIndex++)
+        {
+            const segment = segments[segmentIndex] as string;
+            const existingChild = currentNode[segment];
+
+            if (this.isPlainObject(existingChild))
+            {
+                currentNode = existingChild;
+                continue;
+            }
+
+            const freshChild: Record<string, unknown> = {};
+            currentNode[segment] = freshChild;
+            currentNode = freshChild;
+        }
+
+        const lastSegment = segments[segments.length - 1] as string;
+        currentNode[lastSegment] = value;
+    }
+
+    public register(namespace: string, configValue: unknown): void
+    {
+        if (namespace === "")
+        {
+            throw new Error("Cannot register config under an empty namespace.");
+        }
+
+        if (namespace.includes("."))
+        {
+            throw new Error(
+                `Config namespace '${namespace}' contains a dot. ` +
+                `Namespaces must be single path segments (e.g. 'app', 'database', 'calendar').`
+            );
+        }
+
+        this.configTree[namespace] = configValue;
+    }
+
+    public merge(tree: ConfigTree): void
+    {
+        for (const [namespace, configValue] of Object.entries(tree))
+        {
+            this.configTree[namespace] = configValue;
+        }
+    }
+
+    private lookup(key: string): LookupResult
+    {
+        const segments = this.splitKeySegments(key);
+
+        if (segments.length === 0)
+        {
+            return { found: false };
+        }
+
+        let currentNode: unknown = this.configTree;
+
+        for (const segment of segments)
+        {
+            if (!this.isPlainObject(currentNode))
+            {
+                return { found: false };
+            }
+
+            if (!Object.prototype.hasOwnProperty.call(currentNode, segment))
+            {
+                return { found: false };
+            }
+
+            currentNode = currentNode[segment];
+        }
+
+        return { found: true, value: currentNode };
+    }
+
+    private splitKeySegments(key: string): readonly string[]
+    {
+        if (key === "")
+        {
+            return [];
+        }
+
+        return key.split(".");
+    }
+
+    private isPlainObject(value: unknown): value is Record<string, unknown>
+    {
+        if (value === null || value === undefined)
+        {
+            return false;
+        }
+
+        if (typeof value !== "object")
+        {
+            return false;
+        }
+
+        if (Array.isArray(value))
+        {
+            return false;
+        }
+
+        return true;
+    }
+}

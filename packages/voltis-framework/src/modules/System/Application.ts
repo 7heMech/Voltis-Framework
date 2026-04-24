@@ -1,45 +1,59 @@
-import { Kernel } from "@voltis/modules/System/Kernel";
-import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
+import { ConfigBootstrapper } from "@voltis/modules/Config/ConfigBootstrapper";
+import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import { ApplicationEnvironment } from "@voltis/modules/Config/Types/ApplicationEnvironment";
 import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { Router } from "@voltis/modules/Http/main";
 import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 import type { MiddlewareReference } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
+import { setGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
+import { Kernel } from "@voltis/modules/System/Kernel";
 import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
+
+const DEFAULT_APPLICATION_NAME = "Voltis Application";
+const DEFAULT_APPLICATION_ENVIRONMENT: ApplicationEnvironment = ApplicationEnvironment.DEVELOPMENT;
+const DEFAULT_HOSTNAME = "127.0.0.1";
+const DEFAULT_PORT = 80;
 
 export class Application
 {
-    private readonly name: string;
-    private readonly environment: string;
     private readonly basePath: string;
-    private readonly hostname: string;
-    private readonly port: number;
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     private readonly corsRequestProcessor: CorsRequestProcessor;
     private readonly fatalBootErrorReporter: FatalBootErrorReporter;
+    private readonly configBootstrapper: ConfigBootstrapper;
 
-    // Kernel is constructed lazily inside boot() because its construction depends on
-    // values the user may still be assembling (router, middleware, CORS).
+    // Lazily assigned during boot(). Accessed through requireConfigRepository()
+    // so every code path that reads config after boot gets a safe, typed value
+    // and every path that reads it too early fails with a descriptive error.
+    private configRepository: ConfigRepository | null = null;
+
+    // Kernel is constructed inside boot() because its construction depends on
+    // values (hostname/port) sourced from config, which only exists after the
+    // ConfigBootstrapper has run.
     private kernel!: Kernel;
     private booted: boolean = false;
     private corsConfigured: boolean = false;
 
     public constructor(options: ApplicationOptions)
     {
+        // Publish the instance to the GlobalApplicationAccessor immediately so
+        // app() can be used in bootstrap/ and main.ts before boot() completes.
+        setGlobalApplication(this);
+
         // TODO: Remove these console.logs and use a structured logger, logging module to be created.
         console.log("Initialising application...");
 
-        this.name = options.name ?? "Voltis Application";
-        this.environment = options.environment ?? "development";
         this.basePath = options.basePath;
-        this.hostname = options.hostname ?? "0.0.0.0";
-        this.port = options.port ?? 80;
         this.router = new Router();
         this.middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
         this.corsRequestProcessor = new CorsRequestProcessor();
         this.fatalBootErrorReporter = new FatalBootErrorReporter();
+        this.configBootstrapper = new ConfigBootstrapper();
+
         this.middlewareGlobalRegistry.registerBeforeMiddleware(
             new CorsMiddleware(this.corsRequestProcessor)
         );
@@ -49,17 +63,47 @@ export class Application
 
     public get applicationName(): string
     {
-        return this.name;
+        return this.requireConfigRepository().get<string>("app.name", DEFAULT_APPLICATION_NAME);
     }
 
-    public get applicationEnvironment(): string
+    public get applicationEnvironment(): ApplicationEnvironment
     {
-        return this.environment;
+        return this.currentEnvironment();
     }
 
     public get applicationBasePath(): string
     {
         return this.basePath;
+    }
+
+    public currentEnvironment(): ApplicationEnvironment
+    {
+        return this.requireConfigRepository().get<ApplicationEnvironment>(
+            "app.environment",
+            DEFAULT_APPLICATION_ENVIRONMENT
+        );
+    }
+
+    public isProduction(): boolean
+    {
+        return this.currentEnvironment() === ApplicationEnvironment.PRODUCTION;
+    }
+
+    public isDevelopment(): boolean
+    {
+        return this.currentEnvironment() === ApplicationEnvironment.DEVELOPMENT;
+    }
+
+    public isTesting(): boolean
+    {
+        return this.currentEnvironment() === ApplicationEnvironment.TEST;
+    }
+
+    public config<ValueType = unknown>(key: string): ValueType | undefined;
+    public config<ValueType = unknown>(key: string, defaultValue: ValueType): ValueType;
+    public config<ValueType = unknown>(key: string, defaultValue?: ValueType): ValueType | undefined
+    {
+        return this.requireConfigRepository().get<ValueType>(key, defaultValue as ValueType);
     }
 
     public routes(registerRoutes: (router: Router) => void): this
@@ -127,14 +171,23 @@ export class Application
         {
             console.log("Application boot process started...");
 
+            console.log("Loading configuration...");
+            this.configRepository = await this.configBootstrapper.bootstrap(this.basePath);
+            console.log("Configuration loaded successfully.");
+
+            const hostname = this.config<string>("app.hostname", DEFAULT_HOSTNAME);
+            const port = this.config<number>("app.port", DEFAULT_PORT);
+
             console.log("Initialising kernel...");
             this.kernel = new Kernel({
                 basePath: this.basePath,
+                application: this,
+                configRepository: this.configRepository,
                 router: this.router,
                 middlewareGlobalRegistry: this.middlewareGlobalRegistry,
                 corsRequestProcessor: this.corsRequestProcessor,
-                hostname: this.hostname,
-                port: this.port,
+                hostname: hostname,
+                port: port,
             });
 
             await this.kernel.boot();
@@ -171,5 +224,18 @@ export class Application
             this.fatalBootErrorReporter.report("application run", error);
             throw error;
         }
+    }
+
+    private requireConfigRepository(): ConfigRepository
+    {
+        if (this.configRepository === null)
+        {
+            throw new Error(
+                "Application config has not been loaded yet. " +
+                "Call app.boot() before reading config values via the Application instance."
+            );
+        }
+
+        return this.configRepository;
     }
 }
