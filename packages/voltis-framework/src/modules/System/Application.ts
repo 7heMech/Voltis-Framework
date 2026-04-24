@@ -14,7 +14,7 @@ import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOpti
 
 const DEFAULT_APPLICATION_NAME = "Voltis Application";
 const DEFAULT_APPLICATION_ENVIRONMENT: ApplicationEnvironment = ApplicationEnvironment.DEVELOPMENT;
-const DEFAULT_HOSTNAME = "127.0.0.1";
+const DEFAULT_HOSTNAME = "0.0.0.0";
 const DEFAULT_PORT = 80;
 
 export class Application
