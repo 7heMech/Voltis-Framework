@@ -1,5 +1,5 @@
 import { App } from 'voltis/system';
-import { corsConfig, globalBeforeMiddleware, globalAfterMiddleware } from '@bootstrap/Kernel';
+import { corsConfig } from '@config/cors';
 
 export function createApplication(basePath: string)
 {
