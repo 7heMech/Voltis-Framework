@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { resolve as resolvePath } from "node:path";
 import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import { Application } from "@voltis/modules/System/Application";
 import { Kernel } from "@voltis/modules/System/Kernel";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
@@ -13,8 +15,13 @@ const systemFixtureAppBasePath = fileURLToPath(
 
 function createKernel(): Kernel
 {
+    const application = new Application({ basePath: systemFixtureAppBasePath });
+    const configRepository = new ConfigRepository();
+
     return new Kernel({
         basePath: systemFixtureAppBasePath,
+        application: application,
+        configRepository: configRepository,
         router: new Router(),
         middlewareGlobalRegistry: new MiddlewareGlobalRegistry(),
         corsRequestProcessor: new CorsRequestProcessor(),
