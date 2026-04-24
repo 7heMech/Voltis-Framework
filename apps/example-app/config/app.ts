@@ -10,7 +10,7 @@ export const appConfig = {
     debug: env<boolean>('APP_DEBUG', false),
     hostname: env<string>('APP_HOSTNAME', '0.0.0.0'),
     port: env<number>('APP_PORT', 80),
-    url: env<string>('APP_URL', 'http://localhost:3000'),
+    url: env<string>('APP_URL', 'http://127.0.0.1:80'),
     timezone: env<string>('APP_TIMEZONE', 'UTC'),
     locale: env<string>('APP_LOCALE', 'en'),
     // TODO: key — application encryption key, added when Security module lands
