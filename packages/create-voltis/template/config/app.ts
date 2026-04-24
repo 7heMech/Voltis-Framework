@@ -1,6 +1,17 @@
+import { env } from 'voltis/config';
+import type { ApplicationEnvironment } from 'voltis/config';
+
+// The defaults below mirror env.schema.ts so `appConfig` is always fully typed,
+// even when a variable is missing from .env. The schema remains the source of
+// truth — change defaults there first and keep these in sync.
 export const appConfig = {
-    name: process.env.APP_NAME ?? '{{applicationName}}',
-    environment: process.env.APP_ENV ?? 'development',
-    debug: process.env.APP_DEBUG === 'true',
-    // TODO: url, timezone, locale, key
+    name: env<string>('APP_NAME', '{{applicationName}}'),
+    environment: env<ApplicationEnvironment>('APP_ENV', 'development'),
+    debug: env<boolean>('APP_DEBUG', false),
+    hostname: env<string>('APP_HOSTNAME', '0.0.0.0'),
+    port: env<number>('APP_PORT', 3000),
+    url: env<string>('APP_URL', 'http://localhost:3000'),
+    timezone: env<string>('APP_TIMEZONE', 'UTC'),
+    locale: env<string>('APP_LOCALE', 'en'),
+    // TODO: key — application encryption key, added when Security module lands
 };
