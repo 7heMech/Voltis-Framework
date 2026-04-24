@@ -168,7 +168,7 @@ Concrete repos always import from `@shared/Infrastructure/Persistence/Repository
 
 | Alias | Maps to | Use for |
 |---|---|---|
-| `voltis/http`, `voltis/system` | Framework public API | Importing framework features |
+| `voltis/http`, `voltis/system`, `voltis/config` | Framework public API | Importing framework features |
 | `@modules/*` | `./modules/*` | Cross-module imports |
 | `@shared/*` | `./shared/*` | Shared domain base classes |
 | `@config/*` | `./config/*` | Config files |
@@ -176,6 +176,16 @@ Concrete repos always import from `@shared/Infrastructure/Persistence/Repository
 | `@app/*` | `./` | Root catch-all |
 
 Never use deep relative paths across layers. Relative paths only within the same directory. Never use `@voltis/*` in userland — that alias is for framework internals only.
+
+## Configuration access
+
+Never reach for `process.env` or `Bun.env` directly in userland. Every environment variable the app relies on must be declared in `env.schema.ts` (typed, validated, and coerced at boot), read via the `env()` helper inside `config/*.ts` files, and consumed everywhere else via the global `config()` helper or `app().config()`.
+
+- `env()` is only valid inside `env.schema.ts` and `config/*.ts`. Calling it outside the config-loading phase throws `EnvAccessError` at runtime.
+- `config('namespace.key')` or `config.getOrFail('namespace.key')` is the only sanctioned runtime accessor for configuration values.
+- Module-specific configuration must be declared via the `config()` hook on the module class, returning a namespaced contribution merged into the global config tree.
+
+This keeps the contract of "what this app needs to run" visible in one place and guarantees every value is typed and validated before any module sees it.
 
 ## Naming conventions
 
