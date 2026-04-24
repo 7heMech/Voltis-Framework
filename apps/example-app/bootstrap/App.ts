@@ -1,13 +1,11 @@
 import { App } from 'voltis/system';
 import { corsConfig } from '@config/cors';
+import { globalBeforeMiddleware, globalAfterMiddleware } from '@bootstrap/Kernel';
 
 export function createApplication(basePath: string)
 {
-    // TODO: Move config to a config file later, like config/app.ts.
     const app = new App({
         basePath: basePath,
-        hostname: "0.0.0.0",
-        port: 80,
     });
 
     app.cors(corsConfig);

@@ -1,4 +1,6 @@
 export const calendarConfig = {
-    // Module config defaults — can be overridden at app level via config/app.ts
-    // TODO: maxEventsPerPage, syncProvider, defaultTimezone, etc.
+    defaultView: 'month',
+    maxEventsPerPage: 100,
+    timezone: 'UTC',
+    // TODO: syncProvider configuration once the Google Calendar adapter lands.
 };
