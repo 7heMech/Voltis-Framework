@@ -94,14 +94,6 @@ export class ConfigRepository
         this.configTree[namespace] = configValue;
     }
 
-    public merge(tree: ConfigTree): void
-    {
-        for (const [namespace, configValue] of Object.entries(tree))
-        {
-            this.configTree[namespace] = configValue;
-        }
-    }
-
     private lookup(key: string): LookupResult
     {
         const segments = this.splitKeySegments(key);
