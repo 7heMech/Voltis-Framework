@@ -12,3 +12,7 @@ package-lock.json
 
 apps/example-app/storage/**
 !apps/example-app/storage/**/.gitkeep
+
+.env
+.env.local
+.env.*.local
