@@ -1,0 +1,215 @@
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { resolve as resolvePath } from "node:path";
+import { rm } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import { config } from "@voltis/modules/Config/Helpers/config";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { clearGlobalConfigState } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { Application } from "@voltis/modules/System/Application";
+import { app } from "@voltis/modules/System/Helpers/app";
+import { resetGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
+import { ConfigModule as RegisterVisibilityConfigModule } from "../fixtures/application-boot-register-visibility/modules/Config/ConfigModule";
+
+const baseFixturePath = fileURLToPath(
+    new URL("../fixtures/application-boot", import.meta.url)
+);
+const runtimeFixturePath = fileURLToPath(
+    new URL("../fixtures/application-boot-runtime", import.meta.url)
+);
+const registerVisibilityFixturePath = fileURLToPath(
+    new URL("../fixtures/application-boot-register-visibility", import.meta.url)
+);
+
+const SCOPED_ENV_VAR_NAMES = ["APP_NAME", "APP_ENV", "APP_HOSTNAME", "APP_PORT"] as const;
+
+// Each describe block uses its OWN fixture directory. Bun caches dynamic imports
+// per absolute path, so re-importing the same fixture across boots retains the
+// module-eval-time env() results from the first boot. Splitting fixtures per
+// scenario keeps each test's env values honest.
+describe("Application boot (config integration)", () => {
+    let originalEnv: Record<string, string | undefined>;
+
+    beforeEach(() => {
+        originalEnv = {};
+        for (const variableName of SCOPED_ENV_VAR_NAMES)
+        {
+            originalEnv[variableName] = Bun.env[variableName];
+            delete Bun.env[variableName];
+        }
+
+        clearGlobalConfigState();
+        resetGlobalApplication();
+    });
+
+    afterEach(async () => {
+        for (const variableName of SCOPED_ENV_VAR_NAMES)
+        {
+            const restored = originalEnv[variableName];
+            if (restored === undefined)
+            {
+                delete Bun.env[variableName];
+                continue;
+            }
+            Bun.env[variableName] = restored;
+        }
+
+        clearGlobalConfigState();
+        resetGlobalApplication();
+
+        // Clean up module discovery artefacts (e.g. storage/) some boot paths create.
+        await rm(resolvePath(baseFixturePath, "storage"), { recursive: true, force: true });
+        await rm(resolvePath(runtimeFixturePath, "storage"), { recursive: true, force: true });
+        await rm(resolvePath(registerVisibilityFixturePath, "storage"), {
+            recursive: true,
+            force: true,
+        });
+    });
+
+    describe("base fixture — boot wires environment methods, app(), and DI singletons", () => {
+        test("boot loads env + config + modules end-to-end and Application exposes environment methods", async () => {
+            Bun.env.APP_ENV = "test";
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+
+            try
+            {
+                const application = new Application({ basePath: baseFixturePath });
+                await application.boot();
+
+                expect(application.currentEnvironment()).toBe("test");
+                expect(application.isTesting()).toBe(true);
+                expect(application.isProduction()).toBe(false);
+                expect(application.isDevelopment()).toBe(false);
+            }
+            finally
+            {
+                consoleLogSpy.mockRestore();
+            }
+        });
+
+        test("the app() global helper returns the same Application instance that was constructed (NOT a copy)", async () => {
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+
+            try
+            {
+                const application = new Application({ basePath: baseFixturePath });
+
+                // Published to the global accessor at construction time, before boot() runs.
+                expect(app()).toBe(application);
+
+                await application.boot();
+
+                expect(app()).toBe(application);
+            }
+            finally
+            {
+                consoleLogSpy.mockRestore();
+            }
+        });
+
+        test("Application is bound in the container as a framework singleton so modules can resolve it via DI", async () => {
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+
+            try
+            {
+                const application = new Application({ basePath: baseFixturePath });
+                await application.boot();
+
+                // The ServiceConstructor type requires a `(...args: unknown[])` constructor
+                // signature that Application's specific `(options: ApplicationOptions)`
+                // constructor does not satisfy under strict variance — a documented
+                // pre-existing quirk of the container type. The cast is safe because the
+                // container only uses the class as a token identity.
+                const resolvedApplication = await application["kernel"].container.resolve(
+                    Application as unknown as ServiceConstructor<Application>
+                );
+
+                expect(resolvedApplication).toBe(application);
+            }
+            finally
+            {
+                consoleLogSpy.mockRestore();
+            }
+        });
+
+        test("ConfigRepository is bound in the container as a framework singleton so modules can resolve it via DI", async () => {
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+
+            try
+            {
+                const application = new Application({ basePath: baseFixturePath });
+                await application.boot();
+
+                const resolvedRepository = await application["kernel"].container.resolve(
+                    ConfigRepository
+                );
+
+                expect(resolvedRepository).toBeInstanceOf(ConfigRepository);
+                expect(resolvedRepository.get<string>("app.name")).toBe("AppBootFixture");
+            }
+            finally
+            {
+                consoleLogSpy.mockRestore();
+            }
+        });
+
+        test("throws when Application.config-based methods are called BEFORE boot() (pre-boot guard)", () => {
+            const application = new Application({ basePath: baseFixturePath });
+
+            expect(() => application.currentEnvironment()).toThrow(/config has not been loaded yet/);
+            expect(() => application.config("app.port")).toThrow(/config has not been loaded yet/);
+        });
+    });
+
+    describe("runtime fixture — env values flow through config() and app.config()", () => {
+        test("Application.config() and the global config() helper both resolve against the same repository (env values reach app-level config)", async () => {
+            Bun.env.APP_ENV = "production";
+            Bun.env.APP_PORT = "9000";
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+
+            try
+            {
+                const application = new Application({ basePath: runtimeFixturePath });
+                await application.boot();
+
+                expect(application.config<number>("app.port")).toBe(9000);
+                expect(config<number>("app.port")).toBe(9000);
+                expect(application.config<string>("app.environment")).toBe("production");
+                expect(config<string>("app.environment")).toBe("production");
+            }
+            finally
+            {
+                consoleLogSpy.mockRestore();
+            }
+        });
+    });
+
+    describe("register-visibility fixture — module config() contributions are merged before register()", () => {
+        test("a module's register() sees both the app-level config and its own contributed namespace (merge-before-register)", async () => {
+            // The plan locks in: config() hook runs before register() on every module.
+            // This fixture records what register() observes to pin the ordering and
+            // the fact that the merged tree already carries both app and module config.
+            Bun.env.APP_PORT = "5555";
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+
+            try
+            {
+                const application = new Application({ basePath: registerVisibilityFixturePath });
+                await application.boot();
+
+                // Copy to locals so TypeScript keeps the declared `number | undefined`
+                // / `string | undefined` types instead of narrowing against the static
+                // field's control-flow state.
+                const recordedPort: number | undefined = RegisterVisibilityConfigModule.recordedPortDuringRegister;
+                const recordedCalendar: string | undefined = RegisterVisibilityConfigModule.recordedCalendarDuringRegister;
+
+                expect(recordedPort).toBe(5555);
+                expect(recordedCalendar).toBe("week");
+            }
+            finally
+            {
+                consoleLogSpy.mockRestore();
+            }
+        });
+    });
+});
