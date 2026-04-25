@@ -1,4 +1,5 @@
 import { getGlobalConfigRepository } from "@voltis/modules/Config/GlobalConfigAccessor";
+import type { ConfigSetOptions } from "@voltis/modules/Config/ConfigRepository";
 
 type ConfigCallable = {
     <ValueType = unknown>(key: string): ValueType | undefined;
@@ -12,7 +13,7 @@ type ConfigMethods = {
     };
     readonly getOrFail: <ValueType = unknown>(key: string) => ValueType;
     readonly has: (key: string) => boolean;
-    readonly set: (key: string, value: unknown) => void;
+    readonly set: (key: string, value: unknown, options?: ConfigSetOptions) => void;
 };
 
 export type ConfigHelper = ConfigCallable & ConfigMethods;
@@ -42,9 +43,13 @@ configHelper.has = function configHas(key: string): boolean
     return getGlobalConfigRepository().has(key);
 };
 
-configHelper.set = function configSet(key: string, value: unknown): void
+configHelper.set = function configSet(
+    key: string,
+    value: unknown,
+    options?: ConfigSetOptions
+): void
 {
-    getGlobalConfigRepository().set(key, value);
+    getGlobalConfigRepository().set(key, value, options);
 };
 
 export const config: ConfigHelper = configHelper;

@@ -164,7 +164,22 @@ config.set('app.timezone', 'America/Chicago'); // OK
 config.set('', 'x');                           // throws — empty key not allowed
 ```
 
-`set()` creates intermediate objects as needed, so `config.set('nested.new.value', 1)` works even if `nested.new` doesn't exist yet. It never writes back to `config/*.ts` on disk.
+`set()` creates missing intermediate objects as needed, so `config.set('nested.new.value', 1)` works even if `nested.new` doesn't exist yet. It never writes back to `config/*.ts` on disk.
+
+By default, `set()` refuses to clobber an existing non-object value while walking a deeper path:
+
+```typescript
+config.set('app.port', 80);
+config.set('app.port.secure', true); // throws ConfigSetError
+```
+
+That second call would have to replace the number at `app.port` with an object, which is almost always a bug. If you genuinely want to replace the existing value, opt in explicitly with a named option:
+
+```typescript
+config.set('app.port.secure', true, { overwrite: true });
+```
+
+Use `{ overwrite: true }` sparingly. It exists for intentional migrations or runtime overrides, not as the default behaviour.
 
 ---
 

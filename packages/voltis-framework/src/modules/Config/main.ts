@@ -1,5 +1,7 @@
 export { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+export type { ConfigSetOptions } from "@voltis/modules/Config/ConfigRepository";
 export { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
+export { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
 export { EnvValidationError } from "@voltis/modules/Config/Env/EnvValidationError";
 export type { EnvValidationIssue } from "@voltis/modules/Config/Env/EnvValidationError";
 

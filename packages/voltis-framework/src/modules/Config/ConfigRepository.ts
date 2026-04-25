@@ -1,9 +1,14 @@
 import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
+import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
 import type { ConfigTree } from "@voltis/modules/Config/Types/ConfigTree";
 
 type LookupResult =
     | { readonly found: true; readonly value: unknown }
     | { readonly found: false };
+
+export type ConfigSetOptions = {
+    readonly overwrite?: boolean;
+};
 
 export class ConfigRepository
 {
@@ -45,7 +50,7 @@ export class ConfigRepository
         return this.lookup(key).found;
     }
 
-    public set(key: string, value: unknown): void
+    public set(key: string, value: unknown, options: ConfigSetOptions = {}): void
     {
         const segments = this.splitKeySegments(key);
 
@@ -65,6 +70,12 @@ export class ConfigRepository
             {
                 currentNode = existingChild;
                 continue;
+            }
+
+            if (existingChild !== undefined && options.overwrite !== true)
+            {
+                const blockedPath = segments.slice(0, segmentIndex + 1).join(".");
+                throw new ConfigSetError(key, blockedPath);
             }
 
             const freshChild: Record<string, unknown> = {};

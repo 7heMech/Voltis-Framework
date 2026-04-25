@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
 
 function createPopulatedRepository(): ConfigRepository
 {
@@ -228,14 +229,57 @@ describe("ConfigRepository", () => {
             expect(repository.get<number>("app.nested.new.value")).toBe(1);
         });
 
-        test("replaces a primitive leaf with a fresh object when a deeper write passes through it", () => {
+        test("throws when a deeper write would clobber an existing primitive leaf by default", () => {
             // If `app.port` is 3000 and the user calls set('app.port.secure', true),
-            // the primitive at `app.port` is replaced with an object so the new deeper
-            // write can land. This is a deliberate choice: set never refuses to write.
+            // silently replacing the number with an object would hide a bug. Default
+            // behaviour must fail loudly unless overwrite is explicitly requested.
             const repository = new ConfigRepository();
             repository.register("app", { port: 3000 });
 
-            repository.set("app.port.secure", true);
+            expect(() => repository.set("app.port.secure", true)).toThrow(ConfigSetError);
+            expect(repository.get<number>("app.port")).toBe(3000);
+            expect(repository.get<boolean>("app.port.secure")).toBeUndefined();
+        });
+
+        test("throws with the blocked path when a deeper write would clobber a non-object leaf", () => {
+            const repository = new ConfigRepository();
+            repository.register("app", { port: 3000 });
+
+            try
+            {
+                repository.set("app.port.secure", true);
+                throw new Error("set should have thrown");
+            }
+            catch (error: unknown)
+            {
+                expect(error).toBeInstanceOf(ConfigSetError);
+                expect((error as ConfigSetError).key).toBe("app.port.secure");
+                expect((error as ConfigSetError).blockedPath).toBe("app.port");
+                expect((error as ConfigSetError).message).toContain("{ overwrite: true }");
+            }
+        });
+
+        test("throws when a deeper write would clobber an existing array leaf by default", () => {
+            const repository = new ConfigRepository();
+            repository.register("app", { tags: ["admin", "internal"] });
+
+            expect(() => repository.set("app.tags.primary", "admin")).toThrow(ConfigSetError);
+            expect(repository.get<readonly string[]>("app.tags")).toEqual(["admin", "internal"]);
+        });
+
+        test("throws when a deeper write would clobber an existing null leaf by default", () => {
+            const repository = new ConfigRepository();
+            repository.register("app", { cache: null });
+
+            expect(() => repository.set("app.cache.driver", "memory")).toThrow(ConfigSetError);
+            expect(repository.get<null>("app.cache")).toBeNull();
+        });
+
+        test("allows clobbering a non-object leaf when overwrite is explicitly enabled", () => {
+            const repository = new ConfigRepository();
+            repository.register("app", { port: 3000 });
+
+            repository.set("app.port.secure", true, { overwrite: true });
 
             expect(repository.get<boolean>("app.port.secure")).toBe(true);
             expect(repository.get<Record<string, unknown>>("app.port")).toEqual({ secure: true });

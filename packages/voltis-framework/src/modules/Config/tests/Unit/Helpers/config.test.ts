@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
@@ -83,6 +84,18 @@ describe("config() helper", () => {
             config.set("app.timezone", "Europe/London");
 
             expect(config<string>("app.timezone")).toBe("Europe/London");
+        });
+
+        test("throws by default when a deeper write would clobber a primitive leaf", () => {
+            expect(() => config.set("app.port.secure", true)).toThrow(ConfigSetError);
+            expect(config<number>("app.port")).toBe(3000);
+        });
+
+        test("passes named overwrite options through to ConfigRepository.set()", () => {
+            config.set("app.port.secure", true, { overwrite: true });
+
+            expect(config<boolean>("app.port.secure")).toBe(true);
+            expect(config<Record<string, unknown>>("app.port")).toEqual({ secure: true });
         });
     });
 
