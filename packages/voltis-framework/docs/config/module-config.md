@@ -75,6 +75,26 @@ If a namespace has already been registered, registering it again throws `ConfigN
 
 This is intentional. Silent top-level overwrites are hard to debug, while duplicate namespace names are easy to detect at boot. Prefer unique namespaces for every app-level config file and every module contribution.
 
+### Hyphens are allowed
+
+Dots are forbidden but hyphens are valid namespace characters. A module that wants a two-word namespace can use `calendar-settings` rather than trying to use a dot:
+
+```typescript
+// modules/CalendarSettings/CalendarSettingsModule.ts
+public override config(): ConfigModuleContribution
+{
+    return { "calendar-settings": calendarSettingsConfig };
+}
+```
+
+Access it via `config()` using the same hyphenated key:
+
+```typescript
+config<string>('calendar-settings.defaultView')
+```
+
+Prefer camelCase (`calendarSettings`) when file naming conventions allow it — it avoids the need for quoted keys in some contexts. Hyphens are available when you need them, but are not the default convention.
+
 ---
 
 ## Reading module config
