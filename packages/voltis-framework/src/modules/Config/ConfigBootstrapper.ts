@@ -30,7 +30,7 @@ export class ConfigBootstrapper
         setGlobalValidatedEnv(validatedEnv);
 
         const configRepository = new ConfigRepository();
-        configRepository.register(ENV_CONFIG_NAMESPACE, validatedEnv);
+        configRepository.registerInternal(ENV_CONFIG_NAMESPACE, validatedEnv);
 
         await this.loadUserlandConfigFiles(basePath, configRepository);
 

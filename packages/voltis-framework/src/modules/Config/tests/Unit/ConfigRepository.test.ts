@@ -71,6 +71,33 @@ describe("ConfigRepository", () => {
             expect(() => repository.register("", { port: 80 })).toThrow("empty namespace");
         });
 
+        test("throws when a userland caller tries to register the reserved 'env' namespace", () => {
+            // 'env' is pre-registered by ConfigBootstrapper to hold validated environment variables.
+            // Allowing userland to claim it would silently overwrite config('env.*') — a hard-to-debug
+            // runtime surprise. Fail at registration time with a clear explanation instead.
+            const repository = new ConfigRepository();
+
+            expect(() => repository.register("env", { custom: true })).toThrow(/reserved by the Voltis framework/);
+        });
+
+        test("includes actionable guidance in the reserved-namespace error message", () => {
+            const repository = new ConfigRepository();
+
+            try
+            {
+                repository.register("env", { custom: true });
+                throw new Error("register should have thrown");
+            }
+            catch (error: unknown)
+            {
+                expect(error).toBeInstanceOf(Error);
+                const message = (error as Error).message;
+                expect(message).toContain("env");
+                expect(message).toContain("reserved");
+                expect(message).toContain("config('env.*')");
+            }
+        });
+
         test("throws when the namespace contains a dot (namespaces must be single path segments)", () => {
             // 'app.port' as a namespace would collide with the dot-notation lookup grammar
             // and produce ambiguous reads. Enforce single-segment namespaces at registration time.

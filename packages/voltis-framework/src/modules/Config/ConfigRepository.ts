@@ -11,6 +11,11 @@ export type ConfigSetOptions = {
     readonly overwrite?: boolean;
 };
 
+// Namespaces reserved by the framework. Attempting to register any of these
+// via userland config files or module config() hooks will throw a descriptive
+// error at boot time rather than silently overwriting critical framework state.
+const RESERVED_NAMESPACES: ReadonlySet<string> = new Set(["env"]);
+
 export class ConfigRepository
 {
     private readonly configTree: ConfigTree;
@@ -103,11 +108,28 @@ export class ConfigRepository
             );
         }
 
+        if (RESERVED_NAMESPACES.has(namespace))
+        {
+            throw new Error(
+                `Cannot register config namespace '${namespace}' — it is reserved by the Voltis framework. ` +
+                `The 'env' namespace is used internally to store validated environment variables ` +
+                `and is accessible via config('env.*'). Choose a different namespace name.`
+            );
+        }
+
         if (Object.prototype.hasOwnProperty.call(this.configTree, namespace))
         {
             throw new ConfigNamespaceCollisionError(namespace);
         }
 
+        this.configTree[namespace] = configValue;
+    }
+
+    // Used internally by the framework to register reserved namespaces (e.g. 'env').
+    // Bypasses the reserved-namespace check that protects userland from accidentally
+    // claiming those names. Do NOT call from userland code.
+    public registerInternal(namespace: string, configValue: unknown): void
+    {
         this.configTree[namespace] = configValue;
     }
 

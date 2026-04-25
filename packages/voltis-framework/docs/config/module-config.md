@@ -75,6 +75,18 @@ If a namespace has already been registered, registering it again throws `ConfigN
 
 This is intentional. Silent top-level overwrites are hard to debug, while duplicate namespace names are easy to detect at boot. Prefer unique namespaces for every app-level config file and every module contribution.
 
+### Reserved namespaces
+
+The `env` namespace is reserved by the Voltis framework. It is registered at boot time by the framework itself to hold validated environment variable values, making them accessible via `config('env.*')`. Attempting to register `env` from a `config/env.ts` file or from a module's `config()` hook will throw at boot with a clear error explaining that the name is reserved:
+
+```
+Cannot register config namespace 'env' — it is reserved by the Voltis framework.
+```
+
+The full list of reserved namespaces is: `env`.
+
+Do not create a `config/env.ts` file or return `{ env: ... }` from a module's `config()` hook.
+
 ### Hyphens are allowed
 
 Dots are forbidden but hyphens are valid namespace characters. A module that wants a two-word namespace can use `calendar-settings` rather than trying to use a dot:
