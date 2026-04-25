@@ -262,7 +262,7 @@ Container resolution is async by design. There is no `app(Token)` overload — u
 
 ## Module configuration
 
-A module can ship config defaults via the optional `config()` hook. See [Module config hook](../config/module-config.md) for the full contract, merge semantics, and how module config interacts with userland `config/*.ts`.
+A module can ship config defaults via the optional `config()` hook. See [Module config hook](../config/config-module.md) for the full contract, merge semantics, and how module config interacts with userland `config/*.ts`.
 
 ---
 

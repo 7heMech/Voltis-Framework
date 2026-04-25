@@ -93,7 +93,7 @@ export class CalendarModule extends Module
 }
 ```
 
-Module contributions merge into the global tree under the top-level key(s) returned. Duplicate top-level names fail boot instead of silently overwriting existing config. See [module-config.md](./module-config.md) for namespace rules and the full hook contract.
+Module contributions merge into the global tree under the top-level key(s) returned. Duplicate top-level names fail boot instead of silently overwriting existing config. See [config-module.md](./config-module.md) for namespace rules and the full hook contract.
 
 ---
 
@@ -197,5 +197,5 @@ The whole point of `env.schema.ts` + `env()` + `config()` is to make "what this 
 ## See also
 
 - [Environment variables and `.env` files](./env.md)
-- [Module config hook](./module-config.md)
+- [Module config hook](./config-module.md)
 - [Modules overview](../core-concepts/modules.md)
