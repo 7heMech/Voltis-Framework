@@ -120,7 +120,7 @@ describe("Application boot (config integration)", () => {
                 // constructor does not satisfy under strict variance — a documented
                 // pre-existing quirk of the container type. The cast is safe because the
                 // container only uses the class as a token identity.
-                const resolvedApplication = await application["kernel"].container.resolve(
+                const resolvedApplication = await application.container.resolve(
                     Application as unknown as ServiceConstructor<Application>
                 );
 
@@ -140,7 +140,7 @@ describe("Application boot (config integration)", () => {
                 const application = new Application({ basePath: baseFixturePath });
                 await application.boot();
 
-                const resolvedRepository = await application["kernel"].container.resolve(
+                const resolvedRepository = await application.container.resolve(
                     ConfigRepository
                 );
 
@@ -151,6 +151,12 @@ describe("Application boot (config integration)", () => {
             {
                 consoleLogSpy.mockRestore();
             }
+        });
+
+        test("throws when Application.container is accessed before boot() (pre-boot guard)", () => {
+            const application = new Application({ basePath: baseFixturePath });
+
+            expect(() => application.container).toThrow(/before the application has booted/);
         });
 
         test("throws when Application.config-based methods are called BEFORE boot() (pre-boot guard)", () => {

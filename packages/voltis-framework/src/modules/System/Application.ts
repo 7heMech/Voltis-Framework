@@ -7,6 +7,7 @@ import { Router } from "@voltis/modules/Http/main";
 import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 import type { MiddlewareReference } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
 import { setGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
 import { Kernel } from "@voltis/modules/System/Kernel";
@@ -74,6 +75,19 @@ export class Application
     public get applicationBasePath(): string
     {
         return this.basePath;
+    }
+
+    public get container(): ServiceContainer
+    {
+        if (!this.booted || this.kernel === undefined)
+        {
+            throw new Error(
+                "Cannot access the service container before the application has booted. " +
+                "Call app.boot() first."
+            );
+        }
+
+        return this.kernel.container;
     }
 
     public currentEnvironment(): ApplicationEnvironment
