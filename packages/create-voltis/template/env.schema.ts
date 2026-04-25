@@ -34,4 +34,21 @@ export const envSchema = defineEnvSchema({
         type: 'string',
         default: 'en',
     },
+
+    // Database — optional until voltis/database lands
+    DB_CONNECTION: { type: 'string',  optional: true },
+    DB_HOST:       { type: 'string',  optional: true },
+    DB_PORT:       { type: 'number',  optional: true },
+    DB_DATABASE:   { type: 'string',  optional: true },
+    DB_USERNAME:   { type: 'string',  optional: true },
+    DB_PASSWORD:   { type: 'string',  optional: true },
+
+    // Mail — optional until the mail module lands
+    MAIL_MAILER:       { type: 'string',  optional: true },
+    MAIL_HOST:         { type: 'string',  optional: true },
+    MAIL_PORT:         { type: 'number',  optional: true },
+    MAIL_USERNAME:     { type: 'string',  optional: true },
+    MAIL_PASSWORD:     { type: 'string',  optional: true },
+    MAIL_FROM_ADDRESS: { type: 'string',  optional: true },
+    MAIL_FROM_NAME:    { type: 'string',  optional: true },
 });

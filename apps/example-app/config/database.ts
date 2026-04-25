@@ -1,7 +1,6 @@
 import { env } from 'voltis/config';
 
 // TODO: finalise the connection shape once voltis/database lands and exposes its own types.
-// Declare the env vars (DB_HOST, DB_PORT, etc.) in env.schema.ts when they become required.
 export const databaseConfig = {
     default: env<string>('DB_CONNECTION', 'postgres'),
     connections: {
