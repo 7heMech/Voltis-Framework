@@ -24,7 +24,8 @@ export class ModuleRegistrar
 
             for (const [namespace, configValue] of Object.entries(contribution))
             {
-                configRepository.register(namespace, configValue);
+                const source = `${loadedModule.sourceFilePath} (config() hook)`;
+                configRepository.register(namespace, configValue, source);
             }
         }
     }

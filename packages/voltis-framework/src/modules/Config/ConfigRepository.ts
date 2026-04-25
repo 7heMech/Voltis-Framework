@@ -19,10 +19,12 @@ const RESERVED_NAMESPACES: ReadonlySet<string> = new Set(["env"]);
 export class ConfigRepository
 {
     private readonly configTree: ConfigTree;
+    private readonly registrationSources: Map<string, string>;
 
     public constructor()
     {
         this.configTree = {};
+        this.registrationSources = new Map();
     }
 
     public get<ValueType = unknown>(key: string): ValueType | undefined;
@@ -93,7 +95,7 @@ export class ConfigRepository
         currentNode[lastSegment] = value;
     }
 
-    public register(namespace: string, configValue: unknown): void
+    public register(namespace: string, configValue: unknown, source: string = "unknown"): void
     {
         if (namespace === "")
         {
@@ -119,9 +121,11 @@ export class ConfigRepository
 
         if (Object.prototype.hasOwnProperty.call(this.configTree, namespace))
         {
-            throw new ConfigNamespaceCollisionError(namespace);
+            const existingSource = this.registrationSources.get(namespace) ?? "unknown";
+            throw new ConfigNamespaceCollisionError(namespace, existingSource);
         }
 
+        this.registrationSources.set(namespace, source);
         this.configTree[namespace] = configValue;
     }
 
@@ -130,6 +134,7 @@ export class ConfigRepository
     // claiming those names. Do NOT call from userland code.
     public registerInternal(namespace: string, configValue: unknown): void
     {
+        this.registrationSources.set(namespace, "Voltis framework");
         this.configTree[namespace] = configValue;
     }
 

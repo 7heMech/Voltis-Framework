@@ -71,7 +71,14 @@ Crucially, `config()` runs **before** `register()` on any module. That means:
 
 Namespaces (the top-level keys returned by `config()`) must be single segments — no dots. They must also be unique across the whole app.
 
-If a namespace has already been registered, registering it again throws `ConfigNamespaceCollisionError` during boot. For example, if `config/app.ts` has already registered the `app` namespace, a module returning `{ app: { ... } }` fails boot instead of overwriting the app config.
+If a namespace has already been registered, registering it again throws `ConfigNamespaceCollisionError` during boot. The error message names the first source that registered the namespace, so you know exactly where to look:
+
+```
+Cannot register config namespace 'calendar' because it was already registered by config/calendar.ts.
+Top-level config namespaces must be unique.
+```
+
+For example, if `config/app.ts` has already registered the `app` namespace, a module returning `{ app: { ... } }` fails boot with a message naming `config/app.ts` as the original owner.
 
 This is intentional. Silent top-level overwrites are hard to debug, while duplicate namespace names are easy to detect at boot. Prefer unique namespaces for every app-level config file and every module contribution.
 

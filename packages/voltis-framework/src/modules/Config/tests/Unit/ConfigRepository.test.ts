@@ -40,28 +40,31 @@ describe("ConfigRepository", () => {
         test("throws when registering a namespace that already exists (duplicate top-level config names fail fast)", () => {
             const repository = new ConfigRepository();
 
-            repository.register("app", { port: 80 });
+            repository.register("app", { port: 80 }, "config/app.ts");
 
-            expect(() => repository.register("app", { port: 3000, name: "Next" })).toThrow(
+            expect(() => repository.register("app", { port: 3000, name: "Next" }, "modules/App/AppModule.ts (config() hook)")).toThrow(
                 ConfigNamespaceCollisionError
             );
             expect(repository.get<number>("app.port")).toBe(80);
             expect(repository.has("app.name")).toBe(false);
         });
 
-        test("exposes the duplicate namespace on ConfigNamespaceCollisionError for boot error reporting", () => {
+        test("exposes the first registration source on ConfigNamespaceCollisionError for boot error reporting", () => {
             const repository = new ConfigRepository();
-            repository.register("calendar", { defaultView: "month" });
+            repository.register("calendar", { defaultView: "month" }, "config/calendar.ts");
 
             try
             {
-                repository.register("calendar", { defaultView: "week" });
+                repository.register("calendar", { defaultView: "week" }, "modules/Calendar/CalendarModule.ts (config() hook)");
                 throw new Error("register should have thrown");
             }
             catch (error: unknown)
             {
                 expect(error).toBeInstanceOf(ConfigNamespaceCollisionError);
-                expect((error as ConfigNamespaceCollisionError).namespace).toBe("calendar");
+                const collisionError = error as ConfigNamespaceCollisionError;
+                expect(collisionError.namespace).toBe("calendar");
+                expect(collisionError.registeredBy).toBe("config/calendar.ts");
+                expect(collisionError.message).toContain("config/calendar.ts");
             }
         });
 

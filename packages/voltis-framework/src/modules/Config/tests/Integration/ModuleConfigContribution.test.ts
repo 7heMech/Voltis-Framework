@@ -79,7 +79,8 @@ describe("ModuleRegistrar.collectConfigContributions (integration)", () => {
         test("throws when two modules declare the same top-level namespace (duplicate config names fail at boot)", () => {
             // Duplicate top-level config names are almost always a bug. The registrar
             // should surface them during boot instead of silently overwriting one module's
-            // config with another's.
+            // config with another's. The error names the first registrant so the developer
+            // knows exactly which module claimed the namespace.
             const FirstModule = createTestModuleSubclass({
                 config: () => ({ shared: { owner: "first" } }),
             });
@@ -92,9 +93,21 @@ describe("ModuleRegistrar.collectConfigContributions (integration)", () => {
             ]);
             const repository = new ConfigRepository();
 
-            expect(() => registrar.collectConfigContributions(repository)).toThrow(
-                ConfigNamespaceCollisionError
-            );
+            try
+            {
+                registrar.collectConfigContributions(repository);
+                throw new Error("collectConfigContributions should have thrown");
+            }
+            catch (error: unknown)
+            {
+                expect(error).toBeInstanceOf(ConfigNamespaceCollisionError);
+                const collisionError = error as ConfigNamespaceCollisionError;
+                expect(collisionError.namespace).toBe("shared");
+                // The source should name the FIRST module that registered it.
+                expect(collisionError.registeredBy).toContain("modules/First/FirstModule.ts");
+                expect(collisionError.registeredBy).toContain("config() hook");
+            }
+
             expect(repository.get<string>("shared.owner")).toBe("first");
         });
     });

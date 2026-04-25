@@ -47,7 +47,7 @@ export class ConfigLoader
         const importedModule: Record<string, unknown> = await import(absolutePath);
         const configValue = this.extractConfigExport(importedModule, relativePath);
 
-        configRepository.register(namespace, configValue);
+        configRepository.register(namespace, configValue, relativePath);
     }
 
     private extractConfigExport(importedModule: Record<string, unknown>, relativePath: string): unknown
