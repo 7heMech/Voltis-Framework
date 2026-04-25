@@ -69,9 +69,11 @@ Crucially, `config()` runs **before** `register()` on any module. That means:
 
 ## Namespacing and collisions
 
-Namespaces (the top-level keys returned by `config()`) must be single segments — no dots. If two modules return the same top-level namespace, the later module's contribution wins (registration order is deterministic based on module discovery order). Prefer unique namespaces for every module.
+Namespaces (the top-level keys returned by `config()`) must be single segments — no dots. They must also be unique across the whole app.
 
-Userland `config/*.ts` files also occupy this same tree. A module returning `{ app: { ... } }` would overwrite the values loaded from `config/app.ts`. Avoid namespace collisions — it's rarely what you want, and Voltis does not currently warn about them.
+If a namespace has already been registered, registering it again throws `ConfigNamespaceCollisionError` during boot. For example, if `config/app.ts` has already registered the `app` namespace, a module returning `{ app: { ... } }` fails boot instead of overwriting the app config.
+
+This is intentional. Silent top-level overwrites are hard to debug, while duplicate namespace names are easy to detect at boot. Prefer unique namespaces for every app-level config file and every module contribution.
 
 ---
 
@@ -95,9 +97,9 @@ Module config has no special accessor — it lives on the same tree as app-level
 |---|---|
 | **`modules/<Module>/config/<module>.ts` + `Module.config()` hook** | The module ships with sensible defaults that most apps won't need to override. The module owns the shape. |
 | **Userland `config/<name>.ts`** | The app owns the values. Examples: `app.ts`, `database.ts`, `mail.ts`, `cors.ts`. |
-| **Both** | Rare, but valid: module ships defaults; userland `config/<module>.ts` overrides specific keys. Implement a small merge in the module's `config()` hook if needed. |
+| **Both** | Rare, but valid only when the module owns the merge. Do not register the same top-level namespace twice. Implement a small merge in the module's `config()` hook and return one final namespaced object. |
 
-For MVP there is no built-in "override module config from userland" merge — the latest registration wins. If you need override behaviour, do the merge explicitly inside the module's `config()` hook:
+For MVP there is no built-in "override module config from userland" merge. Duplicate top-level namespaces fail boot. If you need override behaviour, do the merge explicitly inside the module's `config()` hook and return one final namespace:
 
 ```typescript
 public override config(): ConfigModuleContribution

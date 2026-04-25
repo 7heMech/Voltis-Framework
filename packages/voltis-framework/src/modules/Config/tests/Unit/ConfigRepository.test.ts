@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
+import { ConfigNamespaceCollisionError } from "@voltis/modules/Config/ConfigNamespaceCollisionError";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
 
@@ -36,17 +37,32 @@ describe("ConfigRepository", () => {
             expect(repository.get<number>("app.port")).toBe(80);
         });
 
-        test("allows overwriting a previously registered namespace (later wins)", () => {
-            // Registration order follows module discovery order. The plan explicitly calls
-            // out that when two modules return the same top-level namespace, the later one
-            // wins. This test pins that behaviour.
+        test("throws when registering a namespace that already exists (duplicate top-level config names fail fast)", () => {
             const repository = new ConfigRepository();
 
             repository.register("app", { port: 80 });
-            repository.register("app", { port: 3000, name: "Next" });
 
-            expect(repository.get<number>("app.port")).toBe(3000);
-            expect(repository.get<string>("app.name")).toBe("Next");
+            expect(() => repository.register("app", { port: 3000, name: "Next" })).toThrow(
+                ConfigNamespaceCollisionError
+            );
+            expect(repository.get<number>("app.port")).toBe(80);
+            expect(repository.has("app.name")).toBe(false);
+        });
+
+        test("exposes the duplicate namespace on ConfigNamespaceCollisionError for boot error reporting", () => {
+            const repository = new ConfigRepository();
+            repository.register("calendar", { defaultView: "month" });
+
+            try
+            {
+                repository.register("calendar", { defaultView: "week" });
+                throw new Error("register should have thrown");
+            }
+            catch (error: unknown)
+            {
+                expect(error).toBeInstanceOf(ConfigNamespaceCollisionError);
+                expect((error as ConfigNamespaceCollisionError).namespace).toBe("calendar");
+            }
         });
 
         test("throws when the namespace is the empty string (invalid namespace)", () => {

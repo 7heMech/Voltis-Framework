@@ -61,6 +61,7 @@ export const appConfig = {
 
 - The filename becomes the namespace. `config/app.ts` exports end up under `config('app.*')`.
 - Each file must have exactly one named export. The value of that export becomes the namespace's contents.
+- Top-level namespaces must be unique. If `app` is already registered, another config contribution cannot register `app` again — boot fails with `ConfigNamespaceCollisionError`.
 - Use `env()` inside config files to pull validated environment values. `env()` throws if called anywhere else.
 
 > **Heads-up on `env()` defaults.** If you pass a second argument like `env<number>('APP_PORT', 3000)`, that fallback only applies when the key is **not declared in `env.schema.ts`**. The schema default always wins for keys the schema knows about. See [Value precedence](./env.md#value-precedence) for the full resolution order.
@@ -92,7 +93,7 @@ export class CalendarModule extends Module
 }
 ```
 
-Module contributions merge into the global tree under the top-level key(s) returned. See [module-config.md](./module-config.md) for merge semantics and the full hook contract.
+Module contributions merge into the global tree under the top-level key(s) returned. Duplicate top-level names fail boot instead of silently overwriting existing config. See [module-config.md](./module-config.md) for namespace rules and the full hook contract.
 
 ---
 

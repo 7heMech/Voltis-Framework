@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { ConfigNamespaceCollisionError } from "@voltis/modules/Config/ConfigNamespaceCollisionError";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import type { ConfigModuleContribution } from "@voltis/modules/Config/Types/ConfigModuleContribution";
 import type { LoadedModule } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
@@ -75,9 +76,10 @@ describe("ModuleRegistrar.collectConfigContributions (integration)", () => {
             expect(repository.get<string>("featureIntegrations.google")).toBe("oauth2");
         });
 
-        test("later modules overwrite earlier ones when they declare the same top-level namespace (documented last-wins policy)", () => {
-            // This mirrors the docs: if two modules return `{ app: ... }`, the later one's
-            // contribution wins. Pin that so a future refactor does not silently reverse it.
+        test("throws when two modules declare the same top-level namespace (duplicate config names fail at boot)", () => {
+            // Duplicate top-level config names are almost always a bug. The registrar
+            // should surface them during boot instead of silently overwriting one module's
+            // config with another's.
             const FirstModule = createTestModuleSubclass({
                 config: () => ({ shared: { owner: "first" } }),
             });
@@ -90,9 +92,10 @@ describe("ModuleRegistrar.collectConfigContributions (integration)", () => {
             ]);
             const repository = new ConfigRepository();
 
-            registrar.collectConfigContributions(repository);
-
-            expect(repository.get<string>("shared.owner")).toBe("second");
+            expect(() => registrar.collectConfigContributions(repository)).toThrow(
+                ConfigNamespaceCollisionError
+            );
+            expect(repository.get<string>("shared.owner")).toBe("first");
         });
     });
 
@@ -140,7 +143,7 @@ describe("ModuleRegistrar.collectConfigContributions (integration)", () => {
             ]);
         });
 
-        test("runs config() in module discovery order (deterministic) so last-wins is predictable", () => {
+        test("runs config() in module discovery order (deterministic), so collision errors are predictable", () => {
             const captured: string[] = [];
             const ModuleA = createTestModuleSubclass({
                 config: () => {

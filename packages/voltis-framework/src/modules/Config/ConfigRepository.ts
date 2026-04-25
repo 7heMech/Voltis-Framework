@@ -1,4 +1,5 @@
 import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingError";
+import { ConfigNamespaceCollisionError } from "@voltis/modules/Config/ConfigNamespaceCollisionError";
 import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
 import type { ConfigTree } from "@voltis/modules/Config/Types/ConfigTree";
 
@@ -100,6 +101,11 @@ export class ConfigRepository
                 `Config namespace '${namespace}' contains a dot. ` +
                 `Namespaces must be single path segments (e.g. 'app', 'database', 'calendar').`
             );
+        }
+
+        if (Object.prototype.hasOwnProperty.call(this.configTree, namespace))
+        {
+            throw new ConfigNamespaceCollisionError(namespace);
         }
 
         this.configTree[namespace] = configValue;
