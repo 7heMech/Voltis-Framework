@@ -65,6 +65,36 @@ Crucially, `config()` runs **before** `register()` on any module. That means:
 - Bindings can branch on config values without ordering concerns (`if (config('database.default') === 'postgres') { container.bind(...) }`).
 - Modules never observe a partially-built config tree.
 
+### `env()` is not available inside `config()` hooks
+
+The `env()` helper is only open during the config-file loading phase (while `config/*.ts` files are being imported). By the time module `config()` hooks run, that window has closed and calling `env()` throws `EnvAccessError`.
+
+This is intentional — env vars are already coerced, validated, and stored in the config tree by the time modules run. Read them through `config('env.*')` instead:
+
+```typescript
+// ❌ This throws EnvAccessError — env() is not available here
+public override config(): ConfigModuleContribution
+{
+    return {
+        calendar: {
+            apiKey: env<string>('CALENDAR_API_KEY'), // throws!
+        },
+    };
+}
+
+// ✅ Use config('env.*') to read validated env values inside config() hooks
+public override config(): ConfigModuleContribution
+{
+    return {
+        calendar: {
+            apiKey: config<string>('env.CALENDAR_API_KEY'),
+        },
+    };
+}
+```
+
+If an env variable does not exist in your `env.schema.ts`, `config('env.CALENDAR_API_KEY')` will return `undefined`. Declare it in the schema first (with a default or as optional) so it is present in the validated snapshot.
+
 ---
 
 ## Namespacing and collisions

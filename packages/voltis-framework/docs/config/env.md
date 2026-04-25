@@ -65,6 +65,8 @@ export const envSchema = defineEnvSchema({
 
 Use `env()` inside `config/*.ts` files (and `env.schema.ts`, trivially). Anywhere else it throws `EnvAccessError`.
 
+> **`env()` is not available inside `Module.config()` hooks.** Those hooks run after the loading phase ends, so `env()` throws there. Use `config('env.*')` to read validated env values from a module hook instead. See [Module config hook → `env()` is not available](./module-config.md#env-is-not-available-inside-config-hooks).
+
 ```typescript
 import { env } from 'voltis/config';
 
