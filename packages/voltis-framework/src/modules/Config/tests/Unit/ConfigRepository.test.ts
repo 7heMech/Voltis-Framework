@@ -331,6 +331,22 @@ describe("ConfigRepository", () => {
             expect(repository.get<Record<string, unknown>>("app.port")).toEqual({ secure: true });
         });
 
+        test("throws a clear error when setting a key inside a reserved namespace", () => {
+            const repository = new ConfigRepository();
+
+            expect(() => repository.set("env.DB_HOST", "localhost")).toThrow(
+                "Cannot set config key 'env.DB_HOST' — the 'env' namespace is reserved by the Voltis framework."
+            );
+        });
+
+        test("throws for a reserved namespace at the top level as well", () => {
+            const repository = new ConfigRepository();
+
+            expect(() => repository.set("env", {})).toThrow(
+                "Cannot set config key 'env' — the 'env' namespace is reserved by the Voltis framework."
+            );
+        });
+
         test("throws for an empty key (regression: empty keys would otherwise write nothing silently)", () => {
             const repository = new ConfigRepository();
 

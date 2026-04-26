@@ -67,6 +67,16 @@ export class ConfigRepository
             throw new Error("Cannot set config with an empty key.");
         }
 
+        const topLevelNamespace = segments[0] as string;
+
+        if (RESERVED_NAMESPACES.has(topLevelNamespace))
+        {
+            throw new Error(
+                `Cannot set config key '${key}' — the '${topLevelNamespace}' namespace is reserved by the Voltis framework. ` +
+                `Use config('env.*') to read validated environment variables; they cannot be overwritten at runtime.`
+            );
+        }
+
         let currentNode: Record<string, unknown> = this.configTree;
 
         for (let segmentIndex = 0; segmentIndex < segments.length - 1; segmentIndex++)
