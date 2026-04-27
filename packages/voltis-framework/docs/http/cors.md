@@ -21,16 +21,13 @@ If a request does not match an enabled CORS policy, Voltis does not send permiss
 
 ## Global CORS
 
-Use `app.cors(...)` to define the default CORS policy for the application:
+Use `config/cors.ts` to define the default CORS policy for the application:
 
 ```typescript
-import { App } from "voltis/system";
+// config/cors.ts
+import type { CorsConfig } from "voltis/http";
 
-const app = new App({
-    basePath: import.meta.dir,
-});
-
-app.cors({
+export const corsConfig: CorsConfig = {
     origins: [
         "http://localhost:3000",
         "https://frontend.example.com",
@@ -39,10 +36,12 @@ app.cors({
     headers: "*",
     exposedHeaders: ["X-Trace-Id"],
     maxAge: 600,
-});
+};
 ```
 
-This is the normal setup when most of the application should share one policy.
+This is the normal setup when most of the application should share one policy. Voltis loads `config/cors.ts` during application boot and applies it to the global CORS request processor.
+
+You may still call `app.cors(...)` manually before boot if you need to configure CORS programmatically. A manual `app.cors(...)` call takes precedence over `config/cors.ts`.
 
 The global CORS middleware runs before the rest of the application middleware stack, so browser preflights do not reach auth middleware or route handlers.
 
@@ -62,14 +61,14 @@ Voltis currently supports these CORS options:
 Example:
 
 ```typescript
-app.cors({
+export const corsConfig: CorsConfig = {
     origins: ["https://frontend.example.com"],
     methods: ["GET", "POST", "PATCH"],
     headers: ["Content-Type", "Authorization"],
     exposedHeaders: ["X-Request-Id"],
     credentials: true,
     maxAge: 600,
-});
+};
 ```
 
 Important notes:
@@ -114,7 +113,7 @@ Route precedence is:
 
 - route-specific `.cors(...)`
 - inherited group `.cors(...)`
-- global `app.cors(...)`
+- global `config/cors.ts` or `app.cors(...)`
 
 Use `.withoutCors()` to disable inherited CORS for a specific route.
 
@@ -179,22 +178,22 @@ Using `"*"` for `methods` and `headers` is convenient during development but can
 **Development config (permissive):**
 
 ```typescript
-app.cors({
+export const corsConfig: CorsConfig = {
     origins: ["http://localhost:3000"],
     methods: "*",
     headers: "*",
-});
+};
 ```
 
 **Production config (explicit):**
 
 ```typescript
-app.cors({
+export const corsConfig: CorsConfig = {
     origins: ["https://frontend.example.com"],
     methods: ["GET", "POST", "PATCH"],
     headers: ["Content-Type", "Authorization"],
     exposedHeaders: ["X-Request-Id"],
-});
+};
 ```
 
 Using `methods: "*"` on a group that only registers `GET` routes still technically approves `DELETE`, `PUT`, and `PATCH` in preflight responses. Being explicit here closes that gap.
@@ -206,11 +205,11 @@ The same applies to `headers: "*"`. If your API only expects `Content-Type` and 
 If different parts of your API need different policies, use group overrides rather than a single wide global policy:
 
 ```typescript
-app.cors({
+export const corsConfig: CorsConfig = {
     origins: ["https://frontend.example.com"],
     methods: ["GET"],
     headers: ["Content-Type"],
-});
+};
 
 app.routes((router) => {
     router.group("/admin", (group) => {

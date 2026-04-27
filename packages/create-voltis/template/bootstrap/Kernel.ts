@@ -1,11 +1,4 @@
-import type { CorsConfig } from 'voltis/http';
 import type { MiddlewareReference } from 'voltis/http';
-
-export const corsConfig: CorsConfig = {
-    origins: [],
-    methods: '*',
-    headers: '*',
-};
 
 export const globalBeforeMiddleware: MiddlewareReference[] = [
     // Add global before middleware here

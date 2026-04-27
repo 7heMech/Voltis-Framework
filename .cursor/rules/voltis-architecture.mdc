@@ -32,3 +32,12 @@ Voltis is built as a modular TypeScript framework.
 - Prefer explicit code over magic
 - Prefer maintainability over short-term convenience
 - Write framework code in a Laravel-inspired style: readable, expressive, practical, and developer-friendly
+
+## Using the Config module when adding new modules
+
+The Config module is fully built and must be used when new modules or features introduce tuneable values:
+
+- Any module with user-facing settings should read them from the config tree via `config('moduleName.*')` at runtime.
+- Declare new env vars in `env.schema.ts` as `optional: true` (for module-specific vars) or with a `default` (for framework-wide vars).
+- Module defaults belong in the module's `config()` hook, not hardcoded in classes.
+- Never reach for `process.env` or `Bun.env` directly anywhere in the framework.

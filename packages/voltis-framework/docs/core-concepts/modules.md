@@ -6,8 +6,9 @@ Modules are the building blocks of a Voltis application. Each module owns a slic
 
 ## What is a Module?
 
-A module is a class that extends `Module` from `voltis/system`. It has two lifecycle methods:
+A module is a class that extends `Module` from `voltis/system`. It has three lifecycle hooks:
 
+- `config()` — *(optional)* declare config defaults that are merged into the global config tree before `register()` runs.
 - `register(container)` — bind your services and interfaces to the container.
 - `boot(container)` — use already-registered services (e.g. register routes, set up listeners).
 
@@ -123,15 +124,22 @@ public async boot(container: ServiceContainer): Promise<void>
 
 At startup, Voltis runs the following steps in order:
 
-1. Scan and discover all `*Module.ts` files.
-2. Load and instantiate each module class.
-3. Call `register(container)` on **all** modules (in discovery order).
-4. Validate the dependency graph.
-5. Call `boot(container)` on **all** modules (in discovery order).
-6. Compile the route table.
-7. Start the server.
+1. Load and validate environment variables against `env.schema.ts`.
+2. Load userland `config/*.ts` files into the global config tree.
+3. Scan and discover all `*Module.ts` files.
+4. Load and instantiate each module class.
+5. Call `config()` on **all** modules and merge their contributions into the global config tree.
+6. Call `register(container)` on **all** modules (in discovery order).
+7. Validate the dependency graph.
+8. Call `boot(container)` on **all** modules (in discovery order).
+9. Compile the route table.
+10. Start the server.
 
-This ordering guarantees that all bindings are available before any module boots, and all routes are registered before the server accepts requests.
+This ordering guarantees:
+
+- Every module's `register()` sees a fully-built config tree — including other modules' contributions.
+- All bindings are available before any module boots.
+- All routes are registered before the server accepts requests.
 
 ---
 
@@ -228,8 +236,39 @@ If a module file contains a syntax error, does not export a class that extends `
 
 ---
 
+## Accessing `Application` inside a module
+
+`Application` is a framework singleton bound into the container at boot. When a module genuinely needs environment-mode checks or other `Application`-level API during its lifecycle, prefer DI over reaching for a global helper:
+
+1. **`Module.boot(container)`** — modules already receive the `ServiceContainer`:
+
+    ```typescript
+    import { Application } from 'voltis/system';
+
+    public async boot(container: ServiceContainer): Promise<void>
+    {
+        const application = await container.resolve(Application);
+        if (application.isProduction()) { /* ... */ }
+    }
+    ```
+
+2. **Constructor injection** — a service inside the module can declare `Application` as a constructor parameter and let the container wire it.
+
+3. **`app()` — last resort** — a synchronous global `app()` helper exists in `voltis/system`, but reach for it only in bootstrap code or short scripts where neither of the above is convenient.
+
+Container resolution is async by design. There is no `app(Token)` overload — use `await container.resolve(Token)` or `await app().container.resolve(Token)` explicitly.
+
+---
+
+## Module configuration
+
+A module can ship config defaults via the optional `config()` hook. See [Module config hook](../config/config-module.md) for the full contract, merge semantics, and how module config interacts with userland `config/*.ts`.
+
+---
+
 ## Related
 
 - [Service Container](./service-container.md) — how binding and resolution works.
 - [Controllers](./controllers.md) — how to write and register controllers.
 - [Routing](./routing.md) — how to register routes inside a module's `boot()`.
+- [Configuration](../config/index.md) — how `env()`, `config()`, and the module `config()` hook fit together.

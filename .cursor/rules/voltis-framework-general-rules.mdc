@@ -124,3 +124,14 @@ When generating code or features which have been planned for later, make sure to
 comment. Sometimes you might add code as a starting point or lay out methods ready for future development but,
 so that we don't miss anything, make sure to include a simple TODO comment and make sure to remove these
 when features are fully implemented/finished.
+
+# Config module — use it when building new features
+
+The Config module is fully operational. Any new framework module or userland feature that needs runtime values, tuning options, or environment-specific settings should use it. The key rules are:
+
+- **Never use `process.env` or `Bun.env` directly** — not in framework code and not in userland. Use `env()` inside `config/*.ts` files and `config()` everywhere else.
+- **New modules that expose user-facing settings** should have a corresponding `config/<module>.ts` file in userland (e.g. `config/server.ts`, `config/logging.ts`) and read their values via `config('server.*')` at boot time.
+- **Hardcoded defaults inside framework classes** are fine as last-resort fallbacks (e.g. `DEFAULT_PORT = 80`), but any value a user might reasonably want to change should be read from config first, with the hardcoded constant only as the final fallback when no config is present.
+- **New `env.schema.ts` entries** should be added alongside any new env var that a module introduces — `optional: true` for vars that are only needed when the module is actively configured, required or with a sensible `default` for vars every app will use.
+- **Module-level config defaults** belong in the module's `config()` hook, not hardcoded inside the module class. Register them under a unique namespace matching the module name.
+- **Do not read `config()` inside a `Module.config()` hook at the top level** — that hook provides static defaults; it does not call `config()` for its own values. Reading `config('env.*')` inside the hook IS fine since the validated env is already in the tree by then.

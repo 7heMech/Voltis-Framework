@@ -1,3 +1,4 @@
+import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
 import type { CompiledDependencyMapArtefacts } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -5,12 +6,16 @@ import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProce
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
+import { Application } from "@voltis/modules/System/Application";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
 import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
 import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
 
 export type KernelOptions = {
     readonly basePath: string;
+    readonly application: Application;
+    readonly configRepository: ConfigRepository;
     readonly router: Router;
     readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     readonly corsRequestProcessor: CorsRequestProcessor | null;
@@ -21,6 +26,8 @@ export type KernelOptions = {
 export class Kernel
 {
     private readonly basePath: string;
+    private readonly application: Application;
+    private readonly configRepository: ConfigRepository;
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
@@ -32,6 +39,8 @@ export class Kernel
     public constructor(options: KernelOptions)
     {
         this.basePath = options.basePath;
+        this.application = options.application;
+        this.configRepository = options.configRepository;
         this.router = options.router;
         this.middlewareGlobalRegistry = options.middlewareGlobalRegistry;
         this.corsRequestProcessor = options.corsRequestProcessor;
@@ -54,6 +63,9 @@ export class Kernel
         console.log("Discovering userland modules...");
         const moduleRegistrar = await this.loadUserlandModules();
         console.log(`Discovered ${moduleRegistrar.moduleCount()} userland modules.`);
+
+        console.log("Collecting module config contributions...");
+        moduleRegistrar.collectConfigContributions(this.configRepository);
 
         console.log("Registering module bindings...");
         moduleRegistrar.registerAll(this.serviceContainer);
@@ -115,6 +127,15 @@ export class Kernel
 
     private registerFrameworkSingletons(serviceContainer: ServiceContainer): void
     {
+        // `Application`'s constructor takes a specific `ApplicationOptions` argument, so it does
+        // not satisfy `ServiceConstructor`'s permissive `(...args: unknown[])` signature under
+        // strict variance. The cast is safe: the container only ever needs the class as a token
+        // identity and never instantiates framework-registered singletons itself.
+        serviceContainer.registerFrameworkSingleton(
+            Application as unknown as ServiceConstructor<Application>,
+            this.application
+        );
+        serviceContainer.registerFrameworkSingleton(ConfigRepository, this.configRepository);
         serviceContainer.registerFrameworkSingleton(Router, this.router);
         serviceContainer.registerFrameworkSingleton(MiddlewareGlobalRegistry, this.middlewareGlobalRegistry);
 

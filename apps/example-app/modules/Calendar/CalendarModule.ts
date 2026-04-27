@@ -1,20 +1,29 @@
 import { Module } from 'voltis/system';
+import type { ConfigModuleContribution } from 'voltis/config';
 import type { ServiceContainer } from 'voltis/container';
 import { Router } from 'voltis/http';
 
 import { InMemoryCalendarEventRepository } from '@modules/Calendar/Infrastructure/Persistence/InMemoryCalendarEventRepository';
 import { registerCalendarRoutes } from '@modules/Calendar/Interface/Routes/calendar.routes';
 import { registerCalendarApiRoutes } from '@modules/Calendar/Interface/Routes/calendar-api.routes';
+import { calendarConfig } from '@modules/Calendar/config/calendar';
 
 export class CalendarModule extends Module
 {
+    public override config(): ConfigModuleContribution
+    {
+        return {
+            calendar: calendarConfig,
+        };
+    }
+
     public register(container: ServiceContainer): void
     {
         container.bind('CalendarEventRepositoryInterface', InMemoryCalendarEventRepository);
         // TODO: container.bind('CalendarSyncServiceInterface', GoogleCalendarAdapter);
     }
 
-    public async boot(container: ServiceContainer): Promise<void>
+    public override async boot(container: ServiceContainer): Promise<void>
     {
         const router = await container.resolve(Router);
         registerCalendarRoutes(router);
@@ -22,7 +31,6 @@ export class CalendarModule extends Module
     }
 
     // Future optional hooks (all deferred):
-    // config()     — declare module config schema/defaults merged with global config
     // middleware() — register module-level middleware aliases or groups
     // events()     — register event listeners/subscribers
     // commands()   — register or discover CLI commands provided by this module
