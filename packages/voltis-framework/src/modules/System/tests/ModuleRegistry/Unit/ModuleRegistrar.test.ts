@@ -268,5 +268,77 @@ describe("ModuleRegistrar", () => {
             expect(caught!.message).toContain("modules/Alpha/AlphaModule.ts");
             expect(caught!.message).toContain("modules/Beta/BetaModule.ts");
         });
+
+        test("registering a group key with the same string value as an existing alias key throws", () => {
+            // The alias is registered first, then a group with the same string value is attempted.
+            const SharedKey = defineMiddlewareGroups("SharedName");
+            const SharedAlias = defineMiddlewareAliases("SharedName");
+
+            const ModuleAlpha = createTestModuleSubclass({
+                middleware: ({ alias }) => { alias.add(SharedAlias.SharedName, AuthMiddleware); },
+            });
+            const ModuleBeta = createTestModuleSubclass({
+                middleware: ({ group }) => { group.add(SharedKey.SharedName, [WebMiddleware]); },
+            });
+
+            const loadedModules: LoadedModule[] = [
+                { sourceFilePath: "modules/Alpha/AlphaModule.ts", moduleInstance: new ModuleAlpha() },
+                { sourceFilePath: "modules/Beta/BetaModule.ts",   moduleInstance: new ModuleBeta() },
+            ];
+
+            let caught: Error | null = null;
+
+            try
+            {
+                new ModuleRegistrar(loadedModules).registerMiddlewareGroups(
+                    new MiddlewareGroupRegistry(),
+                    new MiddlewareAliasRegistry()
+                );
+            }
+            catch (error)
+            {
+                caught = error as Error;
+            }
+
+            expect(caught).not.toBeNull();
+            expect(caught!.message).toContain("SharedName");
+            expect(caught!.message).toContain("modules/Beta/BetaModule.ts");
+        });
+
+        test("registering an alias key with the same string value as an existing group key throws", () => {
+            // The group is registered first, then an alias with the same string value is attempted.
+            const SharedKey = defineMiddlewareGroups("SharedName");
+            const SharedAlias = defineMiddlewareAliases("SharedName");
+
+            const ModuleAlpha = createTestModuleSubclass({
+                middleware: ({ group }) => { group.add(SharedKey.SharedName, [WebMiddleware]); },
+            });
+            const ModuleBeta = createTestModuleSubclass({
+                middleware: ({ alias }) => { alias.add(SharedAlias.SharedName, AuthMiddleware); },
+            });
+
+            const loadedModules: LoadedModule[] = [
+                { sourceFilePath: "modules/Alpha/AlphaModule.ts", moduleInstance: new ModuleAlpha() },
+                { sourceFilePath: "modules/Beta/BetaModule.ts",   moduleInstance: new ModuleBeta() },
+            ];
+
+            let caught: Error | null = null;
+
+            try
+            {
+                new ModuleRegistrar(loadedModules).registerMiddlewareGroups(
+                    new MiddlewareGroupRegistry(),
+                    new MiddlewareAliasRegistry()
+                );
+            }
+            catch (error)
+            {
+                caught = error as Error;
+            }
+
+            expect(caught).not.toBeNull();
+            expect(caught!.message).toContain("SharedName");
+            expect(caught!.message).toContain("modules/Beta/BetaModule.ts");
+        });
     });
 });

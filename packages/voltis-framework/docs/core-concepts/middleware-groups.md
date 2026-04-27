@@ -265,7 +265,7 @@ Middleware group "CalendarAdmin" has already been registered and cannot be regis
   Duplicate registered in: modules/Reporting/ReportingModule.ts
 ```
 
-This applies to both group keys and alias keys independently. A group key and an alias key may share the same string value without conflict because they live in separate registries.
+This applies to both group keys and alias keys, and also **across** both registries. A group key and an alias key must not share the same string value — since both are plain strings at runtime (the branded types are compile-time only), a shared string value cannot be disambiguated during route expansion and will cause the wrong registry to be consulted. Voltis detects this at registration time and throws a clear error so the conflict is caught at boot rather than silently misbehaving at request time.
 
 ---
 

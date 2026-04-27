@@ -54,11 +54,13 @@ export class ModuleRegistrar
         {
             const groupRegistrar = new MiddlewareGroupRegistrar(
                 groupRegistry,
+                aliasRegistry,
                 loadedModule.sourceFilePath
             );
 
             const aliasRegistrar = new MiddlewareAliasRegistrar(
                 aliasRegistry,
+                groupRegistry,
                 loadedModule.sourceFilePath
             );
 
