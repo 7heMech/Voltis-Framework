@@ -41,7 +41,10 @@ export class CalendarModule extends Module
         group.add(CalendarMiddlewareGroup.CalendarPremium, [CalendarPremiumMiddleware]);
 
         alias.add(CalendarMiddlewareAlias.CalendarAuth, CalendarAuthMiddleware);
-        alias.add(CalendarMiddlewareAlias.CalendarThrottle, CalendarThrottleMiddleware);
+
+        // Demonstrates middleware params via with() — 30 requests per 30 seconds for calendar
+        // routes. The defaults on CalendarThrottleMiddleware are 60/1m, so this overrides both.
+        alias.add(CalendarMiddlewareAlias.CalendarThrottle, CalendarThrottleMiddleware.with(30, '30s'));
     }
 
     public override async boot(container: ServiceContainer): Promise<void>

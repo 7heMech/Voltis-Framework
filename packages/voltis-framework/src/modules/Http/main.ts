@@ -22,6 +22,7 @@ export type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 export type {
     MiddlewareClass,
     MiddlewareReference,
+    BoundMiddlewareReference,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
 // Middleware groups and aliases
