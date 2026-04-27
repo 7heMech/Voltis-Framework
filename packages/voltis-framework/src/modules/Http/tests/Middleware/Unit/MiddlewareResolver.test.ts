@@ -9,30 +9,27 @@ import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/
 
 class ExampleMiddleware extends Middleware
 {
-    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
-    {
-        return next();
-    }
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse> { return next(); }
 }
 
 describe("MiddlewareResolver", () => {
     describe("resolve", () => {
-        test("constructs a new middleware instance from a class reference", () => {
+        test("constructs a new middleware instance from a class reference", async () => {
             const middlewareResolver = new MiddlewareResolver();
 
-            const resolvedMiddleware = middlewareResolver.resolve(ExampleMiddleware);
+            const resolvedMiddleware = await middlewareResolver.resolve(ExampleMiddleware);
 
             expect(resolvedMiddleware).toBeInstanceOf(ExampleMiddleware);
         });
 
-        test("returns the same class-based middleware instance when one is provided", () => {
+        test("returns the same class-based middleware instance when one is provided", async () => {
             const middlewareResolver = new MiddlewareResolver();
             const middlewareInstance = new ExampleMiddleware();
 
-            expect(middlewareResolver.resolve(middlewareInstance)).toBe(middlewareInstance);
+            expect(await middlewareResolver.resolve(middlewareInstance)).toBe(middlewareInstance);
         });
 
-        test("returns the same plain object middleware instance when one is provided", () => {
+        test("returns the same plain object middleware instance when one is provided", async () => {
             const middlewareResolver = new MiddlewareResolver();
             const plainObjectMiddleware = {
                 handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
@@ -41,31 +38,31 @@ describe("MiddlewareResolver", () => {
                 },
             } satisfies MiddlewareContract;
 
-            expect(middlewareResolver.resolve(plainObjectMiddleware)).toBe(plainObjectMiddleware);
+            expect(await middlewareResolver.resolve(plainObjectMiddleware)).toBe(plainObjectMiddleware);
         });
 
-        test("rejects null middleware references", () => {
+        test("rejects null middleware references", async () => {
             const middlewareResolver = new MiddlewareResolver();
 
-            expect(() => {
-                middlewareResolver.resolve(null as unknown as MiddlewareReference);
-            }).toThrow("Middleware must be a class constructor or an object instance with a handle() method.");
+            expect(middlewareResolver.resolve(null as unknown as MiddlewareReference)).rejects.toThrow(
+                "Middleware must be a class constructor or an object instance with a handle() method."
+            );
         });
 
-        test("rejects primitive middleware references", () => {
+        test("rejects primitive middleware references", async () => {
             const middlewareResolver = new MiddlewareResolver();
 
-            expect(() => {
-                middlewareResolver.resolve("middleware" as unknown as MiddlewareReference);
-            }).toThrow("Middleware must be a class constructor or an object instance with a handle() method.");
+            expect(middlewareResolver.resolve("middleware" as unknown as MiddlewareReference)).rejects.toThrow(
+                "Middleware must be a class constructor or an object instance with a handle() method."
+            );
         });
 
-        test("rejects objects without a handle method", () => {
+        test("rejects objects without a handle method", async () => {
             const middlewareResolver = new MiddlewareResolver();
 
-            expect(() => {
-                middlewareResolver.resolve({} as unknown as MiddlewareReference);
-            }).toThrow("Middleware must be a class constructor or an object instance with a handle() method.");
+            expect(middlewareResolver.resolve({} as unknown as MiddlewareReference)).rejects.toThrow(
+                "Middleware must be a class constructor or an object instance with a handle() method."
+            );
         });
     });
 });

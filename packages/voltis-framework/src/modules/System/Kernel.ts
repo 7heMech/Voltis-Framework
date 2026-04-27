@@ -90,7 +90,7 @@ export class Kernel
         await moduleRegistrar.bootAll(this.serviceContainer);
 
         console.log("Compiling routes...");
-        this.router.compile(this.middlewareGroupRegistry, this.middlewareAliasRegistry);
+        this.router.compile(this.middlewareGroupRegistry, this.middlewareAliasRegistry, this.serviceContainer);
         console.log(`Routing initialised with ${this.router.count()} compiled routes.`);
 
         this.serverManager = new ServerManager({

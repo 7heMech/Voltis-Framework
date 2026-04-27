@@ -7,6 +7,7 @@ import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunn
 import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
 import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
 import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import { DynamicRouteMatcher } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteMatcher";
 import type { CompiledRouteMatch } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
@@ -162,7 +163,7 @@ export class Router
 
     private readonly routeDefinitions: RouteDefinition[] = [];
     private readonly routeGroupRegistrar: RouteGroupRegistrar<"">;
-    private readonly middlewareRunner: MiddlewareRunner;
+    private middlewareRunner: MiddlewareRunner;
     private readonly middlewareStackBuilder: MiddlewareStackBuilder;
     private staticRouteTable: StaticRouteTable | null = null;
     private dynamicRouteMatcher: DynamicRouteMatcher | null = null;
@@ -272,12 +273,20 @@ export class Router
 
     public compile(
         groupRegistry: MiddlewareGroupRegistry = new MiddlewareGroupRegistry(),
-        aliasRegistry: MiddlewareAliasRegistry = new MiddlewareAliasRegistry()
+        aliasRegistry: MiddlewareAliasRegistry = new MiddlewareAliasRegistry(),
+        serviceContainer?: ServiceContainer
     ): this
     {
         if (this.compiled)
         {
             return this;
+        }
+
+        // Upgrade the middleware runner with a container-aware resolver so middleware
+        // class instances can receive constructor-injected dependencies from the DIC.
+        if (serviceContainer !== undefined)
+        {
+            this.middlewareRunner = new MiddlewareRunner(new MiddlewareResolver(serviceContainer));
         }
 
         this.expandAllRouteDefinitions(groupRegistry, aliasRegistry);

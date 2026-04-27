@@ -6,29 +6,43 @@ import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/Middl
 import {
     isBoundMiddlewareReference,
     isMiddlewareClass,
+    type MiddlewareClass,
     type MiddlewareReference,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 
 export class MiddlewareResolver
 {
-    public resolve(middlewareReference: MiddlewareReference): MiddlewareContract
+    private readonly serviceContainer: ServiceContainer | null;
+
+    // The service container is optional. When provided, middleware class instances are
+    // resolved through the DIC so constructor-injected dependencies are automatically
+    // satisfied. When null (e.g. in tests or before the container exists), middleware
+    // is instantiated directly with new() — the same behaviour as before this feature.
+    public constructor(serviceContainer: ServiceContainer | null = null)
+    {
+        this.serviceContainer = serviceContainer;
+    }
+
+    public async resolve(middlewareReference: MiddlewareReference): Promise<MiddlewareContract>
     {
         if (isBoundMiddlewareReference(middlewareReference))
         {
-            const instance = new middlewareReference.middlewareClass() as Middleware;
+            const instance = await this.instantiateMiddlewareClass(middlewareReference.middlewareClass);
             const boundParams = middlewareReference.params;
 
             return {
                 handle: function(context: Context, next: MiddlewareNext): HttpResponse | Promise<HttpResponse>
                 {
-                    return instance.handle(context, next, ...boundParams);
+                    return (instance as Middleware).handle(context, next, ...boundParams);
                 },
             };
         }
 
         if (isMiddlewareClass(middlewareReference))
         {
-            return new middlewareReference();
+            return this.instantiateMiddlewareClass(middlewareReference);
         }
 
         if (
@@ -43,5 +57,21 @@ export class MiddlewareResolver
         }
 
         return middlewareReference;
+    }
+
+    private async instantiateMiddlewareClass(middlewareClass: MiddlewareClass): Promise<MiddlewareContract>
+    {
+        if (this.serviceContainer !== null)
+        {
+            // Resolve through the DIC so constructor-injected dependencies are satisfied.
+            // The cast is intentional — MiddlewareClass is typed as new () => M for the
+            // type-safe registration API, but the container can construct any class
+            // regardless of declared constructor arity.
+            return this.serviceContainer.resolve(
+                middlewareClass as unknown as ServiceConstructor<MiddlewareContract>
+            );
+        }
+
+        return new middlewareClass();
     }
 }
