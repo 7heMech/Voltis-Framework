@@ -2,7 +2,10 @@ import type { MiddlewareIdentity, MiddlewareReference } from "@voltis/modules/Ht
 import { resolveMiddlewareIdentity } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
-import { asResolvedMiddlewareReference } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
+import {
+    asResolvedMiddlewareReference,
+    asResolvedMiddlewareIdentity,
+} from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 
 export class MiddlewareStackBuilder
 {
@@ -35,9 +38,9 @@ export class MiddlewareStackBuilder
     {
         // Post-compile, all MiddlewareRouteReference entries in before/after/excluded have been
         // expanded to flat MiddlewareReference/MiddlewareIdentity values by Router.compile().
-        // asResolvedMiddlewareReference enforces this invariant at runtime.
+        // Both guards throw a clear error if a string key survived compilation.
         const excludedMiddlewareIdentities = new Set(
-            routeDefinition.metadata.middleware.excluded as MiddlewareIdentity[]
+            routeDefinition.metadata.middleware.excluded.map(asResolvedMiddlewareIdentity)
         );
 
         const beforeMiddleware = routeDefinition.metadata.middleware.before

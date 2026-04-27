@@ -57,3 +57,21 @@ export function asResolvedMiddlewareReference(value: MiddlewareRouteReference): 
 
     return value as MiddlewareReference;
 }
+
+// Post-compile cast helper for the excluded list: asserts that every entry is a resolved
+// MiddlewareIdentity. Parallel guard to asResolvedMiddlewareReference so a string key
+// leaking into excluded is caught with a clear error rather than silently failing to match.
+export function asResolvedMiddlewareIdentity(
+    value: MiddlewareIdentity | MiddlewareGroupKey | MiddlewareAliasKey
+): MiddlewareIdentity
+{
+    if (typeof value === 'string')
+    {
+        throw new Error(
+            `Unresolved middleware key "${value}" encountered in excluded middleware list. ` +
+            `Router.compile() must be called before dispatching routes.`
+        );
+    }
+
+    return value as MiddlewareIdentity;
+}
