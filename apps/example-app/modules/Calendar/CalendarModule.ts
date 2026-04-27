@@ -11,6 +11,8 @@ import { CalendarMiddlewareGroup } from '@modules/Calendar/Interface/Middleware/
 import { CalendarMiddlewareAlias } from '@modules/Calendar/Interface/Middleware/CalendarMiddlewareAliases';
 import { CalendarAuthMiddleware } from '@modules/Calendar/Interface/Middleware/CalendarAuthMiddleware';
 import { CalendarAdminMiddleware } from '@modules/Calendar/Interface/Middleware/CalendarAdminMiddleware';
+import { CalendarThrottleMiddleware } from '@modules/Calendar/Interface/Middleware/CalendarThrottleMiddleware';
+import { CalendarPremiumMiddleware } from '@modules/Calendar/Interface/Middleware/CalendarPremiumMiddleware';
 
 export class CalendarModule extends Module
 {
@@ -36,7 +38,10 @@ export class CalendarModule extends Module
             CalendarAdminMiddleware,
         ]);
 
+        group.add(CalendarMiddlewareGroup.CalendarPremium, [CalendarPremiumMiddleware]);
+
         alias.add(CalendarMiddlewareAlias.CalendarAuth, CalendarAuthMiddleware);
+        alias.add(CalendarMiddlewareAlias.CalendarThrottle, CalendarThrottleMiddleware);
     }
 
     public override async boot(container: ServiceContainer): Promise<void>
