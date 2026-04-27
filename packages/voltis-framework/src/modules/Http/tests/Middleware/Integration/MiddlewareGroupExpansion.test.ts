@@ -451,9 +451,62 @@ describe("Middleware group expansion (Router.compile)", () => {
         });
     });
 
+    describe("after-middleware with group keys", () => {
+        test("group key used in afterMiddleware expands correctly and the after stack is still reversed", async () => {
+            // afterMiddleware(HttpGroup.Web) where Web = [SessionMiddleware, CsrfMiddleware].
+            // MiddlewareStackBuilder reverses the after array when building the route stack, so the
+            // middleware pipeline runs: CsrfMiddleware (index 1, reversed to 0) → SessionMiddleware
+            // (index 0, reversed to 1) → handler. Both middleware append their label before calling
+            // next (same pattern as before-middleware), so execution order is: csrf → session → handler.
+            //
+            // Using a closure array here instead of appendTrail(context, ...) to isolate this test
+            // from any potential context-trail interaction with other middleware in this test file.
+            const executionOrder: string[] = [];
+
+            class SessionAfterMiddleware extends Middleware
+            {
+                public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    executionOrder.push("session");
+                    return next();
+                }
+            }
+
+            class CsrfAfterMiddleware extends Middleware
+            {
+                public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    executionOrder.push("csrf");
+                    return next();
+                }
+            }
+
+            const AfterGroup = defineMiddlewareGroups("Web");
+            const router = new Router();
+            const groupRegistry = new MiddlewareGroupRegistry();
+            const aliasRegistry = new MiddlewareAliasRegistry();
+
+            groupRegistry.register(AfterGroup.Web, [SessionAfterMiddleware, CsrfAfterMiddleware], "modules/Shared/SharedModule.ts");
+
+            router.get("/after-group", (context) =>
+            {
+                executionOrder.push("handler");
+                return context.response.empty();
+            }).afterMiddleware(AfterGroup.Web);
+
+            router.compile(groupRegistry, aliasRegistry);
+
+            const context = createRequestContext("/after-group");
+            await router.dispatch(context);
+
+            // Stack after reversal: [CsrfAfterMiddleware, SessionAfterMiddleware].
+            // Both append before calling next, so execution is: csrf → session → handler.
+            expect(executionOrder).toEqual(["csrf", "session", "handler"]);
+        });
+    });
+
     describe("RouteGroupOptions.middleware ordering", () => {
-        test("option middleware is applied before middleware added inside the callback", async () => {
-            // router.group({ middleware: [SessionMiddleware] }, group => group.middleware(AdminMiddleware))
+        test("option middleware is applied before middleware added inside the callback", async () => {            // router.group({ middleware: [SessionMiddleware] }, group => group.middleware(AdminMiddleware))
             // Expected order: session → admin (options before callback)
             const router = new Router();
             const { groupRegistry, aliasRegistry } = buildStandardRegistries();
