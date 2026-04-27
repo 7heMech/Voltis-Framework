@@ -43,5 +43,8 @@ import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/Middl
  */
 export interface MiddlewareContract
 {
-    handle(context: Context, next: MiddlewareNext): HttpResponse | Promise<HttpResponse>;
+    // The runner always calls handle(context, next). Extra params beyond next
+    // are declared on concrete subclasses and spread in by MiddlewareResolver
+    // when a BoundMiddlewareReference produced by Middleware.with() is dispatched.
+    handle(context: Context, next: MiddlewareNext, ...params: unknown[]): HttpResponse | Promise<HttpResponse>;
 }

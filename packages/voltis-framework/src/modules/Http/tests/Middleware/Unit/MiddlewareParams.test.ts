@@ -51,7 +51,7 @@ class DefaultParamMiddleware extends Middleware
 class HeaderMiddleware extends Middleware
 {
     public async handle(
-        context: Context,
+        _context: Context,
         next: MiddlewareNext,
         headerName: string,
         headerValue: string,
@@ -106,7 +106,6 @@ describe("Middleware params — Middleware.with()", () => {
             const boundRef = ThrottleMiddleware.with(60, '1m');
             const paramsSnapshot = [...boundRef.params];
 
-            // Params are stored as-is at creation time
             expect(boundRef.params).toEqual(paramsSnapshot);
         });
     });
@@ -138,8 +137,8 @@ describe("Middleware params — Middleware.with()", () => {
 
             await wrapper.handle(context, async () => context.response.empty());
 
-            expect(context.get("throttleLimit")).toBe(30);
-            expect(context.get("throttleWindow")).toBe('30s');
+            expect(context.get<number>("throttleLimit")).toBe(30);
+            expect(context.get<string>("throttleWindow")).toBe('30s');
         });
 
         test("multiple different params values produce independent wrappers", async () => {
@@ -153,8 +152,8 @@ describe("Middleware params — Middleware.with()", () => {
             await wrapperA.handle(contextA, async () => contextA.response.empty());
             await wrapperB.handle(contextB, async () => contextB.response.empty());
 
-            expect(contextA.get("throttleLimit")).toBe(10);
-            expect(contextB.get("throttleLimit")).toBe(1000);
+            expect(contextA.get<number>("throttleLimit")).toBe(10);
+            expect(contextB.get<number>("throttleLimit")).toBe(1000);
         });
     });
 
@@ -166,8 +165,8 @@ describe("Middleware params — Middleware.with()", () => {
 
             await resolved.handle(context, async () => context.response.empty());
 
-            expect(context.get("defaultLimit")).toBe(60);
-            expect(context.get("defaultWindow")).toBe('1m');
+            expect(context.get<number>("defaultLimit")).toBe(60);
+            expect(context.get<string>("defaultWindow")).toBe('1m');
         });
 
         test("with() overrides all defaults when all params are supplied", async () => {
@@ -177,20 +176,19 @@ describe("Middleware params — Middleware.with()", () => {
 
             await resolved.handle(context, async () => context.response.empty());
 
-            expect(context.get("defaultLimit")).toBe(5);
-            expect(context.get("defaultWindow")).toBe('10s');
+            expect(context.get<number>("defaultLimit")).toBe(5);
+            expect(context.get<string>("defaultWindow")).toBe('10s');
         });
 
         test("with() overrides only the first param — second default still applies", async () => {
             const context = createRequestContext("/");
             const resolver = new MiddlewareResolver();
-            // Pass only the first param — second should use its default
             const resolved = await resolver.resolve(DefaultParamMiddleware.with(20));
 
             await resolved.handle(context, async () => context.response.empty());
 
-            expect(context.get("defaultLimit")).toBe(20);
-            expect(context.get("defaultWindow")).toBe('1m');
+            expect(context.get<number>("defaultLimit")).toBe(20);
+            expect(context.get<string>("defaultWindow")).toBe('1m');
         });
     });
 
@@ -203,8 +201,8 @@ describe("Middleware params — Middleware.with()", () => {
                 return context.response.empty();
             });
 
-            expect(context.get("throttleLimit")).toBe(15);
-            expect(context.get("throttleWindow")).toBe('15s');
+            expect(context.get<number>("throttleLimit")).toBe(15);
+            expect(context.get<string>("throttleWindow")).toBe('15s');
         });
 
         test("mix of bare class and bound ref in the same stack both execute correctly", async () => {
@@ -217,8 +215,8 @@ describe("Middleware params — Middleware.with()", () => {
                 async () => context.response.empty()
             );
 
-            expect(context.get("noParam")).toBe(true);
-            expect(context.get("throttleLimit")).toBe(42);
+            expect(context.get<boolean>("noParam")).toBe(true);
+            expect(context.get<number>("throttleLimit")).toBe(42);
         });
 
         test("bound ref middleware still runs in correct onion order with other middleware", async () => {
@@ -228,7 +226,7 @@ describe("Middleware params — Middleware.with()", () => {
 
             class OrderMiddleware extends Middleware
             {
-                public async handle(ctx: Context, next: MiddlewareNext, label: string): Promise<HttpResponse>
+                public async handle(_context: Context, next: MiddlewareNext, label: string): Promise<HttpResponse>
                 {
                     executionOrder.push(`${label}-before`);
                     const response = await next();
@@ -320,46 +318,57 @@ describe("Middleware params — Middleware.with()", () => {
 
     describe("constructor DI combined with params — end-to-end", () => {
         test("container-resolved middleware instance receives params via handle()", async () => {
-            class ServiceDep
+            class DatabaseService
             {
-                public readonly tag: string;
-                public constructor(tag: string) { this.tag = tag; }
+                public constructor(public readonly tag: string = 'default') {}
             }
 
-            class InjectedParamMiddleware extends Middleware
+            // The constructor accepts an optional dependency so that:
+            //   - TypeScript allows Middleware.with() (requires new () => T zero-arg constructor)
+            //   - The container factory can supply the real instance with the injected dep
+            class DependencyAwareMiddleware extends Middleware
             {
-                private readonly service: ServiceDep;
-
-                public constructor(service: ServiceDep)
+                public constructor(private readonly database: DatabaseService = new DatabaseService())
                 {
                     super();
-                    this.service = service;
                 }
 
-                public async handle(context: Context, next: MiddlewareNext, multiplier: number): Promise<HttpResponse>
+                public async handle(
+                    context: Context,
+                    next: MiddlewareNext,
+                    multiplier: number,
+                ): Promise<HttpResponse>
                 {
-                    context.set("serviceTag", this.service.tag);
+                    context.set("dbTag", this.database.tag);
                     context.set("multiplier", multiplier);
                     return next();
                 }
             }
 
+            const injectedDatabase = new DatabaseService('injected-service');
             const container = createTestServiceContainer();
-            container.bindFactory(InjectedParamMiddleware, async () => {
-                return new InjectedParamMiddleware(new ServiceDep("injected-service"));
-            });
+
+            // Cast needed because ServiceConstructor requires new (...args: unknown[]) => T,
+            // but TypeScript's strict contravariant construct-signature check rejects optional
+            // typed params. The factory overrides construction anyway; the cast is safe.
+            container.bindFactory(
+                DependencyAwareMiddleware as unknown as (new () => DependencyAwareMiddleware),
+                async () => {
+                    return new DependencyAwareMiddleware(injectedDatabase);
+                }
+            );
 
             const runner = new MiddlewareRunner(new MiddlewareResolver(container));
             const context = createRequestContext("/");
 
             await runner.run(
                 context,
-                [InjectedParamMiddleware.with(7)],
+                [DependencyAwareMiddleware.with(7)],
                 async () => context.response.empty()
             );
 
-            expect(context.get("serviceTag")).toBe("injected-service");
-            expect(context.get("multiplier")).toBe(7);
+            expect(context.get<string>("dbTag")).toBe("injected-service");
+            expect(context.get<number>("multiplier")).toBe(7);
         });
     });
 });
