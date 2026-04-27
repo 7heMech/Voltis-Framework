@@ -74,6 +74,22 @@ describe("EnvSchemaValidator", () => {
             expect(result).toEqual({ TEMPERATURE: -5 });
         });
 
+        test.each([
+            [" "],
+            ["\t"],
+            [" 3000"],
+            ["3000 "],
+            ["0x10"],
+            ["3e2"],
+            ["Infinity"],
+            ["-Infinity"],
+            ["NaN"],
+        ])("rejects %p because number env values must be plain decimal strings", (inputValue) => {
+            const validator = createValidator({ APP_PORT: inputValue });
+
+            expect(() => validator.validate({ APP_PORT: { type: "number" } })).toThrow(EnvValidationError);
+        });
+
         test("rejects a non-numeric string as a validation issue rather than silently coercing to NaN", () => {
             // Number('abc') returns NaN in JS. Allowing NaN through would let typos
             // reach runtime as silent bugs — the validator must reject this outright.
@@ -96,7 +112,7 @@ describe("EnvSchemaValidator", () => {
                 const envError = error as EnvValidationError;
                 expect(envError.issues).toHaveLength(1);
                 expect(envError.issues[0]?.variableName).toBe("APP_PORT");
-                expect(envError.issues[0]?.message).toContain("expected a number");
+                expect(envError.issues[0]?.message).toContain("expected a decimal number");
                 expect(envError.issues[0]?.message).toContain("\"abc\"");
             }
         });

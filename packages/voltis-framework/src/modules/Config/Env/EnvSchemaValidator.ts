@@ -11,6 +11,7 @@ type FieldValidationOutcome =
 
 const TRUTHY_BOOLEAN_STRINGS = new Set(["true", "1", "yes"]);
 const FALSY_BOOLEAN_STRINGS = new Set(["false", "0", "no"]);
+const DECIMAL_NUMBER_STRING_PATTERN = /^-?\d+(?:\.\d+)?$/;
 
 export class EnvSchemaValidator
 {
@@ -115,20 +116,30 @@ export class EnvSchemaValidator
 
     private coerceNumber(variableName: string, rawValue: string): FieldValidationOutcome
     {
+        if (!DECIMAL_NUMBER_STRING_PATTERN.test(rawValue))
+        {
+            return this.createInvalidNumberOutcome(variableName, rawValue);
+        }
+
         const numericValue = Number(rawValue);
 
-        if (Number.isNaN(numericValue))
+        if (!Number.isFinite(numericValue))
         {
-            return {
-                kind: "invalid",
-                issue: {
-                    variableName: variableName,
-                    message: `expected a number, received ${JSON.stringify(rawValue)}`,
-                },
-            };
+            return this.createInvalidNumberOutcome(variableName, rawValue);
         }
 
         return { kind: "valid", value: numericValue };
+    }
+
+    private createInvalidNumberOutcome(variableName: string, rawValue: string): FieldValidationOutcome
+    {
+        return {
+            kind: "invalid",
+            issue: {
+                variableName: variableName,
+                message: `expected a decimal number, received ${JSON.stringify(rawValue)}`,
+            },
+        };
     }
 
     private coerceBoolean(variableName: string, rawValue: string): FieldValidationOutcome
