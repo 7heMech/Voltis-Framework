@@ -5,6 +5,7 @@ import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import {
+    isBoundMiddlewareReference,
     isMiddlewareClass,
     resolveMiddlewareIdentity,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
@@ -36,6 +37,32 @@ describe("MiddlewareReference", () => {
             } satisfies MiddlewareContract;
 
             expect(isMiddlewareClass(plainObjectMiddleware)).toBe(false);
+        });
+    });
+
+    describe("isBoundMiddlewareReference", () => {
+        test("returns true for a BoundMiddlewareReference created by with()", () => {
+            const boundRef = ExampleMiddleware.with();
+            expect(isBoundMiddlewareReference(boundRef)).toBe(true);
+        });
+
+        test("returns false for a bare middleware class", () => {
+            expect(isBoundMiddlewareReference(ExampleMiddleware)).toBe(false);
+        });
+
+        test("returns false for a middleware instance", () => {
+            expect(isBoundMiddlewareReference(new ExampleMiddleware())).toBe(false);
+        });
+
+        test("returns false for a plain object middleware", () => {
+            const plainObject = {
+                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    return next();
+                },
+            } satisfies MiddlewareContract;
+
+            expect(isBoundMiddlewareReference(plainObject)).toBe(false);
         });
     });
 
@@ -78,6 +105,25 @@ describe("MiddlewareReference", () => {
 
             expect(resolveMiddlewareIdentity(firstPlainObjectMiddleware)).not.toBe(
                 resolveMiddlewareIdentity(secondPlainObjectMiddleware)
+            );
+        });
+
+        test("returns the underlying class for a BoundMiddlewareReference produced by with()", () => {
+            const boundRef = ExampleMiddleware.with();
+            expect(resolveMiddlewareIdentity(boundRef)).toBe(ExampleMiddleware);
+        });
+
+        test("BoundMiddlewareReference with params resolves to the same identity as the bare class", () => {
+            class ParamMiddleware extends Middleware
+            {
+                public handle(_context: Context, next: MiddlewareNext, _limit: number = 60): Promise<HttpResponse>
+                {
+                    return next();
+                }
+            }
+
+            expect(resolveMiddlewareIdentity(ParamMiddleware.with(100))).toBe(
+                resolveMiddlewareIdentity(ParamMiddleware)
             );
         });
     });
