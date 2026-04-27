@@ -596,6 +596,14 @@ See [Middleware Groups and Aliases](./middleware-groups.md) for the full guide.
 
 ---
 
+## Middleware Parameters and Constructor Injection
+
+Middleware can accept typed per-registration parameters via `Middleware.with(...)`, and can declare constructor dependencies that are injected automatically from the service container.
+
+See [Middleware Parameters](./middleware-params.md) for the full guide.
+
+---
+
 ## Current Status
 
 ### Supported Today
@@ -609,9 +617,5 @@ See [Middleware Groups and Aliases](./middleware-groups.md) for the full guide.
 - before, after, and around middleware patterns
 - named middleware groups (typed keys, not strings)
 - middleware aliases (typed keys, not strings)
-
-### Not Yet Implemented
-
-TODO:
-
-- parameterised middleware such as `role:admin`
+- typed per-registration parameters via `Middleware.with()`
+- constructor injection of services from the DIC

@@ -28,6 +28,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Advanced Routing](./core-concepts/advanced-routing.md)
 - [Middleware](./core-concepts/middleware.md)
 - [Middleware Groups and Aliases](./core-concepts/middleware-groups.md)
+- [Middleware Parameters](./core-concepts/middleware-params.md)
 - [Controllers](./core-concepts/controllers.md)
 - [Modules](./core-concepts/modules.md)
 - [Service Container](./core-concepts/service-container.md)
