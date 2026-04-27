@@ -7,9 +7,3 @@ export const globalBeforeMiddleware: MiddlewareReference[] = [
 export const globalAfterMiddleware: MiddlewareReference[] = [
     // Add global after middleware here
 ];
-
-// TODO: Middleware groups and aliases — deferred until framework supports them
-// export const middlewareGroups = {
-//     web: [] as MiddlewareReference[],
-//     api: [] as MiddlewareReference[],
-// };

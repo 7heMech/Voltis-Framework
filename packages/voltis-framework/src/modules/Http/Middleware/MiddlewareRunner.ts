@@ -51,7 +51,7 @@ export class MiddlewareRunner
                 return await destination();
             }
 
-            const resolvedMiddleware = this.middlewareResolver.resolve(middlewareReferences[middlewareIndex]!);
+            const resolvedMiddleware = await this.middlewareResolver.resolve(middlewareReferences[middlewareIndex]!);
 
             const result = await resolvedMiddleware.handle(context, async () => {
                 return await invokeMiddleware(middlewareIndex + 1);

@@ -9,6 +9,8 @@ import {
 } from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
 import { RouteCorsMode, createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
+import { defineMiddlewareGroups } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import { defineMiddlewareAliases } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
 
 class ExampleMiddleware extends Middleware
 {
@@ -17,6 +19,17 @@ class ExampleMiddleware extends Middleware
         return next();
     }
 }
+
+class AnotherMiddleware extends Middleware
+{
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        return next();
+    }
+}
+
+const TestGroup = defineMiddlewareGroups("Web", "Api");
+const TestAlias = defineMiddlewareAliases("Auth", "Throttle");
 
 class TestRouteMiddlewareConfigurator extends RouteMiddlewareConfigurator
 {
@@ -54,6 +67,25 @@ describe("RouteMiddlewareConfigurator", () => {
             expect(configurator.middlewareDefinition.before).toEqual([ExampleMiddleware]);
         });
 
+        test("middleware() accepts and stores a MiddlewareGroupKey alongside class references", () => {
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            configurator.middleware(TestGroup.Web, ExampleMiddleware);
+
+            // The group key is stored as-is (a branded string) — expansion happens later at compile.
+            expect(configurator.middlewareDefinition.before).toEqual([TestGroup.Web, ExampleMiddleware]);
+            expect(configurator.middlewareDefinition.before[0]).toBe("Web");
+        });
+
+        test("middleware() accepts and stores a MiddlewareAliasKey", () => {
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            configurator.middleware(TestAlias.Auth);
+
+            expect(configurator.middlewareDefinition.before).toEqual([TestAlias.Auth]);
+            expect(configurator.middlewareDefinition.before[0]).toBe("Auth");
+        });
+
         test("afterMiddleware() adds references to the after stack and calls the mutation guard", () => {
             let mutationGuardCallCount = 0;
             const configurator = new TestRouteMiddlewareConfigurator(() => {
@@ -66,7 +98,7 @@ describe("RouteMiddlewareConfigurator", () => {
             expect(configurator.middlewareDefinition.after).toEqual([ExampleMiddleware]);
         });
 
-        test("withoutMiddleware() stores resolved identities and calls the mutation guard", () => {
+        test("withoutMiddleware() stores resolved identities for direct class references", () => {
             let mutationGuardCallCount = 0;
             const configurator = new TestRouteMiddlewareConfigurator(() => {
                 mutationGuardCallCount++;
@@ -84,6 +116,37 @@ describe("RouteMiddlewareConfigurator", () => {
             expect(configurator.middlewareDefinition.excluded).toHaveLength(2);
             expect(configurator.middlewareDefinition.excluded[0]).toBe(ExampleMiddleware);
             expect(configurator.middlewareDefinition.excluded[1]).toBe(plainObjectMiddleware);
+        });
+
+        test("withoutMiddleware() stores a MiddlewareGroupKey as-is without resolving identity", () => {
+            // Group keys cannot be resolved to identities at registration time — only at compile.
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            configurator.withoutMiddleware(TestGroup.Web);
+
+            expect(configurator.middlewareDefinition.excluded).toEqual([TestGroup.Web]);
+            expect(configurator.middlewareDefinition.excluded[0]).toBe("Web");
+        });
+
+        test("withoutMiddleware() stores a MiddlewareAliasKey as-is without resolving identity", () => {
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            configurator.withoutMiddleware(TestAlias.Auth);
+
+            expect(configurator.middlewareDefinition.excluded).toEqual([TestAlias.Auth]);
+            expect(configurator.middlewareDefinition.excluded[0]).toBe("Auth");
+        });
+
+        test("withoutMiddleware() handles a mix of class references and group/alias keys in one call", () => {
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            configurator.withoutMiddleware(ExampleMiddleware, TestGroup.Web, TestAlias.Auth);
+
+            // Direct class reference is identity-resolved; keys are stored as strings.
+            expect(configurator.middlewareDefinition.excluded).toHaveLength(3);
+            expect(configurator.middlewareDefinition.excluded[0]).toBe(ExampleMiddleware);
+            expect(configurator.middlewareDefinition.excluded[1]).toBe("Web");
+            expect(configurator.middlewareDefinition.excluded[2]).toBe("Auth");
         });
 
         test("stops mutation when the route mutation guard throws", () => {

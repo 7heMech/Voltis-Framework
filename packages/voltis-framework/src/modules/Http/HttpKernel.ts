@@ -38,7 +38,7 @@ export class HttpKernel
     {
         this.router = options.router;
         this.middlewareGlobalRegistry = options.middlewareGlobalRegistry;
-        this.middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
+        this.middlewareRunner = new MiddlewareRunner(new MiddlewareResolver(options.serviceContainer));
         this.middlewareStackBuilder = new MiddlewareStackBuilder();
         this.corsRequestProcessor = options.corsRequestProcessor;
         this.serviceContainer = options.serviceContainer;

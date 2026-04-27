@@ -5,6 +5,8 @@ import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
+import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
 import { Application } from "@voltis/modules/System/Application";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
@@ -30,6 +32,8 @@ export class Kernel
     private readonly configRepository: ConfigRepository;
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
+    private readonly middlewareGroupRegistry: MiddlewareGroupRegistry;
+    private readonly middlewareAliasRegistry: MiddlewareAliasRegistry;
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
     private readonly hostname: string;
     private readonly port: number;
@@ -43,6 +47,8 @@ export class Kernel
         this.configRepository = options.configRepository;
         this.router = options.router;
         this.middlewareGlobalRegistry = options.middlewareGlobalRegistry;
+        this.middlewareGroupRegistry = new MiddlewareGroupRegistry();
+        this.middlewareAliasRegistry = new MiddlewareAliasRegistry();
         this.corsRequestProcessor = options.corsRequestProcessor;
         this.hostname = options.hostname;
         this.port = options.port;
@@ -74,11 +80,17 @@ export class Kernel
         this.serviceContainer.validateGraph();
         console.log("Dependency graph validation succeeded.");
 
+        console.log("Registering module middleware groups and aliases...");
+        moduleRegistrar.registerMiddlewareGroups(
+            this.middlewareGroupRegistry,
+            this.middlewareAliasRegistry
+        );
+
         console.log("Booting modules...");
         await moduleRegistrar.bootAll(this.serviceContainer);
 
         console.log("Compiling routes...");
-        this.router.compile();
+        this.router.compile(this.middlewareGroupRegistry, this.middlewareAliasRegistry, this.serviceContainer);
         console.log(`Routing initialised with ${this.router.count()} compiled routes.`);
 
         this.serverManager = new ServerManager({
@@ -138,6 +150,8 @@ export class Kernel
         serviceContainer.registerFrameworkSingleton(ConfigRepository, this.configRepository);
         serviceContainer.registerFrameworkSingleton(Router, this.router);
         serviceContainer.registerFrameworkSingleton(MiddlewareGlobalRegistry, this.middlewareGlobalRegistry);
+        serviceContainer.registerFrameworkSingleton(MiddlewareGroupRegistry, this.middlewareGroupRegistry);
+        serviceContainer.registerFrameworkSingleton(MiddlewareAliasRegistry, this.middlewareAliasRegistry);
 
         if (this.corsRequestProcessor !== null)
         {
@@ -156,3 +170,4 @@ export class Kernel
         return new ModuleRegistrar(loadedModules);
     }
 }
+

@@ -22,7 +22,19 @@ export type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 export type {
     MiddlewareClass,
     MiddlewareReference,
+    BoundMiddlewareReference,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+
+// Middleware groups and aliases
+export {
+    defineMiddlewareGroups,
+    HttpGroup,
+} from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+export type { MiddlewareGroupKey } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+export { defineMiddlewareAliases } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
+export type { MiddlewareAliasKey } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
+export type { MiddlewareRouteReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
+export type { MiddlewareRegistrationContext } from "@voltis/modules/Http/Middleware/Types/MiddlewareRegistrationContext";
 
 // Routing
 export type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";

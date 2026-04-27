@@ -5,6 +5,9 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
 import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
+import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
+import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import { DynamicRouteMatcher } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteMatcher";
 import type { CompiledRouteMatch } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
@@ -26,6 +29,12 @@ import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routi
 import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerInvoker";
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import type { InferRoutePathParams, JoinRoutePaths } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
+import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import { resolveMiddlewareIdentity } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { MiddlewareIdentity } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { MiddlewareRouteReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
+import type { MiddlewareGroupKey } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import type { MiddlewareAliasKey } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
 
 /**
  * Callback the router invokes to dispatch a matched route's handler after its middleware
@@ -154,7 +163,7 @@ export class Router
 
     private readonly routeDefinitions: RouteDefinition[] = [];
     private readonly routeGroupRegistrar: RouteGroupRegistrar<"">;
-    private readonly middlewareRunner: MiddlewareRunner;
+    private middlewareRunner: MiddlewareRunner;
     private readonly middlewareStackBuilder: MiddlewareStackBuilder;
     private staticRouteTable: StaticRouteTable | null = null;
     private dynamicRouteMatcher: DynamicRouteMatcher | null = null;
@@ -262,13 +271,25 @@ export class Router
         return this;
     }
 
-    public compile(): this
+    public compile(
+        groupRegistry: MiddlewareGroupRegistry = new MiddlewareGroupRegistry(),
+        aliasRegistry: MiddlewareAliasRegistry = new MiddlewareAliasRegistry(),
+        serviceContainer?: ServiceContainer
+    ): this
     {
         if (this.compiled)
         {
             return this;
         }
 
+        // Upgrade the middleware runner with a container-aware resolver so middleware
+        // class instances can receive constructor-injected dependencies from the DIC.
+        if (serviceContainer !== undefined)
+        {
+            this.middlewareRunner = new MiddlewareRunner(new MiddlewareResolver(serviceContainer));
+        }
+
+        this.expandAllRouteDefinitions(groupRegistry, aliasRegistry);
         this.freezeRouteDefinitions();
         const compiledRouterArtifacts = new RouteCompiler(this.routeDefinitions).compile();
 
@@ -448,6 +469,157 @@ export class Router
                 `Route handler for ${method} ${path} must be a function or a bound controller action reference.`
             );
         }
+    }
+
+    private expandAllRouteDefinitions(
+        groupRegistry: MiddlewareGroupRegistry,
+        aliasRegistry: MiddlewareAliasRegistry
+    ): void
+    {
+        for (const routeDefinition of this.routeDefinitions)
+        {
+            const routeContext = `${routeDefinition.method} ${routeDefinition.path}`;
+            const middleware = routeDefinition.metadata.middleware;
+
+            const expandedBefore = this.expandMiddlewareReferences(
+                middleware.before,
+                groupRegistry,
+                aliasRegistry,
+                routeContext,
+                new Set()
+            );
+
+            const expandedAfter = this.expandMiddlewareReferences(
+                middleware.after,
+                groupRegistry,
+                aliasRegistry,
+                routeContext,
+                new Set()
+            );
+
+            const expandedExcluded = this.expandExcludedReferences(
+                middleware.excluded,
+                groupRegistry,
+                aliasRegistry,
+                routeContext
+            );
+
+            // Clear and refill the mutable arrays before they are frozen.
+            middleware.before.length = 0;
+            middleware.before.push(...expandedBefore);
+            middleware.after.length = 0;
+            middleware.after.push(...expandedAfter);
+            middleware.excluded.length = 0;
+            middleware.excluded.push(...expandedExcluded);
+        }
+    }
+
+    private expandMiddlewareReferences(
+        references: MiddlewareRouteReference[],
+        groupRegistry: MiddlewareGroupRegistry,
+        aliasRegistry: MiddlewareAliasRegistry,
+        routeContext: string,
+        visitedGroups: Set<string>
+    ): MiddlewareReference[]
+    {
+        const result: MiddlewareReference[] = [];
+
+        for (const reference of references)
+        {
+            if (typeof reference !== 'string')
+            {
+                result.push(reference as MiddlewareReference);
+                continue;
+            }
+
+            const key = reference as string;
+
+            if (groupRegistry.has(key))
+            {
+                if (visitedGroups.has(key))
+                {
+                    const chain = [...visitedGroups, key].join(' → ');
+                    throw new Error(
+                        `Circular middleware group reference detected: ${chain} ` +
+                        `(route: ${routeContext}).`
+                    );
+                }
+
+                const groupDefinition = groupRegistry.get(key)!;
+                const newVisited = new Set(visitedGroups);
+                newVisited.add(key);
+
+                result.push(
+                    ...this.expandMiddlewareReferences(
+                        groupDefinition,
+                        groupRegistry,
+                        aliasRegistry,
+                        routeContext,
+                        newVisited
+                    )
+                );
+            }
+            else if (aliasRegistry.has(key))
+            {
+                result.push(aliasRegistry.get(key)!);
+            }
+            else
+            {
+                throw new Error(
+                    `Unknown middleware group or alias "${key}" referenced in route ${routeContext}. ` +
+                    `Ensure it is registered in a module's middleware() hook before routes are booted.`
+                );
+            }
+        }
+
+        return result;
+    }
+
+    private expandExcludedReferences(
+        excluded: Array<MiddlewareIdentity | MiddlewareGroupKey | MiddlewareAliasKey>,
+        groupRegistry: MiddlewareGroupRegistry,
+        aliasRegistry: MiddlewareAliasRegistry,
+        routeContext: string
+    ): MiddlewareIdentity[]
+    {
+        const result: MiddlewareIdentity[] = [];
+
+        for (const entry of excluded)
+        {
+            if (typeof entry !== 'string')
+            {
+                result.push(entry as MiddlewareIdentity);
+                continue;
+            }
+
+            const key = entry as string;
+
+            if (groupRegistry.has(key))
+            {
+                const expanded = this.expandMiddlewareReferences(
+                    groupRegistry.get(key)!,
+                    groupRegistry,
+                    aliasRegistry,
+                    routeContext,
+                    new Set([key])
+                );
+
+                result.push(...expanded.map(resolveMiddlewareIdentity));
+            }
+            else if (aliasRegistry.has(key))
+            {
+                result.push(resolveMiddlewareIdentity(aliasRegistry.get(key)!));
+            }
+            else
+            {
+                throw new Error(
+                    `Unknown middleware group or alias "${key}" in withoutMiddleware() for route ${routeContext}. ` +
+                    `Ensure it is registered in a module's middleware() hook before routes are booted.`
+                );
+            }
+        }
+
+        return result;
     }
 
     private freezeRouteDefinitions(): void

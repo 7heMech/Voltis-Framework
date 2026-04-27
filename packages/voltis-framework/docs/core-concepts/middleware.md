@@ -588,6 +588,22 @@ Reserve thrown errors for unexpected failures.
 
 ---
 
+## Middleware Groups and Aliases
+
+Voltis supports typed middleware groups and aliases, letting you bundle and name sets of middleware behind a single typed key.
+
+See [Middleware Groups and Aliases](./middleware-groups.md) for the full guide.
+
+---
+
+## Middleware Parameters and Constructor Injection
+
+Middleware can accept typed per-registration parameters via `Middleware.with(...)`, and can declare constructor dependencies that are injected automatically from the service container.
+
+See [Middleware Parameters](./middleware-params.md) for the full guide.
+
+---
+
 ## Current Status
 
 ### Supported Today
@@ -599,11 +615,7 @@ Reserve thrown errors for unexpected failures.
 - route and group exclusions
 - class and prepared instance references
 - before, after, and around middleware patterns
-
-### Not Yet Implemented
-
-TODO:
-
-- named middleware groups such as `web` or `auth`
-- parameterised middleware aliases such as `role:admin`
-- string alias middleware registration
+- named middleware groups (typed keys, not strings)
+- middleware aliases (typed keys, not strings)
+- typed per-registration parameters via `Middleware.with()`
+- constructor injection of services from the DIC

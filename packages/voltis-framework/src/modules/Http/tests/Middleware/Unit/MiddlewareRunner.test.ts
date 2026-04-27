@@ -10,12 +10,13 @@ import {
     createRequestContext,
     readTrail,
 } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 
 class TrackingMiddlewareResolver extends MiddlewareResolver
 {
     public resolveCallCount: number = 0;
 
-    public override resolve(middlewareReference: MiddlewareContract): MiddlewareContract
+    public override async resolve(middlewareReference: MiddlewareReference): Promise<MiddlewareContract>
     {
         this.resolveCallCount++;
         return super.resolve(middlewareReference);

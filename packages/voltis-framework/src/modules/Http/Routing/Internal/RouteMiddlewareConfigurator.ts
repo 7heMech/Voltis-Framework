@@ -6,6 +6,8 @@ import { CorsConfigurationNormaliser } from "@voltis/modules/Http/Cors/CorsConfi
 import { RouteCorsMode, type RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
+import { isRouteMiddlewareKey } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
+import type { MiddlewareRouteReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
 
 // A guard callback injected by the router to block mutations after route compilation.
 export type RouteMutationGuard = () => void;
@@ -29,28 +31,38 @@ export abstract class RouteMiddlewareConfigurator
         this.routeMutationGuard = routeMutationGuard;
     }
 
-    public middleware(...middlewareReferences: MiddlewareReference[]): this
+    public middleware(...middlewareReferences: MiddlewareRouteReference[]): this
     {
         this.routeMutationGuard();
         this.routeMiddlewareDefinition.before.push(...middlewareReferences);
         return this;
     }
 
-    public afterMiddleware(...middlewareReferences: MiddlewareReference[]): this
+    public afterMiddleware(...middlewareReferences: MiddlewareRouteReference[]): this
     {
         this.routeMutationGuard();
         this.routeMiddlewareDefinition.after.push(...middlewareReferences);
         return this;
     }
 
-    public withoutMiddleware(...middlewareReferences: MiddlewareReference[]): this
+    public withoutMiddleware(...middlewareReferences: MiddlewareRouteReference[]): this
     {
         this.routeMutationGuard();
-        this.routeMiddlewareDefinition.excluded.push(
-            ...middlewareReferences.map((middlewareReference) => {
-                return resolveMiddlewareIdentity(middlewareReference);
-            })
-        );
+
+        for (const reference of middlewareReferences)
+        {
+            if (isRouteMiddlewareKey(reference))
+            {
+                // Group and alias keys are stored as-is and expanded during Router.compile().
+                this.routeMiddlewareDefinition.excluded.push(reference);
+            }
+            else
+            {
+                this.routeMiddlewareDefinition.excluded.push(
+                    resolveMiddlewareIdentity(reference as MiddlewareReference)
+                );
+            }
+        }
 
         return this;
     }

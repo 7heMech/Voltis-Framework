@@ -5,8 +5,8 @@ export class CalendarAuthMiddleware extends Middleware
 {
     public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        // TODO: implement calendar-specific authentication/authorisation check —
-        // if the check fails, short-circuit with `return context.response.text("Unauthorized", 401);`
-        return await next();
+        const response = await next();
+        response.headers.set('X-Calendar-Auth', 'true');
+        return response;
     }
 }
