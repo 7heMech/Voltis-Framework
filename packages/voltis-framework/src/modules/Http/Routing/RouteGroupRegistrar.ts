@@ -179,12 +179,22 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
 
     private createChildRouteGroupMetadata(groupOptions: RouteGroupOptions): RouteGroupMetadata
     {
+        const childGroupMiddlewareDefinition = cloneRouteMiddlewareDefinition(this.metadata.middleware);
+
+        // Options-level middleware is applied to the child group before any middleware
+        // registered inside the callback, preserving the ordering: parent inherited →
+        // group options → callback additions → route-level.
+        if (groupOptions.middleware && groupOptions.middleware.length > 0)
+        {
+            childGroupMiddlewareDefinition.before.push(...groupOptions.middleware);
+        }
+
         return {
             prefix: joinRoutePaths(this.metadata.prefix, groupOptions.prefix ?? "/"),
             namePrefix: this.mergeRouteNamePrefixes(this.metadata.namePrefix, groupOptions.name ?? null),
             domain: groupOptions.domain ?? this.metadata.domain,
             subdomain: groupOptions.subdomain ?? this.metadata.subdomain,
-            middleware: cloneRouteMiddlewareDefinition(this.metadata.middleware),
+            middleware: childGroupMiddlewareDefinition,
             cors: cloneRouteCorsDefinition(this.metadata.cors),
         };
     }

@@ -2,6 +2,7 @@ import type { MiddlewareIdentity, MiddlewareReference } from "@voltis/modules/Ht
 import { resolveMiddlewareIdentity } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { RouteDefinition } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
+import { asResolvedMiddlewareReference } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 
 export class MiddlewareStackBuilder
 {
@@ -32,15 +33,20 @@ export class MiddlewareStackBuilder
 
     public buildRouteMiddlewareStack(routeDefinition: RouteDefinition): MiddlewareReference[]
     {
-        const excludedMiddlewareIdentities = new Set(routeDefinition.metadata.middleware.excluded);
-
-        const beforeMiddleware = routeDefinition.metadata.middleware.before.filter(
-            (middleware) => !excludedMiddlewareIdentities.has(resolveMiddlewareIdentity(middleware))
+        // Post-compile, all MiddlewareRouteReference entries in before/after/excluded have been
+        // expanded to flat MiddlewareReference/MiddlewareIdentity values by Router.compile().
+        // asResolvedMiddlewareReference enforces this invariant at runtime.
+        const excludedMiddlewareIdentities = new Set(
+            routeDefinition.metadata.middleware.excluded as MiddlewareIdentity[]
         );
 
-        const afterMiddleware = routeDefinition.metadata.middleware.after.filter(
-            (middleware) => !excludedMiddlewareIdentities.has(resolveMiddlewareIdentity(middleware))
-        );
+        const beforeMiddleware = routeDefinition.metadata.middleware.before
+            .map(asResolvedMiddlewareReference)
+            .filter((middleware) => !excludedMiddlewareIdentities.has(resolveMiddlewareIdentity(middleware)));
+
+        const afterMiddleware = routeDefinition.metadata.middleware.after
+            .map(asResolvedMiddlewareReference)
+            .filter((middleware) => !excludedMiddlewareIdentities.has(resolveMiddlewareIdentity(middleware)));
 
         return [
             ...beforeMiddleware,

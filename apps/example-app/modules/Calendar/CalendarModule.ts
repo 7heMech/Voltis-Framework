@@ -1,12 +1,16 @@
 import { Module } from 'voltis/system';
 import type { ConfigModuleContribution } from 'voltis/config';
 import type { ServiceContainer } from 'voltis/container';
-import { Router } from 'voltis/http';
-
+import type { MiddlewareRegistrationContext } from 'voltis/http';
+import { HttpGroup, Router } from 'voltis/http';
 import { InMemoryCalendarEventRepository } from '@modules/Calendar/Infrastructure/Persistence/InMemoryCalendarEventRepository';
 import { registerCalendarRoutes } from '@modules/Calendar/Interface/Routes/calendar.routes';
 import { registerCalendarApiRoutes } from '@modules/Calendar/Interface/Routes/calendar-api.routes';
 import { calendarConfig } from '@modules/Calendar/config/calendar';
+import { CalendarMiddlewareGroup } from '@modules/Calendar/Interface/Middleware/CalendarMiddlewareGroups';
+import { CalendarMiddlewareAlias } from '@modules/Calendar/Interface/Middleware/CalendarMiddlewareAliases';
+import { CalendarAuthMiddleware } from '@modules/Calendar/Interface/Middleware/CalendarAuthMiddleware';
+import { CalendarAdminMiddleware } from '@modules/Calendar/Interface/Middleware/CalendarAdminMiddleware';
 
 export class CalendarModule extends Module
 {
@@ -23,6 +27,18 @@ export class CalendarModule extends Module
         // TODO: container.bind('CalendarSyncServiceInterface', GoogleCalendarAdapter);
     }
 
+    public override middleware({ group, alias }: MiddlewareRegistrationContext): void
+    {
+        // CalendarAdmin composes the shared Web group in, then adds Calendar-specific admin
+        // middleware on top — demonstrating group composition.
+        group.add(CalendarMiddlewareGroup.CalendarAdmin, [
+            HttpGroup.Web,
+            CalendarAdminMiddleware,
+        ]);
+
+        alias.add(CalendarMiddlewareAlias.CalendarAuth, CalendarAuthMiddleware);
+    }
+
     public override async boot(container: ServiceContainer): Promise<void>
     {
         const router = await container.resolve(Router);
@@ -31,9 +47,9 @@ export class CalendarModule extends Module
     }
 
     // Future optional hooks (all deferred):
-    // middleware() — register module-level middleware aliases or groups
     // events()     — register event listeners/subscribers
     // commands()   — register or discover CLI commands provided by this module
     // jobs()       — register or discover queued jobs provided by this module
     // schedule()   — register scheduled tasks
 }
+
