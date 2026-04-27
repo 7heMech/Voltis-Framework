@@ -189,6 +189,8 @@ export class Application
             this.configRepository = await this.configBootstrapper.bootstrap(this.basePath);
             console.log("Configuration loaded successfully.");
 
+            this.configureCorsFromConfig();
+
             const hostname = this.config<string>("app.hostname", DEFAULT_HOSTNAME);
             const port = this.config<number>("app.port", DEFAULT_PORT);
 
@@ -251,5 +253,23 @@ export class Application
         }
 
         return this.configRepository;
+    }
+
+    private configureCorsFromConfig(): void
+    {
+        if (this.corsConfigured)
+        {
+            return;
+        }
+
+        const corsConfig = this.requireConfigRepository().get<CorsConfig>("cors");
+
+        if (corsConfig === undefined)
+        {
+            return;
+        }
+
+        this.corsRequestProcessor.configureGlobalPolicy(corsConfig);
+        this.corsConfigured = true;
     }
 }

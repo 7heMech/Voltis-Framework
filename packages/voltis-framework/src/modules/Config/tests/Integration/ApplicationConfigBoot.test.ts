@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
+import { Router } from "@voltis/modules/Http/main";
 import { clearGlobalConfigState } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import { Application } from "@voltis/modules/System/Application";
 import { app } from "@voltis/modules/System/Helpers/app";
 import { resetGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
@@ -176,6 +179,50 @@ describe("Application boot (config integration)", () => {
 
                 expect(resolvedRepository).toBeInstanceOf(ConfigRepository);
                 expect(resolvedRepository.get<string>("app.name")).toBe("AppBootFixture");
+            }
+            finally
+            {
+                consoleLogSpy.mockRestore();
+            }
+        });
+
+        test("boot configures global CORS from config/cors.ts so the config tree is the source of truth", async () => {
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+
+            try
+            {
+                const application = new Application({ basePath: baseFixturePath });
+                await application.boot();
+
+                const resolvedCorsRequestProcessor = await application.container.resolve(CorsRequestProcessor);
+                const router = new Router();
+
+                router.get("/cors-check", (context) => {
+                    return context.response.text("ok");
+                });
+                router.compile();
+
+                const context = createRequestContext("/cors-check", {
+                    headers: {
+                        Origin: "http://frontend.voltis.test",
+                    },
+                });
+
+                const routeResolveResult = router.resolve(context);
+                resolvedCorsRequestProcessor.prepareRequestState(context, router, routeResolveResult);
+
+                await resolvedCorsRequestProcessor.handle(context, async () => {
+                    return context.response.text("ok");
+                });
+
+                expect(config<unknown>("cors")).toEqual({
+                    origins: ["http://frontend.voltis.test"],
+                    methods: "*",
+                    headers: "*",
+                });
+                expect(context.response.headers.get("Access-Control-Allow-Origin")).toBe(
+                    "http://frontend.voltis.test"
+                );
             }
             finally
             {
