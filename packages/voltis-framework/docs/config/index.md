@@ -34,9 +34,11 @@ export const envSchema = defineEnvSchema({
 
 Field types for MVP: `string`, `number`, `boolean`, `enum`. Each field accepts:
 
-- `default` — used when the variable is missing or empty in `Bun.env`.
+- `default` — used when the variable is missing from `Bun.env`.
 - `optional: true` — field may be absent entirely; resolved value becomes `undefined`.
 - neither — required. Boot aborts with a clear banner listing every missing or invalid variable.
+
+An explicitly empty value, such as `MAIL_PASSWORD=`, is treated as a provided value. String fields resolve to `""`; non-string fields must still pass their type validation.
 
 See [env.md](./env.md) for coercion rules, `.env` file precedence, and validation error format.
 

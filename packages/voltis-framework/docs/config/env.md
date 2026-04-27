@@ -49,15 +49,17 @@ export const envSchema = defineEnvSchema({
 | Type | Resolved value | Notes |
 |---|---|---|
 | `string`  | `string`  | Stored verbatim from `Bun.env`. |
-| `number`  | `number`  | Parsed via `Number()`. NaN is rejected with a validation error. |
+| `number`  | `number`  | Parsed from plain decimal strings only. Whitespace, hex, exponent notation, `NaN`, and `Infinity` fail validation. |
 | `boolean` | `boolean` | Truthy: `'true'`, `'1'`, `'yes'` (case-insensitive). Falsy: `'false'`, `'0'`, `'no'`. Anything else fails validation. |
 | `enum`    | union of `values` | Must be declared with `values: [...] as const` to preserve literal types. |
 
 ### Field options
 
-- `default` — used when the variable is missing or empty in `Bun.env`.
+- `default` — used when the variable is missing from `Bun.env`.
 - `optional: true` — the variable may be absent; resolved value becomes `undefined`.
 - neither — required. Boot aborts when the variable is missing.
+
+An explicitly empty value, such as `MAIL_PASSWORD=`, is treated as a provided value. For `string` fields it resolves to `""`; for `number`, `boolean`, and `enum` fields it must still pass that field type's validation.
 
 ---
 
@@ -91,7 +93,7 @@ export const appConfig = {
 This is the most important thing to internalise about `env()`. When you call `env<T>('KEY', fallback)`, the resolution order is:
 
 1. **`Bun.env.KEY` value, coerced through the schema** — if the variable is set in any loaded `.env` file (or the process environment), its string value is coerced to the schema's declared type and used. This is the value the app sees.
-2. **Schema `default`** — if `Bun.env.KEY` is missing or empty and the schema field declares a `default`, the schema default is used.
+2. **Schema `default`** — if `Bun.env.KEY` is missing and the schema field declares a `default`, the schema default is used.
 3. **Call-site `fallback`** — if the key is not declared in `env.schema.ts` at all (or is declared `optional: true` with no default and the variable is missing), the `fallback` argument passed to `env()` is used.
 
 **The schema always wins over the call-site `fallback` for keys the schema knows about.** The call-site `fallback` is *only* a safety net for keys the schema does not cover.
@@ -119,6 +121,7 @@ export const appConfig = {
 | Scenario | Resolved value | Why |
 |---|---|---|
 | `.env` has `APP_PORT=8080` | `8080` | Step 1 — the env value wins. |
+| `.env` has `APP_PORT=` | boot fails | Step 1 — the key is set, but `""` is not a valid number. |
 | `.env` has no `APP_PORT` | `3000` | Step 2 — the schema default wins. The call-site `80` **never fires** because `APP_PORT` is declared with a default, so it is always present in the validated snapshot. |
 | `APP_PORT` removed entirely from the schema | `80` | Step 3 — only now does the call-site fallback apply, because the snapshot has no `APP_PORT` entry. |
 
@@ -145,7 +148,7 @@ When validation fails, boot aborts through the framework's `FatalBootErrorReport
 
 ```
 Environment variable validation failed (2 issues):
-  - APP_PORT: expected a number, received "abc"
+  - APP_PORT: expected a decimal number, received "abc"
   - DATABASE_URL: required env var is missing and has no default
 ```
 

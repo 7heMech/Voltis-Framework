@@ -30,16 +30,16 @@ describe("EnvSchemaValidator", () => {
             expect(result).toEqual({ APP_NAME: "fallback" });
         });
 
-        test("treats an empty string as missing and falls back to the schema default", () => {
-            // A user setting `APP_NAME=` in .env means "no value", not "empty string".
-            // The validator treats empty strings as missing and uses the default.
+        test("preserves an explicit empty string instead of falling back to the schema default", () => {
+            // A user setting `APP_NAME=` in .env made an explicit choice. The validator
+            // must preserve that value instead of silently replacing it with a default.
             const validator = createValidator({ APP_NAME: "" });
 
             const result = validator.validate({
                 APP_NAME: { type: "string", default: "fallback" },
             });
 
-            expect(result).toEqual({ APP_NAME: "fallback" });
+            expect(result).toEqual({ APP_NAME: "" });
         });
     });
 
@@ -96,6 +96,14 @@ describe("EnvSchemaValidator", () => {
             const validator = createValidator({ APP_PORT: "abc" });
 
             expect(() => validator.validate({ APP_PORT: { type: "number" } })).toThrow(EnvValidationError);
+        });
+
+        test("rejects an explicit empty string instead of falling back to the schema default", () => {
+            const validator = createValidator({ APP_PORT: "" });
+
+            expect(() => validator.validate({
+                APP_PORT: { type: "number", default: 3000 },
+            })).toThrow(EnvValidationError);
         });
 
         test("emits a descriptive validation issue when the value is not a valid number", () => {
@@ -245,6 +253,16 @@ describe("EnvSchemaValidator", () => {
             });
 
             expect(result).toEqual({ SENTRY_DSN: "https://example.sentry" });
+        });
+
+        test("preserves an explicit empty string for optional string variables", () => {
+            const validator = createValidator({ MAIL_PASSWORD: "" });
+
+            const result = validator.validate({
+                MAIL_PASSWORD: { type: "string", optional: true },
+            });
+
+            expect(result).toEqual({ MAIL_PASSWORD: "" });
         });
 
         test("uses the default when an optional variable is missing but a default is declared", () => {

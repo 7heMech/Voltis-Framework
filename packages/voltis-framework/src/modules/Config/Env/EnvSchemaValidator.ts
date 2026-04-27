@@ -58,7 +58,7 @@ export class EnvSchemaValidator
     {
         const rawValue = this.envReader.read(variableName);
 
-        if (rawValue === undefined || rawValue === "")
+        if (rawValue === undefined)
         {
             return this.resolveMissingValue(variableName, fieldDefinition);
         }
