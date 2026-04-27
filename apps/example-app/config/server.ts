@@ -1,1 +1,4 @@
-// TODO: Reserve server config in this file once the server module lands.
+// TODO: Finalise this shape once the server module lands.
+export const serverConfig = {
+    enabled: false,
+};
