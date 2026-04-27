@@ -41,10 +41,6 @@ export class Application
 
     public constructor(options: ApplicationOptions)
     {
-        // Publish the instance to the GlobalApplicationAccessor immediately so
-        // app() can be used in bootstrap/ and main.ts before boot() completes.
-        setGlobalApplication(this);
-
         // TODO: Remove these console.logs and use a structured logger, logging module to be created.
         console.log("Initialising application...");
 
@@ -58,6 +54,10 @@ export class Application
         this.middlewareGlobalRegistry.registerBeforeMiddleware(
             new CorsMiddleware(this.corsRequestProcessor)
         );
+
+        // Publish the instance to the GlobalApplicationAccessor only after
+        // all fields are initialised, ensuring app() returns a complete object.
+        setGlobalApplication(this);
 
         console.log("Application initialised successfully...");
     }

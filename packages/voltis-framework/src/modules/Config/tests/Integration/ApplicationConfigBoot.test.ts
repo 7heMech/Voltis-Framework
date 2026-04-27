@@ -107,6 +107,36 @@ describe("Application boot (config integration)", () => {
             }
         });
 
+        test("app() returns a fully-initialised Application instance immediately after construction (regression: setGlobalApplication must run after all fields are assigned)", async () => {
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+
+            try
+            {
+                const application = new Application({ basePath: baseFixturePath });
+
+                // Access via app() immediately after construction — before boot().
+                // This is a regression test: setGlobalApplication() must run AFTER
+                // all constructor fields are assigned, not before, so the instance
+                // returned by app() is complete and usable.
+                const globalApp = app();
+
+                // These getters must return valid values, not undefined.
+                // If setGlobalApplication runs too early, these would be undefined
+                // because the fields haven't been assigned yet.
+                expect(globalApp.applicationBasePath).toBe(baseFixturePath);
+
+                // container should throw pre-boot (it's gated by booted flag)
+                expect(() => globalApp.container).toThrow(/before the application has booted/);
+
+                // But the instance we got IS the same as the one we constructed
+                expect(globalApp).toBe(application);
+            }
+            finally
+            {
+                consoleLogSpy.mockRestore();
+            }
+        });
+
         test("Application is bound in the container as a framework singleton so modules can resolve it via DI", async () => {
             const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
 
