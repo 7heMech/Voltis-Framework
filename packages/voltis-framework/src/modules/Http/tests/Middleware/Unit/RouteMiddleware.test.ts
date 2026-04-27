@@ -6,7 +6,12 @@ import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/Middl
 import {
     cloneRouteMiddlewareDefinition,
     createEmptyRouteMiddlewareDefinition,
+    isRouteMiddlewareKey,
+    asResolvedMiddlewareReference,
+    asResolvedMiddlewareIdentity,
 } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
+import { defineMiddlewareGroups } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import { defineMiddlewareAliases } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
 
 class ExampleMiddleware extends Middleware
 {
@@ -15,6 +20,9 @@ class ExampleMiddleware extends Middleware
         return next();
     }
 }
+
+const TestGroup = defineMiddlewareGroups("Web");
+const TestAlias = defineMiddlewareAliases("Auth");
 
 describe("RouteMiddleware", () => {
     describe("createEmptyRouteMiddlewareDefinition", () => {
@@ -58,6 +66,98 @@ describe("RouteMiddleware", () => {
             expect(clonedDefinition.before).toEqual([ExampleMiddleware, plainObjectMiddleware]);
             expect(clonedDefinition.after).toEqual([plainObjectMiddleware, ExampleMiddleware]);
             expect(clonedDefinition.excluded).toEqual([plainObjectMiddleware, ExampleMiddleware]);
+        });
+
+        test("clones before/after arrays that contain group and alias keys", () => {
+            const definition = {
+                before: [TestGroup.Web, ExampleMiddleware],
+                after: [TestAlias.Auth],
+                excluded: [],
+            };
+
+            const cloned = cloneRouteMiddlewareDefinition(definition);
+
+            cloned.before.push(TestAlias.Auth);
+
+            expect(definition.before).toEqual([TestGroup.Web, ExampleMiddleware]);
+            expect(cloned.before).toEqual([TestGroup.Web, ExampleMiddleware, TestAlias.Auth]);
+        });
+    });
+
+    describe("isRouteMiddlewareKey", () => {
+        test("returns true for a MiddlewareGroupKey (branded string)", () => {
+            expect(isRouteMiddlewareKey(TestGroup.Web)).toBe(true);
+        });
+
+        test("returns true for a MiddlewareAliasKey (branded string)", () => {
+            expect(isRouteMiddlewareKey(TestAlias.Auth)).toBe(true);
+        });
+
+        test("returns false for a middleware class reference (function)", () => {
+            expect(isRouteMiddlewareKey(ExampleMiddleware)).toBe(false);
+        });
+
+        test("returns false for a middleware object instance", () => {
+            const instance = new ExampleMiddleware();
+            expect(isRouteMiddlewareKey(instance)).toBe(false);
+        });
+    });
+
+    describe("asResolvedMiddlewareReference", () => {
+        test("returns the class reference unchanged for a middleware class", () => {
+            expect(asResolvedMiddlewareReference(ExampleMiddleware)).toBe(ExampleMiddleware);
+        });
+
+        test("returns the instance unchanged for a middleware object instance", () => {
+            const instance = new ExampleMiddleware();
+            expect(asResolvedMiddlewareReference(instance)).toBe(instance);
+        });
+
+        test("throws a clear error when called with a group key string (unresolved)", () => {
+            expect(() => {
+                asResolvedMiddlewareReference(TestGroup.Web);
+            }).toThrow(`Unresolved middleware key "Web" encountered in route middleware stack`);
+        });
+
+        test("throws a clear error when called with an alias key string (unresolved)", () => {
+            expect(() => {
+                asResolvedMiddlewareReference(TestAlias.Auth);
+            }).toThrow(`Unresolved middleware key "Auth" encountered in route middleware stack`);
+        });
+
+        test("error message directs the developer to call Router.compile()", () => {
+            expect(() => {
+                asResolvedMiddlewareReference(TestGroup.Web);
+            }).toThrow("Router.compile() must be called before dispatching routes");
+        });
+    });
+
+    describe("asResolvedMiddlewareIdentity", () => {
+        test("returns the class reference unchanged for a middleware class", () => {
+            expect(asResolvedMiddlewareIdentity(ExampleMiddleware)).toBe(ExampleMiddleware);
+        });
+
+        test("returns the instance unchanged for a middleware object instance", () => {
+            const instance = new ExampleMiddleware();
+            expect(asResolvedMiddlewareIdentity(instance)).toBe(instance);
+        });
+
+        test("throws a clear error when called with a group key string (unresolved)", () => {
+            expect(() => {
+                asResolvedMiddlewareIdentity(TestGroup.Web);
+            }).toThrow(`Unresolved middleware key "Web" encountered in excluded middleware list`);
+        });
+
+        test("throws a clear error when called with an alias key string (unresolved)", () => {
+            expect(() => {
+                asResolvedMiddlewareIdentity(TestAlias.Auth);
+            }).toThrow(`Unresolved middleware key "Auth" encountered in excluded middleware list`);
+        });
+
+        test("error message directs the developer to call Router.compile()", () => {
+            expect(() => {
+                asResolvedMiddlewareIdentity(TestAlias.Auth);
+            }).toThrow("Router.compile() must be called before dispatching routes");
         });
     });
 });
