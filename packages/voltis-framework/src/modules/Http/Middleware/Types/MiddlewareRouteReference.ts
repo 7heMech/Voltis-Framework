@@ -7,10 +7,3 @@ import type { MiddlewareAliasKey } from "@voltis/modules/Http/Middleware/Types/M
 // named alias key. Group and alias keys are resolved to flat MiddlewareReference[]
 // during Router.compile(). After compilation, only MiddlewareReference values remain.
 export type MiddlewareRouteReference = MiddlewareReference | MiddlewareGroupKey | MiddlewareAliasKey;
-
-export function isMiddlewareRouteKey(
-    value: MiddlewareRouteReference
-): value is MiddlewareGroupKey | MiddlewareAliasKey
-{
-    return typeof value === 'string';
-}
