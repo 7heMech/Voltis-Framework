@@ -66,6 +66,7 @@ export const appConfig = {
 - The filename becomes the namespace. `config/app.ts` exports end up under `config('app.*')`.
 - Each file must have exactly one named export. The value of that export becomes the namespace's contents.
 - Top-level namespaces must be unique. If `app` is already registered, another config contribution cannot register `app` again — boot fails with `ConfigNamespaceCollisionError`.
+- Namespaces and dot-notation key segments cannot use `__proto__`, `constructor`, or `prototype`; those names are blocked to prevent prototype pollution.
 - Use `env()` inside config files to pull validated environment values. `env()` throws if called anywhere else.
 
 > **Heads-up on `env()` defaults.** If you pass a second argument like `env<number>('APP_PORT', 3000)`, that fallback only applies when the key is **not declared in `env.schema.ts`**. The schema default always wins for keys the schema knows about. See [Value precedence](./env.md#value-precedence) for the full resolution order.
@@ -167,6 +168,7 @@ Environment-mode checks (`isProduction()`, `isDevelopment()`, `isTesting()`) liv
 ```typescript
 config.set('app.timezone', 'America/Chicago'); // OK
 config.set('', 'x');                           // throws — empty key not allowed
+config.set('app.__proto__.polluted', true);     // throws — protected key segment
 ```
 
 `set()` creates missing intermediate objects as needed, so `config.set('nested.new.value', 1)` works even if `nested.new` doesn't exist yet. It never writes back to `config/*.ts` on disk.

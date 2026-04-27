@@ -109,6 +109,16 @@ describe("ConfigRepository", () => {
             expect(() => repository.register("app.port", 80)).toThrow("contains a dot");
         });
 
+        test.each([
+            ["__proto__"],
+            ["constructor"],
+            ["prototype"],
+        ])("throws when registering the prototype-pollution segment %p as a namespace", (namespace) => {
+            const repository = new ConfigRepository();
+
+            expect(() => repository.register(namespace, {})).toThrow("prototype pollution");
+        });
+
         test("accepts non-object values (strings, numbers, booleans, null) as the namespace value", () => {
             const repository = new ConfigRepository();
 
@@ -329,6 +339,47 @@ describe("ConfigRepository", () => {
 
             expect(repository.get<boolean>("app.port.secure")).toBe(true);
             expect(repository.get<Record<string, unknown>>("app.port")).toEqual({ secure: true });
+        });
+
+        test("throws when a key contains __proto__ and does not pollute Object.prototype", () => {
+            const repository = new ConfigRepository();
+            repository.register("app", {});
+
+            try
+            {
+                expect(() => repository.set("app.__proto__.polluted", true)).toThrow("prototype pollution");
+                expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+            }
+            finally
+            {
+                delete (Object.prototype as Record<string, unknown>).polluted;
+            }
+        });
+
+        test("throws when a key contains constructor.prototype even when overwrite is explicitly enabled", () => {
+            const repository = new ConfigRepository();
+            repository.register("app", {});
+
+            try
+            {
+                expect(() => repository.set(
+                    "app.constructor.prototype.polluted",
+                    true,
+                    { overwrite: true }
+                )).toThrow("prototype pollution");
+                expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+            }
+            finally
+            {
+                delete (Object.prototype as Record<string, unknown>).polluted;
+            }
+        });
+
+        test("throws when a key contains prototype as any path segment", () => {
+            const repository = new ConfigRepository();
+            repository.register("app", {});
+
+            expect(() => repository.set("app.prototype.value", true)).toThrow("prototype pollution");
         });
 
         test("throws a clear error when setting a key inside a reserved namespace", () => {

@@ -101,6 +101,8 @@ If an env variable does not exist in your `env.schema.ts`, `config('env.CALENDAR
 
 Namespaces (the top-level keys returned by `config()`) must be single segments — no dots. They must also be unique across the whole app.
 
+Namespaces cannot be `__proto__`, `constructor`, or `prototype`. Those names are blocked to prevent prototype pollution, and the same protection applies to every segment passed to `config.set()`.
+
 If a namespace has already been registered, registering it again throws `ConfigNamespaceCollisionError` during boot. The error message names the first source that registered the namespace, so you know exactly where to look:
 
 ```

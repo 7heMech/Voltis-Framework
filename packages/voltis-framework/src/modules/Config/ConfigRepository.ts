@@ -15,6 +15,11 @@ export type ConfigSetOptions = {
 // via userland config files or module config() hooks will throw a descriptive
 // error at boot time rather than silently overwriting critical framework state.
 const RESERVED_NAMESPACES: ReadonlySet<string> = new Set(["env"]);
+const PROTOTYPE_POLLUTION_SEGMENTS: ReadonlySet<string> = new Set([
+    "__proto__",
+    "constructor",
+    "prototype",
+]);
 
 export class ConfigRepository
 {
@@ -66,6 +71,8 @@ export class ConfigRepository
         {
             throw new Error("Cannot set config with an empty key.");
         }
+
+        this.assertKeySegmentsAreSafe(key, segments);
 
         const topLevelNamespace = segments[0] as string;
 
@@ -119,6 +126,8 @@ export class ConfigRepository
                 `Namespaces must be single path segments (e.g. 'app', 'database', 'calendar').`
             );
         }
+
+        this.assertConfigSegmentIsSafe(namespace, `config namespace '${namespace}'`);
 
         if (RESERVED_NAMESPACES.has(namespace))
         {
@@ -185,6 +194,27 @@ export class ConfigRepository
         }
 
         return key.split(".");
+    }
+
+    private assertKeySegmentsAreSafe(key: string, segments: readonly string[]): void
+    {
+        for (const segment of segments)
+        {
+            this.assertConfigSegmentIsSafe(segment, `config key '${key}'`);
+        }
+    }
+
+    private assertConfigSegmentIsSafe(segment: string, sourceDescription: string): void
+    {
+        if (!PROTOTYPE_POLLUTION_SEGMENTS.has(segment))
+        {
+            return;
+        }
+
+        throw new Error(
+            `Cannot use '${segment}' in ${sourceDescription}. ` +
+            `This segment is reserved to prevent prototype pollution.`
+        );
     }
 
     private isPlainObject(value: unknown): value is Record<string, unknown>
