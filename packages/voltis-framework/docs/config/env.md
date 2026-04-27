@@ -37,7 +37,7 @@ export const envSchema = defineEnvSchema({
     APP_ENV:   { type: 'enum',    values: ['development', 'production', 'test'] as const, default: 'development' },
     APP_DEBUG: { type: 'boolean', default: false },
     APP_PORT:  { type: 'number',  default: 3000 },
-    SECRET_KEY: { type: 'string' },                 // required, boot aborts if missing
+    SECRET_KEY: { type: 'string', allowEmpty: false }, // required and must not be empty
     SENTRY_DSN: { type: 'string', optional: true }, // optional, may be undefined
 });
 ```
@@ -57,9 +57,18 @@ export const envSchema = defineEnvSchema({
 
 - `default` — used when the variable is missing from `Bun.env`.
 - `optional: true` — the variable may be absent; resolved value becomes `undefined`.
+- `allowEmpty: false` — string fields only. Rejects explicit empty values such as `SECRET_KEY=`.
 - neither — required. Boot aborts when the variable is missing.
 
 An explicitly empty value, such as `MAIL_PASSWORD=`, is treated as a provided value. For `string` fields it resolves to `""`; for `number`, `boolean`, and `enum` fields it must still pass that field type's validation.
+
+Use `allowEmpty: false` when a string must be present and non-empty:
+
+```typescript
+export const envSchema = defineEnvSchema({
+    SECRET_KEY: { type: 'string', allowEmpty: false },
+});
+```
 
 ---
 

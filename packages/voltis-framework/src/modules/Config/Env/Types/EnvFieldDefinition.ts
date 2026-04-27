@@ -5,6 +5,7 @@ type EnvFieldBase = {
 export type EnvStringFieldDefinition = EnvFieldBase & {
     readonly type: "string";
     readonly default?: string;
+    readonly allowEmpty?: false;
 };
 
 export type EnvNumberFieldDefinition = EnvFieldBase & {

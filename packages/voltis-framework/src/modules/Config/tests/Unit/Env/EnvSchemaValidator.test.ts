@@ -41,6 +41,34 @@ describe("EnvSchemaValidator", () => {
 
             expect(result).toEqual({ APP_NAME: "" });
         });
+
+        test("rejects an explicit empty string when allowEmpty is false", () => {
+            const validator = createValidator({ SECRET_KEY: "" });
+
+            expect(() => validator.validate({
+                SECRET_KEY: { type: "string", allowEmpty: false },
+            })).toThrow(EnvValidationError);
+        });
+
+        test("reports a clear validation issue when a string field disallows empty values", () => {
+            const validator = createValidator({ SECRET_KEY: "" });
+
+            try
+            {
+                validator.validate({
+                    SECRET_KEY: { type: "string", allowEmpty: false },
+                });
+                throw new Error("validate() should have thrown");
+            }
+            catch (error: unknown)
+            {
+                expect(error).toBeInstanceOf(EnvValidationError);
+                const envError = error as EnvValidationError;
+                expect(envError.issues).toHaveLength(1);
+                expect(envError.issues[0]?.variableName).toBe("SECRET_KEY");
+                expect(envError.issues[0]?.message).toContain("non-empty string");
+            }
+        });
     });
 
     describe("number fields", () => {

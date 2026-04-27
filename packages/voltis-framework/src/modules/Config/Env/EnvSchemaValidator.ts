@@ -2,6 +2,7 @@ import { EnvReader } from "@voltis/modules/Config/Env/EnvReader";
 import { EnvValidationError } from "@voltis/modules/Config/Env/EnvValidationError";
 import type { EnvValidationIssue } from "@voltis/modules/Config/Env/EnvValidationError";
 import type { EnvFieldDefinition } from "@voltis/modules/Config/Env/Types/EnvFieldDefinition";
+import type { EnvStringFieldDefinition } from "@voltis/modules/Config/Env/Types/EnvFieldDefinition";
 import type { EnvSchemaDefinition } from "@voltis/modules/Config/Env/Types/EnvSchemaDefinition";
 
 type FieldValidationOutcome =
@@ -101,7 +102,7 @@ export class EnvSchemaValidator
         switch (fieldDefinition.type)
         {
             case "string":
-                return { kind: "valid", value: rawValue };
+                return this.coerceString(variableName, fieldDefinition, rawValue);
 
             case "number":
                 return this.coerceNumber(variableName, rawValue);
@@ -112,6 +113,26 @@ export class EnvSchemaValidator
             case "enum":
                 return this.coerceEnum(variableName, fieldDefinition.values, rawValue);
         }
+    }
+
+    private coerceString(
+        variableName: string,
+        fieldDefinition: EnvStringFieldDefinition,
+        rawValue: string
+    ): FieldValidationOutcome
+    {
+        if (fieldDefinition.allowEmpty === false && rawValue === "")
+        {
+            return {
+                kind: "invalid",
+                issue: {
+                    variableName: variableName,
+                    message: "expected a non-empty string",
+                },
+            };
+        }
+
+        return { kind: "valid", value: rawValue };
     }
 
     private coerceNumber(variableName: string, rawValue: string): FieldValidationOutcome

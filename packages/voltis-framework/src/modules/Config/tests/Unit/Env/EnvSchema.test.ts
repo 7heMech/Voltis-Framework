@@ -44,4 +44,12 @@ describe("defineEnvSchema", () => {
 
         expect(schema.SENTRY_DSN.optional).toBe(true);
     });
+
+    test("supports disallowing empty values for string fields", () => {
+        const schema = defineEnvSchema({
+            SECRET_KEY: { type: "string", allowEmpty: false },
+        });
+
+        expect(schema.SECRET_KEY.allowEmpty).toBe(false);
+    });
 });
