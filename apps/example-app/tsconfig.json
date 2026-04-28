@@ -1,14 +1,16 @@
 {
     "compilerOptions": {
+        "lib": ["ESNext"],
         "target": "esnext",
         "module": "esnext",
         "moduleResolution": "bundler",
         "types": ["bun"],
         "paths": {
-            "@app/*":       ["./*"],
-            "@modules/*":   ["./modules/*"],
-            "@shared/*":    ["./shared/*"],
-            "@config/*":    ["./config/*"],
+            "@voltis/*": ["./node_modules/voltis/src/*"],
+            "@app/*": ["./*"],
+            "@modules/*": ["./modules/*"],
+            "@shared/*": ["./shared/*"],
+            "@config/*": ["./config/*"],
             "@bootstrap/*": ["./bootstrap/*"]
         }
     }

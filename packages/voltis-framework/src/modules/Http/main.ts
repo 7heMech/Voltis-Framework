@@ -9,7 +9,10 @@ export { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefini
 
 // Controllers
 export { Controller } from "@voltis/modules/Http/Controllers/Controller";
-export { bindController } from "@voltis/modules/Http/Controllers/ControllerBinder";
+export {
+    bindController,
+    type ControllerDefinitionConstructor,
+} from "@voltis/modules/Http/Controllers/ControllerBinder";
 
 // Enums
 export { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";

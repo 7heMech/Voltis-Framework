@@ -53,8 +53,16 @@ export type BoundControllerActions<ControllerInstance extends object> = {
         : never]: ControllerActionReference;
 };
 
+/**
+ * Constructor shape for controller definition classes. Unlike {@link ServiceConstructor},
+ * this permits arbitrary constructor parameters — dependencies are satisfied by the container
+ * when the controller is instantiated, so the arity does not need to match a uniform tuple.
+ */
+export type ControllerDefinitionConstructor<ControllerInstance extends object> =
+    new (...args: never[]) => ControllerInstance;
+
 export function bindController<ControllerInstance extends object>(
-    controllerClass: ServiceConstructor<ControllerInstance>
+    controllerClass: ControllerDefinitionConstructor<ControllerInstance>
 ): BoundControllerActions<ControllerInstance>
 {
     const controllerPrototype = controllerClass.prototype as Record<string, unknown>;

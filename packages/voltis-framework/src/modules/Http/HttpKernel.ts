@@ -15,6 +15,7 @@ import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandlerInvoker, RouteResolveResult } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerInvoker";
+import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 
 export type HttpKernelOptions = {
     readonly router: Router;
@@ -60,7 +61,7 @@ export class HttpKernel
             }
 
             const routeExclusions = routeResolveResult.status === "matched"
-                ? routeResolveResult.handle.definition.metadata.middleware.excluded
+                ? routeResolveResult.handle.definition.metadata.middleware.excluded.map(asResolvedMiddlewareIdentity)
                 : [];
 
             const globalMiddlewareStack = this.middlewareStackBuilder.buildGlobalMiddlewareStack(
