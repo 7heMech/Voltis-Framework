@@ -69,7 +69,40 @@ export class ModuleLoader
             );
         }
 
-        return moduleEntry.moduleConstructor;
+        // Prototype-chain selection at runtime mirrors the dev-time
+        // `findModuleClassExport` exactly: filename-based heuristics would diverge
+        // from dev whenever a userland file exports its Module subclass under a
+        // different name (e.g. `CalendarModule.ts` exporting `class Calendar extends Module`)
+        // or inherits Module through one or more abstract base classes
+        // (e.g. `class DeepModule extends Intermediate extends Module`). Walking
+        // each candidate's prototype chain is the single structural answer that
+        // works in both environments.
+        return this.findModuleSubclassAmongCandidates(
+            moduleEntry.candidateModuleConstructors,
+            discoveredModuleFile.relativePath
+        );
+    }
+
+    private findModuleSubclassAmongCandidates(
+        candidateModuleConstructors: readonly (new (...args: unknown[]) => unknown)[],
+        sourceFilePath: string
+    ): unknown
+    {
+        for (const candidateConstructor of candidateModuleConstructors)
+        {
+            if (this.inheritsFromModule(candidateConstructor))
+            {
+                return candidateConstructor;
+            }
+        }
+
+        // Mirror the dev-time `findModuleClassExport` error verbatim so users
+        // see the same message regardless of whether they hit the disk-loaded
+        // path or the registry-driven path.
+        throw new Error(
+            `Module file '${sourceFilePath}' does not export a class that extends Module. ` +
+            `Expected a single subclass of Module to be exported.`
+        );
     }
 
     private findModuleClassExport(importedModule: Record<string, unknown>, sourceFilePath: string): unknown

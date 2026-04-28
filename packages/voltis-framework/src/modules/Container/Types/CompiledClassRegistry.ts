@@ -7,10 +7,20 @@ import type { ServiceConstructor } from "@voltis/modules/Container/Types/Service
  * filesystem with `Bun.Glob`. `sourceFilePath` is preserved verbatim so error
  * messages and module-key derivation continue to match the dev-time discovery
  * format (e.g. `modules/Calendar/CalendarModule.ts`).
+ *
+ * `candidateModuleConstructors` is the list of every class exported from that
+ * source file. The actual Module subclass is selected at boot time by walking
+ * each candidate's prototype chain — the same selection mechanism the dev-time
+ * `ModuleLoader.findModuleClassExport` uses on `Object.values(importedModule)`.
+ * This keeps prod selection structural (inheritance-based) rather than
+ * lexical (filename-based), so userland module class names are not required
+ * to match their containing filename and inherited module hierarchies
+ * (e.g. `class CalendarModule extends BaseModule extends Module`) work
+ * identically in both environments.
  */
 export type CompiledModuleEntry = {
     readonly sourceFilePath: string;
-    readonly moduleConstructor: ServiceConstructor;
+    readonly candidateModuleConstructors: readonly ServiceConstructor[];
 };
 
 /**
