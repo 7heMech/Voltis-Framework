@@ -194,3 +194,6 @@ export class BuildCommand
 // project. For now the build command pins the entry to a relative path
 // supplied by the dispatcher (which defaults to `main.ts`).
 
+// TODO (VOLT-228): route signatures of class-name collisions ("Ambiguous class name") via
+// findClassKeyForConstructor through a structured warning channel during
+// build, rather than only surfacing at runtime.
