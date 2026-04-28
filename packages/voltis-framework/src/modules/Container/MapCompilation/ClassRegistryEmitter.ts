@@ -61,8 +61,6 @@ export class ClassRegistryEmitter
         const byConstructorEntries: string[] = [];
         const moduleEntries: string[] = [];
 
-        const localAliasByClassKey = new Map<string, string>();
-
         for (let metadataIndex = 0; metadataIndex < exportedClassMetadataList.length; metadataIndex += 1)
         {
             const classMetadata = exportedClassMetadataList[metadataIndex];
@@ -85,8 +83,6 @@ export class ClassRegistryEmitter
             byConstructorEntries.push(
                 `        [${localAlias} as unknown as ServiceConstructor, ${JSON.stringify(classMetadata.classKey)}],`
             );
-
-            localAliasByClassKey.set(classMetadata.classKey, localAlias);
 
             if (this.isUserlandModuleFile(classMetadata.filePath))
             {
