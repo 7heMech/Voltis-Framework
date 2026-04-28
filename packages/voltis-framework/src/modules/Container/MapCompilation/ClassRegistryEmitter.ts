@@ -2,14 +2,9 @@ import { mkdir } from "node:fs/promises";
 import { dirname as dirnamePath, relative as relativePath, resolve as resolvePath } from "node:path";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
+import { userlandModuleFilePattern } from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
 
 const defaultRegistryRelativePath = "storage/framework/cache/class-registry.generated.ts";
-
-// Mirrors the `modules/*/*Module.ts` glob used by `ModuleDiscoverer`. Both
-// scanners must agree on what counts as a userland module file so the registry
-// the discoverer reads in bundled mode contains exactly the same files the
-// scanner would have picked up in dev.
-const userlandModuleFilePattern = /^modules\/[^/]+\/[^/]+Module\.ts$/;
 
 export type ClassRegistryEmissionInput = {
     readonly basePath: string;

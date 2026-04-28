@@ -1,5 +1,6 @@
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
+import { userlandModuleFileGlob } from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
 
 export type DiscoveredModuleFile = {
     readonly absolutePath: string;
@@ -33,7 +34,7 @@ export class ModuleDiscoverer
             return discoveredFromRegistry;
         }
 
-        const moduleFilesGlob = new Bun.Glob("modules/*/*Module.ts");
+        const moduleFilesGlob = new Bun.Glob(userlandModuleFileGlob);
         const discoveredModuleFiles: DiscoveredModuleFile[] = [];
 
         const scanIterator = moduleFilesGlob.scan({
