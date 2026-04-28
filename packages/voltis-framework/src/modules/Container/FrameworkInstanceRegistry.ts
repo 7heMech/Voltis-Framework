@@ -15,11 +15,18 @@ export class FrameworkInstanceRegistry
 {
     private readonly instancesByConstructor: Map<ServiceConstructor, unknown>;
     private readonly instancesByTypeName: Map<string, unknown>;
+    /**
+     * The resolved `typeName` string used when each constructor was first registered.
+     * Used only for diagnostics when the same constructor is registered twice with
+     * different explicit `typeName` values (or once explicit and once via `.name`).
+     */
+    private readonly registeredTypeNameByConstructor: Map<ServiceConstructor, string>;
 
     public constructor()
     {
         this.instancesByConstructor = new Map();
         this.instancesByTypeName = new Map();
+        this.registeredTypeNameByConstructor = new Map();
     }
 
     /**
@@ -47,8 +54,15 @@ export class FrameworkInstanceRegistry
 
         if (this.instancesByConstructor.has(frameworkConstructor))
         {
+            const typeNameFromFirstRegistration =
+                this.registeredTypeNameByConstructor.get(frameworkConstructor) ??
+                "(internal error: missing prior type name)";
+
             throw new Error(
-                `Framework instance registry already has an instance registered for '${resolvedTypeName}'.`
+                "Framework instance registry already has an instance registered for this constructor. " +
+                `It was first registered under the type name '${typeNameFromFirstRegistration}'. ` +
+                `This register() call used '${resolvedTypeName}'. ` +
+                "Each framework constructor may only be registered once."
             );
         }
 
@@ -73,6 +87,7 @@ export class FrameworkInstanceRegistry
 
         this.instancesByConstructor.set(frameworkConstructor, instance);
         this.instancesByTypeName.set(resolvedTypeName, instance);
+        this.registeredTypeNameByConstructor.set(frameworkConstructor, resolvedTypeName);
     }
 
     public findByConstructor(serviceConstructor: ServiceConstructor): unknown
