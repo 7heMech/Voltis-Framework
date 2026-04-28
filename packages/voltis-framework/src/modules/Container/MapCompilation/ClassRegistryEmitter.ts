@@ -80,7 +80,7 @@ export class ClassRegistryEmitter
             else
             {
                 importLines.push(
-                    `import { ${classMetadata.className} as ${localAlias} } from ${JSON.stringify(importPath)};`
+                    `import { ${classMetadata.registryNamedExportIdentifier} as ${localAlias} } from ${JSON.stringify(importPath)};`
                 );
             }
 

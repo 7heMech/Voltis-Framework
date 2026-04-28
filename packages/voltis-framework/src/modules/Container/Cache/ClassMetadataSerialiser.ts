@@ -14,6 +14,7 @@ export class ClassMetadataSerialiser
             classKey: classMetadata.classKey,
             filePath: classMetadata.filePath,
             exportKind: classMetadata.exportKind,
+            registryNamedExportIdentifier: classMetadata.registryNamedExportIdentifier,
             constructorParameters: classMetadata.constructorParameters.map(
                 (parameter) => this.serialiseParameter(parameter)
             ),
@@ -43,6 +44,7 @@ export class ClassMetadataSerialiser
             classKey: serialised.classKey,
             filePath: serialised.filePath,
             exportKind: serialised.exportKind,
+            registryNamedExportIdentifier: serialised.registryNamedExportIdentifier,
             constructorParameters: serialised.constructorParameters.map(
                 (parameter) => this.deserialiseParameter(parameter)
             ),

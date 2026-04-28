@@ -18,6 +18,13 @@ export type ClassMetadata = {
     readonly classKey: string;
     readonly filePath: string;
     readonly exportKind: ClassExportKind;
+    /**
+     * The exported identifier to use in a static named import (`import { … }`).
+     * Matches `className` for `export class Foo` and `export { Foo }`, but is the
+     * public alias for `export { Foo as Bar }` (here `Bar`). Unused when
+     * `exportKind` is `default` or `none` but always populated for simplicity.
+     */
+    readonly registryNamedExportIdentifier: string;
     readonly constructorParameters: readonly ParameterMetadata[];
     readonly methodParameters: ReadonlyMap<string, readonly ParameterMetadata[]>;
 };

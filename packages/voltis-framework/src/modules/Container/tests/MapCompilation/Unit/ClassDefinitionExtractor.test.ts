@@ -25,6 +25,7 @@ describe("ClassDefinitionExtractor", () => {
             expect(extracted).toHaveLength(1);
             expect(extracted[0]?.className).toBe("Foo");
             expect(extracted[0]?.exportKind).toBe(ClassExportKind.NAMED);
+            expect(extracted[0]?.registryNamedExportIdentifier).toBe("Foo");
         });
 
         test("returns one entry per class in file order, regardless of export status", () => {
@@ -45,6 +46,11 @@ describe("ClassDefinitionExtractor", () => {
                 ClassExportKind.NONE,
                 ClassExportKind.NAMED,
             ]);
+            expect(extracted.map((c) => c.registryNamedExportIdentifier)).toEqual([
+                "Alpha",
+                "Beta",
+                "Gamma",
+            ]);
         });
 
         test("marks export default class as default export kind", () => {
@@ -56,6 +62,52 @@ describe("ClassDefinitionExtractor", () => {
             expect(extracted).toHaveLength(1);
             expect(extracted[0]?.className).toBe("DefaultThing");
             expect(extracted[0]?.exportKind).toBe(ClassExportKind.DEFAULT);
+            expect(extracted[0]?.registryNamedExportIdentifier).toBe("DefaultThing");
+        });
+
+        test("detects a class exported later via export { ClassName }", () => {
+            const extractor = new ClassDefinitionExtractor();
+            const sourceFile = parseSource("class Foo {}\nexport { Foo };");
+
+            const extracted = extractor.extract(sourceFile);
+
+            expect(extracted).toHaveLength(1);
+            expect(extracted[0]?.exportKind).toBe(ClassExportKind.NAMED);
+            expect(extracted[0]?.registryNamedExportIdentifier).toBe("Foo");
+        });
+
+        test("detects a class exported later via export default ClassName", () => {
+            const extractor = new ClassDefinitionExtractor();
+            const sourceFile = parseSource("class Foo {}\nexport default Foo;");
+
+            const extracted = extractor.extract(sourceFile);
+
+            expect(extracted).toHaveLength(1);
+            expect(extracted[0]?.exportKind).toBe(ClassExportKind.DEFAULT);
+            expect(extracted[0]?.registryNamedExportIdentifier).toBe("Foo");
+        });
+
+        test("uses the exported alias for export { Local as Public }", () => {
+            const extractor = new ClassDefinitionExtractor();
+            const sourceFile = parseSource("class Foo {}\nexport { Foo as PublicFoo };");
+
+            const extracted = extractor.extract(sourceFile);
+
+            expect(extracted).toHaveLength(1);
+            expect(extracted[0]?.className).toBe("Foo");
+            expect(extracted[0]?.exportKind).toBe(ClassExportKind.NAMED);
+            expect(extracted[0]?.registryNamedExportIdentifier).toBe("PublicFoo");
+        });
+
+        test("does not treat export { Foo } from \"./other\" as exporting the local class", () => {
+            const extractor = new ClassDefinitionExtractor();
+            const sourceFile = parseSource('class Foo {}\nexport { Foo } from "./other";');
+
+            const extracted = extractor.extract(sourceFile);
+
+            expect(extracted).toHaveLength(1);
+            expect(extracted[0]?.exportKind).toBe(ClassExportKind.NONE);
+            expect(extracted[0]?.registryNamedExportIdentifier).toBe("Foo");
         });
 
         test("skips non-class statements (imports, functions, variables, interfaces)", () => {

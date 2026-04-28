@@ -177,6 +177,9 @@ describe("DependencyMapCompiler integration", () => {
                 const secondMetadata = secondRun.dependencyMap.get(key);
                 expect(secondMetadata?.className).toBe(firstMetadata.className);
                 expect(secondMetadata?.exportKind).toBe(firstMetadata.exportKind);
+                expect(secondMetadata?.registryNamedExportIdentifier).toBe(
+                    firstMetadata.registryNamedExportIdentifier
+                );
                 expect(secondMetadata?.constructorParameters).toEqual(firstMetadata.constructorParameters);
             }
         });

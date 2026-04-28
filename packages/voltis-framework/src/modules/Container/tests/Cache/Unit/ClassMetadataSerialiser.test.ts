@@ -22,6 +22,21 @@ describe("ClassMetadataSerialiser", () => {
             expect(roundTripped.classKey).toBe(original.classKey);
             expect(roundTripped.filePath).toBe(original.filePath);
             expect(roundTripped.exportKind).toBe(original.exportKind);
+            expect(roundTripped.registryNamedExportIdentifier).toBe(
+                original.registryNamedExportIdentifier
+            );
+        });
+
+        test("preserves registryNamedExportIdentifier when it differs from className", () => {
+            const serialiser = new ClassMetadataSerialiser();
+            const original = createTestClassMetadata({
+                className: "Foo",
+                registryNamedExportIdentifier: "PublicFoo",
+            });
+
+            const roundTripped = serialiser.deserialise(serialiser.serialise(original));
+
+            expect(roundTripped.registryNamedExportIdentifier).toBe("PublicFoo");
         });
 
         test("preserves exportKind including default export", () => {

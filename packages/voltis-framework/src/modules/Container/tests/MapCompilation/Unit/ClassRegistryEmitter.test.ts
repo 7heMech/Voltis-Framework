@@ -56,5 +56,31 @@ describe("ClassRegistryEmitter", () => {
                 /import \{ InvoiceService as cls0 \} from "[^"]*modules\/Billing\/Application\/Services\/InvoiceService";/
             );
         });
+
+        test("emits the registry named export binding when it differs from the class name", () => {
+            const renamedMetadata = createTestClassMetadata({
+                className: "Foo",
+                filePath: "modules/Thing/Foo.ts",
+                exportKind: ClassExportKind.NAMED,
+                registryNamedExportIdentifier: "PublicFoo",
+            });
+            const { dependencyMap } = createTestDependencyMap([renamedMetadata]);
+            const exportedClassKeys = new Set([renamedMetadata.classKey]);
+
+            const emitter = new ClassRegistryEmitter();
+            const registryText = emitter.buildRegistryFileText(
+                {
+                    basePath: "/tmp",
+                    dependencyMap: dependencyMap,
+                    exportedClassKeys: exportedClassKeys,
+                },
+                "storage/framework/cache/class-registry.generated.ts"
+            );
+
+            expect(registryText).toMatch(
+                /import \{ PublicFoo as cls0 \} from "[^"]*modules\/Thing\/Foo";/
+            );
+            expect(registryText).not.toContain("{ Foo as cls0 }");
+        });
     });
 });

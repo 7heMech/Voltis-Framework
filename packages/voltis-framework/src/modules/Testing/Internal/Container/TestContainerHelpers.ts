@@ -37,6 +37,7 @@ export type TestClassMetadataOverrides = {
     readonly classKey?: string;
     readonly filePath?: string;
     readonly exportKind?: ClassExportKind;
+    readonly registryNamedExportIdentifier?: string;
     readonly constructorParameters?: readonly ParameterMetadata[];
     readonly methodParameters?: ReadonlyMap<string, readonly ParameterMetadata[]>;
 };
@@ -50,6 +51,8 @@ export function createTestClassMetadata(overrides: TestClassMetadataOverrides): 
         classKey: overrides.classKey ?? `${filePath}#${overrides.className}`,
         filePath: filePath,
         exportKind: overrides.exportKind ?? ClassExportKind.NAMED,
+        registryNamedExportIdentifier:
+            overrides.registryNamedExportIdentifier ?? overrides.className,
         constructorParameters: overrides.constructorParameters ?? [],
         methodParameters: overrides.methodParameters ?? new Map(),
     };

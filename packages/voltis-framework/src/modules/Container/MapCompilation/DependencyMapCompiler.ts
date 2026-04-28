@@ -321,6 +321,7 @@ export class DependencyMapCompiler
                 classKey: classKey,
                 filePath: parsedSourceFile.relativePath,
                 exportKind: extractedClassDefinition.exportKind,
+                registryNamedExportIdentifier: extractedClassDefinition.registryNamedExportIdentifier,
                 constructorParameters: constructorParameters,
                 methodParameters: methodParameters,
             };
