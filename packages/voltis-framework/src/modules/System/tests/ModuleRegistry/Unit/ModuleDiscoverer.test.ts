@@ -3,6 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
+import {
+    userlandModuleFileGlob,
+    userlandModuleFilePattern,
+} from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
 
 async function writeFixtureFile(absolutePath: string, contents: string = ""): Promise<void>
 {
@@ -44,6 +48,20 @@ describe("ModuleDiscoverer", () => {
             const discovered = await discoverer.discover(tempBasePath);
 
             expect(discovered).toEqual([]);
+        });
+
+        test("does not discover a basename of exactly Module.ts (prefix before Module.ts is required)", async () => {
+            await writeFixtureFile(joinPath(tempBasePath, "modules/Billing/Module.ts"));
+            await writeFixtureFile(joinPath(tempBasePath, "modules/Billing/BillingModule.ts"));
+
+            const discoverer = new ModuleDiscoverer();
+            const discovered = await discoverer.discover(tempBasePath);
+
+            const relativePaths = discovered.map((file) => file.relativePath).sort();
+
+            expect(relativePaths).toEqual(["modules/Billing/BillingModule.ts"]);
+            expect(userlandModuleFilePattern.test("modules/Billing/Module.ts")).toBe(false);
+            expect(new Bun.Glob(userlandModuleFileGlob).match("modules/Billing/Module.ts")).toBe(false);
         });
 
         test("throws with a clear error when a single module directory contains multiple *Module.ts files", async () => {
