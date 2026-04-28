@@ -1,3 +1,5 @@
+import type { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
+
 export type SerialisedParameterMetadata = {
     readonly name: string;
     readonly declaredTypeName: string | null;
@@ -10,6 +12,7 @@ export type SerialisedClassMetadata = {
     readonly className: string;
     readonly classKey: string;
     readonly filePath: string;
+    readonly exportKind: ClassExportKind;
     readonly constructorParameters: readonly SerialisedParameterMetadata[];
     readonly methodParameters: ReadonlyArray<{
         readonly methodName: string;
@@ -50,4 +53,4 @@ export type DependencyMapCacheFile = {
  * Keep this value as a simple incrementing integer (1, 2, 3, ...). Never
  * reuse an older number.
  */
-export const dependencyMapCacheSchemaVersion = 1;
+export const dependencyMapCacheSchemaVersion = 2;

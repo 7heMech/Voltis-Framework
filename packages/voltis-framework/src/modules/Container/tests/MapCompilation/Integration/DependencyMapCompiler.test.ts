@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import { fixtureUserlandBasePath } from "@voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
 
 const fixtureBasePath = fixtureUserlandBasePath();
@@ -102,6 +103,22 @@ describe("DependencyMapCompiler integration", () => {
             expect(duplicateNameKeys).toContain("modules/Collisions/SecondHome/DuplicateName.ts#DuplicateName");
         });
 
+        test("records default export kind for export default class declarations", async () => {
+            const compiler = new DependencyMapCompiler();
+
+            const artefacts = await compiler.compile({
+                basePath: fixtureBasePath,
+                useCache: false,
+            });
+
+            const defaultExportClassKey =
+                "modules/DefaultExportService/DefaultExportService.ts#DefaultExportService";
+            const metadata = artefacts.dependencyMap.get(defaultExportClassKey);
+
+            expect(metadata).not.toBeUndefined();
+            expect(metadata?.exportKind).toBe(ClassExportKind.DEFAULT);
+        });
+
         // Regression for a critical bug where non-exported classes were filtered out of
         // the dependency map, breaking the `bindController` pattern: that pattern
         // deliberately declares a non-exported definition class and exports only a
@@ -159,6 +176,7 @@ describe("DependencyMapCompiler integration", () => {
             {
                 const secondMetadata = secondRun.dependencyMap.get(key);
                 expect(secondMetadata?.className).toBe(firstMetadata.className);
+                expect(secondMetadata?.exportKind).toBe(firstMetadata.exportKind);
                 expect(secondMetadata?.constructorParameters).toEqual(firstMetadata.constructorParameters);
             }
         });

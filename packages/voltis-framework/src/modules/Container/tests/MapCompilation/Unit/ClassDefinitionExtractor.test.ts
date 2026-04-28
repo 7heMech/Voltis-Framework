@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import ts from "typescript";
 import { ClassDefinitionExtractor } from "@voltis/modules/Container/MapCompilation/ClassDefinitionExtractor";
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 
 function parseSource(sourceText: string): ts.SourceFile
 {
@@ -23,6 +24,7 @@ describe("ClassDefinitionExtractor", () => {
 
             expect(extracted).toHaveLength(1);
             expect(extracted[0]?.className).toBe("Foo");
+            expect(extracted[0]?.exportKind).toBe(ClassExportKind.NAMED);
         });
 
         test("returns one entry per class in file order, regardless of export status", () => {
@@ -38,6 +40,22 @@ describe("ClassDefinitionExtractor", () => {
             const extracted = extractor.extract(sourceFile);
 
             expect(extracted.map((c) => c.className)).toEqual(["Alpha", "Beta", "Gamma"]);
+            expect(extracted.map((c) => c.exportKind)).toEqual([
+                ClassExportKind.NAMED,
+                ClassExportKind.NONE,
+                ClassExportKind.NAMED,
+            ]);
+        });
+
+        test("marks export default class as default export kind", () => {
+            const extractor = new ClassDefinitionExtractor();
+            const sourceFile = parseSource("export default class DefaultThing {}");
+
+            const extracted = extractor.extract(sourceFile);
+
+            expect(extracted).toHaveLength(1);
+            expect(extracted[0]?.className).toBe("DefaultThing");
+            expect(extracted[0]?.exportKind).toBe(ClassExportKind.DEFAULT);
         });
 
         test("skips non-class statements (imports, functions, variables, interfaces)", () => {

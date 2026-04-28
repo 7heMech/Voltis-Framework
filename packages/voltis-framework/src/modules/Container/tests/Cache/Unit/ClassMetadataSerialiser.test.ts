@@ -4,6 +4,7 @@ import {
     createTestClassMetadata,
     createTestParameterMetadata,
 } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 
 describe("ClassMetadataSerialiser", () => {
@@ -20,6 +21,19 @@ describe("ClassMetadataSerialiser", () => {
             expect(roundTripped.className).toBe(original.className);
             expect(roundTripped.classKey).toBe(original.classKey);
             expect(roundTripped.filePath).toBe(original.filePath);
+            expect(roundTripped.exportKind).toBe(original.exportKind);
+        });
+
+        test("preserves exportKind including default export", () => {
+            const serialiser = new ClassMetadataSerialiser();
+            const original = createTestClassMetadata({
+                className: "DefaultThing",
+                exportKind: ClassExportKind.DEFAULT,
+            });
+
+            const roundTripped = serialiser.deserialise(serialiser.serialise(original));
+
+            expect(roundTripped.exportKind).toBe(ClassExportKind.DEFAULT);
         });
 
         test("preserves constructor parameters including every flag", () => {

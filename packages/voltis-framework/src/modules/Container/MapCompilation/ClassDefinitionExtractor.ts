@@ -1,16 +1,15 @@
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import ts from "typescript";
 
 export type ExtractedClassDefinition = {
     readonly className: string;
     readonly classDeclaration: ts.ClassDeclaration;
     /**
-     * True if the class declaration carries an `export` modifier (i.e. it is a
-     * named export of the file). The class registry emitter only emits static
-     * imports for exported classes — non-exported classes cannot be reached by
-     * an import statement and are resolved exclusively via direct constructor
-     * references captured at registration time.
+     * Whether the class is exported from the module, and if so whether it is a
+     * named export (`export class Foo`) or the module default (`export default class Foo`).
+     * The class registry emitter uses this to emit the correct static import shape.
      */
-    readonly isExported: boolean;
+    readonly exportKind: ClassExportKind;
 };
 
 export class ClassDefinitionExtractor
@@ -34,30 +33,48 @@ export class ClassDefinitionExtractor
             extractedClassDefinitions.push({
                 className: statement.name.text,
                 classDeclaration: statement,
-                isExported: this.hasExportModifier(statement),
+                exportKind: this.resolveClassExportKind(statement),
             });
         }
 
         return extractedClassDefinitions;
     }
 
-    private hasExportModifier(classDeclaration: ts.ClassDeclaration): boolean
+    private resolveClassExportKind(classDeclaration: ts.ClassDeclaration): ClassExportKind
     {
         const modifiers = classDeclaration.modifiers;
 
         if (modifiers === undefined)
         {
-            return false;
+            return ClassExportKind.NONE;
         }
+
+        let hasExportKeyword = false;
+        let hasDefaultKeyword = false;
 
         for (const modifier of modifiers)
         {
             if (modifier.kind === ts.SyntaxKind.ExportKeyword)
             {
-                return true;
+                hasExportKeyword = true;
+            }
+
+            if (modifier.kind === ts.SyntaxKind.DefaultKeyword)
+            {
+                hasDefaultKeyword = true;
             }
         }
 
-        return false;
+        if (hasExportKeyword && hasDefaultKeyword)
+        {
+            return ClassExportKind.DEFAULT;
+        }
+
+        if (hasExportKeyword)
+        {
+            return ClassExportKind.NAMED;
+        }
+
+        return ClassExportKind.NONE;
     }
 }

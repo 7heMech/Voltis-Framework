@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { dirname as dirnamePath, relative as relativePath, resolve as resolvePath } from "node:path";
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import { userlandModuleFilePattern } from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
@@ -10,11 +11,10 @@ export type ClassRegistryEmissionInput = {
     readonly basePath: string;
     readonly dependencyMap: DependencyMap;
     /**
-     * Class keys that correspond to a class declared with an `export` modifier.
-     * The emitter only emits static imports for these — non-exported classes
-     * cannot be reached by name through an import statement, and are resolved
-     * exclusively via direct constructor references captured at registration
-     * time (e.g. `bindController(MyControllerDefinition, …)`).
+     * Class keys for classes exported from their module (named `export class …`
+     * or `export default class …`). The emitter emits static imports for these;
+     * non-exported classes are resolved only via direct constructor references
+     * (e.g. `bindController(MyControllerDefinition, …)`).
      */
     readonly exportedClassKeys: ReadonlySet<string>;
     readonly registryRelativePath?: string;
@@ -73,9 +73,16 @@ export class ClassRegistryEmitter
             const localAlias = `cls${metadataIndex}`;
             const importPath = this.buildImportPathFromCacheDir(registryRelativePath, classMetadata.filePath);
 
-            importLines.push(
-                `import { ${classMetadata.className} as ${localAlias} } from ${JSON.stringify(importPath)};`
-            );
+            if (classMetadata.exportKind === ClassExportKind.DEFAULT)
+            {
+                importLines.push(`import ${localAlias} from ${JSON.stringify(importPath)};`);
+            }
+            else
+            {
+                importLines.push(
+                    `import { ${classMetadata.className} as ${localAlias} } from ${JSON.stringify(importPath)};`
+                );
+            }
 
             byClassKeyEntries.push(
                 `        [${JSON.stringify(classMetadata.classKey)}, ${localAlias} as unknown as ServiceConstructor],`

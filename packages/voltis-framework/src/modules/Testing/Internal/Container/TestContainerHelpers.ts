@@ -1,5 +1,6 @@
 import { ClassNameIndexBuilder } from "@voltis/modules/Container/MapCompilation/ClassNameIndexBuilder";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { DependencyMap, MutableDependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
@@ -35,6 +36,7 @@ export type TestClassMetadataOverrides = {
     readonly className: string;
     readonly classKey?: string;
     readonly filePath?: string;
+    readonly exportKind?: ClassExportKind;
     readonly constructorParameters?: readonly ParameterMetadata[];
     readonly methodParameters?: ReadonlyMap<string, readonly ParameterMetadata[]>;
 };
@@ -47,6 +49,7 @@ export function createTestClassMetadata(overrides: TestClassMetadataOverrides): 
         className: overrides.className,
         classKey: overrides.classKey ?? `${filePath}#${overrides.className}`,
         filePath: filePath,
+        exportKind: overrides.exportKind ?? ClassExportKind.NAMED,
         constructorParameters: overrides.constructorParameters ?? [],
         methodParameters: overrides.methodParameters ?? new Map(),
     };

@@ -19,6 +19,7 @@ import type { DiscoveredSourceFile } from "@voltis/modules/Container/MapCompilat
 import { SourceFileParser } from "@voltis/modules/Container/MapCompilation/SourceFileParser";
 import type { ParsedSourceFile } from "@voltis/modules/Container/MapCompilation/SourceFileParser";
 import { TypeReferenceNormaliser } from "@voltis/modules/Container/MapCompilation/TypeReferenceNormaliser";
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
@@ -319,6 +320,7 @@ export class DependencyMapCompiler
                 className: extractedClassDefinition.className,
                 classKey: classKey,
                 filePath: parsedSourceFile.relativePath,
+                exportKind: extractedClassDefinition.exportKind,
                 constructorParameters: constructorParameters,
                 methodParameters: methodParameters,
             };
@@ -326,7 +328,7 @@ export class DependencyMapCompiler
             dependencyMapBuilder.addClassMetadata(classMetadata);
             classMetadataForFile.push(classMetadata);
 
-            if (extractedClassDefinition.isExported)
+            if (extractedClassDefinition.exportKind !== ClassExportKind.NONE)
             {
                 exportedClassKeys.add(classKey);
             }
