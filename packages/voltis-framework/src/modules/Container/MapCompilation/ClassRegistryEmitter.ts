@@ -84,7 +84,7 @@ export class ClassRegistryEmitter
                 `        [${localAlias} as unknown as ServiceConstructor, ${JSON.stringify(classMetadata.classKey)}],`
             );
 
-            if (this.isUserlandModuleFile(classMetadata.filePath))
+            if (this.isModuleClassForFile(classMetadata.className, classMetadata.filePath))
             {
                 moduleEntries.push(
                     `    { sourceFilePath: ${JSON.stringify(classMetadata.filePath)}, moduleConstructor: ${localAlias} as unknown as ServiceConstructor },`
@@ -187,5 +187,38 @@ export class ClassRegistryEmitter
     private isUserlandModuleFile(relativeFilePath: string): boolean
     {
         return userlandModuleFilePattern.test(relativeFilePath);
+    }
+
+    /**
+     * Returns true when `className` is the primary Module subclass for `filePath`.
+     *
+     * A `*Module.ts` file may export multiple classes — a helper or companion class
+     * alongside the actual Module subclass. Only the class whose name matches the
+     * file's base name (without extension) must appear in `moduleEntries`: this is
+     * the Voltis convention (`CalendarModule.ts` contains `CalendarModule extends Module`)
+     * and it mirrors exactly what the dev-time `ModuleLoader.findModuleClassExport`
+     * selects via `inheritsFromModule` prototype-chain traversal.
+     *
+     * Including every exported class from the file would produce duplicate
+     * `sourceFilePath` values in `moduleEntries`, causing `ModuleDiscoverer` to throw
+     * "multiple *Module.ts files" during bundled boot.
+     */
+    private isModuleClassForFile(className: string, relativeFilePath: string): boolean
+    {
+        if (!this.isUserlandModuleFile(relativeFilePath))
+        {
+            return false;
+        }
+
+        return className === this.deriveModuleClassNameFromFilePath(relativeFilePath);
+    }
+
+    private deriveModuleClassNameFromFilePath(relativeFilePath: string): string
+    {
+        const filename = relativeFilePath.split("/").pop() ?? "";
+
+        return filename.endsWith(".ts")
+            ? filename.slice(0, -".ts".length)
+            : filename;
     }
 }
