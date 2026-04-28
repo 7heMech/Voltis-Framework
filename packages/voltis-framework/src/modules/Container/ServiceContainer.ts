@@ -8,6 +8,7 @@ import { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/Singl
 import { StructuralGraphValidator } from "@voltis/modules/Container/StructuralGraphValidator";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
+import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
@@ -18,6 +19,16 @@ export type ServiceContainerOptions = {
     readonly basePath: string;
     readonly dependencyMap: DependencyMap;
     readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
+    /**
+     * Optional pre-compiled class registry produced by `voltis build`.
+     *
+     * When supplied, the resolver prefers static constructor lookups over dynamic
+     * `import()` and identity-based class-key lookups over `Function.prototype.name`
+     * — which is what makes a bundled, minified production build correct. When
+     * absent (i.e. dev mode), the resolver falls back to its filesystem-backed
+     * code paths and behaves exactly as it did before this option existed.
+     */
+    readonly compiledClassRegistry?: CompiledClassRegistry;
 };
 
 export class ServiceContainer
@@ -54,6 +65,7 @@ export class ServiceContainer
             dependencyMap: this.dependencyMap,
             classNameIndex: this.classNameIndex,
             singletonInstanceStore: this.singletonInstanceStore,
+            compiledClassRegistry: options.compiledClassRegistry,
             factoryRunner: (factory, requestScopedInstanceStore, circularDependencyDetector) => this.runFactory(
                 factory,
                 requestScopedInstanceStore,

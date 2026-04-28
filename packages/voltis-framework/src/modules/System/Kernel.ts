@@ -1,4 +1,6 @@
+import { ClassMetadataSerialiser } from "@voltis/modules/Container/Cache/ClassMetadataSerialiser";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
+import { DependencyMapBuilder } from "@voltis/modules/Container/MapCompilation/DependencyMapBuilder";
 import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
 import type { CompiledDependencyMapArtefacts } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -9,6 +11,9 @@ import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/Middlew
 import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
 import { Application } from "@voltis/modules/System/Application";
+import type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
+import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
+import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
 import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
@@ -59,15 +64,25 @@ export class Kernel
         // TODO: Remove these console.logs and use a structured logger, logging module to be created.
         console.log("Kernel booting...");
 
-        console.log("Compiling dependency map...");
-        const compiledDependencyMapArtefacts = await this.compileDependencyMap();
-        console.log(`Dependency map compiled with ${compiledDependencyMapArtefacts.dependencyMap.size} classes.`);
+        const installedCompiledArtefacts = getCompiledArtefacts();
 
-        this.serviceContainer = this.createServiceContainer(compiledDependencyMapArtefacts);
+        if (installedCompiledArtefacts !== null)
+        {
+            console.log("Loading pre-compiled dependency map from bundled artefacts...");
+        }
+        else
+        {
+            console.log("Compiling dependency map...");
+        }
+
+        const compiledDependencyMapArtefacts = await this.resolveDependencyMapArtefacts(installedCompiledArtefacts);
+        console.log(`Dependency map ready with ${compiledDependencyMapArtefacts.dependencyMap.size} classes.`);
+
+        this.serviceContainer = this.createServiceContainer(compiledDependencyMapArtefacts, installedCompiledArtefacts);
         this.registerFrameworkSingletons(this.serviceContainer);
 
         console.log("Discovering userland modules...");
-        const moduleRegistrar = await this.loadUserlandModules();
+        const moduleRegistrar = await this.loadUserlandModules(installedCompiledArtefacts);
         console.log(`Discovered ${moduleRegistrar.moduleCount()} userland modules.`);
 
         console.log("Collecting module config contributions...");
@@ -122,18 +137,86 @@ export class Kernel
         return this.serviceContainer;
     }
 
-    private async compileDependencyMap(): Promise<CompiledDependencyMapArtefacts>
+    private async resolveDependencyMapArtefacts(
+        installedCompiledArtefacts: CompiledArtefacts | null
+    ): Promise<CompiledDependencyMapArtefacts>
     {
+        if (installedCompiledArtefacts !== null)
+        {
+            return this.deserialiseDependencyMapFromCompiledArtefacts(installedCompiledArtefacts);
+        }
+
         const dependencyMapCompiler = new DependencyMapCompiler();
         return dependencyMapCompiler.compile({ basePath: this.basePath });
     }
 
-    private createServiceContainer(compiledDependencyMapArtefacts: CompiledDependencyMapArtefacts): ServiceContainer
+    /**
+     * Re-hydrate the dependency map from the embedded JSON payload that the
+     * `voltis build` wrapper installed via `setCompiledArtefacts`.
+     *
+     * In bundled production we cannot run the AST scan — the source files do
+     * not exist on disk — so we use the same `ClassMetadataSerialiser` and
+     * `DependencyMapBuilder` the cache loader uses, just sourced from an
+     * inlined JSON object instead of a file read. The resulting dependency
+     * map is shape-identical to the one the dev compiler would produce.
+     */
+    private deserialiseDependencyMapFromCompiledArtefacts(
+        installedCompiledArtefacts: CompiledArtefacts
+    ): CompiledDependencyMapArtefacts
     {
+        const classMetadataSerialiser = new ClassMetadataSerialiser();
+        const dependencyMapBuilder = new DependencyMapBuilder();
+
+        for (const cacheFileEntry of installedCompiledArtefacts.dependencyMapPayload.entries)
+        {
+            for (const serialisedClassMetadata of cacheFileEntry.classMetadata)
+            {
+                dependencyMapBuilder.addClassMetadata(
+                    classMetadataSerialiser.deserialise(serialisedClassMetadata)
+                );
+            }
+        }
+
+        const dependencyMap = dependencyMapBuilder.build();
+
+        return {
+            dependencyMap: dependencyMap,
+            classNameIndex: this.buildClassNameIndex(dependencyMap),
+        };
+    }
+
+    private buildClassNameIndex(dependencyMap: DependencyMap): ReadonlyMap<string, readonly string[]>
+    {
+        const classNameIndex = new Map<string, string[]>();
+
+        for (const [classKey, classMetadata] of dependencyMap)
+        {
+            let entriesForName = classNameIndex.get(classMetadata.className);
+
+            if (entriesForName === undefined)
+            {
+                entriesForName = [];
+                classNameIndex.set(classMetadata.className, entriesForName);
+            }
+
+            entriesForName.push(classKey);
+        }
+
+        return classNameIndex;
+    }
+
+    private createServiceContainer(
+        compiledDependencyMapArtefacts: CompiledDependencyMapArtefacts,
+        installedCompiledArtefacts: CompiledArtefacts | null
+    ): ServiceContainer
+    {
+        const compiledClassRegistry = installedCompiledArtefacts?.classRegistry;
+
         return new ServiceContainer({
             basePath: this.basePath,
             dependencyMap: compiledDependencyMapArtefacts.dependencyMap,
             classNameIndex: compiledDependencyMapArtefacts.classNameIndex,
+            ...(compiledClassRegistry === undefined ? {} : { compiledClassRegistry: compiledClassRegistry }),
         });
     }
 
@@ -159,13 +242,14 @@ export class Kernel
         }
     }
 
-    private async loadUserlandModules(): Promise<ModuleRegistrar>
+    private async loadUserlandModules(installedCompiledArtefacts: CompiledArtefacts | null): Promise<ModuleRegistrar>
     {
         const moduleDiscoverer = new ModuleDiscoverer();
         const moduleLoader = new ModuleLoader();
+        const compiledClassRegistry = installedCompiledArtefacts?.classRegistry ?? null;
 
-        const discoveredModuleFiles = await moduleDiscoverer.discover(this.basePath);
-        const loadedModules = await moduleLoader.loadAll(discoveredModuleFiles);
+        const discoveredModuleFiles = await moduleDiscoverer.discover(this.basePath, compiledClassRegistry);
+        const loadedModules = await moduleLoader.loadAll(discoveredModuleFiles, compiledClassRegistry);
 
         return new ModuleRegistrar(loadedModules);
     }

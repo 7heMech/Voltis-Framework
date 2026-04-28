@@ -28,6 +28,7 @@
   },
   "exports": {
     ".": "./src/main.ts",
+    "./cli": "./src/modules/Cli/main.ts",
     "./config": "./src/modules/Config/main.ts",
     "./console": "./src/modules/Console/main.ts",
     "./container": "./src/modules/Container/main.ts",
@@ -44,7 +45,7 @@
     "build": "bun build ./src/main.ts --outdir=dist"
   },
   "bin": {
-    "voltis": ""
+    "voltis": "./bin/voltis.ts"
   },
   "dependencies": {
     "typescript": "^6.0.0"

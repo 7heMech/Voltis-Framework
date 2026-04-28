@@ -3,3 +3,5 @@ export { Application } from "@voltis/modules/System/Application";
 export { Module } from "@voltis/modules/System/ModuleRegistry/Module";
 export { app } from "@voltis/modules/System/Helpers/app";
 export type { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
+export { setCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
+export type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";

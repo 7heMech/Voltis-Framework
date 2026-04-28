@@ -7,6 +7,7 @@ import type { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/
 import type { Binding, FactoryBinding } from "@voltis/modules/Container/Types/Binding";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
+import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
@@ -37,6 +38,7 @@ export type DependencyResolverOptions = {
     readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
     readonly singletonInstanceStore: SingletonInstanceStore;
     readonly factoryRunner: FactoryRunner;
+    readonly compiledClassRegistry?: CompiledClassRegistry | undefined;
 };
 
 export type ResolveOptions = {
@@ -52,6 +54,7 @@ export class DependencyResolver
     private readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
     private readonly singletonInstanceStore: SingletonInstanceStore;
     private readonly factoryRunner: FactoryRunner;
+    private readonly compiledClassRegistry: CompiledClassRegistry | null;
     private readonly loadedConstructorsByClassKey: Map<string, ServiceConstructor>;
     private readonly inFlightSingletonResolutions: Map<string, Promise<unknown>>;
 
@@ -64,6 +67,7 @@ export class DependencyResolver
         this.classNameIndex = options.classNameIndex;
         this.singletonInstanceStore = options.singletonInstanceStore;
         this.factoryRunner = options.factoryRunner;
+        this.compiledClassRegistry = options.compiledClassRegistry ?? null;
         this.loadedConstructorsByClassKey = new Map();
         this.inFlightSingletonResolutions = new Map();
     }
@@ -590,6 +594,19 @@ export class DependencyResolver
             return cachedConstructor;
         }
 
+        // Bundled production builds install a compiled class registry that maps every
+        // class key to its statically-imported constructor. When that registry is
+        // present we MUST prefer it over the dynamic-import fallback below — the
+        // bundle has no source files on disk to import from, and the registry is the
+        // only mechanism by which the bundler can statically see every class.
+        const registeredConstructor = this.compiledClassRegistry?.byClassKey.get(classKey);
+
+        if (registeredConstructor !== undefined)
+        {
+            this.loadedConstructorsByClassKey.set(classKey, registeredConstructor);
+            return registeredConstructor;
+        }
+
         const absoluteModulePath = resolvePath(this.basePath, classMetadata.filePath);
 
         // Containment guard before dynamic import. `classMetadata.filePath` can reach us
@@ -652,6 +669,18 @@ export class DependencyResolver
 
     private findClassKeyForConstructor(concreteConstructor: ServiceConstructor): string | null
     {
+        // Prefer identity-based lookup when the compiled class registry is installed.
+        // This is the only path that survives a minified production bundle: the
+        // constructor reference is the same object, regardless of whether a bundler
+        // mangled `Function.prototype.name` to a single character. The classNameIndex
+        // path remains as a dev-time fallback for unbundled `bun run main.ts`.
+        const identityClassKey = this.compiledClassRegistry?.byConstructor.get(concreteConstructor);
+
+        if (identityClassKey !== undefined)
+        {
+            return identityClassKey;
+        }
+
         const candidateClassKeys = this.classNameIndex.get(concreteConstructor.name);
 
         if (candidateClassKeys === undefined || candidateClassKeys.length === 0)

@@ -4,6 +4,7 @@ import { DependencyMapCache } from "@voltis/modules/Container/Cache/DependencyMa
 import type { DependencyMapCacheFileEntry, SerialisedClassMetadata } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
 import { FileHashCalculator } from "@voltis/modules/Container/Cache/FileHashCalculator";
 import { ClassDefinitionExtractor } from "@voltis/modules/Container/MapCompilation/ClassDefinitionExtractor";
+import { ClassRegistryEmitter } from "@voltis/modules/Container/MapCompilation/ClassRegistryEmitter";
 import { ConstructorParameterExtractor } from "@voltis/modules/Container/MapCompilation/ConstructorParameterExtractor";
 import type { UnresolvedParameter } from "@voltis/modules/Container/MapCompilation/ConstructorParameterExtractor";
 import { CanonicalTypeKeyResolver } from "@voltis/modules/Container/MapCompilation/CanonicalTypeKeyResolver";
@@ -25,6 +26,14 @@ export type DependencyMapCompilerOptions = {
     readonly basePath: string;
     readonly pathAliasMappings?: readonly PathAliasMapping[];
     readonly useCache?: boolean;
+    /**
+     * When true, `compile()` also writes the generated class registry TypeScript
+     * file alongside `dependency-map.json`. Used by `voltis compile` and
+     * `voltis build` so the resulting bundle can resolve classes by static
+     * import rather than dynamic `import(path)`. Defaults to `false` so the
+     * dev-time boot path stays a pure metadata compile.
+     */
+    readonly emitClassRegistry?: boolean;
 };
 
 const defaultInScopePrefixes: readonly string[] = ["modules", "shared"];
@@ -53,6 +62,7 @@ export class DependencyMapCompiler
     private readonly fileHashCalculator: FileHashCalculator;
     private readonly cacheValidator: CacheValidator;
     private readonly classMetadataSerialiser: ClassMetadataSerialiser;
+    private readonly classRegistryEmitter: ClassRegistryEmitter;
 
     public constructor()
     {
@@ -65,6 +75,7 @@ export class DependencyMapCompiler
         this.fileHashCalculator = new FileHashCalculator();
         this.cacheValidator = new CacheValidator();
         this.classMetadataSerialiser = new ClassMetadataSerialiser();
+        this.classRegistryEmitter = new ClassRegistryEmitter();
     }
 
     public async compile(options: DependencyMapCompilerOptions): Promise<CompiledDependencyMapArtefacts>
@@ -81,8 +92,13 @@ export class DependencyMapCompiler
         const loadedSourceFiles = await this.loadSourceFiles(discoveredSourceFiles);
         const freshlyScannedFileHashes = this.computeFileHashes(loadedSourceFiles);
         const useCache = options.useCache ?? true;
+        const emitClassRegistry = options.emitClassRegistry ?? false;
 
-        if (useCache)
+        // The cache fast-path skips AST parsing — but the registry emitter needs
+        // the parsed AST to know which classes carry an `export` modifier.
+        // Bypass the fast-path when emission is requested so we always have
+        // fresh export data, then re-write the cache below for future boots.
+        if (useCache && !emitClassRegistry)
         {
             const cachedArtefacts = await this.tryLoadFromCache(options.basePath, freshlyScannedFileHashes);
 
@@ -98,6 +114,7 @@ export class DependencyMapCompiler
 
         const dependencyMapBuilder = new DependencyMapBuilder();
         const perFileClassMetadata = new Map<string, ClassMetadata[]>();
+        const exportedClassKeys = new Set<string>();
 
         for (const parsedSourceFile of parsedSourceFiles)
         {
@@ -105,7 +122,8 @@ export class DependencyMapCompiler
                 parsedSourceFile,
                 canonicalTypeKeyResolver,
                 dependencyMapBuilder,
-                perFileClassMetadata
+                perFileClassMetadata,
+                exportedClassKeys
             );
         }
 
@@ -114,6 +132,15 @@ export class DependencyMapCompiler
         if (useCache)
         {
             await this.writeCache(options.basePath, freshlyScannedFileHashes, perFileClassMetadata);
+        }
+
+        if (emitClassRegistry)
+        {
+            await this.classRegistryEmitter.emit({
+                basePath: options.basePath,
+                dependencyMap: dependencyMap,
+                exportedClassKeys: exportedClassKeys,
+            });
         }
 
         return {
@@ -238,7 +265,8 @@ export class DependencyMapCompiler
         parsedSourceFile: ParsedSourceFile,
         canonicalTypeKeyResolver: CanonicalTypeKeyResolver,
         dependencyMapBuilder: DependencyMapBuilder,
-        perFileClassMetadata: Map<string, ClassMetadata[]>
+        perFileClassMetadata: Map<string, ClassMetadata[]>,
+        exportedClassKeys: Set<string>
     ): void
     {
         const extractedClassDefinitions = this.classDefinitionExtractor.extract(parsedSourceFile.sourceFile);
@@ -294,6 +322,11 @@ export class DependencyMapCompiler
 
             dependencyMapBuilder.addClassMetadata(classMetadata);
             classMetadataForFile.push(classMetadata);
+
+            if (extractedClassDefinition.isExported)
+            {
+                exportedClassKeys.add(classKey);
+            }
         }
 
         // Only record files that contained at least one class — source files such as

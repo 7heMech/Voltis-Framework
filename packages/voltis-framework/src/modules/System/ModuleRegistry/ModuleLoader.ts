@@ -1,3 +1,4 @@
+import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
 import type { DiscoveredModuleFile } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
 
@@ -8,28 +9,67 @@ export type LoadedModule = {
 
 export class ModuleLoader
 {
-    public async loadAll(discoveredModuleFiles: readonly DiscoveredModuleFile[]): Promise<readonly LoadedModule[]>
+    public async loadAll(
+        discoveredModuleFiles: readonly DiscoveredModuleFile[],
+        compiledClassRegistry?: CompiledClassRegistry | null
+    ): Promise<readonly LoadedModule[]>
     {
         const loadedModules: LoadedModule[] = [];
 
         for (const discoveredModuleFile of discoveredModuleFiles)
         {
-            loadedModules.push(await this.loadSingleModule(discoveredModuleFile));
+            loadedModules.push(await this.loadSingleModule(discoveredModuleFile, compiledClassRegistry ?? null));
         }
 
         return loadedModules;
     }
 
-    private async loadSingleModule(discoveredModuleFile: DiscoveredModuleFile): Promise<LoadedModule>
+    private async loadSingleModule(
+        discoveredModuleFile: DiscoveredModuleFile,
+        compiledClassRegistry: CompiledClassRegistry | null
+    ): Promise<LoadedModule>
     {
-        const importedModule: Record<string, unknown> = await import(discoveredModuleFile.absolutePath);
-        const moduleClassExport = this.findModuleClassExport(importedModule, discoveredModuleFile.relativePath);
+        const moduleClassExport = compiledClassRegistry === null
+            ? await this.loadModuleClassFromDisk(discoveredModuleFile)
+            : this.loadModuleClassFromRegistry(discoveredModuleFile, compiledClassRegistry);
+
         const moduleInstance = this.instantiateModule(moduleClassExport, discoveredModuleFile.relativePath);
 
         return {
             sourceFilePath: discoveredModuleFile.relativePath,
             moduleInstance: moduleInstance,
         };
+    }
+
+    private async loadModuleClassFromDisk(discoveredModuleFile: DiscoveredModuleFile): Promise<unknown>
+    {
+        const importedModule: Record<string, unknown> = await import(discoveredModuleFile.absolutePath);
+        return this.findModuleClassExport(importedModule, discoveredModuleFile.relativePath);
+    }
+
+    private loadModuleClassFromRegistry(
+        discoveredModuleFile: DiscoveredModuleFile,
+        compiledClassRegistry: CompiledClassRegistry
+    ): unknown
+    {
+        // The discovery layer derives `discoveredModuleFile` from the registry's own
+        // moduleEntries in bundled mode, so a missing match here would indicate a
+        // genuine integrity failure of the compiled artefact (someone hand-edited the
+        // generated registry) rather than a routine miss. Fail loudly so the build is
+        // re-run rather than letting boot proceed with a half-wired module set.
+        const moduleEntry = compiledClassRegistry.moduleEntries.find(
+            (candidateEntry) => candidateEntry.sourceFilePath === discoveredModuleFile.relativePath
+        );
+
+        if (moduleEntry === undefined)
+        {
+            throw new Error(
+                `Compiled class registry has no module entry for '${discoveredModuleFile.relativePath}'. ` +
+                `The registry was generated from a different application snapshot — re-run 'voltis compile' or 'voltis build'.`
+            );
+        }
+
+        return moduleEntry.moduleConstructor;
     }
 
     private findModuleClassExport(importedModule: Record<string, unknown>, sourceFilePath: string): unknown
