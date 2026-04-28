@@ -146,8 +146,13 @@ export class ClassRegistryEmitter
         // produce the same input, which makes diffs reviewable and bundle output
         // reproducible. Sorting by classKey is sufficient — class keys are
         // globally unique by construction.
+        //
+        // Ordering uses UTF-16 code unit lexicographic comparison (same rule as
+        // `<` on strings). We intentionally avoid `localeCompare()` without a
+        // fixed locale, which would follow the host default locale and could
+        // reorder the same keys differently in CI vs a developer machine.
         exportedClassMetadataList.sort((firstMetadata, secondMetadata) =>
-            firstMetadata.classKey.localeCompare(secondMetadata.classKey)
+            this.compareStringsUtf16Lexicographic(firstMetadata.classKey, secondMetadata.classKey)
         );
 
         return exportedClassMetadataList;
@@ -223,13 +228,16 @@ export class ClassRegistryEmitter
      * single source of truth for "which class is the Module class".
      *
      * File paths are sorted so the generated output is deterministic across
-     * runs that produce the same input.
+     * runs that produce the same input (UTF-16 lexicographic order — see
+     * {@link ClassRegistryEmitter.compareStringsUtf16Lexicographic}).
      */
     private buildModuleEntryLines(
         candidateAliasesByModuleFilePath: ReadonlyMap<string, readonly string[]>
     ): string[]
     {
-        const sortedModuleFilePaths = [...candidateAliasesByModuleFilePath.keys()].sort();
+        const sortedModuleFilePaths = [...candidateAliasesByModuleFilePath.keys()].sort(
+            (firstPath, secondPath) => this.compareStringsUtf16Lexicographic(firstPath, secondPath)
+        );
         const moduleEntryLines: string[] = [];
 
         for (const moduleFilePath of sortedModuleFilePaths)
@@ -245,5 +253,24 @@ export class ClassRegistryEmitter
         }
 
         return moduleEntryLines;
+    }
+
+    /**
+     * Lexicographic order by UTF-16 code unit (ECMAScript `OrdStringAbstractRelationalCompare`).
+     * Same result on every engine and host, unlike `localeCompare()` with no locale.
+     */
+    private compareStringsUtf16Lexicographic(first: string, second: string): number
+    {
+        if (first < second)
+        {
+            return -1;
+        }
+
+        if (first > second)
+        {
+            return 1;
+        }
+
+        return 0;
     }
 }
