@@ -222,23 +222,50 @@ export class Kernel
 
     private registerFrameworkSingletons(serviceContainer: ServiceContainer): void
     {
+        // Each framework singleton is registered with an explicit `typeName` string
+        // literal. This is critical for production bundles: identifier-mangling
+        // minifiers rewrite `Application.name`, `Router.name`, etc. to short opaque
+        // identifiers, but string literals are preserved verbatim. Userland modules
+        // resolve these instances via parameter-type-name injection (e.g. a
+        // controller declaring `private router: Router` triggers a lookup of
+        // `findByTypeName("Router")`) — that string comes from the AST scan
+        // performed before minification, so the registry must be keyed by the
+        // same pre-minification string for the lookup to succeed.
+        //
         // `Application`'s constructor takes a specific `ApplicationOptions` argument, so it does
         // not satisfy `ServiceConstructor`'s permissive `(...args: unknown[])` signature under
         // strict variance. The cast is safe: the container only ever needs the class as a token
         // identity and never instantiates framework-registered singletons itself.
         serviceContainer.registerFrameworkSingleton(
             Application as unknown as ServiceConstructor<Application>,
-            this.application
+            this.application,
+            "Application"
         );
-        serviceContainer.registerFrameworkSingleton(ConfigRepository, this.configRepository);
-        serviceContainer.registerFrameworkSingleton(Router, this.router);
-        serviceContainer.registerFrameworkSingleton(MiddlewareGlobalRegistry, this.middlewareGlobalRegistry);
-        serviceContainer.registerFrameworkSingleton(MiddlewareGroupRegistry, this.middlewareGroupRegistry);
-        serviceContainer.registerFrameworkSingleton(MiddlewareAliasRegistry, this.middlewareAliasRegistry);
+        serviceContainer.registerFrameworkSingleton(ConfigRepository, this.configRepository, "ConfigRepository");
+        serviceContainer.registerFrameworkSingleton(Router, this.router, "Router");
+        serviceContainer.registerFrameworkSingleton(
+            MiddlewareGlobalRegistry,
+            this.middlewareGlobalRegistry,
+            "MiddlewareGlobalRegistry"
+        );
+        serviceContainer.registerFrameworkSingleton(
+            MiddlewareGroupRegistry,
+            this.middlewareGroupRegistry,
+            "MiddlewareGroupRegistry"
+        );
+        serviceContainer.registerFrameworkSingleton(
+            MiddlewareAliasRegistry,
+            this.middlewareAliasRegistry,
+            "MiddlewareAliasRegistry"
+        );
 
         if (this.corsRequestProcessor !== null)
         {
-            serviceContainer.registerFrameworkSingleton(CorsRequestProcessor, this.corsRequestProcessor);
+            serviceContainer.registerFrameworkSingleton(
+                CorsRequestProcessor,
+                this.corsRequestProcessor,
+                "CorsRequestProcessor"
+            );
         }
     }
 

@@ -407,6 +407,19 @@ export class DependencyResolver
             return `factory:string:${factoryBinding.token}`;
         }
 
+        // Under identifier-mangling minification, two distinct constructor-token
+        // factory bindings can collapse onto the same `Function.prototype.name` —
+        // and would silently share the same singleton cache slot, crossing the
+        // streams between two unrelated services. Prefer the compiled class
+        // registry's classKey (which is path-derived and globally unique) when
+        // available so the cache key remains distinguishable in production.
+        const registeredClassKey = this.compiledClassRegistry?.byConstructor.get(factoryBinding.token);
+
+        if (registeredClassKey !== undefined)
+        {
+            return `factory:classKey:${registeredClassKey}`;
+        }
+
         return `factory:constructor:${factoryBinding.token.name}`;
     }
 

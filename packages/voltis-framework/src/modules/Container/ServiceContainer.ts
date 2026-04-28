@@ -36,6 +36,7 @@ export class ServiceContainer
     private readonly basePath: string;
     private readonly dependencyMap: DependencyMap;
     private readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
+    private readonly compiledClassRegistry: CompiledClassRegistry | null;
     private readonly bindingRegistry: BindingRegistry;
     private readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
     private readonly singletonInstanceStore: SingletonInstanceStore;
@@ -54,6 +55,7 @@ export class ServiceContainer
         this.basePath = options.basePath;
         this.dependencyMap = options.dependencyMap;
         this.classNameIndex = options.classNameIndex;
+        this.compiledClassRegistry = options.compiledClassRegistry ?? null;
         this.bindingRegistry = new BindingRegistry();
         this.frameworkInstanceRegistry = new FrameworkInstanceRegistry();
         this.singletonInstanceStore = new SingletonInstanceStore();
@@ -77,12 +79,22 @@ export class ServiceContainer
         });
     }
 
+    /**
+     * Register a framework-owned singleton.
+     *
+     * `typeName`, when supplied, is the string under which userland parameter-type-based
+     * injection will resolve this instance. Always supply this explicitly from
+     * framework boot code (e.g. `Kernel.registerFrameworkSingletons`) so the
+     * registration survives identifier-mangling minifiers in production bundles.
+     * When omitted, defaults to `frameworkConstructor.name`.
+     */
     public registerFrameworkSingleton<InstanceType extends object>(
         frameworkConstructor: ServiceConstructor<InstanceType>,
-        instance: InstanceType
+        instance: InstanceType,
+        typeName?: string
     ): this
     {
-        this.frameworkInstanceRegistry.register(frameworkConstructor, instance);
+        this.frameworkInstanceRegistry.register(frameworkConstructor, instance, typeName);
         return this;
     }
 
@@ -242,6 +254,7 @@ export class ServiceContainer
             classNameIndex: this.classNameIndex,
             bindingRegistry: this.bindingRegistry,
             frameworkInstanceRegistry: this.frameworkInstanceRegistry,
+            ...(this.compiledClassRegistry === null ? {} : { compiledClassRegistry: this.compiledClassRegistry }),
         });
 
         structuralGraphValidator.validate();
@@ -254,6 +267,20 @@ export class ServiceContainer
 
     public findClassMetadataByConstructor(concreteConstructor: ServiceConstructor): ClassMetadata | null
     {
+        // Prefer identity-based lookup when the compiled class registry is installed.
+        // This is the only path that survives a minified production bundle: the
+        // constructor reference is the same object regardless of whether a bundler
+        // mangled `Function.prototype.name`. Without this, method injection silently
+        // breaks in prod — `ControllerActionInvoker` would receive `null` metadata
+        // for every controller whose class name was minified, and every method-injected
+        // parameter would be dropped before the action ran.
+        const identityClassKey = this.compiledClassRegistry?.byConstructor.get(concreteConstructor);
+
+        if (identityClassKey !== undefined)
+        {
+            return this.dependencyMap.get(identityClassKey) ?? null;
+        }
+
         const candidateKeys = this.classNameIndex.get(concreteConstructor.name);
 
         if (candidateKeys === undefined || candidateKeys.length !== 1)
