@@ -54,4 +54,4 @@ export type DependencyMapCacheFile = {
  * Keep this value as a simple incrementing integer (1, 2, 3, ...). Never
  * reuse an older number.
  */
-export const dependencyMapCacheSchemaVersion = 3;
+export const dependencyMapCacheSchemaVersion = 2;
