@@ -1,3 +1,4 @@
+import { ClassNameIndexBuilder } from "@voltis/modules/Container/MapCompilation/ClassNameIndexBuilder";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { DependencyMap, MutableDependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
@@ -61,26 +62,17 @@ export function createTestDependencyMap(
 ): TestDependencyMapArtefacts
 {
     const mutableDependencyMap: MutableDependencyMap = new Map();
-    const classNameIndexBuilder = new Map<string, string[]>();
 
     for (const classMetadata of classMetadataEntries)
     {
         mutableDependencyMap.set(classMetadata.classKey, classMetadata);
-
-        let keysForName = classNameIndexBuilder.get(classMetadata.className);
-
-        if (keysForName === undefined)
-        {
-            keysForName = [];
-            classNameIndexBuilder.set(classMetadata.className, keysForName);
-        }
-
-        keysForName.push(classMetadata.classKey);
     }
+
+    const classNameIndexBuilder = new ClassNameIndexBuilder();
 
     return {
         dependencyMap: mutableDependencyMap,
-        classNameIndex: classNameIndexBuilder,
+        classNameIndex: classNameIndexBuilder.build(mutableDependencyMap),
     };
 }
 

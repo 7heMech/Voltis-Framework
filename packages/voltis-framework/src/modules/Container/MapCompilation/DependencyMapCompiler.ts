@@ -8,6 +8,7 @@ import { ClassRegistryEmitter } from "@voltis/modules/Container/MapCompilation/C
 import { ConstructorParameterExtractor } from "@voltis/modules/Container/MapCompilation/ConstructorParameterExtractor";
 import type { UnresolvedParameter } from "@voltis/modules/Container/MapCompilation/ConstructorParameterExtractor";
 import { CanonicalTypeKeyResolver } from "@voltis/modules/Container/MapCompilation/CanonicalTypeKeyResolver";
+import { ClassNameIndexBuilder } from "@voltis/modules/Container/MapCompilation/ClassNameIndexBuilder";
 import { DependencyMapBuilder } from "@voltis/modules/Container/MapCompilation/DependencyMapBuilder";
 import { ImportResolutionMapBuilder } from "@voltis/modules/Container/MapCompilation/ImportResolutionMapBuilder";
 import { ImportSpecifierResolver } from "@voltis/modules/Container/MapCompilation/ImportSpecifierResolver";
@@ -63,6 +64,7 @@ export class DependencyMapCompiler
     private readonly cacheValidator: CacheValidator;
     private readonly classMetadataSerialiser: ClassMetadataSerialiser;
     private readonly classRegistryEmitter: ClassRegistryEmitter;
+    private readonly classNameIndexBuilder: ClassNameIndexBuilder;
 
     public constructor()
     {
@@ -76,6 +78,7 @@ export class DependencyMapCompiler
         this.cacheValidator = new CacheValidator();
         this.classMetadataSerialiser = new ClassMetadataSerialiser();
         this.classRegistryEmitter = new ClassRegistryEmitter();
+        this.classNameIndexBuilder = new ClassNameIndexBuilder();
     }
 
     public async compile(options: DependencyMapCompilerOptions): Promise<CompiledDependencyMapArtefacts>
@@ -145,7 +148,7 @@ export class DependencyMapCompiler
 
         return {
             dependencyMap: dependencyMap,
-            classNameIndex: this.buildClassNameIndex(dependencyMap),
+            classNameIndex: this.classNameIndexBuilder.build(dependencyMap),
         };
     }
 
@@ -231,7 +234,7 @@ export class DependencyMapCompiler
 
         return {
             dependencyMap: dependencyMap,
-            classNameIndex: this.buildClassNameIndex(dependencyMap),
+            classNameIndex: this.classNameIndexBuilder.build(dependencyMap),
         };
     }
 
@@ -390,25 +393,5 @@ export class DependencyMapCompiler
         }
 
         return canonicalTypeKeyResolver.resolve(referencingFileRelativePath, declaredTypeName);
-    }
-
-    private buildClassNameIndex(dependencyMap: DependencyMap): ReadonlyMap<string, readonly string[]>
-    {
-        const classNameIndex = new Map<string, string[]>();
-
-        for (const [classKey, classMetadata] of dependencyMap)
-        {
-            let entriesForName = classNameIndex.get(classMetadata.className);
-
-            if (entriesForName === undefined)
-            {
-                entriesForName = [];
-                classNameIndex.set(classMetadata.className, entriesForName);
-            }
-
-            entriesForName.push(classKey);
-        }
-
-        return classNameIndex;
     }
 }
