@@ -267,17 +267,21 @@ export class ServiceContainer
 
     public findClassMetadataByConstructor(concreteConstructor: ServiceConstructor): ClassMetadata | null
     {
-        // Prefer identity-based lookup when the compiled class registry is installed.
-        // This is the only path that survives a minified production bundle: the
-        // constructor reference is the same object regardless of whether a bundler
-        // mangled `Function.prototype.name`. Without this, method injection silently
-        // breaks in prod — `ControllerActionInvoker` would receive `null` metadata
-        // for every controller whose class name was minified, and every method-injected
-        // parameter would be dropped before the action ran.
-        const identityClassKey = this.compiledClassRegistry?.byConstructor.get(concreteConstructor);
-
-        if (identityClassKey !== undefined)
+        // When the compiled class registry is installed we are in a bundled build —
+        // identity is the only minification-safe lookup. classNameIndex is a dev-only
+        // fallback: under `bun run main.ts`, `Function.prototype.name` is preserved
+        // and the dev-time index is reliable. Falling back to it in prod would let
+        // a minified `.name` collision silently bind the wrong metadata, dropping
+        // method-injected dependencies and corrupting controller actions.
+        if (this.compiledClassRegistry !== null)
         {
+            const identityClassKey = this.compiledClassRegistry.byConstructor.get(concreteConstructor);
+
+            if (identityClassKey === undefined)
+            {
+                return null;
+            }
+
             return this.dependencyMap.get(identityClassKey) ?? null;
         }
 

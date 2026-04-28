@@ -139,9 +139,20 @@ export class ClassDefinitionExtractor
     }
 
     /**
-     * Detects `export { LocalName }`, `export { LocalName as PublicName }`, and
-     * `export default LocalName` that reference a class declared elsewhere in the
-     * same source file (no `export` keyword on the class declaration itself).
+     * Detects every export shape that gives a non-`export class` declaration a
+     * static export path the bundler can follow:
+     *
+     * - `export { LocalName }` and `export { LocalName as PublicName }`
+     * - `export default LocalName`
+     * - `export const Alias = LocalName` (value alias to a local class identifier)
+     *
+     * The value-alias form is the elegant escape hatch that lets userland keep
+     * a definition class private to its file (`class XControllerDefinition`)
+     * while still exposing it to the prod class registry through any exported
+     * `const` that points directly at the class. The bundler keeps the class
+     * alive (it is referenced) and the registry imports it via the alias name,
+     * so identity-based runtime lookups (`byConstructor.get(ctor)`) remain
+     * minification-safe — `Function.prototype.name` is never consulted.
      */
     private resolveDetachedExportMatch(sourceFile: ts.SourceFile, className: string): DetachedExportMatch | null
     {
@@ -152,47 +163,33 @@ export class ClassDefinitionExtractor
         {
             if (ts.isExportDeclaration(statement))
             {
-                if (statement.isTypeOnly === true)
+                const matchedNamedExportIdentifier = this.matchNamedExportDeclaration(statement, className);
+
+                if (matchedNamedExportIdentifier !== null)
                 {
-                    continue;
+                    namedExportIdentifier = matchedNamedExportIdentifier;
                 }
 
-                if (statement.moduleSpecifier !== undefined)
-                {
-                    continue;
-                }
-
-                const exportClause = statement.exportClause;
-
-                if (exportClause === undefined || !ts.isNamedExports(exportClause))
-                {
-                    continue;
-                }
-
-                for (const element of exportClause.elements)
-                {
-                    if (element.isTypeOnly === true)
-                    {
-                        continue;
-                    }
-
-                    const localBinding =
-                        element.propertyName !== undefined ? element.propertyName.text : element.name.text;
-
-                    if (localBinding === className)
-                    {
-                        namedExportIdentifier = element.name.text;
-                    }
-                }
+                continue;
             }
 
             if (ts.isExportAssignment(statement) && statement.isExportEquals !== true)
             {
-                const expression = statement.expression;
-
-                if (ts.isIdentifier(expression) && expression.text === className)
+                if (this.matchesDefaultExportOfLocalClass(statement, className))
                 {
                     hasDefaultExportOfClass = true;
+                }
+
+                continue;
+            }
+
+            if (ts.isVariableStatement(statement))
+            {
+                const matchedAliasIdentifier = this.matchExportedConstAlias(statement, className);
+
+                if (matchedAliasIdentifier !== null)
+                {
+                    namedExportIdentifier = matchedAliasIdentifier;
                 }
             }
         }
@@ -211,5 +208,126 @@ export class ClassDefinitionExtractor
         }
 
         return null;
+    }
+
+    private matchNamedExportDeclaration(
+        exportDeclaration: ts.ExportDeclaration,
+        className: string
+    ): string | null
+    {
+        if (exportDeclaration.isTypeOnly === true)
+        {
+            return null;
+        }
+
+        if (exportDeclaration.moduleSpecifier !== undefined)
+        {
+            return null;
+        }
+
+        const exportClause = exportDeclaration.exportClause;
+
+        if (exportClause === undefined || !ts.isNamedExports(exportClause))
+        {
+            return null;
+        }
+
+        for (const element of exportClause.elements)
+        {
+            if (element.isTypeOnly === true)
+            {
+                continue;
+            }
+
+            const localBinding =
+                element.propertyName !== undefined ? element.propertyName.text : element.name.text;
+
+            if (localBinding === className)
+            {
+                return element.name.text;
+            }
+        }
+
+        return null;
+    }
+
+    private matchesDefaultExportOfLocalClass(
+        exportAssignment: ts.ExportAssignment,
+        className: string
+    ): boolean
+    {
+        const expression = exportAssignment.expression;
+
+        return ts.isIdentifier(expression) && expression.text === className;
+    }
+
+    /**
+     * Matches `export const Alias = LocalClassName;` (single-declaration form
+     * with an Identifier initialiser). Returns the alias identifier when the
+     * initialiser refers to {@link className}.
+     *
+     * Multi-declarator statements (`export const a = X, b = Y`) are honoured:
+     * each declarator is checked individually and the first matching alias is
+     * returned. Initialisers that are anything other than a bare Identifier
+     * (call expressions, member access, casts) intentionally do not match —
+     * the bundler cannot prove the exported value is the class itself, so the
+     * registry must not assume so either.
+     */
+    private matchExportedConstAlias(
+        variableStatement: ts.VariableStatement,
+        className: string
+    ): string | null
+    {
+        if (!this.hasExportModifier(variableStatement))
+        {
+            return null;
+        }
+
+        for (const declaration of variableStatement.declarationList.declarations)
+        {
+            if (!ts.isIdentifier(declaration.name))
+            {
+                continue;
+            }
+
+            const initialiser = declaration.initializer;
+
+            if (initialiser === undefined)
+            {
+                continue;
+            }
+
+            if (!ts.isIdentifier(initialiser))
+            {
+                continue;
+            }
+
+            if (initialiser.text === className)
+            {
+                return declaration.name.text;
+            }
+        }
+
+        return null;
+    }
+
+    private hasExportModifier(node: ts.HasModifiers): boolean
+    {
+        const modifiers = ts.canHaveModifiers(node) ? ts.getModifiers(node) : undefined;
+
+        if (modifiers === undefined)
+        {
+            return false;
+        }
+
+        for (const modifier of modifiers)
+        {
+            if (modifier.kind === ts.SyntaxKind.ExportKeyword)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

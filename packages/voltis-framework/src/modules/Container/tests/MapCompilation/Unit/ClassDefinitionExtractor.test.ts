@@ -110,6 +110,68 @@ describe("ClassDefinitionExtractor", () => {
             expect(extracted[0]?.registryNamedExportIdentifier).toBe("Foo");
         });
 
+        test("classifies a class as NAMED-via-alias when reached through `export const Alias = Class`", () => {
+            // This is the prod-safe equivalent of the `bindController` fixture pattern:
+            // the class itself stays unexported, but a bare-identifier const alias
+            // gives the bundler a static export path the class registry can follow.
+            const extractor = new ClassDefinitionExtractor();
+            const sourceFile = parseSource("class Foo {}\nexport const fooHandle = Foo;");
+
+            const extracted = extractor.extract(sourceFile);
+
+            expect(extracted).toHaveLength(1);
+            expect(extracted[0]?.className).toBe("Foo");
+            expect(extracted[0]?.exportKind).toBe(ClassExportKind.NAMED);
+            expect(extracted[0]?.registryNamedExportIdentifier).toBe("fooHandle");
+        });
+
+        test("recognises the alias even inside a multi-declarator export const", () => {
+            const extractor = new ClassDefinitionExtractor();
+            const sourceFile = parseSource("class Foo {}\nexport const noise = 1, fooHandle = Foo;");
+
+            const extracted = extractor.extract(sourceFile);
+
+            expect(extracted).toHaveLength(1);
+            expect(extracted[0]?.exportKind).toBe(ClassExportKind.NAMED);
+            expect(extracted[0]?.registryNamedExportIdentifier).toBe("fooHandle");
+        });
+
+        test("does NOT treat `export const x = wrap(Foo)` as a static export path of Foo", () => {
+            // A function call between the alias and the class breaks the bundler's
+            // static export chain — the value the bundler will export is whatever
+            // `wrap(Foo)` returns, not the class itself. Honouring this AST shape
+            // would silently bind the wrong runtime value into the class registry.
+            const extractor = new ClassDefinitionExtractor();
+            const sourceFile = parseSource("class Foo {}\nexport const fooHandle = wrap(Foo);");
+
+            const extracted = extractor.extract(sourceFile);
+
+            expect(extracted).toHaveLength(1);
+            expect(extracted[0]?.exportKind).toBe(ClassExportKind.NONE);
+            expect(extracted[0]?.registryNamedExportIdentifier).toBe("Foo");
+        });
+
+        test("does NOT treat `export const x = Foo.SomeStatic` as a static export path of Foo", () => {
+            const extractor = new ClassDefinitionExtractor();
+            const sourceFile = parseSource("class Foo {}\nexport const fooStatic = Foo.something;");
+
+            const extracted = extractor.extract(sourceFile);
+
+            expect(extracted).toHaveLength(1);
+            expect(extracted[0]?.exportKind).toBe(ClassExportKind.NONE);
+        });
+
+        test("declaration-export wins over an alias when both forms are present", () => {
+            const extractor = new ClassDefinitionExtractor();
+            const sourceFile = parseSource("export class Foo {}\nexport const fooHandle = Foo;");
+
+            const extracted = extractor.extract(sourceFile);
+
+            expect(extracted).toHaveLength(1);
+            expect(extracted[0]?.exportKind).toBe(ClassExportKind.NAMED);
+            expect(extracted[0]?.registryNamedExportIdentifier).toBe("Foo");
+        });
+
         test("skips non-class statements (imports, functions, variables, interfaces)", () => {
             const extractor = new ClassDefinitionExtractor();
             const sourceFile = parseSource(`

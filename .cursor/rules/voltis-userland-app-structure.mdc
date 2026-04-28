@@ -109,7 +109,7 @@ Controllers use instance methods. The target route syntax is `CalendarController
 
 ```typescript
 // modules/Calendar/Interface/Controllers/CalendarController.ts
-class CalendarControllerDefinition extends Controller {
+export class CalendarControllerDefinition extends Controller {
     async index(context: Context): Promise<HttpResponse> {
         return context.response.json({ events: [] });
     }

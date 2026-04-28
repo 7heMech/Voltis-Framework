@@ -124,18 +124,28 @@ export class StructuralGraphValidator
     /**
      * Resolve a constructor reference to its canonical class key.
      *
-     * Identity-based lookup against the compiled class registry is preferred when
-     * available: it survives identifier-mangling minification (where multiple
-     * unrelated classes can share the same `Function.prototype.name`), and it is
-     * unambiguous by construction. The `classNameIndex` path is the dev-time
-     * fallback for unbundled `bun run main.ts`.
+     * In a bundled production build (compiled class registry installed),
+     * identity is the ONLY safe lookup: `Function.prototype.name` may have been
+     * mangled by a minifier, so any classNameIndex hit could silently map to
+     * the wrong class. A miss here is meaningful — it means the constructor
+     * has no static export path the bundler could follow — and the validator
+     * propagates that as a `null` so the calling site can distinguish "no
+     * binding for this constructor" from "wrong binding silently chosen".
+     *
+     * Outside a bundle, the classNameIndex path remains the dev-time fallback
+     * for `bun run main.ts`.
      */
     private findClassKeyForConstructor(concreteConstructor: ServiceConstructor): string | null
     {
-        const identityClassKey = this.compiledClassRegistry?.byConstructor.get(concreteConstructor);
-
-        if (identityClassKey !== undefined)
+        if (this.compiledClassRegistry !== null)
         {
+            const identityClassKey = this.compiledClassRegistry.byConstructor.get(concreteConstructor);
+
+            if (identityClassKey === undefined)
+            {
+                return null;
+            }
+
             return identityClassKey;
         }
 

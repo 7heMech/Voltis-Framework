@@ -2,7 +2,7 @@ import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
 
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 
-class CalendarControllerDefinition extends Controller
+export class CalendarControllerDefinition extends Controller
 {
     private readonly getEventsHandler: GetEventsHandler
 

@@ -6,7 +6,7 @@ import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifet
 import type { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/SingletonInstanceStore";
 import type { Binding, FactoryBinding } from "@voltis/modules/Container/Types/Binding";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
-import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
+import { ClassExportKind, type ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
@@ -212,6 +212,27 @@ export class DependencyResolver
     ): Promise<unknown>
     {
         const classKey = preResolvedClassKey ?? this.findClassKeyForConstructor(concreteConstructor);
+
+        // Production guard: when a compiled class registry is installed and we still
+        // could not derive a class key, the constructor reference has no entry in
+        // `byConstructor`. That can only happen when the class lacks a static export
+        // path the bundler could follow — every userland class that participates in DI
+        // is in the registry by construction. Falling through to a metadata-less
+        // `new Ctor()` here would silently drop every declared dependency and produce
+        // a half-built instance whose first method call crashes deep in user code.
+        // Refuse loudly with a message that names the class and lists the export forms
+        // that fix it.
+        if (classKey === null && this.compiledClassRegistry !== null)
+        {
+            throw new Error(
+                `Cannot resolve class '${concreteConstructor.name}' from the compiled class registry: ` +
+                `no entry was found for this constructor reference. ` +
+                `In production builds, every dependency-injected class must have a static export path the bundler can follow. ` +
+                `Add an export form that the registry can import — for example 'export class ${concreteConstructor.name} { … }', ` +
+                `'export { ${concreteConstructor.name} };', or 'export const alias = ${concreteConstructor.name};' — then re-run 'voltis build'.`
+            );
+        }
+
         const resolutionKey = classKey ?? `constructor:${concreteConstructor.name}`;
 
         // Enter the detector before any cache/in-flight checks so a singleton-to-singleton
@@ -608,14 +629,27 @@ export class DependencyResolver
         }
 
         // Bundled production builds install a compiled class registry that maps every
-        // class key to its statically-imported constructor. When that registry is
-        // present we MUST prefer it over the dynamic-import fallback below — the
-        // bundle has no source files on disk to import from, and the registry is the
-        // only mechanism by which the bundler can statically see every class.
-        const registeredConstructor = this.compiledClassRegistry?.byClassKey.get(classKey);
-
-        if (registeredConstructor !== undefined)
+        // class key to its statically-imported constructor. When the registry is
+        // present, it is the SINGLE source of truth: a bundled build has no source
+        // files on disk and `Function.prototype.name` is mangled by minifiers, so any
+        // dynamic-import / name-based fallback would either crash or silently bind
+        // the wrong class. A miss here means the class lacks a static export path the
+        // bundler could follow — fail loudly with an actionable message rather than
+        // try to recover via mechanisms that are unsafe in production.
+        if (this.compiledClassRegistry !== null)
         {
+            const registeredConstructor = this.compiledClassRegistry.byClassKey.get(classKey);
+
+            if (registeredConstructor === undefined)
+            {
+                throw new Error(
+                    `Compiled class registry has no entry for class key '${classKey}' (class '${classMetadata.className}' in '${classMetadata.filePath}'). ` +
+                    `In production builds, every dependency-injected class must have a static export path the bundler can follow. ` +
+                    `Add an export form that the registry can import — for example 'export class ${classMetadata.className} { … }', ` +
+                    `'export { ${classMetadata.className} };', or 'export const alias = ${classMetadata.className};' — then re-run 'voltis build'.`
+                );
+            }
+
             this.loadedConstructorsByClassKey.set(classKey, registeredConstructor);
             return registeredConstructor;
         }
@@ -643,13 +677,15 @@ export class DependencyResolver
         }
 
         const importedModule: Record<string, unknown> = await import(absoluteModulePath);
-        const exportedValue = importedModule[classMetadata.className];
+        const exportedValue = this.readExportedConstructorFromImportedModule(importedModule, classMetadata);
 
         if (typeof exportedValue !== "function")
         {
             throw new Error(
-                `Expected a class export '${classMetadata.className}' in file '${classMetadata.filePath}' but found none. ` +
-                `Ensure the class is exported from its source file.`
+                `Expected a class export of '${classMetadata.className}' in file '${classMetadata.filePath}' but found none. ` +
+                `Ensure the class is exported from its source file via 'export class ${classMetadata.className}', ` +
+                `'export { ${classMetadata.className} };', 'export default ${classMetadata.className};', ` +
+                `or 'export const alias = ${classMetadata.className};'.`
             );
         }
 
@@ -657,6 +693,28 @@ export class DependencyResolver
         this.loadedConstructorsByClassKey.set(classKey, concreteConstructor);
 
         return concreteConstructor;
+    }
+
+    /**
+     * Reads a class's exported value from a freshly-imported module record using
+     * the precomputed export shape recorded by the dependency-map compiler:
+     *
+     * - `DEFAULT`: ESM exposes the default export under the `default` key.
+     * - `NAMED`: the registry uses the binding name from `export { Foo }` /
+     *   `export { Foo as Bar }` / `export const alias = Foo` — which is what
+     *   {@link ClassMetadata.registryNamedExportIdentifier} captures.
+     */
+    private readExportedConstructorFromImportedModule(
+        importedModule: Record<string, unknown>,
+        classMetadata: ClassMetadata
+    ): unknown
+    {
+        if (classMetadata.exportKind === ClassExportKind.DEFAULT)
+        {
+            return importedModule["default"];
+        }
+
+        return importedModule[classMetadata.registryNamedExportIdentifier];
     }
 
     private isOutsideBasePath(absolutePath: string): boolean
@@ -682,15 +740,23 @@ export class DependencyResolver
 
     private findClassKeyForConstructor(concreteConstructor: ServiceConstructor): string | null
     {
-        // Prefer identity-based lookup when the compiled class registry is installed.
-        // This is the only path that survives a minified production bundle: the
-        // constructor reference is the same object, regardless of whether a bundler
-        // mangled `Function.prototype.name` to a single character. The classNameIndex
-        // path remains as a dev-time fallback for unbundled `bun run main.ts`.
-        const identityClassKey = this.compiledClassRegistry?.byConstructor.get(concreteConstructor);
-
-        if (identityClassKey !== undefined)
+        // When a compiled class registry is installed we are running a bundled build:
+        // identity is the ONLY safe lookup, because `Function.prototype.name` may have
+        // been mangled to a single character by a minifier and would silently match
+        // the wrong class (or no class) via classNameIndex. A miss is meaningful here —
+        // it means the constructor reference was never registered, which can only
+        // happen when the class has no static export path. Fail loudly so the user
+        // is told exactly what to fix, instead of silently constructing the class
+        // with no DI metadata and crashing later.
+        if (this.compiledClassRegistry !== null)
         {
+            const identityClassKey = this.compiledClassRegistry.byConstructor.get(concreteConstructor);
+
+            if (identityClassKey === undefined)
+            {
+                return null;
+            }
+
             return identityClassKey;
         }
 
