@@ -230,13 +230,15 @@ Add these to your `package.json`:
 ```json
 {
   "scripts": {
-    "dev": "bun --watch main.ts",
+    "dev": "bun main.ts",
     "start": "bun main.ts",
     "build": "bun voltis build --minify",
     "start:prod": "bun dist/main.compiled.js"
   }
 }
 ```
+
+`dev` mirrors `start` on purpose: Bun’s `--watch` mode is not validated for Voltis apps yet. When watch mode is tested and supported, you can switch `dev` to `bun --watch main.ts` (or another watcher) without changing the rest of the workflow.
 
 ---
 
