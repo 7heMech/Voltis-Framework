@@ -12,10 +12,16 @@ import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/Comp
  *   into the bundle (typically via `import json from "./dependency-map.json"`).
  *   The framework deserialises it into the in-memory `DependencyMap` shape
  *   that the rest of the container expects.
+ * - `applicationBasePath` is the absolute path of the app root that was
+ *   current when `voltis build` ran. Embedding it means the `Application`
+ *   constructor never has to walk the filesystem to find `env.schema.ts` and
+ *   `config/` — the path is always exact, even when `import.meta.dir` in the
+ *   compiled bundle resolves to the output directory (e.g. `dist/`).
  */
 export type CompiledArtefacts = {
     readonly classRegistry: CompiledClassRegistry;
     readonly dependencyMapPayload: DependencyMapCacheFile;
+    readonly applicationBasePath: string;
 };
 
 let installedCompiledArtefacts: CompiledArtefacts | null = null;

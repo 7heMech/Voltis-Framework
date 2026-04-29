@@ -17,5 +17,6 @@
       "test:system": "cd packages/voltis-framework && bun test ./src/modules/System/tests",
       "test:container": "cd packages/voltis-framework && bun test ./src/modules/Container/tests",
       "test:cli": "cd packages/voltis-framework && bun test ./src/modules/Cli/tests",
+      "test:e2e:build": "cd apps/example-app && bun run test:e2e:build"
     }
   }

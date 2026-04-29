@@ -1,19 +1,51 @@
 import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 
-// Module-scoped references intentionally kept private to this file. Consumers
-// interact via the exported helpers so the accessor stays the single source of
-// truth for the "one Application's ConfigRepository per process" invariant.
-let boundRepository: ConfigRepository | null = null;
-let boundValidatedEnv: Readonly<Record<string, unknown>> | null = null;
-let isLoadingConfigFiles: boolean = false;
+/**
+ * Duplicate `@voltis/config` module instances can exist at runtime when the
+ * framework is bundled but userland `config/*.ts` files are loaded via dynamic
+ * `import()` from disk (those files resolve `voltis/config` against the
+ * workspace/package graph rather than the inlined bundle). Module-scoped state
+ * would diverge; storing globals on `globalThis` keeps a single binding across
+ * every copy.
+ */
+const GLOBAL_ACCESSOR_SLOT_KEY = Symbol.for("voltis.framework.GlobalConfigAccessor.slot");
+
+type GlobalAccessorSlot = {
+    boundRepository: ConfigRepository | null;
+    boundValidatedEnv: Readonly<Record<string, unknown>> | null;
+    isLoadingConfigFiles: boolean;
+};
+
+function readSlot(): GlobalAccessorSlot
+{
+    const globalRecord = globalThis as Record<PropertyKey, unknown>;
+    const existingSlot = globalRecord[GLOBAL_ACCESSOR_SLOT_KEY] as GlobalAccessorSlot | undefined;
+
+    if (existingSlot !== undefined)
+    {
+        return existingSlot;
+    }
+
+    const freshSlot: GlobalAccessorSlot = {
+        boundRepository: null,
+        boundValidatedEnv: null,
+        isLoadingConfigFiles: false,
+    };
+
+    globalRecord[GLOBAL_ACCESSOR_SLOT_KEY] = freshSlot;
+
+    return freshSlot;
+}
 
 export function setGlobalConfigRepository(repository: ConfigRepository): void
 {
-    boundRepository = repository;
+    readSlot().boundRepository = repository;
 }
 
 export function getGlobalConfigRepository(): ConfigRepository
 {
+    const boundRepository = readSlot().boundRepository;
+
     if (boundRepository === null)
     {
         throw new Error(
@@ -27,11 +59,13 @@ export function getGlobalConfigRepository(): ConfigRepository
 
 export function setGlobalValidatedEnv(validatedEnv: Readonly<Record<string, unknown>>): void
 {
-    boundValidatedEnv = validatedEnv;
+    readSlot().boundValidatedEnv = validatedEnv;
 }
 
 export function getGlobalValidatedEnv(): Readonly<Record<string, unknown>>
 {
+    const boundValidatedEnv = readSlot().boundValidatedEnv;
+
     if (boundValidatedEnv === null)
     {
         throw new Error(
@@ -45,22 +79,21 @@ export function getGlobalValidatedEnv(): Readonly<Record<string, unknown>>
 
 export function startConfigFileLoadingPhase(): void
 {
-    isLoadingConfigFiles = true;
+    readSlot().isLoadingConfigFiles = true;
 }
 
 export function endConfigFileLoadingPhase(): void
 {
-    isLoadingConfigFiles = false;
+    readSlot().isLoadingConfigFiles = false;
 }
 
 export function isCurrentlyLoadingConfigFiles(): boolean
 {
-    return isLoadingConfigFiles;
+    return readSlot().isLoadingConfigFiles;
 }
 
 export function resetGlobalConfigState(): void
 {
-    boundRepository = null;
-    boundValidatedEnv = null;
-    isLoadingConfigFiles = false;
+    const globalRecord = globalThis as Record<PropertyKey, unknown>;
+    delete globalRecord[GLOBAL_ACCESSOR_SLOT_KEY];
 }

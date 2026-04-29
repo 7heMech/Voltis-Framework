@@ -101,6 +101,7 @@ describe("Kernel boot integration", () => {
                     basePath: "/irrelevant",
                     entries: [],
                 },
+                applicationBasePath: "/irrelevant",
             };
         }
 
@@ -169,6 +170,7 @@ describe("Kernel boot integration", () => {
                         },
                     ],
                 },
+                applicationBasePath: "/app",
             };
 
             setCompiledArtefacts(artefacts);
@@ -223,6 +225,7 @@ describe("Kernel boot integration", () => {
                         },
                     ],
                 },
+                applicationBasePath: "/app",
             };
 
             setCompiledArtefacts(artefacts);

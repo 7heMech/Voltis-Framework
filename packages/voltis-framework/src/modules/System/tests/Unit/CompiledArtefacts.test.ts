@@ -21,6 +21,7 @@ function makeStubArtefacts(overrides: Partial<CompiledArtefacts> = {}): Compiled
             entries: [],
             ...(overrides.dependencyMapPayload ?? {}),
         },
+        applicationBasePath: overrides.applicationBasePath ?? "/app",
     };
 }
 

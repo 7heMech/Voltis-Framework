@@ -52,6 +52,7 @@ describe("CompiledDependencyMapHydrator", () => {
                     basePath: "/app",
                     entries: [],
                 },
+                applicationBasePath: "/app",
             });
 
             expect(result.dependencyMap.size).toBe(0);
@@ -65,6 +66,7 @@ describe("CompiledDependencyMapHydrator", () => {
             const result = hydrator.hydrate({
                 classRegistry: { byClassKey: new Map(), byConstructor: new Map(), moduleEntries: [] },
                 dependencyMapPayload: makePayload([serialisedClass]),
+                applicationBasePath: "/app",
             });
 
             const classKey = "modules/Test/OrderService.ts#OrderService";
@@ -86,6 +88,7 @@ describe("CompiledDependencyMapHydrator", () => {
             const result = hydrator.hydrate({
                 classRegistry: { byClassKey: new Map(), byConstructor: new Map(), moduleEntries: [] },
                 dependencyMapPayload: makePayload([serialisedClass]),
+                applicationBasePath: "/app",
             });
 
             const metadata = result.dependencyMap.get("modules/Test/Foo.ts#Foo");
@@ -117,6 +120,7 @@ describe("CompiledDependencyMapHydrator", () => {
             const result = hydrator.hydrate({
                 classRegistry: { byClassKey: new Map(), byConstructor: new Map(), moduleEntries: [] },
                 dependencyMapPayload: makePayload([serialisedClass]),
+                applicationBasePath: "/app",
             });
 
             const metadata = result.dependencyMap.get("modules/Test/InvoiceService.ts#InvoiceService");
@@ -152,6 +156,7 @@ describe("CompiledDependencyMapHydrator", () => {
             const result = hydrator.hydrate({
                 classRegistry: { byClassKey: new Map(), byConstructor: new Map(), moduleEntries: [] },
                 dependencyMapPayload: makePayload([serialisedClass]),
+                applicationBasePath: "/app",
             });
 
             const metadata = result.dependencyMap.get("modules/Test/CalendarController.ts#CalendarController");
@@ -177,6 +182,7 @@ describe("CompiledDependencyMapHydrator", () => {
                         { fileRelativePath: "modules/B/Beta.ts", sha256Hash: "b".repeat(64), classMetadata: [classes[1]!] },
                     ],
                 },
+                applicationBasePath: "/app",
             });
 
             expect(result.classNameIndex.get("Alpha")).toEqual(["modules/A/Alpha.ts#Alpha"]);
@@ -198,6 +204,7 @@ describe("CompiledDependencyMapHydrator", () => {
                         { fileRelativePath: "modules/B/ServiceB.ts", sha256Hash: "b".repeat(64), classMetadata: [serviceB] },
                     ],
                 },
+                applicationBasePath: "/app",
             });
 
             expect(result.dependencyMap.size).toBe(2);
@@ -216,6 +223,7 @@ describe("CompiledDependencyMapHydrator", () => {
             const result = hydrator.hydrate({
                 classRegistry: { byClassKey: new Map(), byConstructor: new Map(), moduleEntries: [] },
                 dependencyMapPayload: makePayload([defaultExportClass]),
+                applicationBasePath: "/app",
             });
 
             const metadata = result.dependencyMap.get("modules/Test/DefaultService.ts#DefaultService");

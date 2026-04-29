@@ -2,7 +2,9 @@
     "name": "voltis-Example-App",
     "version": "0.0.0",
     "type": "module",
-    "scripts": {},
+    "scripts": {
+        "test:e2e:build": "bun scripts/e2e-build-smoke-test.ts"
+    },
     "dependencies": {
         "voltis": "workspace:*"
     },

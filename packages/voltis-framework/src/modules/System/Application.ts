@@ -11,6 +11,7 @@ import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
 import { setGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
 import { Kernel } from "@voltis/modules/System/Kernel";
+import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
 
 const DEFAULT_APPLICATION_NAME = "Voltis Application";
@@ -44,7 +45,11 @@ export class Application
         // TODO: Remove these console.logs and use a structured logger, logging module to be created.
         console.log("Initialising application...");
 
-        this.basePath = options.basePath;
+        // In a production bundle, `voltis build` embeds the absolute app root
+        // in the compiled artefacts. In dev (bun run main.ts), no artefacts are
+        // present and import.meta.dir is already the correct project root.
+        const installedArtefacts = getCompiledArtefacts();
+        this.basePath = installedArtefacts !== null ? installedArtefacts.applicationBasePath : options.basePath;
         this.router = new Router();
         this.middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
         this.corsRequestProcessor = new CorsRequestProcessor();
