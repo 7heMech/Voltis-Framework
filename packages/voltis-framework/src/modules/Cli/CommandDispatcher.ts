@@ -145,19 +145,14 @@ export class CommandDispatcher
             throw new Error(`Unknown build argument: '${currentArgument}'.`);
         }
 
+        // `outputDirectory` is passed through as parsed from argv. Absolute-path
+        // resolution is deferred to BuildCommand so this parser stays a pure
+        // argv-to-options layer; tests only need to assert the parsed string.
         return {
-            outputDirectory: this.resolveOutputDirectory(outputDirectory),
+            outputDirectory: outputDirectory,
             minify: minify,
             compileExecutable: compileExecutable,
         };
-    }
-
-    private resolveOutputDirectory(outputDirectory: string): string
-    {
-        // Defer absolute-path conversion to the build command itself so the
-        // dispatcher remains a pure argv-to-options translator. Tests that
-        // assert dispatcher behaviour only need to check the parsed string.
-        return outputDirectory;
     }
 
     private describeError(error: unknown): string
