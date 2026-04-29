@@ -7,11 +7,24 @@ import {
     userlandModuleFileGlob,
     userlandModuleFilePattern,
 } from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
+import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 
 async function writeFixtureFile(absolutePath: string, contents: string = ""): Promise<void>
 {
     await mkdir(dirnamePath(absolutePath), { recursive: true });
     await writeFile(absolutePath, contents, "utf-8");
+}
+
+function makeRegistry(moduleFilePaths: readonly string[]): CompiledClassRegistry
+{
+    return {
+        byClassKey: new Map(),
+        byConstructor: new Map(),
+        moduleEntries: moduleFilePaths.map((sourceFilePath) => ({
+            sourceFilePath: sourceFilePath,
+            candidateModuleConstructors: [],
+        })),
+    };
 }
 
 describe("ModuleDiscoverer", () => {
@@ -25,7 +38,7 @@ describe("ModuleDiscoverer", () => {
         await rm(tempBasePath, { recursive: true, force: true });
     });
 
-    describe("discover", () => {
+    describe("discover — filesystem (no compiled registry)", () => {
         test("finds each modules/<Name>/<Name>Module.ts file at the one-level depth", async () => {
             await writeFixtureFile(joinPath(tempBasePath, "modules/Billing/BillingModule.ts"));
             await writeFixtureFile(joinPath(tempBasePath, "modules/Calendar/CalendarModule.ts"));
@@ -90,6 +103,89 @@ describe("ModuleDiscoverer", () => {
 
             expect(discoveredFile?.relativePath).toBe("modules/Calendar/CalendarModule.ts");
             expect(discoveredFile?.absolutePath.endsWith("modules/Calendar/CalendarModule.ts")).toBe(true);
+        });
+    });
+
+    describe("discover — compiled registry (prod build path, no filesystem)", () => {
+        // In a production bundle the modules/ directory is not on disk.
+        // ModuleDiscoverer must synthesise DiscoveredModuleFile entries directly
+        // from the registry's moduleEntries, skipping Bun.Glob entirely.
+
+        test("returns DiscoveredModuleFile entries synthesised from the registry moduleEntries", async () => {
+            const registry = makeRegistry([
+                "modules/Calendar/CalendarModule.ts",
+                "modules/Billing/BillingModule.ts",
+            ]);
+
+            const discoverer = new ModuleDiscoverer();
+            // No files written to disk — ensures the filesystem is not consulted.
+            const discovered = await discoverer.discover(tempBasePath, registry);
+
+            const relativePaths = discovered.map((d) => d.relativePath).sort();
+            expect(relativePaths).toEqual([
+                "modules/Billing/BillingModule.ts",
+                "modules/Calendar/CalendarModule.ts",
+            ]);
+        });
+
+        test("absolutePath is basePath + relativePath for registry-synthesised entries", async () => {
+            const registry = makeRegistry(["modules/Calendar/CalendarModule.ts"]);
+
+            const discoverer = new ModuleDiscoverer();
+            const [discovered] = await discoverer.discover(tempBasePath, registry);
+
+            expect(discovered?.relativePath).toBe("modules/Calendar/CalendarModule.ts");
+            expect(discovered?.absolutePath).toBe(
+                joinPath(tempBasePath, "modules/Calendar/CalendarModule.ts")
+            );
+        });
+
+        test("returns an empty array when the registry has no moduleEntries", async () => {
+            const registry = makeRegistry([]);
+
+            const discoverer = new ModuleDiscoverer();
+            const discovered = await discoverer.discover(tempBasePath, registry);
+
+            expect(discovered).toHaveLength(0);
+        });
+
+        test("applies the one-module-per-directory guard to registry entries too", async () => {
+            // The guard must be enforced even in prod — a corrupted or hand-edited
+            // registry with two entries in the same directory should fail loudly.
+            const registry = makeRegistry([
+                "modules/Billing/BillingModule.ts",
+                "modules/Billing/LegacyBillingModule.ts",
+            ]);
+
+            const discoverer = new ModuleDiscoverer();
+
+            await expect(discoverer.discover(tempBasePath, registry)).rejects.toThrow(
+                /Each userland module must contain exactly one \*Module\.ts file/
+            );
+        });
+
+        test("does not fall through to Bun.Glob when the registry is provided — no disk files needed", async () => {
+            // The temp directory has no modules/ folder at all.
+            // If Bun.Glob were called it would return nothing and the test would pass anyway,
+            // but the entries returned must come from the registry, not from the scan.
+            const registry = makeRegistry(["modules/Orders/OrdersModule.ts"]);
+
+            const discoverer = new ModuleDiscoverer();
+            const discovered = await discoverer.discover(tempBasePath, registry);
+
+            // One entry from the registry — proves the disk was not consulted.
+            expect(discovered).toHaveLength(1);
+            expect(discovered[0]?.relativePath).toBe("modules/Orders/OrdersModule.ts");
+        });
+
+        test("null is treated the same as no registry — falls back to filesystem scan", async () => {
+            await writeFixtureFile(joinPath(tempBasePath, "modules/Billing/BillingModule.ts"));
+
+            const discoverer = new ModuleDiscoverer();
+            const discovered = await discoverer.discover(tempBasePath, null);
+
+            expect(discovered).toHaveLength(1);
+            expect(discovered[0]?.relativePath).toBe("modules/Billing/BillingModule.ts");
         });
     });
 });

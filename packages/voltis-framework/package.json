@@ -42,7 +42,12 @@
     "./validation": "./src/modules/Validation/main.ts"
   },
   "scripts": {
-    "build": "bun build ./src/main.ts --outdir=dist"
+    "build": "bun build ./src/main.ts --outdir=dist",
+    "test": "bun test src/",
+    "test:container": "bun test src/modules/Container/tests/",
+    "test:system": "bun test src/modules/System/tests/",
+    "test:http": "bun test src/modules/Http/tests/",
+    "test:cli": "bun test src/modules/Cli/tests/"
   },
   "bin": {
     "voltis": "./bin/voltis.ts"

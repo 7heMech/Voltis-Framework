@@ -14,6 +14,8 @@
       "test:routing": "cd packages/voltis-framework && bun test ./src/modules/Http/tests/Routing",
       "test:middleware": "cd packages/voltis-framework && bun test ./src/modules/Http/tests/Middleware",
       "test:config": "cd packages/voltis-framework && bun test ./src/modules/Config/tests",
-      "test:system": "cd packages/voltis-framework && bun test ./src/modules/System/tests"
+      "test:system": "cd packages/voltis-framework && bun test ./src/modules/System/tests",
+      "test:container": "cd packages/voltis-framework && bun test ./src/modules/Container/tests",
+      "test:cli": "cd packages/voltis-framework && bun test ./src/modules/Cli/tests",
     }
   }
