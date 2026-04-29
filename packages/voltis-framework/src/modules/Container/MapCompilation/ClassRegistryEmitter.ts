@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
-import { dirname as dirnamePath, relative as relativePath, resolve as resolvePath } from "node:path";
+import { dirname as dirnamePath, resolve as resolvePath } from "node:path";
+import { RelativeEsmImportSpecifier } from "@voltis/modules/Container/MapCompilation/RelativeEsmImportSpecifier";
 import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
@@ -171,29 +172,8 @@ export class ClassRegistryEmitter
         // basePath so the generated file remains valid no matter how deep the
         // cache directory ends up nested in a future custom layout.
         const cacheDirectory = dirnamePath(registryRelativePath);
-        const relativeFromCache = relativePath(cacheDirectory, targetRelativePath);
-        const normalisedPath = relativeFromCache.split("\\").join("/");
-        const withoutTypeScriptExtension = this.stripTypeScriptExtension(normalisedPath);
 
-        // node's path.relative produces "foo/bar" for a sibling target, but ESM
-        // import specifiers must start with "./" or "../" to be treated as
-        // relative paths rather than bare module specifiers.
-        if (withoutTypeScriptExtension.startsWith(".."))
-        {
-            return withoutTypeScriptExtension;
-        }
-
-        return `./${withoutTypeScriptExtension}`;
-    }
-
-    private stripTypeScriptExtension(filePath: string): string
-    {
-        if (filePath.endsWith(".ts"))
-        {
-            return filePath.slice(0, -".ts".length);
-        }
-
-        return filePath;
+        return RelativeEsmImportSpecifier.fromDirectoryToTarget(cacheDirectory, targetRelativePath);
     }
 
     private isUserlandModuleFile(relativeFilePath: string): boolean

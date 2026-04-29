@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
-import { dirname as dirnamePath, relative as relativePath, resolve as resolvePath } from "node:path";
+import { dirname as dirnamePath, resolve as resolvePath } from "node:path";
 import { CompileCommand } from "@voltis/modules/Cli/Commands/CompileCommand";
+import { RelativeEsmImportSpecifier } from "@voltis/modules/Container/MapCompilation/RelativeEsmImportSpecifier";
 
 export type BuildCommandOptions = {
     readonly basePath: string;
@@ -98,13 +99,23 @@ export class BuildCommand
     {
         // All import specifiers in the wrapper are derived from the three
         // path constants above so a change to any file's location only
-        // needs to be made in one place. `buildRelativeImportPath` also
-        // handles the cross-platform normalisation and `.ts` stripping
+        // needs to be made in one place. Relative paths use
+        // {@link RelativeEsmImportSpecifier} for cross-platform normalisation
+        // and `.ts` stripping.
         const wrapperDirectory = dirnamePath(wrapperRelativePath);
 
-        const dependencyMapImportPath = this.buildRelativeImportPath(wrapperDirectory, dependencyMapRelativePath);
-        const classRegistryImportPath = this.buildRelativeImportPath(wrapperDirectory, classRegistryRelativePath);
-        const entryImportPath = this.buildRelativeImportPath(wrapperDirectory, entryRelativePath);
+        const dependencyMapImportPath = RelativeEsmImportSpecifier.fromDirectoryToTarget(
+            wrapperDirectory,
+            dependencyMapRelativePath
+        );
+        const classRegistryImportPath = RelativeEsmImportSpecifier.fromDirectoryToTarget(
+            wrapperDirectory,
+            classRegistryRelativePath
+        );
+        const entryImportPath = RelativeEsmImportSpecifier.fromDirectoryToTarget(
+            wrapperDirectory,
+            entryRelativePath
+        );
 
         // Embed the absolute app root path so Application never has to walk
         // the filesystem — `import.meta.dir` in a bundle resolves to the
@@ -132,28 +143,6 @@ export class BuildCommand
             `await import(${JSON.stringify(entryImportPath)});`,
             "",
         ].join("\n");
-    }
-
-    /**
-     * Compute a relative ESM import specifier from `fromDirectory` to
-     * `toRelativePath`, normalising path separators and stripping any
-     * trailing `.ts` extension so the specifier is valid in both
-     * `allowImportingTsExtensions: true` and `false` configurations.
-     */
-    private buildRelativeImportPath(fromDirectory: string, toRelativePath: string): string
-    {
-        const computedRelative = relativePath(fromDirectory, toRelativePath);
-        const normalisedPath = computedRelative.split("\\").join("/");
-        const withoutTypeScriptExtension = normalisedPath.endsWith(".ts")
-            ? normalisedPath.slice(0, -".ts".length)
-            : normalisedPath;
-
-        // `path.relative` produces bare names (e.g. `dependency-map.json`)
-        // for files in the same directory. ESM requires `./` for relative
-        // specifiers that do not start with `../`.
-        return withoutTypeScriptExtension.startsWith("..")
-            ? withoutTypeScriptExtension
-            : `./${withoutTypeScriptExtension}`;
     }
 
     private composeBunBuildArguments(
