@@ -103,6 +103,8 @@ describe("DependencyMapCompiler integration", () => {
             expect(duplicateNameKeys).toContain("modules/Collisions/SecondHome/DuplicateName.ts#DuplicateName");
         });
 
+        // Relies on `DefaultExportService.ts` using `export default class` on purpose
+        // (see file comment there). Userland should still prefer named exports.
         test("records default export kind for export default class declarations", async () => {
             const compiler = new DependencyMapCompiler();
 
