@@ -905,6 +905,148 @@ describe("ServiceContainer integration", () => {
         });
     });
 
+    describe("compiled class registry — production-build lookup contract", () => {
+        // Locks in the prod-only invariant: when a compiled class registry is installed
+        // (i.e. we are running a `voltis build` bundle), the container must NEVER fall
+        // back to `classNameIndex.get(constructor.name)` or to `await import(filePath)`.
+        // Both paths are unsafe under identifier-mangling minification (mangled `.name`
+        // collisions silently bind the wrong class) and dynamic-import is impossible in
+        // a bundle (no source files on disk). The registry is the single source of truth
+        // and a miss must surface as a loud, actionable error rather than a silent bad
+        // resolution.
+        test("findClassMetadataByConstructor uses identity only — a colliding .name does not leak through", () => {
+            class RegisteredClass {}
+            // Distinct constructor reference, deliberately given the same `.name` to
+            // simulate what a name-mangling minifier would produce: two unrelated
+            // classes whose `Function.prototype.name` collapsed onto the same string.
+            const ImpostorClass = class
+            {
+                public constructor() {}
+            };
+            Object.defineProperty(ImpostorClass, "name", { value: "RegisteredClass" });
+
+            const classKey = "modules/Registered.ts#RegisteredClass";
+            const registeredMetadata = createTestClassMetadata({
+                className: "RegisteredClass",
+                classKey: classKey,
+                filePath: "modules/Registered.ts",
+            });
+
+            const container = new ServiceContainer({
+                basePath: process.cwd(),
+                dependencyMap: new Map([[classKey, registeredMetadata]]),
+                classNameIndex: new Map([["RegisteredClass", [classKey]]]),
+                compiledClassRegistry: {
+                    byClassKey: new Map([[classKey, RegisteredClass as unknown as ServiceConstructor]]),
+                    byConstructor: new Map([[RegisteredClass as unknown as ServiceConstructor, classKey]]),
+                    moduleEntries: [],
+                },
+            });
+
+            expect(container.findClassMetadataByConstructor(RegisteredClass as unknown as ServiceConstructor))
+                .toBe(registeredMetadata);
+
+            // The impostor shares `.name` with RegisteredClass, so a `.name`-based
+            // fallback would happily bind RegisteredClass's metadata to it. The
+            // identity-only lookup must refuse: this constructor was never registered.
+            expect(container.findClassMetadataByConstructor(ImpostorClass as unknown as ServiceConstructor))
+                .toBeNull();
+        });
+
+        test("resolving an unregistered constructor under a compiled registry throws a clear, actionable error", async () => {
+            class UnregisteredDefinition {}
+
+            const classKey = "modules/Unregistered.ts#UnregisteredDefinition";
+            const unregisteredMetadata = createTestClassMetadata({
+                className: "UnregisteredDefinition",
+                classKey: classKey,
+                filePath: "modules/Unregistered.ts",
+            });
+
+            const container = new ServiceContainer({
+                basePath: process.cwd(),
+                dependencyMap: new Map([[classKey, unregisteredMetadata]]),
+                classNameIndex: new Map([["UnregisteredDefinition", [classKey]]]),
+                // Registry is installed but does NOT contain the class — exactly the
+                // shape produced by `voltis build` when a definition class is missing
+                // its `export` keyword (or any other static export form).
+                compiledClassRegistry: {
+                    byClassKey: new Map(),
+                    byConstructor: new Map(),
+                    moduleEntries: [],
+                },
+            });
+
+            // Dev-mode would silently fall through to `await import(filePath)` and
+            // then to a `new Ctor()` with no args, producing a half-built instance
+            // that crashes on first method call. Prod must throw with a message that
+            // names the class and lists the export forms that fix it.
+            await expect(
+                container.resolve(UnregisteredDefinition as unknown as ServiceConstructor<UnregisteredDefinition>)
+            ).rejects.toThrow(
+                /Cannot resolve class 'UnregisteredDefinition' from the compiled class registry/
+            );
+        });
+
+        test("resolveByClassKey throws when the class key is missing from the compiled registry", async () => {
+            // Different code path from the constructor-token throw above: this hits
+            // `loadConstructorForClassKey` (used when the resolver already has a class
+            // key but no constructor reference — for example when walking declared
+            // dependencies via parameter metadata). The same prod-only invariant must
+            // hold: a missing entry is a hard, actionable error, never a silent
+            // fall-through to `await import(...)`.
+            class ConsumerClass {}
+
+            const consumerClassKey = "modules/Consumer.ts#ConsumerClass";
+            const dependencyClassKey = "modules/Missing.ts#MissingDependency";
+
+            const consumerMetadata = createTestClassMetadata({
+                className: "ConsumerClass",
+                classKey: consumerClassKey,
+                filePath: "modules/Consumer.ts",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "missingDependency",
+                        declaredTypeName: "MissingDependency",
+                        dependencyKey: dependencyClassKey,
+                    }),
+                ],
+            });
+            const dependencyMetadata = createTestClassMetadata({
+                className: "MissingDependency",
+                classKey: dependencyClassKey,
+                filePath: "modules/Missing.ts",
+            });
+
+            const container = new ServiceContainer({
+                basePath: process.cwd(),
+                dependencyMap: new Map([
+                    [consumerClassKey, consumerMetadata],
+                    [dependencyClassKey, dependencyMetadata],
+                ]),
+                classNameIndex: new Map([
+                    ["ConsumerClass", [consumerClassKey]],
+                    ["MissingDependency", [dependencyClassKey]],
+                ]),
+                compiledClassRegistry: {
+                    byClassKey: new Map([
+                        [consumerClassKey, ConsumerClass as unknown as ServiceConstructor],
+                    ]),
+                    byConstructor: new Map([
+                        [ConsumerClass as unknown as ServiceConstructor, consumerClassKey],
+                    ]),
+                    moduleEntries: [],
+                },
+            });
+
+            await expect(
+                container.resolve(ConsumerClass as unknown as ServiceConstructor<ConsumerClass>)
+            ).rejects.toThrow(
+                /Compiled class registry has no entry for class key 'modules\/Missing\.ts#MissingDependency'/
+            );
+        });
+    });
+
     describe("getInvocationParameterResolver", () => {
         test("returns a resolver that signals missing method metadata with null (so callers can fall back safely)", async () => {
             const container = createTestServiceContainer();

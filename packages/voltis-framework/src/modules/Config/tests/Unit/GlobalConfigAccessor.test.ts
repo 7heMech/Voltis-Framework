@@ -13,9 +13,10 @@ import {
 
 describe("GlobalConfigAccessor", () => {
     afterEach(() => {
-        // Voltis's Config helpers are backed by module-scoped state. Leaving it
-        // dirty across tests would silently couple test files, so every test
-        // that touches the accessor MUST reset it after.
+        // Voltis's Config helpers are backed by `globalThis` state (so bundled +
+        // dynamically imported config share one accessor). Leaving it dirty across
+        // tests would silently couple test files, so every test that touches the
+        // accessor MUST reset it after.
         resetGlobalConfigState();
     });
 

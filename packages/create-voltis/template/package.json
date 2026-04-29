@@ -3,8 +3,10 @@
     "version": "0.1.0",
     "type": "module",
     "scripts": {
-        "dev": "bun --watch main.ts",
-        "start": "bun main.ts"
+        "dev": "bun main.ts",
+        "start": "bun main.ts",
+        "build": "bun voltis build --minify",
+        "start:prod": "bun dist/main.compiled.js"
     },
     "dependencies": {
         "voltis": "latest"

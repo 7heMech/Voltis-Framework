@@ -2,8 +2,10 @@ import type { BindingRegistry } from "@voltis/modules/Container/BindingRegistry"
 import type { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
+import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 
 type VisitState = "visiting" | "visited";
 
@@ -12,6 +14,14 @@ export type StructuralGraphValidatorOptions = {
     readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
     readonly bindingRegistry: BindingRegistry;
     readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
+    /**
+     * Optional pre-compiled class registry produced by `voltis build`. When
+     * supplied, the validator walks bindings via constructor identity rather
+     * than `.name` — required for boot-time validation to behave correctly
+     * inside a minified bundle where multiple unrelated classes can share
+     * the same `Function.prototype.name`.
+     */
+    readonly compiledClassRegistry?: CompiledClassRegistry;
 };
 
 export class StructuralGraphValidator
@@ -20,6 +30,7 @@ export class StructuralGraphValidator
     private readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
     private readonly bindingRegistry: BindingRegistry;
     private readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
+    private readonly compiledClassRegistry: CompiledClassRegistry | null;
     // Precomputed set of class keys whose construction is delegated to a user-supplied
     // factory. The validator treats these classes as opaque leaves in the graph walk:
     // their constructor parameters are the factory's responsibility, so we must not
@@ -32,6 +43,7 @@ export class StructuralGraphValidator
         this.classNameIndex = options.classNameIndex;
         this.bindingRegistry = options.bindingRegistry;
         this.frameworkInstanceRegistry = options.frameworkInstanceRegistry;
+        this.compiledClassRegistry = options.compiledClassRegistry ?? null;
         this.factoryBoundClassKeys = this.collectFactoryBoundClassKeys();
     }
 
@@ -65,7 +77,7 @@ export class StructuralGraphValidator
                 continue;
             }
 
-            const rootClassKey = this.findClassKeyForConstructorName(binding.implementation.name);
+            const rootClassKey = this.findClassKeyForConstructor(binding.implementation);
 
             if (rootClassKey !== null)
             {
@@ -96,7 +108,7 @@ export class StructuralGraphValidator
                 continue;
             }
 
-            const classKey = this.findClassKeyForConstructorName(binding.token.name);
+            const classKey = this.findClassKeyForConstructor(binding.token);
 
             if (classKey === null)
             {
@@ -109,9 +121,35 @@ export class StructuralGraphValidator
         return factoryBoundClassKeys;
     }
 
-    private findClassKeyForConstructorName(constructorName: string): string | null
+    /**
+     * Resolve a constructor reference to its canonical class key.
+     *
+     * In a bundled production build (compiled class registry installed),
+     * identity is the ONLY safe lookup: `Function.prototype.name` may have been
+     * mangled by a minifier, so any classNameIndex hit could silently map to
+     * the wrong class. A miss here is meaningful — it means the constructor
+     * has no static export path the bundler could follow — and the validator
+     * propagates that as a `null` so the calling site can distinguish "no
+     * binding for this constructor" from "wrong binding silently chosen".
+     *
+     * Outside a bundle, the classNameIndex path remains the dev-time fallback
+     * for `bun run main.ts`.
+     */
+    private findClassKeyForConstructor(concreteConstructor: ServiceConstructor): string | null
     {
-        const candidates = this.classNameIndex.get(constructorName);
+        if (this.compiledClassRegistry !== null)
+        {
+            const identityClassKey = this.compiledClassRegistry.byConstructor.get(concreteConstructor);
+
+            if (identityClassKey === undefined)
+            {
+                return null;
+            }
+
+            return identityClassKey;
+        }
+
+        const candidates = this.classNameIndex.get(concreteConstructor.name);
 
         if (candidates === undefined || candidates.length === 0)
         {
@@ -128,7 +166,7 @@ export class StructuralGraphValidator
             // validation pass. Fail loudly at boot instead so the ambiguity is visible at
             // the exact point in time the boot-time validator is designed to catch it.
             throw new Error(
-                `Ambiguous class name '${constructorName}': multiple classes share this name in the scanned userland ` +
+                `Ambiguous class name '${concreteConstructor.name}': multiple classes share this name in the scanned userland ` +
                 `(${candidates.join(", ")}). Boot-time graph validation cannot determine which class the binding targets ` +
                 `because the constructor token's .name maps to more than one class. Rename one of the colliding classes ` +
                 `so their .name is unique.`

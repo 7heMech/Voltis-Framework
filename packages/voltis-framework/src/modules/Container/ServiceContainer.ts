@@ -8,6 +8,7 @@ import { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/Singl
 import { StructuralGraphValidator } from "@voltis/modules/Container/StructuralGraphValidator";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
+import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
@@ -18,6 +19,16 @@ export type ServiceContainerOptions = {
     readonly basePath: string;
     readonly dependencyMap: DependencyMap;
     readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
+    /**
+     * Optional pre-compiled class registry produced by `voltis build`.
+     *
+     * When supplied, the resolver prefers static constructor lookups over dynamic
+     * `import()` and identity-based class-key lookups over `Function.prototype.name`
+     * — which is what makes a bundled, minified production build correct. When
+     * absent (i.e. dev mode), the resolver falls back to its filesystem-backed
+     * code paths and behaves exactly as it did before this option existed.
+     */
+    readonly compiledClassRegistry?: CompiledClassRegistry;
 };
 
 export class ServiceContainer
@@ -25,6 +36,7 @@ export class ServiceContainer
     private readonly basePath: string;
     private readonly dependencyMap: DependencyMap;
     private readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
+    private readonly compiledClassRegistry: CompiledClassRegistry | null;
     private readonly bindingRegistry: BindingRegistry;
     private readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
     private readonly singletonInstanceStore: SingletonInstanceStore;
@@ -43,6 +55,7 @@ export class ServiceContainer
         this.basePath = options.basePath;
         this.dependencyMap = options.dependencyMap;
         this.classNameIndex = options.classNameIndex;
+        this.compiledClassRegistry = options.compiledClassRegistry ?? null;
         this.bindingRegistry = new BindingRegistry();
         this.frameworkInstanceRegistry = new FrameworkInstanceRegistry();
         this.singletonInstanceStore = new SingletonInstanceStore();
@@ -54,6 +67,7 @@ export class ServiceContainer
             dependencyMap: this.dependencyMap,
             classNameIndex: this.classNameIndex,
             singletonInstanceStore: this.singletonInstanceStore,
+            compiledClassRegistry: options.compiledClassRegistry,
             factoryRunner: (factory, requestScopedInstanceStore, circularDependencyDetector) => this.runFactory(
                 factory,
                 requestScopedInstanceStore,
@@ -65,12 +79,22 @@ export class ServiceContainer
         });
     }
 
+    /**
+     * Register a framework-owned singleton.
+     *
+     * `typeName`, when supplied, is the string under which userland parameter-type-based
+     * injection will resolve this instance. Always supply this explicitly from
+     * framework boot code (e.g. `Kernel.registerFrameworkSingletons`) so the
+     * registration survives identifier-mangling minifiers in production bundles.
+     * When omitted, defaults to `frameworkConstructor.name`.
+     */
     public registerFrameworkSingleton<InstanceType extends object>(
         frameworkConstructor: ServiceConstructor<InstanceType>,
-        instance: InstanceType
+        instance: InstanceType,
+        typeName?: string
     ): this
     {
-        this.frameworkInstanceRegistry.register(frameworkConstructor, instance);
+        this.frameworkInstanceRegistry.register(frameworkConstructor, instance, typeName);
         return this;
     }
 
@@ -230,6 +254,7 @@ export class ServiceContainer
             classNameIndex: this.classNameIndex,
             bindingRegistry: this.bindingRegistry,
             frameworkInstanceRegistry: this.frameworkInstanceRegistry,
+            ...(this.compiledClassRegistry === null ? {} : { compiledClassRegistry: this.compiledClassRegistry }),
         });
 
         structuralGraphValidator.validate();
@@ -242,6 +267,24 @@ export class ServiceContainer
 
     public findClassMetadataByConstructor(concreteConstructor: ServiceConstructor): ClassMetadata | null
     {
+        // When the compiled class registry is installed we are in a bundled build —
+        // identity is the only minification-safe lookup. classNameIndex is a dev-only
+        // fallback: under `bun run main.ts`, `Function.prototype.name` is preserved
+        // and the dev-time index is reliable. Falling back to it in prod would let
+        // a minified `.name` collision silently bind the wrong metadata, dropping
+        // method-injected dependencies and corrupting controller actions.
+        if (this.compiledClassRegistry !== null)
+        {
+            const identityClassKey = this.compiledClassRegistry.byConstructor.get(concreteConstructor);
+
+            if (identityClassKey === undefined)
+            {
+                return null;
+            }
+
+            return this.dependencyMap.get(identityClassKey) ?? null;
+        }
+
         const candidateKeys = this.classNameIndex.get(concreteConstructor.name);
 
         if (candidateKeys === undefined || candidateKeys.length !== 1)

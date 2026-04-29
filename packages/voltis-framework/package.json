@@ -28,6 +28,7 @@
   },
   "exports": {
     ".": "./src/main.ts",
+    "./cli": "./src/modules/Cli/main.ts",
     "./config": "./src/modules/Config/main.ts",
     "./console": "./src/modules/Console/main.ts",
     "./container": "./src/modules/Container/main.ts",
@@ -41,10 +42,15 @@
     "./validation": "./src/modules/Validation/main.ts"
   },
   "scripts": {
-    "build": "bun build ./src/main.ts --outdir=dist"
+    "build": "bun build ./src/main.ts --outdir=dist",
+    "test": "bun test src/",
+    "test:container": "bun test src/modules/Container/tests/",
+    "test:system": "bun test src/modules/System/tests/",
+    "test:http": "bun test src/modules/Http/tests/",
+    "test:cli": "bun test src/modules/Cli/tests/"
   },
   "bin": {
-    "voltis": ""
+    "voltis": "./bin/voltis.ts"
   },
   "dependencies": {
     "typescript": "^6.0.0"

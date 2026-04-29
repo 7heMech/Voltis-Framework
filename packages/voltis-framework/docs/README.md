@@ -51,6 +51,13 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## Deployment
+
+- [Production builds](./deployment/production-builds.md) — `voltis compile`, `voltis build`, the compiled class registry, and dev vs prod differences
+- [Config and env in production](./deployment/config-and-env-in-production.md) — what files must be deployed alongside `dist/`, how `.env` is loaded, deployment checklist
+
+---
+
 ## Other Modules
 
 - Database *(coming soon)*

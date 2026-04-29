@@ -1,4 +1,6 @@
+import { ClassNameIndexBuilder } from "@voltis/modules/Container/MapCompilation/ClassNameIndexBuilder";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { DependencyMap, MutableDependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
@@ -34,6 +36,8 @@ export type TestClassMetadataOverrides = {
     readonly className: string;
     readonly classKey?: string;
     readonly filePath?: string;
+    readonly exportKind?: ClassExportKind;
+    readonly registryNamedExportIdentifier?: string;
     readonly constructorParameters?: readonly ParameterMetadata[];
     readonly methodParameters?: ReadonlyMap<string, readonly ParameterMetadata[]>;
 };
@@ -46,6 +50,9 @@ export function createTestClassMetadata(overrides: TestClassMetadataOverrides): 
         className: overrides.className,
         classKey: overrides.classKey ?? `${filePath}#${overrides.className}`,
         filePath: filePath,
+        exportKind: overrides.exportKind ?? ClassExportKind.NAMED,
+        registryNamedExportIdentifier:
+            overrides.registryNamedExportIdentifier ?? overrides.className,
         constructorParameters: overrides.constructorParameters ?? [],
         methodParameters: overrides.methodParameters ?? new Map(),
     };
@@ -61,26 +68,17 @@ export function createTestDependencyMap(
 ): TestDependencyMapArtefacts
 {
     const mutableDependencyMap: MutableDependencyMap = new Map();
-    const classNameIndexBuilder = new Map<string, string[]>();
 
     for (const classMetadata of classMetadataEntries)
     {
         mutableDependencyMap.set(classMetadata.classKey, classMetadata);
-
-        let keysForName = classNameIndexBuilder.get(classMetadata.className);
-
-        if (keysForName === undefined)
-        {
-            keysForName = [];
-            classNameIndexBuilder.set(classMetadata.className, keysForName);
-        }
-
-        keysForName.push(classMetadata.classKey);
     }
+
+    const classNameIndexBuilder = new ClassNameIndexBuilder();
 
     return {
         dependencyMap: mutableDependencyMap,
-        classNameIndex: classNameIndexBuilder,
+        classNameIndex: classNameIndexBuilder.build(mutableDependencyMap),
     };
 }
 

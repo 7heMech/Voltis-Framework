@@ -1,4 +1,6 @@
 import { dirname as dirnamePath, join as joinPath } from "node:path";
+import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
+import { userlandModuleFileGlob } from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
 
 export type DiscoveredModuleFile = {
     readonly absolutePath: string;
@@ -7,9 +9,32 @@ export type DiscoveredModuleFile = {
 
 export class ModuleDiscoverer
 {
-    public async discover(basePath: string): Promise<readonly DiscoveredModuleFile[]>
+    public async discover(
+        basePath: string,
+        compiledClassRegistry?: CompiledClassRegistry | null
+    ): Promise<readonly DiscoveredModuleFile[]>
     {
-        const moduleFilesGlob = new Bun.Glob("modules/*/*Module.ts");
+        // In bundled production, the filesystem under `modules/` is not present —
+        // the user's code has been compiled into a single bundle. The compiled
+        // class registry lists every userland *Module.ts that was discovered at
+        // build time, so we synthesise the discovered-files list from it instead
+        // of scanning. The shape returned here matches the dev-time scan exactly,
+        // so downstream loaders (and error-message paths) need no special-casing.
+        if (compiledClassRegistry !== undefined && compiledClassRegistry !== null)
+        {
+            const discoveredFromRegistry: DiscoveredModuleFile[] = compiledClassRegistry.moduleEntries.map(
+                (compiledModuleEntry) => ({
+                    absolutePath: joinPath(basePath, compiledModuleEntry.sourceFilePath),
+                    relativePath: compiledModuleEntry.sourceFilePath,
+                })
+            );
+
+            this.assertOneModuleFilePerDirectory(discoveredFromRegistry);
+
+            return discoveredFromRegistry;
+        }
+
+        const moduleFilesGlob = new Bun.Glob(userlandModuleFileGlob);
         const discoveredModuleFiles: DiscoveredModuleFile[] = [];
 
         const scanIterator = moduleFilesGlob.scan({

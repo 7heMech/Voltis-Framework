@@ -49,14 +49,28 @@ describe("FrameworkInstanceRegistry", () => {
             expect(registry.hasTypeName("FrameworkService")).toBe(true);
         });
 
-        test("registering the same constructor twice throws with the class name in the message", () => {
+        test("registering the same constructor twice names the first and second type name in the error", () => {
             const registry = new FrameworkInstanceRegistry();
 
             registry.register(FrameworkService, new FrameworkService());
 
             expect(() => {
                 registry.register(FrameworkService, new FrameworkService());
-            }).toThrow("already has an instance registered for 'FrameworkService'");
+            }).toThrow(
+                /already has an instance registered for this constructor[\s\S]*first registered under the type name 'FrameworkService'[\s\S]*This register\(\) call used 'FrameworkService'/
+            );
+        });
+
+        test("registering the same constructor twice with different explicit typeName values surfaces both strings", () => {
+            const registry = new FrameworkInstanceRegistry();
+
+            registry.register(FrameworkService, new FrameworkService(), "FirstAlias");
+
+            expect(() => {
+                registry.register(FrameworkService, new FrameworkService(), "SecondAlias");
+            }).toThrow(
+                /first registered under the type name 'FirstAlias'[\s\S]*This register\(\) call used 'SecondAlias'/
+            );
         });
 
         // Regression: two distinct constructors sharing the same `.name` previously

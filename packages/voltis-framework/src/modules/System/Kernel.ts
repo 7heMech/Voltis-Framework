@@ -2,6 +2,7 @@ import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
 import type { CompiledDependencyMapArtefacts } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
@@ -9,7 +10,9 @@ import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/Middlew
 import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
 import { Application } from "@voltis/modules/System/Application";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
+import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
+import { CompiledDependencyMapHydrator } from "@voltis/modules/System/CompiledDependencyMapHydrator";
 import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
 import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
 import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
@@ -59,15 +62,25 @@ export class Kernel
         // TODO: Remove these console.logs and use a structured logger, logging module to be created.
         console.log("Kernel booting...");
 
-        console.log("Compiling dependency map...");
-        const compiledDependencyMapArtefacts = await this.compileDependencyMap();
-        console.log(`Dependency map compiled with ${compiledDependencyMapArtefacts.dependencyMap.size} classes.`);
+        const installedCompiledArtefacts = getCompiledArtefacts();
 
-        this.serviceContainer = this.createServiceContainer(compiledDependencyMapArtefacts);
+        if (installedCompiledArtefacts !== null)
+        {
+            console.log("Loading pre-compiled dependency map from bundled artefacts...");
+        }
+        else
+        {
+            console.log("Compiling dependency map...");
+        }
+
+        const compiledDependencyMapArtefacts = await this.resolveDependencyMapArtefacts(installedCompiledArtefacts);
+        console.log(`Dependency map ready with ${compiledDependencyMapArtefacts.dependencyMap.size} classes.`);
+
+        this.serviceContainer = this.createServiceContainer(compiledDependencyMapArtefacts, installedCompiledArtefacts);
         this.registerFrameworkSingletons(this.serviceContainer);
 
         console.log("Discovering userland modules...");
-        const moduleRegistrar = await this.loadUserlandModules();
+        const moduleRegistrar = await this.loadUserlandModules(installedCompiledArtefacts);
         console.log(`Discovered ${moduleRegistrar.moduleCount()} userland modules.`);
 
         console.log("Collecting module config contributions...");
@@ -122,50 +135,91 @@ export class Kernel
         return this.serviceContainer;
     }
 
-    private async compileDependencyMap(): Promise<CompiledDependencyMapArtefacts>
+    private async resolveDependencyMapArtefacts(
+        installedCompiledArtefacts: CompiledArtefacts | null
+    ): Promise<CompiledDependencyMapArtefacts>
     {
+        if (installedCompiledArtefacts !== null)
+        {
+            return new CompiledDependencyMapHydrator().hydrate(installedCompiledArtefacts);
+        }
+
         const dependencyMapCompiler = new DependencyMapCompiler();
         return dependencyMapCompiler.compile({ basePath: this.basePath });
     }
 
-    private createServiceContainer(compiledDependencyMapArtefacts: CompiledDependencyMapArtefacts): ServiceContainer
+    private createServiceContainer(
+        compiledDependencyMapArtefacts: CompiledDependencyMapArtefacts,
+        installedCompiledArtefacts: CompiledArtefacts | null
+    ): ServiceContainer
     {
+        const compiledClassRegistry = installedCompiledArtefacts?.classRegistry;
+
         return new ServiceContainer({
             basePath: this.basePath,
             dependencyMap: compiledDependencyMapArtefacts.dependencyMap,
             classNameIndex: compiledDependencyMapArtefacts.classNameIndex,
+            ...(compiledClassRegistry === undefined ? {} : { compiledClassRegistry: compiledClassRegistry }),
         });
     }
 
     private registerFrameworkSingletons(serviceContainer: ServiceContainer): void
     {
+        // Each framework singleton is registered with an explicit `typeName` string
+        // literal. This is critical for production bundles: identifier-mangling
+        // minifiers rewrite `Application.name`, `Router.name`, etc. to short opaque
+        // identifiers, but string literals are preserved verbatim. Userland modules
+        // resolve these instances via parameter-type-name injection (e.g. a
+        // controller declaring `private router: Router` triggers a lookup of
+        // `findByTypeName("Router")`) — that string comes from the AST scan
+        // performed before minification, so the registry must be keyed by the
+        // same pre-minification string for the lookup to succeed.
+        //
         // `Application`'s constructor takes a specific `ApplicationOptions` argument, so it does
         // not satisfy `ServiceConstructor`'s permissive `(...args: unknown[])` signature under
         // strict variance. The cast is safe: the container only ever needs the class as a token
         // identity and never instantiates framework-registered singletons itself.
         serviceContainer.registerFrameworkSingleton(
             Application as unknown as ServiceConstructor<Application>,
-            this.application
+            this.application,
+            "Application"
         );
-        serviceContainer.registerFrameworkSingleton(ConfigRepository, this.configRepository);
-        serviceContainer.registerFrameworkSingleton(Router, this.router);
-        serviceContainer.registerFrameworkSingleton(MiddlewareGlobalRegistry, this.middlewareGlobalRegistry);
-        serviceContainer.registerFrameworkSingleton(MiddlewareGroupRegistry, this.middlewareGroupRegistry);
-        serviceContainer.registerFrameworkSingleton(MiddlewareAliasRegistry, this.middlewareAliasRegistry);
+        serviceContainer.registerFrameworkSingleton(ConfigRepository, this.configRepository, "ConfigRepository");
+        serviceContainer.registerFrameworkSingleton(Router, this.router, "Router");
+        serviceContainer.registerFrameworkSingleton(
+            MiddlewareGlobalRegistry,
+            this.middlewareGlobalRegistry,
+            "MiddlewareGlobalRegistry"
+        );
+        serviceContainer.registerFrameworkSingleton(
+            MiddlewareGroupRegistry,
+            this.middlewareGroupRegistry,
+            "MiddlewareGroupRegistry"
+        );
+        serviceContainer.registerFrameworkSingleton(
+            MiddlewareAliasRegistry,
+            this.middlewareAliasRegistry,
+            "MiddlewareAliasRegistry"
+        );
 
         if (this.corsRequestProcessor !== null)
         {
-            serviceContainer.registerFrameworkSingleton(CorsRequestProcessor, this.corsRequestProcessor);
+            serviceContainer.registerFrameworkSingleton(
+                CorsRequestProcessor,
+                this.corsRequestProcessor,
+                "CorsRequestProcessor"
+            );
         }
     }
 
-    private async loadUserlandModules(): Promise<ModuleRegistrar>
+    private async loadUserlandModules(installedCompiledArtefacts: CompiledArtefacts | null): Promise<ModuleRegistrar>
     {
         const moduleDiscoverer = new ModuleDiscoverer();
         const moduleLoader = new ModuleLoader();
+        const compiledClassRegistry = installedCompiledArtefacts?.classRegistry ?? null;
 
-        const discoveredModuleFiles = await moduleDiscoverer.discover(this.basePath);
-        const loadedModules = await moduleLoader.loadAll(discoveredModuleFiles);
+        const discoveredModuleFiles = await moduleDiscoverer.discover(this.basePath, compiledClassRegistry);
+        const loadedModules = await moduleLoader.loadAll(discoveredModuleFiles, compiledClassRegistry);
 
         return new ModuleRegistrar(loadedModules);
     }

@@ -1,0 +1,165 @@
+# Config and env in production
+
+When you deploy a `voltis build` bundle, your config files and environment variables work the same way they do in development — but only if they are in the right place. This page is explicit about what must be present on your server and why.
+
+---
+
+## The short answer
+
+**Config files (`config/*.ts`) and `env.schema.ts`) are NOT bundled into `dist/`.**
+
+They remain on disk and are loaded at runtime using the same mechanism as development. You must deploy them alongside your bundle.
+
+Here is what your production server needs:
+
+```
+/your-app/
+  dist/
+    main.compiled.js      ← the bundle you run
+  config/
+    app.ts                ← must be present
+    cors.ts               ← must be present
+    database.ts           ← must be present (if you use it)
+    [any other config files]
+  env.schema.ts           ← must be present
+  .env                    ← must be present (or set vars via the environment)
+```
+
+**`dist/`** is the only thing `voltis build` produces. Everything else stays in your application root, exactly where it is in development.
+
+---
+
+## Why config is not bundled
+
+Bundling config into `dist/` is a planned improvement. Today, config files are loaded at runtime so they remain editable without a rebuild — the same model Laravel and other server frameworks use.
+
+> **Planned:** A future release will add an option to embed `config/*.ts` directly into the bundle, so the entire app becomes a single deployable artefact with no external file dependencies. See the [config bundling plan](#future-embedded-config) at the end of this page.
+
+---
+
+## How the bundle finds your config files
+
+When you run `voltis build`, the absolute path to your application root is **embedded** into `dist/main.compiled.js` as the `applicationBasePath`. At boot, the framework loads `config/*.ts` and `env.schema.ts` from that path.
+
+This means:
+
+- The **path must still exist on the server** — at the same absolute location used when the build ran.
+- If you build on machine A and deploy to machine B at a different path (e.g. `/home/app` instead of `/Users/luke/Projects/myapp`), config loading will fail.
+
+**The recommended deployment pattern** is to build and run from a consistent path, such as `/app` on a Docker container or a fixed deployment directory on a bare-metal server.
+
+### Example: Docker deployment
+
+```dockerfile
+FROM oven/bun:latest
+WORKDIR /app
+
+# Copy source tree (config, env.schema.ts, main.ts, modules, etc.)
+COPY . .
+
+# Build — embeds /app as applicationBasePath
+RUN bun voltis build --minify
+
+# Production start
+CMD ["bun", "dist/main.compiled.js"]
+```
+
+The bundle is built **inside the container** so the embedded `applicationBasePath` is `/app`, which also exists at runtime. Config and `env.schema.ts` are in `/app` where the bundle expects them.
+
+---
+
+## Environment variables (`.env` files)
+
+Voltis reads environment variables from `Bun.env`. Bun automatically loads `.env` files from the **current working directory** when the process starts.
+
+**For production, set env vars in your process manager** rather than shipping a `.env` file:
+
+- Docker: `ENV` instructions or `--env-file` flag.
+- systemd: `EnvironmentFile=` or `Environment=` directives.
+- Kubernetes: ConfigMaps and Secrets mounted as env vars.
+- PM2, Heroku, Railway, Fly.io: their native env var mechanisms.
+
+If you do use a `.env` file on the server, it must be in the **working directory** from which you start the bundle. Starting with `bun dist/main.compiled.js` from `/app` loads `/app/.env`. Starting from `/tmp` loads `/tmp/.env` (or nothing).
+
+### Never commit secrets
+
+`.env` is gitignored by default. `.env.example` is committed as a template with safe placeholder values. Keep secrets in your deployment environment, not in source control.
+
+---
+
+## What happens if config or env is missing
+
+### Missing `env.schema.ts`
+
+If `env.schema.ts` is absent at the embedded `applicationBasePath`, the framework treats validation as skipped — no schema means no validated env. Variables are still available via `Bun.env`, but the validated snapshot will be empty and any `config()` call that reads `env.*` will return `undefined`. Boot may fail if required config values cannot be resolved.
+
+### Missing `config/*.ts`
+
+If the `config/` directory does not exist or is empty at `applicationBasePath`, the framework loads no userland config. Calls like `config('app.port')` return `undefined`, falling back to hardcoded defaults. At minimum, the app will start on the default port (80) with default hostname (`0.0.0.0`) regardless of what you set in `.env`.
+
+### Missing a specific config file
+
+If `config/app.ts` is missing, `config('app.port')` and `config('app.hostname')` are undefined. The server starts on the default port (80) with the default hostname. This is almost certainly not what you want in production.
+
+### Clear sign something is wrong
+
+If your production server is ignoring `APP_PORT` and always starting on port 80, it is almost certainly because `config/app.ts` or `env.schema.ts` is not being found at `applicationBasePath`. Check the embedded path versus the actual server layout.
+
+---
+
+## Deployment checklist
+
+Before going live, confirm the following:
+
+- [ ] Build with `bun voltis build --minify` from the **same absolute path** the app will run from on the server.
+- [ ] `dist/main.compiled.js` is present on the server.
+- [ ] `config/*.ts` files are present on the server at the embedded `applicationBasePath`.
+- [ ] `env.schema.ts` is present on the server at the embedded `applicationBasePath`.
+- [ ] All required environment variables are set via your process manager or a `.env` file in the working directory.
+- [ ] **Secrets are not committed to source control.**
+- [ ] Start the bundle with `bun dist/main.compiled.js` from the application root, or set `cwd` explicitly.
+
+---
+
+## Verifying config loads correctly
+
+After starting your bundle, check the server logs. A successful boot prints:
+
+```
+Application boot process started...
+Loading configuration...
+Configuration loaded successfully.
+```
+
+If configuration does not load, the log will stop at `Loading configuration...` and a fatal error banner will be printed. The error message will describe what failed — a missing variable, a validation error, or a file not found.
+
+---
+
+## Summary table
+
+| What | Bundled into `dist/`? | Must deploy? | Notes |
+|---|---|---|---|
+| `main.ts` + framework code | **Yes** | No | Included in bundle via `bun build` |
+| `modules/**` (class constructors) | **Yes** | No | Inlined via class registry static imports |
+| `dependency-map.json` (parameter metadata) | **Yes** | No | Embedded as JSON payload in bundle |
+| `class-registry.generated.ts` | **Yes** (source bundled in) | No | Becomes part of `main.compiled.js` |
+| `config/*.ts` | **No** | **Yes** | Loaded from disk at boot |
+| `env.schema.ts` | **No** | **Yes** | Loaded from disk at boot |
+| `.env` | **No** | Recommended | Or set vars in process manager |
+| `storage/framework/cache/` | No | No | Intermediate build artefacts, stays on build machine |
+
+---
+
+## Future: embedded config
+
+> **Planned — not yet available.**
+
+A future Voltis release will allow config files to be bundled directly into the production artefact, eliminating the need to deploy `config/*.ts` and `env.schema.ts` alongside the bundle. When that lands, the tradeoff will be: config changes require a rebuild, but deployments become a single file. The current "config on disk" model will remain supported.
+
+---
+
+## Related
+
+- [Production builds](./production-builds.md) — `voltis compile`, `voltis build`, and the full build pipeline.
+- [Environment variables](../config/env.md) — `env.schema.ts`, `.env` precedence, validation rules.
+- [Configuration overview](../config/index.md) — `env()`, `config()`, and the config tree.

@@ -12,8 +12,8 @@ The structure follows Voltis's opinionated **MVC + DDD hybrid** architecture. Th
 ## Running the app
 
 ```bash
-bun run dev     # development
-bun run start   # production
+bun run dev     # same as start until Bun --watch is validated for Voltis
+bun run start   # run entrypoint directly
 ```
 
 The server starts on `http://localhost:80` by default. Test routes:

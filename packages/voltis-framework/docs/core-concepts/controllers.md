@@ -11,7 +11,7 @@ A controller is a class that extends `Controller` from `voltis/http`. Each publi
 ```typescript
 import { Context, Controller, HttpResponse, bindController } from "voltis/http";
 
-class UserControllerDefinition extends Controller
+export class UserControllerDefinition extends Controller
 {
     public async index(context: Context): Promise<HttpResponse>
     {
@@ -27,10 +27,11 @@ class UserControllerDefinition extends Controller
 export const UserController = bindController(UserControllerDefinition);
 ```
 
-Two things are required:
+Three things are required:
 
 1. Extend `Controller`.
-2. Export the result of `bindController(YourControllerDefinition)` — this creates the action references used to register routes.
+2. **`export` the definition class.** The class registry produced by `voltis build` discovers controllers by following static export paths, so the definition class needs an export form the bundler can see — `export class …` is the simplest. (See [Why must the definition class be exported?](#why-must-the-definition-class-be-exported) below.)
+3. Export the result of `bindController(YourControllerDefinition)` — this creates the action references used to register routes.
 
 Every action must **return `context.response`** — see [Controller Actions](#controller-actions) below for the full contract. Every request has exactly one response object (`context.response`) and actions must return that instance. For actions with no response body, use `return context.response.empty()` (defaults to 204 No Content) or its `noContent()` alias. Pinning the contract to `context.response` guarantees that framework decorators such as CORS headers (written during the middleware unwind) always reach the final response.
 
@@ -64,7 +65,7 @@ Controllers support constructor injection. Declare your dependencies and Voltis 
 import { Context, Controller, HttpResponse, bindController } from "voltis/http";
 import { GetEventsHandler } from "@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler";
 
-class CalendarControllerDefinition extends Controller
+export class CalendarControllerDefinition extends Controller
 {
     public constructor(
         private readonly getEventsHandler: GetEventsHandler
@@ -304,18 +305,28 @@ Plain handlers and controller actions can coexist in the same route group. Use p
 
 The recommended naming convention:
 
-- The **internal class** (before wrapping) is named `<Name>ControllerDefinition`.
-- The **exported constant** is named `<Name>Controller` — the one you reference in routes.
+- The **definition class** is named `<Name>ControllerDefinition` and is exported.
+- The **bound action reference** is named `<Name>Controller` — the value you reference in routes.
 
 ```typescript
-class CalendarControllerDefinition extends Controller { ... }
+export class CalendarControllerDefinition extends Controller { ... }
 
 export const CalendarController = bindController(CalendarControllerDefinition);
 ```
 
-This keeps the export clean (`CalendarController.index`) and — deliberately — means **the definition class is not exported by name**. Only the wrapped `CalendarController` crosses the module boundary. This is the recommended shape: it prevents userland from accidentally constructing the controller directly and bypassing the container's dependency injection.
+The `Definition` suffix marks the class as the raw, unbound shape — userland code reads `CalendarController.index` for routes and only reaches the bare class when something genuinely needs the constructor (tests, extension, container introspection). Both exports stay inside the controller's own file, so the convention is purely a naming distinction rather than a public-API surface.
 
-Voltis's dependency map retains metadata for non-exported classes specifically to support this pattern, so constructor injection works transparently even though the class itself never appears in a named export.
+### Why must the definition class be exported?
+
+`voltis build` produces a bundled, minified production binary. The bundler tracks reachability through static `import …` graphs, and the framework's compiled class registry — the source of truth for runtime DI lookups in production — can only include classes the bundler can statically reach. A non-exported class has no static export path, so the registry cannot bind it; any controller wired via `bindController(NonExportedDefinition)` would silently fail at first request.
+
+Exporting the definition class is the prod-safe contract:
+
+- `export class XControllerDefinition` (recommended).
+- `export { XControllerDefinition };` (also works).
+- `export const definition = XControllerDefinition;` (a value alias also works — the bundler treats this as a static export path).
+
+If the export is missing, Voltis fails fast at the first DI resolution with a message that names the class and tells you which export form to add — there is no silent prod failure.
 
 ---
 
@@ -324,7 +335,7 @@ Voltis's dependency map retains metadata for non-exported classes specifically t
 Controllers can extend an intermediate base class that defines shared actions. The child does not need to redeclare the inherited methods — route references still resolve correctly.
 
 ```typescript
-abstract class AuthenticatedControllerDefinition extends Controller
+export abstract class AuthenticatedControllerDefinition extends Controller
 {
     public async healthcheck(context: Context): Promise<HttpResponse>
     {
@@ -332,7 +343,7 @@ abstract class AuthenticatedControllerDefinition extends Controller
     }
 }
 
-class AdminControllerDefinition extends AuthenticatedControllerDefinition
+export class AdminControllerDefinition extends AuthenticatedControllerDefinition
 {
     public async index(context: Context): Promise<HttpResponse>
     {
@@ -417,7 +428,7 @@ import { Context, Controller, HttpResponse, bindController } from "voltis/http";
 import { GetOrdersHandler } from "@modules/Orders/Application/Queries/GetOrders/GetOrdersHandler";
 import { CreateOrderHandler } from "@modules/Orders/Application/Commands/CreateOrder/CreateOrderHandler";
 
-class OrderControllerDefinition extends Controller
+export class OrderControllerDefinition extends Controller
 {
     public constructor(
         private readonly getOrdersHandler: GetOrdersHandler,

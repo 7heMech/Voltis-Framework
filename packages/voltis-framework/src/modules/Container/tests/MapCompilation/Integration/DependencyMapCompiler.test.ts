@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import { fixtureUserlandBasePath } from "@voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
 
 const fixtureBasePath = fixtureUserlandBasePath();
@@ -102,14 +103,34 @@ describe("DependencyMapCompiler integration", () => {
             expect(duplicateNameKeys).toContain("modules/Collisions/SecondHome/DuplicateName.ts#DuplicateName");
         });
 
-        // Regression for a critical bug where non-exported classes were filtered out of
-        // the dependency map, breaking the `bindController` pattern: that pattern
-        // deliberately declares a non-exported definition class and exports only a
-        // wrapper value that captures the class reference. The container resolves the
-        // definition via that captured reference, which requires its metadata to be
-        // present in the dependency map and classNameIndex even though the class name
-        // never crosses a module boundary.
-        test("retains metadata for a non-exported class referenced only via a captured value export (bindController pattern)", async () => {
+        // Relies on `DefaultExportService.ts` using `export default class` on purpose
+        // (see file comment there). Userland should still prefer named exports.
+        test("records default export kind for export default class declarations", async () => {
+            const compiler = new DependencyMapCompiler();
+
+            const artefacts = await compiler.compile({
+                basePath: fixtureBasePath,
+                useCache: false,
+            });
+
+            const defaultExportClassKey =
+                "modules/DefaultExportService/DefaultExportService.ts#DefaultExportService";
+            const metadata = artefacts.dependencyMap.get(defaultExportClassKey);
+
+            expect(metadata).not.toBeUndefined();
+            expect(metadata?.exportKind).toBe(ClassExportKind.DEFAULT);
+        });
+
+        // The `export const Alias = LocalClass` form is one of the supported static
+        // export paths the bundler can follow into a production class registry: the
+        // class declaration has no `export` keyword, but the exported alias is a bare
+        // identifier referencing the class, so the bundler keeps the class alive AND
+        // exposes it through the alias name. The compiler must therefore classify
+        // such a class as a NAMED export whose registry import binding is the alias
+        // identifier — otherwise the class would be missing from the compiled class
+        // registry in production and `findClassKeyForConstructor` would silently fall
+        // back to the minification-unsafe classNameIndex path.
+        test("classifies a class as NAMED-via-alias when reached through `export const Alias = Class`", async () => {
             const compiler = new DependencyMapCompiler();
 
             const artefacts = await compiler.compile({
@@ -118,13 +139,16 @@ describe("DependencyMapCompiler integration", () => {
             });
 
             const classKey = "modules/BindController/BoundControllerDefinition.ts#BoundControllerDefinition";
-            expect(artefacts.dependencyMap.has(classKey)).toBe(true);
+            const classMetadata = artefacts.dependencyMap.get(classKey);
+
+            expect(classMetadata).not.toBeUndefined();
+            expect(classMetadata?.exportKind).toBe(ClassExportKind.NAMED);
+            expect(classMetadata?.registryNamedExportIdentifier).toBe("boundControllerHandle");
             expect(artefacts.classNameIndex.get("BoundControllerDefinition")).toEqual([classKey]);
 
             // Dependency metadata is walked too — the definition class's constructor
             // takes a BoundControllerCollaborator, which the container will need to
             // auto-inject when the wrapper value is resolved via direct reference.
-            const classMetadata = artefacts.dependencyMap.get(classKey);
             expect(classMetadata?.constructorParameters).toHaveLength(1);
             expect(classMetadata?.constructorParameters[0]?.declaredTypeName).toBe("BoundControllerCollaborator");
         });
@@ -159,6 +183,10 @@ describe("DependencyMapCompiler integration", () => {
             {
                 const secondMetadata = secondRun.dependencyMap.get(key);
                 expect(secondMetadata?.className).toBe(firstMetadata.className);
+                expect(secondMetadata?.exportKind).toBe(firstMetadata.exportKind);
+                expect(secondMetadata?.registryNamedExportIdentifier).toBe(
+                    firstMetadata.registryNamedExportIdentifier
+                );
                 expect(secondMetadata?.constructorParameters).toEqual(firstMetadata.constructorParameters);
             }
         });

@@ -517,7 +517,7 @@ Example of the recommended shape for a controller action that needs a primitive:
 ```typescript
 import { Context, Controller, HttpResponse, bindController } from "voltis/http";
 
-class UserControllerDefinition extends Controller
+export class UserControllerDefinition extends Controller
 {
     public async show(context: Context): Promise<HttpResponse>
     {

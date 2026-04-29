@@ -4,9 +4,11 @@ import { DependencyMapCache } from "@voltis/modules/Container/Cache/DependencyMa
 import type { DependencyMapCacheFileEntry, SerialisedClassMetadata } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
 import { FileHashCalculator } from "@voltis/modules/Container/Cache/FileHashCalculator";
 import { ClassDefinitionExtractor } from "@voltis/modules/Container/MapCompilation/ClassDefinitionExtractor";
+import { ClassRegistryEmitter } from "@voltis/modules/Container/MapCompilation/ClassRegistryEmitter";
 import { ConstructorParameterExtractor } from "@voltis/modules/Container/MapCompilation/ConstructorParameterExtractor";
 import type { UnresolvedParameter } from "@voltis/modules/Container/MapCompilation/ConstructorParameterExtractor";
 import { CanonicalTypeKeyResolver } from "@voltis/modules/Container/MapCompilation/CanonicalTypeKeyResolver";
+import { ClassNameIndexBuilder } from "@voltis/modules/Container/MapCompilation/ClassNameIndexBuilder";
 import { DependencyMapBuilder } from "@voltis/modules/Container/MapCompilation/DependencyMapBuilder";
 import { ImportResolutionMapBuilder } from "@voltis/modules/Container/MapCompilation/ImportResolutionMapBuilder";
 import { ImportSpecifierResolver } from "@voltis/modules/Container/MapCompilation/ImportSpecifierResolver";
@@ -17,6 +19,7 @@ import type { DiscoveredSourceFile } from "@voltis/modules/Container/MapCompilat
 import { SourceFileParser } from "@voltis/modules/Container/MapCompilation/SourceFileParser";
 import type { ParsedSourceFile } from "@voltis/modules/Container/MapCompilation/SourceFileParser";
 import { TypeReferenceNormaliser } from "@voltis/modules/Container/MapCompilation/TypeReferenceNormaliser";
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
 import type { DependencyMap } from "@voltis/modules/Container/Types/DependencyMap";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
@@ -25,6 +28,14 @@ export type DependencyMapCompilerOptions = {
     readonly basePath: string;
     readonly pathAliasMappings?: readonly PathAliasMapping[];
     readonly useCache?: boolean;
+    /**
+     * When true, `compile()` also writes the generated class registry TypeScript
+     * file alongside `dependency-map.json`. Used by `voltis compile` and
+     * `voltis build` so the resulting bundle can resolve classes by static
+     * import rather than dynamic `import(path)`. Defaults to `false` so the
+     * dev-time boot path stays a pure metadata compile.
+     */
+    readonly emitClassRegistry?: boolean;
 };
 
 const defaultInScopePrefixes: readonly string[] = ["modules", "shared"];
@@ -53,6 +64,8 @@ export class DependencyMapCompiler
     private readonly fileHashCalculator: FileHashCalculator;
     private readonly cacheValidator: CacheValidator;
     private readonly classMetadataSerialiser: ClassMetadataSerialiser;
+    private readonly classRegistryEmitter: ClassRegistryEmitter;
+    private readonly classNameIndexBuilder: ClassNameIndexBuilder;
 
     public constructor()
     {
@@ -65,6 +78,8 @@ export class DependencyMapCompiler
         this.fileHashCalculator = new FileHashCalculator();
         this.cacheValidator = new CacheValidator();
         this.classMetadataSerialiser = new ClassMetadataSerialiser();
+        this.classRegistryEmitter = new ClassRegistryEmitter();
+        this.classNameIndexBuilder = new ClassNameIndexBuilder();
     }
 
     public async compile(options: DependencyMapCompilerOptions): Promise<CompiledDependencyMapArtefacts>
@@ -81,8 +96,13 @@ export class DependencyMapCompiler
         const loadedSourceFiles = await this.loadSourceFiles(discoveredSourceFiles);
         const freshlyScannedFileHashes = this.computeFileHashes(loadedSourceFiles);
         const useCache = options.useCache ?? true;
+        const emitClassRegistry = options.emitClassRegistry ?? false;
 
-        if (useCache)
+        // The cache fast-path skips AST parsing — but the registry emitter needs
+        // the parsed AST to know which classes carry an `export` modifier.
+        // Bypass the fast-path when emission is requested so we always have
+        // fresh export data, then re-write the cache below for future boots.
+        if (useCache && !emitClassRegistry)
         {
             const cachedArtefacts = await this.tryLoadFromCache(options.basePath, freshlyScannedFileHashes);
 
@@ -98,6 +118,7 @@ export class DependencyMapCompiler
 
         const dependencyMapBuilder = new DependencyMapBuilder();
         const perFileClassMetadata = new Map<string, ClassMetadata[]>();
+        const exportedClassKeys = new Set<string>();
 
         for (const parsedSourceFile of parsedSourceFiles)
         {
@@ -105,7 +126,8 @@ export class DependencyMapCompiler
                 parsedSourceFile,
                 canonicalTypeKeyResolver,
                 dependencyMapBuilder,
-                perFileClassMetadata
+                perFileClassMetadata,
+                exportedClassKeys
             );
         }
 
@@ -116,9 +138,18 @@ export class DependencyMapCompiler
             await this.writeCache(options.basePath, freshlyScannedFileHashes, perFileClassMetadata);
         }
 
+        if (emitClassRegistry)
+        {
+            await this.classRegistryEmitter.emit({
+                basePath: options.basePath,
+                dependencyMap: dependencyMap,
+                exportedClassKeys: exportedClassKeys,
+            });
+        }
+
         return {
             dependencyMap: dependencyMap,
-            classNameIndex: this.buildClassNameIndex(dependencyMap),
+            classNameIndex: this.classNameIndexBuilder.build(dependencyMap),
         };
     }
 
@@ -204,7 +235,7 @@ export class DependencyMapCompiler
 
         return {
             dependencyMap: dependencyMap,
-            classNameIndex: this.buildClassNameIndex(dependencyMap),
+            classNameIndex: this.classNameIndexBuilder.build(dependencyMap),
         };
     }
 
@@ -238,7 +269,8 @@ export class DependencyMapCompiler
         parsedSourceFile: ParsedSourceFile,
         canonicalTypeKeyResolver: CanonicalTypeKeyResolver,
         dependencyMapBuilder: DependencyMapBuilder,
-        perFileClassMetadata: Map<string, ClassMetadata[]>
+        perFileClassMetadata: Map<string, ClassMetadata[]>,
+        exportedClassKeys: Set<string>
     ): void
     {
         const extractedClassDefinitions = this.classDefinitionExtractor.extract(parsedSourceFile.sourceFile);
@@ -288,12 +320,19 @@ export class DependencyMapCompiler
                 className: extractedClassDefinition.className,
                 classKey: classKey,
                 filePath: parsedSourceFile.relativePath,
+                exportKind: extractedClassDefinition.exportKind,
+                registryNamedExportIdentifier: extractedClassDefinition.registryNamedExportIdentifier,
                 constructorParameters: constructorParameters,
                 methodParameters: methodParameters,
             };
 
             dependencyMapBuilder.addClassMetadata(classMetadata);
             classMetadataForFile.push(classMetadata);
+
+            if (extractedClassDefinition.exportKind !== ClassExportKind.NONE)
+            {
+                exportedClassKeys.add(classKey);
+            }
         }
 
         // Only record files that contained at least one class — source files such as
@@ -357,25 +396,5 @@ export class DependencyMapCompiler
         }
 
         return canonicalTypeKeyResolver.resolve(referencingFileRelativePath, declaredTypeName);
-    }
-
-    private buildClassNameIndex(dependencyMap: DependencyMap): ReadonlyMap<string, readonly string[]>
-    {
-        const classNameIndex = new Map<string, string[]>();
-
-        for (const [classKey, classMetadata] of dependencyMap)
-        {
-            let entriesForName = classNameIndex.get(classMetadata.className);
-
-            if (entriesForName === undefined)
-            {
-                entriesForName = [];
-                classNameIndex.set(classMetadata.className, entriesForName);
-            }
-
-            entriesForName.push(classKey);
-        }
-
-        return classNameIndex;
     }
 }
