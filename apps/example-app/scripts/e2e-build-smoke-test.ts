@@ -66,14 +66,22 @@ async function httpGet(path: string): Promise<{ status: number; body: unknown }>
         redirect: "follow",
     });
 
-    let body: unknown = null;
-    try
+    // Read the body exactly once. `response.json()` then `response.text()` on failure
+    // can throw "Body already used" because the fetch body stream is single-use.
+    const rawBodyText = await response.text();
+
+    let body: unknown = rawBodyText;
+
+    if (rawBodyText.length > 0)
     {
-        body = await response.json();
-    }
-    catch
-    {
-        body = await response.text();
+        try
+        {
+            body = JSON.parse(rawBodyText) as unknown;
+        }
+        catch
+        {
+            body = rawBodyText;
+        }
     }
 
     return { status: response.status, body: body };
