@@ -3,6 +3,9 @@
     "version": "0.0.0",
     "type": "module",
     "scripts": {
+        "start": "bun main.ts",
+        "build": "bun ../../packages/voltis-framework/bin/voltis.ts build --minify",
+        "start:prod": "bun dist/main.compiled.js",
         "test:e2e:build": "bun scripts/e2e-build-smoke-test.ts"
     },
     "dependencies": {
