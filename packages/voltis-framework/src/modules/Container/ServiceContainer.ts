@@ -341,6 +341,7 @@ export class ServiceContainer
             classNameIndex: this.classNameIndex,
             bindingRegistry: this.bindingRegistry,
             frameworkInstanceRegistry: this.frameworkInstanceRegistry,
+            frameworkFactoryRegistry: this.frameworkFactoryRegistry,
             ...(this.compiledClassRegistry === null ? {} : { compiledClassRegistry: this.compiledClassRegistry }),
         });
 
