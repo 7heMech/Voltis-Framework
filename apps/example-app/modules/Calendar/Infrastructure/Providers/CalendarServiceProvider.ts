@@ -9,8 +9,9 @@ export class CalendarServiceProvider extends ServiceProvider
         container.bind('CalendarSyncServiceInterface', GoogleCalendarAdapter);
     }
 
-    public override boot(_container: ServiceContainer): void
+    public override boot(container: ServiceContainer): void
     {
+        void container;
         // TODO: perform any post-registration setup for calendar infrastructure services
     }
 }
