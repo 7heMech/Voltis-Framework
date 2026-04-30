@@ -4,6 +4,7 @@ import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { Application } from "@voltis/modules/System/Application";
+import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { Kernel } from "@voltis/modules/System/Kernel";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
@@ -21,7 +22,10 @@ const systemFixtureAppBasePath = fileURLToPath(
     new URL("../fixtures/app", import.meta.url)
 );
 
-function createKernel(basePath = systemFixtureAppBasePath): Kernel
+function createKernel(
+    basePath = systemFixtureAppBasePath,
+    options?: { readonly frameworkModules?: readonly FrameworkModule[] }
+): Kernel
 {
     const application = new Application({ basePath: basePath });
     const configRepository = new ConfigRepository();
@@ -35,6 +39,9 @@ function createKernel(basePath = systemFixtureAppBasePath): Kernel
         corsRequestProcessor: new CorsRequestProcessor(),
         hostname: "127.0.0.1",
         port: 0,
+        ...(options?.frameworkModules === undefined
+            ? {}
+            : { frameworkModules: options.frameworkModules }),
     });
 }
 
@@ -71,6 +78,40 @@ describe("Kernel boot integration", () => {
 
             // The HelloModule binds HelloService; validate end-to-end wiring.
             expect(kernel.container.has("HelloService")).toBe(true);
+        });
+
+        test("kernel invokes each FrameworkModule.register during boot before userland modules", async () => {
+            class StubFrameworkInjectableService
+            {
+                public readonly probeToken = "framework-module-boot-probe";
+            }
+
+            class StubProbeFrameworkModule extends FrameworkModule
+            {
+                public register(container: ServiceContainer): void
+                {
+                    container.registerFrameworkSingletonFactory(
+                        StubFrameworkInjectableService,
+                        () => new StubFrameworkInjectableService(),
+                        "StubFrameworkInjectableService"
+                    );
+                }
+            }
+
+            const kernel = createKernel(systemFixtureAppBasePath, {
+                frameworkModules: [new StubProbeFrameworkModule()],
+            });
+
+            await kernel.boot();
+
+            expect(kernel.container.has("StubFrameworkInjectableService")).toBe(true);
+
+            const resolved = await kernel.container.resolve(StubFrameworkInjectableService);
+
+            expect(resolved).toBeInstanceOf(StubFrameworkInjectableService);
+            expect((resolved as StubFrameworkInjectableService).probeToken).toBe(
+                "framework-module-boot-probe"
+            );
         });
     });
 

@@ -27,10 +27,11 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
  *
  * ## Wiring
  *
- * Framework module instances are passed into {@link KernelOptions.frameworkModules}. The
- * kernel calls `register` on each one after `registerFrameworkSingletons`, before
- * userland module registration. No auto-discovery is performed — adding a new framework
- * module requires adding it to the list at the kernel call site.
+ * Framework module instances are collected in `src/modules/System/FrameworkModules.ts`.
+ * {@link Application} imports that array and passes it to the kernel, which calls
+ * `register` on each one after `registerFrameworkSingletons` and before userland
+ * module registration. No auto-discovery is performed — adding a new framework module
+ * only requires adding its instance to the `frameworkModules` array in that file.
  *
  * ## Not a public API
  *
