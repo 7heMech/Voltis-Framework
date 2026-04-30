@@ -568,8 +568,8 @@ describe("Middleware group expansion (Router.compile)", () => {
             const groupRegistry = new MiddlewareGroupRegistry();
             const aliasRegistry = new MiddlewareAliasRegistry();
 
-        // Simulate SharedModule.middleware() registering HttpGroup.Web
-        groupRegistry.register(HttpGroup.Web, [SessionMiddleware], "shared/SharedModule.ts");
+            // Simulate SharedModule.middleware() registering HttpGroup.Web
+            groupRegistry.register(HttpGroup.Web, [SessionMiddleware], "shared/SharedModule.ts");
 
             // Simulate CalendarModule.middleware() registering an alias
             aliasRegistry.register(Alias.auth, AuthMiddleware, "modules/Calendar/CalendarModule.ts");
