@@ -64,3 +64,4 @@ This documentation covers how to use the framework, understand its architecture,
 - Security *(coming soon)*
 - Server *(coming soon)*
 - System *(coming soon)*
+- Logger *(coming soon)*
