@@ -108,7 +108,7 @@ export class ServiceContainer
 
         this.assertFrameworkTypeNameNotReservedByFactory(resolvedTypeName);
         this.assertFrameworkConstructorNotReservedByFactory(frameworkConstructor, resolvedTypeName);
-        this.frameworkInstanceRegistry.register(frameworkConstructor, instance, typeName);
+        this.frameworkInstanceRegistry.register(frameworkConstructor, instance, resolvedTypeName);
         return this;
     }
 
