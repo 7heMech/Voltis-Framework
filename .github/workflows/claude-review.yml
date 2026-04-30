@@ -133,7 +133,7 @@ jobs:
             - `Verdict:` one of `No blocking issues`, `Important issues found`, or `Suggestions only`
             - `Merge:` either `GO` or `NO GO` — `GO` means the PR is safe to merge as-is or after addressing suggestions; `NO GO` means it has blocking or important issues that must be resolved first
             - `Score:` a number from 1–10 reflecting how merge-ready the PR is (10 = production-ready with no concerns, 1 = major issues across multiple dimensions). Factor in correctness, security, architecture, naming, test coverage, and code quality. Be honest and calibrated — do not inflate scores.
-            - `Summary:` 1-3 concise bullets
+            - `Summary:` 1-3 concise bullets covering what the PR does, followed by 1-2 sentences of your honest opinion on the overall approach, design quality, and direction of the change — not just what issues exist, but whether you think the PR is a good move and why
             - `Findings:` a short bullet list, or `No actionable issues found.`
 
             **How to sound and what to optimise for**
