@@ -49,6 +49,22 @@ function log(message: string): void
     console.log(`[e2e] ${message}`);
 }
 
+/** Full-line green success output (tick + text); skipped when NO_COLOR is set. */
+function logSuccessComplete(message: string): void
+{
+    const line = `[e2e] ${message}`;
+
+    if (process.env["NO_COLOR"] !== undefined)
+    {
+        console.log(line);
+        return;
+    }
+
+    const green = "\u001b[32m";
+    const reset = "\u001b[0m";
+    console.log(`${green}${line}${reset}`);
+}
+
 function fail(message: string): never
 {
     console.error(`\n[e2e] FAIL: ${message}`);
@@ -266,4 +282,4 @@ if (!allPassed)
 }
 
 log("Step 3 PASSED — all HTTP smoke tests passed");
-log("E2E build smoke test COMPLETE ✓");
+logSuccessComplete("E2E build smoke test COMPLETE ✓");
