@@ -10,7 +10,7 @@ Voltis ships two CLI commands — `voltis compile` and `voltis build` — that p
 
 In development, Voltis boots in **dynamic mode**:
 
-- The framework scans `modules/**/` with `Bun.Glob` to discover your module files.
+- The framework scans `modules/` and `shared/` with `Bun.Glob` to discover your module files.
 - It reads each module's source file with a dynamic `import(absolutePath)` call.
 - The service container resolves class metadata via `Function.prototype.name` lookups in an index built from the AST scan.
 
@@ -200,7 +200,7 @@ A class with no export form is not reachable by the bundler and will be absent f
 
 | Aspect | Dev (`bun run main.ts`) | Prod (`dist/main.compiled.js`) |
 |---|---|---|
-| Module discovery | `Bun.Glob` scan of `modules/` | `moduleEntries` from compiled registry |
+| Module discovery | `Bun.Glob` scan of `modules/` and `shared/` | `moduleEntries` from compiled registry |
 | Class loading | `await import(absolutePath)` | Registry `byClassKey` map |
 | Constructor lookup | `classNameIndex.get(ctor.name)` | Registry `byConstructor` identity map |
 | Parameter metadata | Compiled from AST at each boot | Embedded JSON payload in bundle |

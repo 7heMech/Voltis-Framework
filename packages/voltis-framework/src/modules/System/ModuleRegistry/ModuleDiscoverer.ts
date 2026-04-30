@@ -1,6 +1,6 @@
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
-import { userlandModuleFileGlob } from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
+import { userlandModuleFileGlob, userlandSharedModuleFileGlob } from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
 
 export type DiscoveredModuleFile = {
     readonly absolutePath: string;
@@ -34,16 +34,18 @@ export class ModuleDiscoverer
             return discoveredFromRegistry;
         }
 
-        const moduleFilesGlob = new Bun.Glob(userlandModuleFileGlob);
         const discoveredModuleFiles: DiscoveredModuleFile[] = [];
+        const scanOptions = { cwd: basePath, onlyFiles: true, absolute: false } as const;
 
-        const scanIterator = moduleFilesGlob.scan({
-            cwd: basePath,
-            onlyFiles: true,
-            absolute: false,
-        });
+        for await (const relativePath of new Bun.Glob(userlandModuleFileGlob).scan(scanOptions))
+        {
+            discoveredModuleFiles.push({
+                absolutePath: joinPath(basePath, relativePath),
+                relativePath: relativePath,
+            });
+        }
 
-        for await (const relativePath of scanIterator)
+        for await (const relativePath of new Bun.Glob(userlandSharedModuleFileGlob).scan(scanOptions))
         {
             discoveredModuleFiles.push({
                 absolutePath: joinPath(basePath, relativePath),
