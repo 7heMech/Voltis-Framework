@@ -1,9 +1,16 @@
 import type { ConfigModuleContribution } from "@voltis/modules/Config/Types/ConfigModuleContribution";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { MiddlewareRegistrationContext } from "@voltis/modules/Http/Middleware/Types/MiddlewareRegistrationContext";
+import { ServiceProvider } from "@voltis/modules/System/ModuleRegistry/ServiceProvider";
+
+type ServiceProviderDefinition = ServiceProvider | (new () => ServiceProvider);
 
 export abstract class Module
 {
+    private registeredProviders: ServiceProvider[] = [];
+    private serviceProvidersRegistered = false;
+    private providersBooted = false;
+
     public abstract register(container: ServiceContainer): void;
 
     public config(): ConfigModuleContribution | null
@@ -19,5 +26,50 @@ export abstract class Module
     public boot(container: ServiceContainer): void | Promise<void>
     {
         void container;
+    }
+
+    protected registerServiceProviders(
+        container: ServiceContainer,
+        definitions: ReadonlyArray<ServiceProviderDefinition>
+    ): void
+    {
+        if (this.serviceProvidersRegistered)
+        {
+            throw new Error(
+                `registerServiceProviders() was already called on this module instance. ` +
+                `Call it exactly once inside register().`
+            );
+        }
+
+        this.serviceProvidersRegistered = true;
+
+        const instances = definitions.map(
+            (definition) => definition instanceof ServiceProvider ? definition : new definition()
+        );
+
+        this.registeredProviders = instances;
+
+        for (const provider of instances)
+        {
+            provider.register(container);
+        }
+    }
+
+    protected async bootServiceProviders(container: ServiceContainer): Promise<void>
+    {
+        if (this.providersBooted)
+        {
+            throw new Error(
+                `bootServiceProviders() was already called on this module instance. ` +
+                `Call it exactly once inside boot().`
+            );
+        }
+
+        this.providersBooted = true;
+
+        for (const provider of this.registeredProviders)
+        {
+            await provider.boot(container);
+        }
     }
 }

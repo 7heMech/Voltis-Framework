@@ -70,6 +70,8 @@ modules/Calendar/
       <Name>Exporter.ts
       <Name>Client.ts
       etc.
+    Providers/
+      <Name>ServiceProvider.ts   ← composition-root wiring for the module's interface-to-concrete bindings
   Interface/
     Commands/                  ← CLI commands for this module
     Controllers/
@@ -207,6 +209,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - Application commands/queries: paired folder with `<Name>Command.ts` + `<Name>Handler.ts` and `<Name>Query.ts` + `<Name>Handler.ts`
 - CLI commands: `SyncCalendarCommand` (`Command` suffix, lives in `Interface/Commands/`)
 - Jobs: `SyncCalendarJob` (`Job` suffix, lives in `Application/Jobs/`)
+- Service providers: `CalendarServiceProvider` (`ServiceProvider` suffix, lives in `Infrastructure/Providers/`)
 
 ## Key distinctions
 

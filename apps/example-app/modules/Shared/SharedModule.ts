@@ -8,7 +8,10 @@ import { AuthMiddleware } from '@modules/Shared/Interface/Middleware/AuthMiddlew
 
 export class SharedModule extends Module
 {
-    public register(_container: ServiceContainer): void {}
+    public register(container: ServiceContainer): void
+    {
+        void container;
+    }
 
     public override middleware({ group }: MiddlewareRegistrationContext): void
     {

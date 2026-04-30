@@ -269,6 +269,7 @@ A module can ship config defaults via the optional `config()` hook. See [Module 
 ## Related
 
 - [Service Container](./service-container.md) — how binding and resolution works.
+- [Service Providers](./service-providers.md) — how to group and organise bindings into named provider classes.
 - [Controllers](./controllers.md) — how to write and register controllers.
 - [Routing](./routing.md) — how to register routes inside a module's `boot()`.
 - [Configuration](../config/index.md) — how `env()`, `config()`, and the module `config()` hook fit together.
