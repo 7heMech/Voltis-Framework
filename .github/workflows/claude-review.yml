@@ -120,10 +120,9 @@ jobs:
             - For complex, security-sensitive, architectural, or non-obvious changes, **think hard** before concluding. Use extended reasoning only where it genuinely improves the quality of the review.
 
             **How to publish the review**
-            - Your review happens in two distinct phases. Complete both before you are done.
-            - **Phase 1 — Inline comments:** Review the diff and post all file-specific, actionable findings as inline comments using `mcp__github_inline_comment__create_inline_comment` with `confirmed: true`. Keep these high-signal and limited to genuinely actionable issues.
-            - **Phase 2 — Summary comment:** After all inline comments are posted, reflect on everything you found across the entire PR. Identify any cross-cutting patterns or themes — issues or observations that span multiple files, comments, or concerns and cannot be captured by a single inline comment. Use those themes to write the `Observations` section of the top-level summary. Do not repeat or summarise individual inline comments here.
-            - Always post exactly one top-level PR summary comment using `gh pr comment`, even if you find no issues.
+            - Your review happens in two distinct phases. Complete both before you are done. **Post order matters on GitHub:** the top-level summary must appear before any inline comments, so authors see the review overview first.
+            - **Phase 1 — Full review and summary comment:** Read the entire diff and decide all feedback (including what will become inline comments). Reflect on everything you found across the PR, identify any cross-cutting patterns or themes for `Observations`, then post exactly one top-level PR summary comment using `gh pr comment` with the required structure — even when you have no inline feedback to add afterward. Do not repeat or summarise individual inline-comment topics in `Observations` — only cross-cutting themes.
+            - **Phase 2 — Inline comments:** After the summary comment is posted, add all file-specific, actionable findings as inline comments using `mcp__github_inline_comment__create_inline_comment` with `confirmed: true`. Keep these high-signal and limited to genuinely actionable issues.
             - That summary comment must make it clear that the review completed and must include a concise verdict: `No blocking issues`, `Important issues found`, or `Suggestions only`.
             - Do not leave the review only in Claude output or internal messages. The final review must be visible on GitHub.
             - Do not approve the PR, request changes, or commit code. Leave review state and merge decisions to humans.
