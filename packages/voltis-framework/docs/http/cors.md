@@ -6,6 +6,12 @@ Voltis includes first-party CORS support in the HTTP layer. It handles browser p
 
 ---
 
+## Middleware stack placement
+
+CORS is **registered internally** by the framework as global middleware in the **before** position: it runs before any middleware you add with `app.middleware(...)`. You do **not** register a CORS middleware class in userland — policy is controlled through `config/cors.ts`, optional `app.cors(...)` before boot, and per-route or per-group `.cors(...)` / `.withoutCors()`. That keeps preflights and header application in a stable, first-in-pipeline place without every app having to remember to wire CORS manually.
+
+---
+
 ## What CORS Does In Voltis
 
 When CORS is enabled for a request, Voltis will:
@@ -43,7 +49,7 @@ This is the normal setup when most of the application should share one policy. V
 
 You may still call `app.cors(...)` manually before boot if you need to configure CORS programmatically. A manual `app.cors(...)` call takes precedence over `config/cors.ts`.
 
-The global CORS middleware runs before the rest of the application middleware stack, so browser preflights do not reach auth middleware or route handlers.
+Because CORS is framework global middleware registered **before** your own global stack, browser preflights do not reach auth middleware, your other global middleware, or route handlers unless the CORS layer passes them through.
 
 ---
 
