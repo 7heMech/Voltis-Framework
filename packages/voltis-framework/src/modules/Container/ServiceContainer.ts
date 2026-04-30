@@ -536,7 +536,7 @@ export class ServiceContainer
             const existingTypeName = this.frameworkConstructorTypeNames.get(frameworkConstructor) ?? "(unknown)";
 
             throw new Error(
-                `Cannot register framework singleton for constructor '${typeName}' — ` +
+                `Cannot register framework singleton for type name '${typeName}' — ` +
                 `this constructor is already registered as a framework factory service under type name '${existingTypeName}'. ` +
                 `Each framework constructor may only be registered once.`
             );
@@ -580,7 +580,7 @@ export class ServiceContainer
         if (this.frameworkInstanceRegistry.hasConstructor(frameworkConstructor))
         {
             throw new Error(
-                `Cannot register framework factory for constructor '${typeName}' — ` +
+                `Cannot register framework factory for type name '${typeName}' — ` +
                 `this constructor is already registered as a framework singleton instance. ` +
                 `Each framework constructor may only be registered once.`
             );
