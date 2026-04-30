@@ -40,10 +40,9 @@ shared/
 ```
 
 Rules:
-- Feature modules must be one level deep: `modules/<Name>/<Name>Module.ts`.
-- The shared module lives directly inside `shared/`: `shared/<Prefix>Module.ts`.
-- Each module directory must contain **exactly one** `*Module.ts` file.
-- The class inside the file must extend `Module` from `voltis/system`.
+- Feature modules must be one level deep: `modules/<Name>/<Name>Module.ts`. Each `modules/<Name>/` directory must contain **exactly one** `*Module.ts` file.
+- The shared module entry is only `shared/<Prefix>Module.ts` placed **directly** under `shared/` (not in a subdirectory). The rest of `shared/` may contain many other source files; they are not Voltis module entry files for boot. At most one such `*Module.ts` may exist at the `shared/` root (two would violate the one-entry-per-parent-directory rule).
+- The exported module class must extend `Module` from `voltis/system`.
 
 ---
 

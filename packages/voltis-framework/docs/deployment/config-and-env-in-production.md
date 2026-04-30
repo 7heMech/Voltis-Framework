@@ -140,7 +140,7 @@ If configuration does not load, the log will stop at `Loading configuration...` 
 | What | Bundled into `dist/`? | Must deploy? | Notes |
 |---|---|---|---|
 | `main.ts` + framework code | **Yes** | No | Included in bundle via `bun build` |
-| `modules/**` (class constructors) | **Yes** | No | Inlined via class registry static imports |
+| `modules/**` and `shared/**` (scanned userland class constructors) | **Yes** | No | Inlined via class registry static imports |
 | `dependency-map.json` (parameter metadata) | **Yes** | No | Embedded as JSON payload in bundle |
 | `class-registry.generated.ts` | **Yes** (source bundled in) | No | Becomes part of `main.compiled.js` |
 | `config/*.ts` | **No** | **Yes** | Loaded from disk at boot |
