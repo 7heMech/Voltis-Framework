@@ -190,6 +190,16 @@ describe("Framework factory registration and resolution", () => {
 
     describe("auto-DI parameter injection of framework factory services", () => {
         test("a class whose constructor declares a framework factory service is auto-injected", async () => {
+            class ConsumerService
+            {
+                public constructor(public readonly queryBuilder: FrameworkQueryBuilder) {}
+
+                public describeQueryBuilder(): string
+                {
+                    return this.queryBuilder.identify();
+                }
+            }
+
             const container = createTestServiceContainerWith({
                 classMetadataEntries: [
                     {
@@ -218,9 +228,11 @@ describe("Framework factory registration and resolution", () => {
                 "FrameworkQueryBuilder"
             );
 
-            const queryBuilderInstance = await container.resolve(FrameworkQueryBuilder);
+            const consumer = await container.resolve(ConsumerService);
 
-            expect(queryBuilderInstance).toBeInstanceOf(FrameworkQueryBuilder);
+            expect(consumer).toBeInstanceOf(ConsumerService);
+            expect(consumer.queryBuilder).toBeInstanceOf(FrameworkQueryBuilder);
+            expect(consumer.describeQueryBuilder()).toBe("QueryBuilder");
         });
     });
 
