@@ -121,7 +121,7 @@ export class CalendarModule extends Module
 
 ### Direct bindings and providers coexist
 
-`registerServiceProviders` and direct `container.bind(...)` calls can sit side by side in `register()`. Providers run first (in declaration order), then any direct bindings below them.
+`registerServiceProviders` and direct `container.bind(...)` calls can sit side by side in `register()`. The order is entirely determined by how you write the method body — the framework does not enforce any sequencing between them. By convention, call `registerServiceProviders` first so providers execute before any inline bindings, but the ordering is up to you.
 
 ### Class reference vs pre-built instance
 
