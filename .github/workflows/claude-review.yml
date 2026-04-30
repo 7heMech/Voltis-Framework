@@ -186,6 +186,12 @@ jobs:
             - Self-documenting code is strongly preferred over explanation comments
             - **Multi-line JSDoc is acceptable** when it adds worthwhile context that names and signatures alone cannot carry — for example: public API contracts (what callers must and must not do), lifecycle rules (registration phase vs boot phase), security or containment guarantees, or invariants future maintainers must not break. Do not flag these as violations. Only raise a comment concern when a docblock merely narrates what the code already expresses clearly on its own.
 
+            **Example app (`apps/example-app/`)**
+            The `apps/example-app/` directory is a **showcase application** — its purpose is to demonstrate the full expressed structure of a Voltis app, including all layers, patterns, and extension points, even when some are not yet active. This means:
+            - Placeholder method overrides (e.g. an empty `boot()` on a `ServiceProvider`) are intentional — they exist to show the full API surface, not as accidental dead code.
+            - TODO stubs and aspirational comments are expected and acceptable throughout.
+            - Do **not** flag empty overrides, placeholder implementations, or TODO-annotated stubs in `apps/example-app/` as dead code violations. Treat them as deliberate structural showcasing.
+
             **Additional security hygiene (cross-cutting)**
             - No hardcoded secrets, API keys, or credentials; no secret material in client-visible responses or logs
             - Validate and normalise untrusted input at framework boundaries; fail closed where ambiguity is dangerous
