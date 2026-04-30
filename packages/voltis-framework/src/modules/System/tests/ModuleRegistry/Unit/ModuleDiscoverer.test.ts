@@ -216,6 +216,17 @@ describe("ModuleDiscoverer", () => {
             expect(discovered[0]?.relativePath).toBe("shared/SharedModule.ts");
         });
 
+        test("throws when shared/ contains multiple *Module.ts files", async () => {
+            await writeFixtureFile(joinPath(tempBasePath, "shared/SharedModule.ts"));
+            await writeFixtureFile(joinPath(tempBasePath, "shared/AnotherSharedModule.ts"));
+
+            const discoverer = new ModuleDiscoverer();
+
+            await expect(discoverer.discover(tempBasePath)).rejects.toThrow(
+                /Each userland module must contain exactly one \*Module\.ts file/
+            );
+        });
+
         test("does not discover a shared/Module.ts — prefix before Module.ts is required", async () => {
             await writeFixtureFile(joinPath(tempBasePath, "shared/Module.ts"));
 
