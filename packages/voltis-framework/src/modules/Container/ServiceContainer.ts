@@ -408,6 +408,7 @@ export class ServiceContainer
     {
         this.assertFrameworkTypeNameNotReservedBySingleton(typeName);
         this.assertFrameworkConstructorNotReservedBySingleton(frameworkConstructor, typeName);
+        this.assertFrameworkConstructorNotAlreadyMappedToFactoryService(frameworkConstructor, typeName);
         this.frameworkFactoryRegistry.register(typeName, factory as ServiceFactory, lifetime);
         this.frameworkConstructorTypeNames.set(frameworkConstructor as ServiceConstructor, typeName);
         return this;
@@ -536,6 +537,23 @@ export class ServiceContainer
 
             throw new Error(
                 `Cannot register framework singleton for constructor '${typeName}' — ` +
+                `this constructor is already registered as a framework factory service under type name '${existingTypeName}'. ` +
+                `Each framework constructor may only be registered once.`
+            );
+        }
+    }
+
+    private assertFrameworkConstructorNotAlreadyMappedToFactoryService(
+        frameworkConstructor: ServiceConstructor,
+        typeName: string
+    ): void
+    {
+        if (this.frameworkConstructorTypeNames.has(frameworkConstructor))
+        {
+            const existingTypeName = this.frameworkConstructorTypeNames.get(frameworkConstructor) ?? "(unknown)";
+
+            throw new Error(
+                `Cannot register framework factory for type name '${typeName}' — ` +
                 `this constructor is already registered as a framework factory service under type name '${existingTypeName}'. ` +
                 `Each framework constructor may only be registered once.`
             );

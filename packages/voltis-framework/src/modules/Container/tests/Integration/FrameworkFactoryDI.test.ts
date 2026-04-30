@@ -356,5 +356,23 @@ describe("Framework factory registration and resolution", () => {
                 );
             }).toThrow(/already has an entry registered under the type name 'FrameworkQueryBuilder'/);
         });
+
+        test("registerFrameworkTransientFactory throws when the constructor is already a framework factory under another typeName", () => {
+            const container = createTestServiceContainer();
+            container.registerFrameworkSingletonFactory(
+                FrameworkQueryBuilder,
+                () => new FrameworkQueryBuilder(),
+                "FrameworkQueryBuilder"
+            );
+
+            expect(() =>
+            {
+                container.registerFrameworkTransientFactory(
+                    FrameworkQueryBuilder,
+                    () => new FrameworkQueryBuilder(),
+                    "AlternateFrameworkQueryBuilder"
+                );
+            }).toThrow(/already registered as a framework factory service under type name 'FrameworkQueryBuilder'/);
+        });
     });
 });
