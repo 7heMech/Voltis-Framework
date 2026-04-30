@@ -70,7 +70,7 @@ export class BillingModule extends Module
 }
 ```
 
-See [Modules](./modules.md) for full lifecycle documentation.
+See [Modules](./modules.md) for full lifecycle documentation. When a module's `register()` body grows large, consider extracting bindings into a [Service Provider](./service-providers.md).
 
 ---
 

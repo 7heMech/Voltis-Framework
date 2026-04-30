@@ -3,6 +3,7 @@ import type { ConfigModuleContribution } from 'voltis/config';
 import type { ServiceContainer } from 'voltis/container';
 import type { MiddlewareRegistrationContext } from 'voltis/http';
 import { HttpGroup, Router } from 'voltis/http';
+import { CalendarServiceProvider } from '@modules/Calendar/Infrastructure/Providers/CalendarServiceProvider';
 import { InMemoryCalendarEventRepository } from '@modules/Calendar/Infrastructure/Persistence/InMemoryCalendarEventRepository';
 import { registerCalendarRoutes } from '@modules/Calendar/Interface/Routes/calendar.routes';
 import { registerCalendarApiRoutes } from '@modules/Calendar/Interface/Routes/calendar-api.routes';
@@ -25,8 +26,8 @@ export class CalendarModule extends Module
 
     public register(container: ServiceContainer): void
     {
+        this.registerServiceProviders(container, [CalendarServiceProvider]);
         container.bind('CalendarEventRepositoryInterface', InMemoryCalendarEventRepository);
-        // TODO: container.bind('CalendarSyncServiceInterface', GoogleCalendarAdapter);
     }
 
     public override middleware({ group, alias }: MiddlewareRegistrationContext): void
@@ -49,6 +50,7 @@ export class CalendarModule extends Module
 
     public override async boot(container: ServiceContainer): Promise<void>
     {
+        await this.bootServiceProviders(container);
         const router = await container.resolve(Router);
         registerCalendarRoutes(router);
         registerCalendarApiRoutes(router);
