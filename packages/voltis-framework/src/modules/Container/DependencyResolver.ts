@@ -1,7 +1,8 @@
 import { isAbsolute as isAbsolutePath, relative as relativePath, resolve as resolvePath } from "node:path";
 import type { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
 import { CircularDependencyDetector } from "@voltis/modules/Container/CircularDependencyDetector";
-import type { FrameworkFactoryRegistry, FrameworkFactoryEntry } from "@voltis/modules/Container/FrameworkFactoryRegistry";
+import type { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
+import type { FrameworkFactoryEntry } from "@voltis/modules/Container/FrameworkFactoryRegistry";
 import type { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { SingletonInstanceStore } from "@voltis/modules/Container/Lifetime/SingletonInstanceStore";
@@ -35,8 +36,7 @@ export type DependencyResolverOptions = {
     readonly basePath: string;
     readonly bindingRegistry: BindingRegistry;
     readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
-    readonly frameworkFactoryRegistry: FrameworkFactoryRegistry;
-    readonly frameworkConstructorTypeNames: ReadonlyMap<ServiceConstructor, string>;
+    readonly frameworkFactoryRegistrationBook: FrameworkFactoryRegistrationBook;
     readonly dependencyMap: DependencyMap;
     readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
     readonly singletonInstanceStore: SingletonInstanceStore;
@@ -53,8 +53,7 @@ export class DependencyResolver
     private readonly basePath: string;
     private readonly bindingRegistry: BindingRegistry;
     private readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
-    private readonly frameworkFactoryRegistry: FrameworkFactoryRegistry;
-    private readonly frameworkConstructorTypeNames: ReadonlyMap<ServiceConstructor, string>;
+    private readonly frameworkFactoryRegistrationBook: FrameworkFactoryRegistrationBook;
     private readonly dependencyMap: DependencyMap;
     private readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
     private readonly singletonInstanceStore: SingletonInstanceStore;
@@ -68,8 +67,7 @@ export class DependencyResolver
         this.basePath = options.basePath;
         this.bindingRegistry = options.bindingRegistry;
         this.frameworkInstanceRegistry = options.frameworkInstanceRegistry;
-        this.frameworkFactoryRegistry = options.frameworkFactoryRegistry;
-        this.frameworkConstructorTypeNames = options.frameworkConstructorTypeNames;
+        this.frameworkFactoryRegistrationBook = options.frameworkFactoryRegistrationBook;
         this.dependencyMap = options.dependencyMap;
         this.classNameIndex = options.classNameIndex;
         this.singletonInstanceStore = options.singletonInstanceStore;
@@ -134,7 +132,7 @@ export class DependencyResolver
             return frameworkInstance;
         }
 
-        const frameworkFactoryEntry = this.frameworkFactoryRegistry.findByTypeName(stringToken);
+        const frameworkFactoryEntry = this.frameworkFactoryRegistrationBook.findByTypeName(stringToken);
 
         if (frameworkFactoryEntry !== undefined)
         {
@@ -167,16 +165,11 @@ export class DependencyResolver
             return frameworkInstance;
         }
 
-        const frameworkTypeName = this.frameworkConstructorTypeNames.get(constructorToken);
+        const frameworkFactoryEntry = this.frameworkFactoryRegistrationBook.findByConstructor(constructorToken);
 
-        if (frameworkTypeName !== undefined)
+        if (frameworkFactoryEntry !== undefined)
         {
-            const frameworkFactoryEntry = this.frameworkFactoryRegistry.findByTypeName(frameworkTypeName);
-
-            if (frameworkFactoryEntry !== undefined)
-            {
-                return this.instantiateViaFrameworkFactory(frameworkFactoryEntry, resolveOptions, circularDependencyDetector);
-            }
+            return this.instantiateViaFrameworkFactory(frameworkFactoryEntry, resolveOptions, circularDependencyDetector);
         }
 
         const binding = this.bindingRegistry.findByToken(constructorToken);
@@ -600,7 +593,7 @@ export class DependencyResolver
             return frameworkInstance;
         }
 
-        const frameworkFactoryEntry = this.frameworkFactoryRegistry.findByTypeName(parameterMetadata.declaredTypeName);
+        const frameworkFactoryEntry = this.frameworkFactoryRegistrationBook.findByTypeName(parameterMetadata.declaredTypeName);
 
         if (frameworkFactoryEntry !== undefined)
         {

@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
-import { FrameworkFactoryRegistry } from "@voltis/modules/Container/FrameworkFactoryRegistry";
+import { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
 import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import { StructuralGraphValidator } from "@voltis/modules/Container/StructuralGraphValidator";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
@@ -40,7 +40,7 @@ function buildValidator(options: {
     readonly classMetadataEntries: Parameters<typeof createTestDependencyMap>[0];
     readonly bindingRegistry: BindingRegistry;
     readonly frameworkInstanceRegistry?: FrameworkInstanceRegistry;
-    readonly frameworkFactoryRegistry?: FrameworkFactoryRegistry;
+    readonly frameworkFactoryRegistrationBook?: FrameworkFactoryRegistrationBook;
 }): StructuralGraphValidator
 {
     const artefacts = createTestDependencyMap(options.classMetadataEntries);
@@ -50,7 +50,7 @@ function buildValidator(options: {
         classNameIndex: artefacts.classNameIndex,
         bindingRegistry: options.bindingRegistry,
         frameworkInstanceRegistry: options.frameworkInstanceRegistry ?? new FrameworkInstanceRegistry(),
-        frameworkFactoryRegistry: options.frameworkFactoryRegistry,
+        frameworkFactoryRegistrationBook: options.frameworkFactoryRegistrationBook,
     });
 }
 
@@ -486,13 +486,13 @@ describe("StructuralGraphValidator", () => {
                 lifetime: Lifetime.TRANSIENT,
             });
 
-            const frameworkFactoryRegistry = new FrameworkFactoryRegistry();
-            frameworkFactoryRegistry.register("FrameworkDatabaseConnection", mock(() => ({})), Lifetime.SINGLETON);
+            const book = new FrameworkFactoryRegistrationBook();
+            book.register(AbsentImplementation, "FrameworkDatabaseConnection", mock(() => ({})), Lifetime.SINGLETON);
 
             const validator = buildValidator({
                 classMetadataEntries: [rootMetadata],
                 bindingRegistry: bindingRegistry,
-                frameworkFactoryRegistry: frameworkFactoryRegistry,
+                frameworkFactoryRegistrationBook: book,
             });
 
             expect(() => validator.validate()).not.toThrow();
@@ -523,20 +523,20 @@ describe("StructuralGraphValidator", () => {
             const frameworkInstanceRegistry = new FrameworkInstanceRegistry();
             frameworkInstanceRegistry.register(AbsentImplementation, new AbsentImplementation(), "Router");
 
-            const frameworkFactoryRegistry = new FrameworkFactoryRegistry();
-            frameworkFactoryRegistry.register("FrameworkDatabaseConnection", mock(() => ({})), Lifetime.SINGLETON);
+            const book = new FrameworkFactoryRegistrationBook();
+            book.register(ConstructorBoundService, "FrameworkDatabaseConnection", mock(() => ({})), Lifetime.SINGLETON);
 
             const validator = buildValidator({
                 classMetadataEntries: [rootMetadata],
                 bindingRegistry: bindingRegistry,
                 frameworkInstanceRegistry: frameworkInstanceRegistry,
-                frameworkFactoryRegistry: frameworkFactoryRegistry,
+                frameworkFactoryRegistrationBook: book,
             });
 
             expect(() => validator.validate()).not.toThrow();
         });
 
-        test("an unregistered type name still throws even when a framework factory registry is present (no over-acceptance)", () => {
+        test("an unregistered type name still throws even when a framework factory registration book is present (no over-acceptance)", () => {
             const rootMetadata = createTestClassMetadata({
                 className: "RootServiceClass",
                 constructorParameters: [
@@ -557,7 +557,7 @@ describe("StructuralGraphValidator", () => {
             const validator = buildValidator({
                 classMetadataEntries: [rootMetadata],
                 bindingRegistry: bindingRegistry,
-                frameworkFactoryRegistry: new FrameworkFactoryRegistry(),
+                frameworkFactoryRegistrationBook: new FrameworkFactoryRegistrationBook(),
             });
 
             expect(() => validator.validate()).toThrow(/unresolvable constructor parameter/);

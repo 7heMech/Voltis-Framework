@@ -1,8 +1,7 @@
 import { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
 import type { CircularDependencyDetector } from "@voltis/modules/Container/CircularDependencyDetector";
 import { DependencyResolver } from "@voltis/modules/Container/DependencyResolver";
-import { FrameworkFactoryConstructorCollisionGuard } from "@voltis/modules/Container/FrameworkFactoryConstructorCollisionGuard";
-import { FrameworkFactoryRegistry } from "@voltis/modules/Container/FrameworkFactoryRegistry";
+import { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
 import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import { InvocationParameterResolver } from "@voltis/modules/Container/InvocationParameterResolver";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
@@ -41,12 +40,7 @@ export class ServiceContainer
     private readonly compiledClassRegistry: CompiledClassRegistry | null;
     private readonly bindingRegistry: BindingRegistry;
     private readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
-    private readonly frameworkFactoryRegistry: FrameworkFactoryRegistry;
-    // Maps a framework service's constructor reference to its registered typeName string.
-    // This allows container.resolve(ConcreteClass) to find framework factory entries
-    // without relying on Function.prototype.name, keeping the lookup minification-safe.
-    private readonly frameworkConstructorTypeNames: Map<ServiceConstructor, string>;
-    private readonly frameworkFactoryConstructorCollisionGuard: FrameworkFactoryConstructorCollisionGuard;
+    private readonly frameworkFactoryRegistrationBook: FrameworkFactoryRegistrationBook;
     private readonly singletonInstanceStore: SingletonInstanceStore;
     private readonly dependencyResolver: DependencyResolver;
     private readonly invocationParameterResolver: InvocationParameterResolver;
@@ -66,19 +60,14 @@ export class ServiceContainer
         this.compiledClassRegistry = options.compiledClassRegistry ?? null;
         this.bindingRegistry = new BindingRegistry();
         this.frameworkInstanceRegistry = new FrameworkInstanceRegistry();
-        this.frameworkFactoryRegistry = new FrameworkFactoryRegistry();
-        this.frameworkConstructorTypeNames = new Map();
-        this.frameworkFactoryConstructorCollisionGuard = new FrameworkFactoryConstructorCollisionGuard(
-            this.frameworkConstructorTypeNames
-        );
+        this.frameworkFactoryRegistrationBook = new FrameworkFactoryRegistrationBook();
         this.singletonInstanceStore = new SingletonInstanceStore();
         this.factoryExecutionDepth = 0;
         this.dependencyResolver = new DependencyResolver({
             basePath: this.basePath,
             bindingRegistry: this.bindingRegistry,
             frameworkInstanceRegistry: this.frameworkInstanceRegistry,
-            frameworkFactoryRegistry: this.frameworkFactoryRegistry,
-            frameworkConstructorTypeNames: this.frameworkConstructorTypeNames,
+            frameworkFactoryRegistrationBook: this.frameworkFactoryRegistrationBook,
             dependencyMap: this.dependencyMap,
             classNameIndex: this.classNameIndex,
             singletonInstanceStore: this.singletonInstanceStore,
@@ -112,11 +101,7 @@ export class ServiceContainer
         const resolvedTypeName = typeName ?? frameworkConstructor.name;
 
         this.assertFrameworkTypeNameNotReservedByFactory(resolvedTypeName);
-        this.frameworkFactoryConstructorCollisionGuard.assertConstructorNotAlreadyMappedToFactory(
-            frameworkConstructor,
-            resolvedTypeName,
-            "framework singleton"
-        );
+        this.assertFrameworkConstructorNotReservedByFactory(frameworkConstructor, resolvedTypeName);
         this.frameworkInstanceRegistry.register(frameworkConstructor, instance, resolvedTypeName);
         return this;
     }
@@ -312,7 +297,7 @@ export class ServiceContainer
                 return true;
             }
 
-            if (this.frameworkFactoryRegistry.hasTypeName(token))
+            if (this.frameworkFactoryRegistrationBook.hasTypeName(token))
             {
                 return true;
             }
@@ -325,7 +310,7 @@ export class ServiceContainer
             return true;
         }
 
-        if (this.frameworkConstructorTypeNames.has(token))
+        if (this.frameworkFactoryRegistrationBook.hasConstructor(token))
         {
             return true;
         }
@@ -350,7 +335,7 @@ export class ServiceContainer
             classNameIndex: this.classNameIndex,
             bindingRegistry: this.bindingRegistry,
             frameworkInstanceRegistry: this.frameworkInstanceRegistry,
-            frameworkFactoryRegistry: this.frameworkFactoryRegistry,
+            frameworkFactoryRegistrationBook: this.frameworkFactoryRegistrationBook,
             ...(this.compiledClassRegistry === null ? {} : { compiledClassRegistry: this.compiledClassRegistry }),
         });
 
@@ -418,13 +403,13 @@ export class ServiceContainer
     {
         this.assertFrameworkTypeNameNotReservedBySingleton(typeName);
         this.assertFrameworkConstructorNotReservedBySingleton(frameworkConstructor, typeName);
-        this.frameworkFactoryConstructorCollisionGuard.assertConstructorNotAlreadyMappedToFactory(
-            frameworkConstructor,
+        // Duplicate-constructor and duplicate-typeName checks are enforced inside register().
+        this.frameworkFactoryRegistrationBook.register(
+            frameworkConstructor as ServiceConstructor,
             typeName,
-            "framework factory"
+            factory as ServiceFactory,
+            lifetime
         );
-        this.frameworkFactoryRegistry.register(typeName, factory as ServiceFactory, lifetime);
-        this.frameworkConstructorTypeNames.set(frameworkConstructor as ServiceConstructor, typeName);
         return this;
     }
 
@@ -517,7 +502,7 @@ export class ServiceContainer
             );
         }
 
-        if (this.frameworkFactoryRegistry.hasTypeName(token))
+        if (this.frameworkFactoryRegistrationBook.hasTypeName(token))
         {
             throw new Error(
                 `Cannot bind string token '${token}' — it collides with a framework-registered factory service of the same name. ` +
@@ -530,7 +515,7 @@ export class ServiceContainer
 
     private assertFrameworkTypeNameNotReservedByFactory(typeName: string): void
     {
-        if (this.frameworkFactoryRegistry.hasTypeName(typeName))
+        if (this.frameworkFactoryRegistrationBook.hasTypeName(typeName))
         {
             throw new Error(
                 `Cannot register framework singleton for type name '${typeName}' — ` +
@@ -565,5 +550,24 @@ export class ServiceContainer
                 `Each framework constructor may only be registered once.`
             );
         }
+    }
+
+    private assertFrameworkConstructorNotReservedByFactory(
+        frameworkConstructor: ServiceConstructor,
+        typeName: string
+    ): void
+    {
+        if (!this.frameworkFactoryRegistrationBook.hasConstructor(frameworkConstructor))
+        {
+            return;
+        }
+
+        const existingTypeName = this.frameworkFactoryRegistrationBook.findTypeNameByConstructor(frameworkConstructor) ?? "(unknown)";
+
+        throw new Error(
+            `Cannot register framework singleton for type name '${typeName}' — ` +
+            `this constructor is already registered as a framework factory service under type name '${existingTypeName}'. ` +
+            `Each framework constructor may only be registered once.`
+        );
     }
 }

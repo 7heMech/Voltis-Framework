@@ -1,5 +1,5 @@
 import type { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
-import type { FrameworkFactoryRegistry } from "@voltis/modules/Container/FrameworkFactoryRegistry";
+import type { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
 import type { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
@@ -17,7 +17,7 @@ export type StructuralGraphValidatorOptions = {
     readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
     /** Framework factory services registered via `registerFramework*Factory`. Omitting this is
      * allowed for tests that construct the validator directly and do not exercise the factory path. */
-    readonly frameworkFactoryRegistry?: FrameworkFactoryRegistry;
+    readonly frameworkFactoryRegistrationBook?: FrameworkFactoryRegistrationBook;
     /**
      * Optional pre-compiled class registry produced by `voltis build`. When
      * supplied, the validator walks bindings via constructor identity rather
@@ -34,7 +34,7 @@ export class StructuralGraphValidator
     private readonly classNameIndex: ReadonlyMap<string, readonly string[]>;
     private readonly bindingRegistry: BindingRegistry;
     private readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
-    private readonly frameworkFactoryRegistry: FrameworkFactoryRegistry | null;
+    private readonly frameworkFactoryRegistrationBook: FrameworkFactoryRegistrationBook | null;
     private readonly compiledClassRegistry: CompiledClassRegistry | null;
     // Precomputed set of class keys whose construction is delegated to a user-supplied
     // factory. The validator treats these classes as opaque leaves in the graph walk:
@@ -48,7 +48,7 @@ export class StructuralGraphValidator
         this.classNameIndex = options.classNameIndex;
         this.bindingRegistry = options.bindingRegistry;
         this.frameworkInstanceRegistry = options.frameworkInstanceRegistry;
-        this.frameworkFactoryRegistry = options.frameworkFactoryRegistry ?? null;
+        this.frameworkFactoryRegistrationBook = options.frameworkFactoryRegistrationBook ?? null;
         this.compiledClassRegistry = options.compiledClassRegistry ?? null;
         this.factoryBoundClassKeys = this.collectFactoryBoundClassKeys();
     }
@@ -292,7 +292,7 @@ export class StructuralGraphValidator
             return;
         }
 
-        if (this.frameworkFactoryRegistry?.hasTypeName(parameterMetadata.declaredTypeName) === true)
+        if (this.frameworkFactoryRegistrationBook?.hasTypeName(parameterMetadata.declaredTypeName) === true)
         {
             return;
         }
