@@ -1,6 +1,7 @@
 import { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
 import type { CircularDependencyDetector } from "@voltis/modules/Container/CircularDependencyDetector";
 import { DependencyResolver } from "@voltis/modules/Container/DependencyResolver";
+import { FrameworkFactoryRegistry } from "@voltis/modules/Container/FrameworkFactoryRegistry";
 import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import { InvocationParameterResolver } from "@voltis/modules/Container/InvocationParameterResolver";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
@@ -39,6 +40,11 @@ export class ServiceContainer
     private readonly compiledClassRegistry: CompiledClassRegistry | null;
     private readonly bindingRegistry: BindingRegistry;
     private readonly frameworkInstanceRegistry: FrameworkInstanceRegistry;
+    private readonly frameworkFactoryRegistry: FrameworkFactoryRegistry;
+    // Maps a framework service's constructor reference to its registered typeName string.
+    // This allows container.resolve(ConcreteClass) to find framework factory entries
+    // without relying on Function.prototype.name, keeping the lookup minification-safe.
+    private readonly frameworkConstructorTypeNames: Map<ServiceConstructor, string>;
     private readonly singletonInstanceStore: SingletonInstanceStore;
     private readonly dependencyResolver: DependencyResolver;
     private readonly invocationParameterResolver: InvocationParameterResolver;
@@ -58,12 +64,16 @@ export class ServiceContainer
         this.compiledClassRegistry = options.compiledClassRegistry ?? null;
         this.bindingRegistry = new BindingRegistry();
         this.frameworkInstanceRegistry = new FrameworkInstanceRegistry();
+        this.frameworkFactoryRegistry = new FrameworkFactoryRegistry();
+        this.frameworkConstructorTypeNames = new Map();
         this.singletonInstanceStore = new SingletonInstanceStore();
         this.factoryExecutionDepth = 0;
         this.dependencyResolver = new DependencyResolver({
             basePath: this.basePath,
             bindingRegistry: this.bindingRegistry,
             frameworkInstanceRegistry: this.frameworkInstanceRegistry,
+            frameworkFactoryRegistry: this.frameworkFactoryRegistry,
+            frameworkConstructorTypeNames: this.frameworkConstructorTypeNames,
             dependencyMap: this.dependencyMap,
             classNameIndex: this.classNameIndex,
             singletonInstanceStore: this.singletonInstanceStore,
@@ -94,8 +104,75 @@ export class ServiceContainer
         typeName?: string
     ): this
     {
+        const resolvedTypeName = typeName ?? frameworkConstructor.name;
+
+        this.assertFrameworkTypeNameNotReservedByFactory(resolvedTypeName);
+        this.assertFrameworkConstructorNotReservedByFactory(frameworkConstructor, resolvedTypeName);
         this.frameworkInstanceRegistry.register(frameworkConstructor, instance, typeName);
         return this;
+    }
+
+    /**
+     * Register a framework-owned singleton factory. The factory is invoked at most once
+     * for the lifetime of the container; subsequent resolutions return the cached instance.
+     *
+     * Use for expensive shared framework resources (e.g. database connections, mail
+     * transport clients) that require async construction or config-time configuration.
+     *
+     * `typeName` must be an explicit string literal matching the TypeScript class name
+     * that userland type annotations use (e.g. `'DatabaseConnection'`). This is required
+     * for minification-safe resolution in production bundles.
+     *
+     * Example:
+     *
+     *   container.registerFrameworkSingletonFactory(
+     *       DatabaseConnection,
+     *       async (context) => new DatabaseConnection(await context.resolve(ConfigRepository)),
+     *       'DatabaseConnection'
+     *   );
+     */
+    public registerFrameworkSingletonFactory<InstanceType>(
+        frameworkConstructor: ServiceConstructor<InstanceType>,
+        factory: ServiceFactory<InstanceType>,
+        typeName: string
+    ): this
+    {
+        return this.registerFrameworkFactoryBinding(frameworkConstructor, factory, Lifetime.SINGLETON, typeName);
+    }
+
+    /**
+     * Register a framework-owned transient factory. The factory is invoked on every
+     * resolution — no instance is cached. Use for cheap, stateless framework services
+     * that need construction-time configuration.
+     *
+     * `typeName` must be an explicit string literal matching the TypeScript class name
+     * used in userland type annotations.
+     */
+    public registerFrameworkTransientFactory<InstanceType>(
+        frameworkConstructor: ServiceConstructor<InstanceType>,
+        factory: ServiceFactory<InstanceType>,
+        typeName: string
+    ): this
+    {
+        return this.registerFrameworkFactoryBinding(frameworkConstructor, factory, Lifetime.TRANSIENT, typeName);
+    }
+
+    /**
+     * Register a framework-owned request-scoped factory. The factory is invoked at most
+     * once per HTTP request; every resolution within the same request returns the same
+     * instance. Use for per-request framework resources (e.g. unit-of-work, request
+     * loggers) that need construction-time configuration.
+     *
+     * `typeName` must be an explicit string literal matching the TypeScript class name
+     * used in userland type annotations.
+     */
+    public registerFrameworkRequestScopedFactory<InstanceType>(
+        frameworkConstructor: ServiceConstructor<InstanceType>,
+        factory: ServiceFactory<InstanceType>,
+        typeName: string
+    ): this
+    {
+        return this.registerFrameworkFactoryBinding(frameworkConstructor, factory, Lifetime.REQUEST_SCOPED, typeName);
     }
 
     public bind<InstanceType>(
@@ -226,10 +303,20 @@ export class ServiceContainer
                 return true;
             }
 
+            if (this.frameworkFactoryRegistry.hasTypeName(token))
+            {
+                return true;
+            }
+
             return this.bindingRegistry.has(token);
         }
 
         if (this.frameworkInstanceRegistry.hasConstructor(token))
+        {
+            return true;
+        }
+
+        if (this.frameworkConstructorTypeNames.has(token))
         {
             return true;
         }
@@ -312,6 +399,20 @@ export class ServiceContainer
         return this.invocationParameterResolver;
     }
 
+    private registerFrameworkFactoryBinding<InstanceType>(
+        frameworkConstructor: ServiceConstructor<InstanceType>,
+        factory: ServiceFactory<InstanceType>,
+        lifetime: Lifetime,
+        typeName: string
+    ): this
+    {
+        this.assertFrameworkTypeNameNotReservedBySingleton(typeName);
+        this.assertFrameworkConstructorNotReservedBySingleton(frameworkConstructor, typeName);
+        this.frameworkFactoryRegistry.register(typeName, factory as ServiceFactory, lifetime);
+        this.frameworkConstructorTypeNames.set(frameworkConstructor as ServiceConstructor, typeName);
+        return this;
+    }
+
     private registerFactoryBinding<InstanceType>(
         token: ServiceToken<InstanceType>,
         factory: ServiceFactory<InstanceType>,
@@ -383,32 +484,88 @@ export class ServiceContainer
 
     private assertTokenDoesNotCollideWithFrameworkInstance(token: ServiceToken): void
     {
-        // Framework instances are resolved by type name before userland bindings in
-        // `resolveStringToken`, so a userland string token matching a framework instance
-        // name (e.g. binding 'Router', 'MiddlewareGlobalRegistry') would be silently
-        // shadowed at resolution time. Fail fast at bind time instead so the conflict
-        // is obvious at the exact `container.bind(...)` call that caused it.
-        //
-        // Constructor-token collisions (a userland class whose .name matches a framework
-        // instance type name) are a separate, more nuanced case tracked by the
-        // "Constructor Name Collision in DependencyResolver ClassKey Lookup" ticket
-        // and are not covered by this guard.
-        // VOLT-112
+        // Framework instances and factory services are resolved before userland bindings,
+        // so a userland string token matching a framework-reserved name would be silently
+        // shadowed at resolution time. Fail fast at bind time so the conflict is obvious.
         if (typeof token !== "string")
         {
             return;
         }
 
-        if (!this.frameworkInstanceRegistry.hasTypeName(token))
+        if (this.frameworkInstanceRegistry.hasTypeName(token))
         {
-            return;
+            throw new Error(
+                `Cannot bind string token '${token}' — it collides with a framework-registered singleton instance of the same name. ` +
+                `Framework instances are resolved first and would silently shadow your binding at resolution time. ` +
+                `Rename your interface token to something unambiguous, ` +
+                `or resolve the framework class directly via its constructor reference.`
+            );
         }
 
-        throw new Error(
-            `Cannot bind string token '${token}' — it collides with a framework-registered instance of the same name ` +
-            `(e.g. 'Router', 'MiddlewareGlobalRegistry'). Framework instances are resolved first and would silently ` +
-            `shadow your binding at resolution time. Rename your interface token to something unambiguous, ` +
-            `or resolve the framework class directly via its constructor reference.`
-        );
+        if (this.frameworkFactoryRegistry.hasTypeName(token))
+        {
+            throw new Error(
+                `Cannot bind string token '${token}' — it collides with a framework-registered factory service of the same name. ` +
+                `Framework factory services are resolved before userland bindings and would silently shadow your binding. ` +
+                `Rename your interface token to something unambiguous, ` +
+                `or resolve the framework class directly via its constructor reference.`
+            );
+        }
+    }
+
+    private assertFrameworkTypeNameNotReservedByFactory(typeName: string): void
+    {
+        if (this.frameworkFactoryRegistry.hasTypeName(typeName))
+        {
+            throw new Error(
+                `Cannot register framework singleton for type name '${typeName}' — ` +
+                `a framework factory service is already registered under that name. ` +
+                `Each framework type name may only be registered once, either as a singleton or as a factory.`
+            );
+        }
+    }
+
+    private assertFrameworkConstructorNotReservedByFactory(
+        frameworkConstructor: ServiceConstructor,
+        typeName: string
+    ): void
+    {
+        if (this.frameworkConstructorTypeNames.has(frameworkConstructor))
+        {
+            const existingTypeName = this.frameworkConstructorTypeNames.get(frameworkConstructor) ?? "(unknown)";
+
+            throw new Error(
+                `Cannot register framework singleton for constructor '${typeName}' — ` +
+                `this constructor is already registered as a framework factory service under type name '${existingTypeName}'. ` +
+                `Each framework constructor may only be registered once.`
+            );
+        }
+    }
+
+    private assertFrameworkTypeNameNotReservedBySingleton(typeName: string): void
+    {
+        if (this.frameworkInstanceRegistry.hasTypeName(typeName))
+        {
+            throw new Error(
+                `Cannot register framework factory for type name '${typeName}' — ` +
+                `a framework singleton instance is already registered under that name. ` +
+                `Each framework type name may only be registered once, either as a singleton or as a factory.`
+            );
+        }
+    }
+
+    private assertFrameworkConstructorNotReservedBySingleton(
+        frameworkConstructor: ServiceConstructor,
+        typeName: string
+    ): void
+    {
+        if (this.frameworkInstanceRegistry.hasConstructor(frameworkConstructor))
+        {
+            throw new Error(
+                `Cannot register framework factory for constructor '${typeName}' — ` +
+                `this constructor is already registered as a framework singleton instance. ` +
+                `Each framework constructor may only be registered once.`
+            );
+        }
     }
 }

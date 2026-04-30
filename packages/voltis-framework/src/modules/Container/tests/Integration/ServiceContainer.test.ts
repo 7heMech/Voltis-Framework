@@ -396,7 +396,7 @@ describe("ServiceContainer integration", () => {
 
                 expect(() => {
                     container.bindFactory("FrameworkSingletonExample", () => ({ tricked: true }));
-                }).toThrow(/collides with a framework-registered instance/);
+                }).toThrow(/collides with a framework-registered singleton instance/);
             });
 
             test("registering a factory binding twice for the same string token throws (no override)", () => {

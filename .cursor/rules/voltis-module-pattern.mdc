@@ -41,6 +41,70 @@ When adding or expanding modules, follow these rules.
 
 Follow these existing patterns when generating new framework code.
 
+## Framework module DI pattern (`FrameworkModule`)
+
+Framework-owned services that need to be injectable in userland (via constructor or method parameters, or explicit `container.resolve(...)` calls) must be registered through the **framework module pattern**, not via AST scan or userland binding methods.
+
+### Rules
+
+- Create a `*FrameworkModule.ts` file at the root of the framework module directory that exposes injectable services (e.g. `Database/DatabaseFrameworkModule.ts`).
+- Extend `FrameworkModule` from `@voltis/modules/System/FrameworkModule` (internal import only — do not export from `main.ts`).
+- Override `register(container: ServiceContainer)` and call exactly one of:
+  - `container.registerFrameworkSingleton(Constructor, instance, 'TypeName')` — for pre-built singleton instances (already used for Router, ConfigRepository, etc.)
+  - `container.registerFrameworkSingletonFactory(Constructor, factory, 'TypeName')` — for lazily constructed singletons
+  - `container.registerFrameworkTransientFactory(Constructor, factory, 'TypeName')` — for new instance per resolve
+  - `container.registerFrameworkRequestScopedFactory(Constructor, factory, 'TypeName')` — for one instance per HTTP request
+- Factory callables receive a **`FactoryResolutionContext`** (import `FactoryResolutionContext` from `@voltis/modules/Container/Types/ServiceFactory` in framework modules, or from `voltis/container` in userland). Type the parameter explicitly (e.g. `context: FactoryResolutionContext`). It exposes `resolve`, the underlying `container`, and `requestScopedInstanceStore`. Do not name that parameter `container` — it is not a `ServiceContainer` (and would clash with the `register(container: ServiceContainer)` parameter name); use `context.resolve(...)` for dependencies, and `context.container` only when the full container API is required.
+- **Always pass an explicit `typeName` string literal** matching the TypeScript class name as written in userland type annotations. Never rely on `constructor.name` for framework registrations — minifiers mangle it.
+- Sub-folders within a module (e.g. `Database/QueryBuilder/`) do not get their own framework module files. All registrations for a top-level module live in a single `*FrameworkModule.ts`.
+- Add the new `*FrameworkModule` instance to the `frameworkModules` array in `KernelOptions` at the kernel call site. The kernel does not auto-discover framework modules.
+
+### What not to do
+
+- Do not scan framework source files with the AST compiler to generate a framework dependency map.
+- Do not use `container.bind`, `container.singleton`, `container.bindFactory*` for framework-owned services — those methods are for userland bindings only and will throw if the type name collides with a framework-reserved name.
+- Do not export `FrameworkFactoryRegistry` or `FrameworkModule` from any `main.ts` barrel — they are internal framework types.
+
+### Example (for future Database module)
+
+```typescript
+// Database/DatabaseFrameworkModule.ts
+import type { FactoryResolutionContext } from "@voltis/modules/Container/Types/ServiceFactory";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import { QueryBuilder } from "@voltis/modules/Database/QueryBuilder";
+
+export class DatabaseFrameworkModule extends FrameworkModule
+{
+    public register(container: ServiceContainer): void
+    {
+        container.registerFrameworkSingletonFactory(
+            DatabaseConnection,
+            async (context: FactoryResolutionContext) =>
+                new DatabaseConnection(await context.resolve('ConfigRepository')),
+            'DatabaseConnection'
+        );
+
+        container.registerFrameworkTransientFactory(
+            QueryBuilder,
+            async (context: FactoryResolutionContext) =>
+                new QueryBuilder(await context.resolve(DatabaseConnection)),
+            'QueryBuilder'
+        );
+    }
+}
+```
+
+Then in the kernel call site:
+
+```typescript
+new Kernel({
+    // ...
+    frameworkModules: [new DatabaseFrameworkModule()],
+});
+```
+
 ## Public API Export Discipline
 
 When updating a module `main.ts` public export file, only export symbols that are clearly intended for userland and are part of the deliberate public API (userland).

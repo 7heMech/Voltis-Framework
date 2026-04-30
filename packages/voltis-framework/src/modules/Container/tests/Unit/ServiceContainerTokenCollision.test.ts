@@ -25,7 +25,7 @@ describe("ServiceContainer string-token collision guard", () => {
 
             expect(() => {
                 container.bind("FrameworkRouterStandIn", UserlandImplementation);
-            }).toThrow("collides with a framework-registered instance");
+            }).toThrow("collides with a framework-registered singleton instance");
         });
 
         test("container.singleton rejects the colliding string token", () => {
@@ -34,7 +34,7 @@ describe("ServiceContainer string-token collision guard", () => {
 
             expect(() => {
                 container.singleton("FrameworkRouterStandIn", UserlandImplementation);
-            }).toThrow("collides with a framework-registered instance");
+            }).toThrow("collides with a framework-registered singleton instance");
         });
 
         test("container.transient rejects the colliding string token", () => {
@@ -43,7 +43,7 @@ describe("ServiceContainer string-token collision guard", () => {
 
             expect(() => {
                 container.transient("FrameworkRouterStandIn", UserlandImplementation);
-            }).toThrow("collides with a framework-registered instance");
+            }).toThrow("collides with a framework-registered singleton instance");
         });
 
         test("container.requestScoped rejects the colliding string token", () => {
@@ -52,7 +52,7 @@ describe("ServiceContainer string-token collision guard", () => {
 
             expect(() => {
                 container.requestScoped("FrameworkRouterStandIn", UserlandImplementation);
-            }).toThrow("collides with a framework-registered instance");
+            }).toThrow("collides with a framework-registered singleton instance");
         });
     });
 
