@@ -120,10 +120,11 @@ jobs:
             - For complex, security-sensitive, architectural, or non-obvious changes, **think hard** before concluding. Use extended reasoning only where it genuinely improves the quality of the review.
 
             **How to publish the review**
+            - Your review happens in two distinct phases. Complete both before you are done.
+            - **Phase 1 — Inline comments:** Review the diff and post all file-specific, actionable findings as inline comments using `mcp__github_inline_comment__create_inline_comment` with `confirmed: true`. Keep these high-signal and limited to genuinely actionable issues.
+            - **Phase 2 — Summary comment:** After all inline comments are posted, reflect on everything you found across the entire PR. Identify any cross-cutting patterns or themes — issues or observations that span multiple files, comments, or concerns and cannot be captured by a single inline comment. Use those themes to write the `Observations` section of the top-level summary. Do not repeat or summarise individual inline comments here.
             - Always post exactly one top-level PR summary comment using `gh pr comment`, even if you find no issues.
             - That summary comment must make it clear that the review completed and must include a concise verdict: `No blocking issues`, `Important issues found`, or `Suggestions only`.
-            - If you find file-specific actionable issues, add inline comments using `mcp__github_inline_comment__create_inline_comment` with `confirmed: true`.
-            - Keep inline comments high-signal and limited to genuinely actionable findings.
             - Do not leave the review only in Claude output or internal messages. The final review must be visible on GitHub.
             - Do not approve the PR, request changes, or commit code. Leave review state and merge decisions to humans.
             - If there are no actionable issues, still post the final summary comment and explicitly say that you reviewed the PR and found no blocking issues.
@@ -134,7 +135,7 @@ jobs:
             - `Merge:` either `GO` or `NO GO` — `GO` means the PR is safe to merge as-is or after addressing suggestions; `NO GO` means it has blocking or important issues that must be resolved first
             - `Score:` a number from 1–10 reflecting how merge-ready the PR is (10 = production-ready with no concerns, 1 = major issues across multiple dimensions). Factor in correctness, security, architecture, naming, test coverage, and code quality. Be honest and calibrated — do not inflate scores.
             - `Summary:` 1-3 concise bullets covering what the PR does, followed by 1-2 sentences of your honest opinion on the overall approach, design quality, and direction of the change — not just what issues exist, but whether you think the PR is a good move and why
-            - `Findings:` a short bullet list, or `No actionable issues found.`
+            - `Observations:` 1–3 bullets identifying cross-cutting patterns or themes that emerged across the review — things that cannot be expressed in a single inline comment (e.g. a systemic naming inconsistency, a repeated architectural pattern, a gap in test coverage across multiple areas). If no such patterns exist, write `No observations.`
 
             **How to sound and what to optimise for**
             - Write like an experienced senior developer: direct, respectful, and specific. Assume the author is competent; do not lecture or restate obvious facts.
