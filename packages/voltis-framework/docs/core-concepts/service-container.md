@@ -592,3 +592,28 @@ export class OrderService
     }
 }
 ```
+
+---
+
+## Framework-provided services
+
+Voltis itself registers a set of injectable services on the container during boot, covering two tiers:
+
+**Framework singletons** are pre-built instances registered directly by the kernel. Services like `Router`, `ConfigRepository`, and `MiddlewareGlobalRegistry` are available in any userland constructor or method parameter by their class name — no explicit binding needed.
+
+**Framework factory services** (added by framework modules such as a future `Database` or `Mail` module) follow the same resolution priority as singletons. They are registered by the framework before userland module registration and support all three lifetimes — singleton, transient, and request-scoped.
+
+In both cases, usage in userland is identical to any other dependency:
+
+```typescript
+class ReportController extends Controller
+{
+    public constructor(
+        private readonly connection: DatabaseConnection  // framework factory service
+    ) {}
+}
+```
+
+No explicit `container.bind(...)` is needed in your module's `register()` method. The framework module responsible for that service registers it internally.
+
+> **For framework authors:** all framework injectable services must be registered through the `FrameworkModule` pattern using `container.registerFrameworkSingleton`, `container.registerFrameworkSingletonFactory`, `container.registerFrameworkTransientFactory`, or `container.registerFrameworkRequestScopedFactory`. Always pass an explicit `typeName` string literal — never rely on `constructor.name`, which is mangled by minifiers in production bundles. See the module pattern rules for full details.

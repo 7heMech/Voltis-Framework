@@ -1,10 +1,12 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { DependencyResolver } from "@voltis/modules/Container/DependencyResolver";
 import { InvocationParameterResolver } from "@voltis/modules/Container/InvocationParameterResolver";
+import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
+    createTestServiceContainer,
     createTestServiceContainerWith,
 } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
@@ -213,6 +215,233 @@ describe("InvocationParameterResolver", () => {
                 undefined,
                 { marker: "third" },
             ]);
+        });
+
+        test("resolves a framework singleton factory service declared as a method parameter", async () => {
+            class MethodInjectedFrameworkService
+            {
+                public readonly identity = "framework-singleton-via-method";
+            }
+
+            const container = createTestServiceContainer();
+            container.registerFrameworkSingletonFactory(
+                MethodInjectedFrameworkService,
+                () => new MethodInjectedFrameworkService(),
+                "MethodInjectedFrameworkService"
+            );
+
+            const invocationParameterResolver = container.getInvocationParameterResolver();
+
+            const parameter = createTestParameterMetadata({
+                name: "service",
+                declaredTypeName: "MethodInjectedFrameworkService",
+            });
+            const methodParameters = new Map<string, readonly ParameterMetadata[]>([
+                ["execute", [parameter]],
+            ]);
+            const ownerClassMetadata = createTestClassMetadata({
+                className: "ActionHandler",
+                methodParameters: methodParameters,
+            });
+
+            const arguments_ = await invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "execute",
+                frameworkParameterProvider: () => undefined,
+            });
+
+            expect(arguments_).toHaveLength(1);
+            expect(arguments_?.[0]).toBeInstanceOf(MethodInjectedFrameworkService);
+            expect((arguments_?.[0] as MethodInjectedFrameworkService).identity).toBe(
+                "framework-singleton-via-method"
+            );
+        });
+
+        test("returns the same singleton instance across two method invocations", async () => {
+            class MethodSingletonService
+            {
+                public readonly id = Math.random();
+            }
+
+            const container = createTestServiceContainer();
+            container.registerFrameworkSingletonFactory(
+                MethodSingletonService,
+                () => new MethodSingletonService(),
+                "MethodSingletonService"
+            );
+
+            const invocationParameterResolver = container.getInvocationParameterResolver();
+
+            const methodParameters = new Map<string, readonly ParameterMetadata[]>([
+                [
+                    "handle",
+                    [createTestParameterMetadata({ name: "service", declaredTypeName: "MethodSingletonService" })],
+                ],
+            ]);
+            const ownerClassMetadata = createTestClassMetadata({
+                className: "RepeatHandler",
+                methodParameters: methodParameters,
+            });
+
+            const firstCall = await invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "handle",
+                frameworkParameterProvider: () => undefined,
+            });
+            const secondCall = await invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "handle",
+                frameworkParameterProvider: () => undefined,
+            });
+
+            expect(firstCall?.[0]).toBe(secondCall?.[0]);
+        });
+
+        test("resolves a transient framework factory service — returns a fresh instance on every method invocation", async () => {
+            class MethodTransientService
+            {
+                public readonly id = Math.random();
+            }
+
+            const container = createTestServiceContainer();
+            container.registerFrameworkTransientFactory(
+                MethodTransientService,
+                () => new MethodTransientService(),
+                "MethodTransientService"
+            );
+
+            const invocationParameterResolver = container.getInvocationParameterResolver();
+
+            const methodParameters = new Map<string, readonly ParameterMetadata[]>([
+                [
+                    "handle",
+                    [createTestParameterMetadata({ name: "service", declaredTypeName: "MethodTransientService" })],
+                ],
+            ]);
+            const ownerClassMetadata = createTestClassMetadata({
+                className: "TransientHandler",
+                methodParameters: methodParameters,
+            });
+
+            const firstCall = await invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "handle",
+                frameworkParameterProvider: () => undefined,
+            });
+            const secondCall = await invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "handle",
+                frameworkParameterProvider: () => undefined,
+            });
+
+            expect(firstCall?.[0]).toBeInstanceOf(MethodTransientService);
+            expect(secondCall?.[0]).toBeInstanceOf(MethodTransientService);
+            expect(firstCall?.[0]).not.toBe(secondCall?.[0]);
+        });
+
+        test("resolves a request-scoped framework factory service using the supplied request store", async () => {
+            class MethodRequestScopedService
+            {
+                public readonly id = Math.random();
+            }
+
+            const container = createTestServiceContainer();
+            container.registerFrameworkRequestScopedFactory(
+                MethodRequestScopedService,
+                () => new MethodRequestScopedService(),
+                "MethodRequestScopedService"
+            );
+
+            const invocationParameterResolver = container.getInvocationParameterResolver();
+
+            const methodParameters = new Map<string, readonly ParameterMetadata[]>([
+                [
+                    "handle",
+                    [createTestParameterMetadata({ name: "service", declaredTypeName: "MethodRequestScopedService" })],
+                ],
+            ]);
+            const ownerClassMetadata = createTestClassMetadata({
+                className: "ScopedHandler",
+                methodParameters: methodParameters,
+            });
+
+            const storeA = new RequestScopedInstanceStore();
+            const storeB = new RequestScopedInstanceStore();
+
+            const fromA1 = await invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "handle",
+                frameworkParameterProvider: () => undefined,
+                requestScopedInstanceStore: storeA,
+            });
+            const fromA2 = await invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "handle",
+                frameworkParameterProvider: () => undefined,
+                requestScopedInstanceStore: storeA,
+            });
+            const fromB = await invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "handle",
+                frameworkParameterProvider: () => undefined,
+                requestScopedInstanceStore: storeB,
+            });
+
+            // Same store → same instance
+            expect(fromA1?.[0]).toBe(fromA2?.[0]);
+            // Different store → different instance
+            expect(fromA1?.[0]).not.toBe(fromB?.[0]);
+        });
+
+        test("resolves mixed framework-provided (context) and framework factory parameters in the correct order", async () => {
+            class FrameworkAuditLogger
+            {
+                public readonly identity = "audit-logger";
+            }
+
+            const container = createTestServiceContainer();
+            container.registerFrameworkSingletonFactory(
+                FrameworkAuditLogger,
+                () => new FrameworkAuditLogger(),
+                "FrameworkAuditLogger"
+            );
+
+            const invocationParameterResolver = container.getInvocationParameterResolver();
+
+            const contextParameter = createTestParameterMetadata({
+                name: "context",
+                declaredTypeName: "Context",
+            });
+            const serviceParameter = createTestParameterMetadata({
+                name: "auditLogger",
+                declaredTypeName: "FrameworkAuditLogger",
+            });
+            const methodParameters = new Map<string, readonly ParameterMetadata[]>([
+                ["store", [contextParameter, serviceParameter]],
+            ]);
+            const ownerClassMetadata = createTestClassMetadata({
+                className: "StoreController",
+                methodParameters: methodParameters,
+            });
+
+            const fakeContext = { marker: "request-context" };
+
+            const arguments_ = await invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "store",
+                frameworkParameterProvider: (parameter) => {
+                    if (parameter.declaredTypeName === "Context")
+                    {
+                        return fakeContext;
+                    }
+
+                    return undefined;
+                },
+            });
+
+            expect(arguments_).toHaveLength(2);
+            expect(arguments_?.[0]).toBe(fakeContext);
+            expect(arguments_?.[1]).toBeInstanceOf(FrameworkAuditLogger);
         });
 
         test("delegates unresolved parameters to the dependency resolver exactly once per parameter", async () => {

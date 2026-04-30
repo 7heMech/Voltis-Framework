@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
+import { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
 import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
 import { StructuralGraphValidator } from "@voltis/modules/Container/StructuralGraphValidator";
 import { BindingKind } from "@voltis/modules/Container/Types/Binding";
@@ -39,6 +40,7 @@ function buildValidator(options: {
     readonly classMetadataEntries: Parameters<typeof createTestDependencyMap>[0];
     readonly bindingRegistry: BindingRegistry;
     readonly frameworkInstanceRegistry?: FrameworkInstanceRegistry;
+    readonly frameworkFactoryRegistrationBook?: FrameworkFactoryRegistrationBook;
 }): StructuralGraphValidator
 {
     const artefacts = createTestDependencyMap(options.classMetadataEntries);
@@ -48,6 +50,7 @@ function buildValidator(options: {
         classNameIndex: artefacts.classNameIndex,
         bindingRegistry: options.bindingRegistry,
         frameworkInstanceRegistry: options.frameworkInstanceRegistry ?? new FrameworkInstanceRegistry(),
+        frameworkFactoryRegistrationBook: options.frameworkFactoryRegistrationBook,
     });
 }
 
@@ -459,6 +462,105 @@ describe("StructuralGraphValidator", () => {
             expect(() => validator.validate()).toThrow(/RootServiceClass/);
             expect(() => validator.validate()).toThrow(/modules\/Billing\/RootServiceClass\.ts#RootServiceClass/);
             expect(() => validator.validate()).toThrow(/'destructuredOptions'/);
+        });
+
+        test("parameter resolved via a framework factory type name passes validation (regression: was false-positive 'unresolvable' before factory registry was threaded in)", () => {
+            // Before the fix, any userland class declaring a framework factory service
+            // (e.g. `DatabaseConnection`) as a constructor parameter would trigger a
+            // false-positive "unresolvable constructor parameter" error at boot, even
+            // though DependencyResolver.resolveParameter finds it via the factory registry.
+            const rootMetadata = createTestClassMetadata({
+                className: "RootServiceClass",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "connection",
+                        declaredTypeName: "FrameworkDatabaseConnection",
+                    }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            bindingRegistry.register({
+                kind: BindingKind.CLASS,
+                token: "RootToken",
+                implementation: RootServiceClass,
+                lifetime: Lifetime.TRANSIENT,
+            });
+
+            const book = new FrameworkFactoryRegistrationBook();
+            book.register(AbsentImplementation, "FrameworkDatabaseConnection", mock(() => ({})), Lifetime.SINGLETON);
+
+            const validator = buildValidator({
+                classMetadataEntries: [rootMetadata],
+                bindingRegistry: bindingRegistry,
+                frameworkFactoryRegistrationBook: book,
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+
+        test("a class declaring both a framework singleton and a framework factory service passes validation", () => {
+            const rootMetadata = createTestClassMetadata({
+                className: "RootServiceClass",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "router",
+                        declaredTypeName: "Router",
+                    }),
+                    createTestParameterMetadata({
+                        name: "connection",
+                        declaredTypeName: "FrameworkDatabaseConnection",
+                    }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            bindingRegistry.register({
+                kind: BindingKind.CLASS,
+                token: "RootToken",
+                implementation: RootServiceClass,
+                lifetime: Lifetime.TRANSIENT,
+            });
+
+            const frameworkInstanceRegistry = new FrameworkInstanceRegistry();
+            frameworkInstanceRegistry.register(AbsentImplementation, new AbsentImplementation(), "Router");
+
+            const book = new FrameworkFactoryRegistrationBook();
+            book.register(ConstructorBoundService, "FrameworkDatabaseConnection", mock(() => ({})), Lifetime.SINGLETON);
+
+            const validator = buildValidator({
+                classMetadataEntries: [rootMetadata],
+                bindingRegistry: bindingRegistry,
+                frameworkInstanceRegistry: frameworkInstanceRegistry,
+                frameworkFactoryRegistrationBook: book,
+            });
+
+            expect(() => validator.validate()).not.toThrow();
+        });
+
+        test("an unregistered type name still throws even when a framework factory registration book is present (no over-acceptance)", () => {
+            const rootMetadata = createTestClassMetadata({
+                className: "RootServiceClass",
+                constructorParameters: [
+                    createTestParameterMetadata({
+                        name: "missing",
+                        declaredTypeName: "NeverRegisteredAnywhere",
+                    }),
+                ],
+            });
+            const bindingRegistry = new BindingRegistry();
+            bindingRegistry.register({
+                kind: BindingKind.CLASS,
+                token: "RootToken",
+                implementation: RootServiceClass,
+                lifetime: Lifetime.TRANSIENT,
+            });
+
+            const validator = buildValidator({
+                classMetadataEntries: [rootMetadata],
+                bindingRegistry: bindingRegistry,
+                frameworkFactoryRegistrationBook: new FrameworkFactoryRegistrationBook(),
+            });
+
+            expect(() => validator.validate()).toThrow(/unresolvable constructor parameter/);
         });
 
         test("parameter resolved via a framework instance type name passes validation", () => {

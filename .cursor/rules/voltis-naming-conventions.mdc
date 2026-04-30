@@ -6,7 +6,7 @@ alwaysApply: true
 Naming in Voltis must be expressive, explicit, and readable.
 Code should be understandable without relying on comments.
 
-Code comments are ok to use but, only when explaining complex areas which are not immediately clear, self-documenting code over comments is best to aim for where possible.
+Code comments are ok to use but, only when explaining complex areas which are not immediately clear, self-documenting code over comments is best to aim for where possible. A longer multi-line or block JSDoc comment is acceptable when that extra detail is genuinely valuable and would be awkward to infer from the code alone — keep those rare and purposeful, not habitual.
 
 ## Core principle
 

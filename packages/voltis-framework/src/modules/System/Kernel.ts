@@ -13,6 +13,7 @@ import { Application } from "@voltis/modules/System/Application";
 import type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { CompiledDependencyMapHydrator } from "@voltis/modules/System/CompiledDependencyMapHydrator";
+import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
 import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
 import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
@@ -26,6 +27,18 @@ export type KernelOptions = {
     readonly corsRequestProcessor: CorsRequestProcessor | null;
     readonly hostname: string;
     readonly port: number;
+    /**
+     * Framework modules that register injectable services on the container.
+     *
+     * Each entry is a {@link FrameworkModule} subclass that calls
+     * `container.registerFramework*Factory` for the services it owns. The kernel
+     * calls `register()` on each module in order, after framework singletons have
+     * been registered and before userland module registration begins.
+     *
+     * Pass an empty array (the default) when no framework modules need to register
+     * additional services for a given application.
+     */
+    readonly frameworkModules?: readonly FrameworkModule[];
 };
 
 export class Kernel
@@ -40,6 +53,7 @@ export class Kernel
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
     private readonly hostname: string;
     private readonly port: number;
+    private readonly frameworkModules: readonly FrameworkModule[];
     private serverManager!: ServerManager;
     private serviceContainer!: ServiceContainer;
 
@@ -55,6 +69,7 @@ export class Kernel
         this.corsRequestProcessor = options.corsRequestProcessor;
         this.hostname = options.hostname;
         this.port = options.port;
+        this.frameworkModules = options.frameworkModules ?? [];
     }
 
     public async boot(): Promise<void>
@@ -78,6 +93,10 @@ export class Kernel
 
         this.serviceContainer = this.createServiceContainer(compiledDependencyMapArtefacts, installedCompiledArtefacts);
         this.registerFrameworkSingletons(this.serviceContainer);
+
+        console.log("Registering framework module services...");
+        this.registerFrameworkModules(this.serviceContainer);
+        console.log(`Framework module services registered (${this.frameworkModules.length} module(s)).`);
 
         console.log("Discovering userland modules...");
         const moduleRegistrar = await this.loadUserlandModules(installedCompiledArtefacts);
@@ -209,6 +228,14 @@ export class Kernel
                 this.corsRequestProcessor,
                 "CorsRequestProcessor"
             );
+        }
+    }
+
+    private registerFrameworkModules(serviceContainer: ServiceContainer): void
+    {
+        for (const frameworkModule of this.frameworkModules)
+        {
+            frameworkModule.register(serviceContainer);
         }
     }
 

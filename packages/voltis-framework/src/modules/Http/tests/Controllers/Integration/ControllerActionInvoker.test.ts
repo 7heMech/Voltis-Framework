@@ -18,6 +18,18 @@ import {
     createTestParameterMetadata,
 } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
+class FrameworkReportingService
+{
+    public report(): string { return "framework-report"; }
+}
+
+class FrameworkRequestTracker
+{
+    public readonly id = Math.random();
+
+    public track(): string { return `tracked-${this.id}`; }
+}
+
 class HelloController extends Controller
 {
     public async index(context: Context): Promise<HttpResponse>
@@ -28,6 +40,28 @@ class HelloController extends Controller
     public async show(context: Context): Promise<HttpResponse>
     {
         return context.response.text(`id-${context.request.params.id ?? "unknown"}`);
+    }
+}
+
+class ReportingController extends Controller
+{
+    public async generate(
+        context: Context,
+        reportingService: FrameworkReportingService
+    ): Promise<HttpResponse>
+    {
+        return context.response.text(reportingService.report());
+    }
+}
+
+class TrackedController extends Controller
+{
+    public async track(
+        context: Context,
+        tracker: FrameworkRequestTracker
+    ): Promise<HttpResponse>
+    {
+        return context.response.text(tracker.track());
     }
 }
 
@@ -151,6 +185,79 @@ describe("ControllerActionInvoker integration", () => {
             );
 
             expect(await context.response.toBunResponse().text()).toBe("id-unknown");
+        });
+    });
+
+    describe("framework factory services as method parameters", () => {
+        test("injects a framework singleton factory service alongside Context into a controller action", async () => {
+            const methodParameters = new Map([
+                [
+                    "generate",
+                    [
+                        createTestParameterMetadata({ name: "context", declaredTypeName: "Context" }),
+                        createTestParameterMetadata({ name: "reportingService", declaredTypeName: "FrameworkReportingService" }),
+                    ],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(ReportingController, methodParameters);
+            container.registerFrameworkSingleton(ReportingController, new ReportingController());
+            container.registerFrameworkSingletonFactory(
+                FrameworkReportingService,
+                () => new FrameworkReportingService(),
+                "FrameworkReportingService"
+            );
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/report");
+
+            await invoker.invoke(
+                createActionReference(ReportingController, "generate"),
+                context,
+                container.createRequestScopedInstanceStore()
+            );
+
+            expect(await context.response.toBunResponse().text()).toBe("framework-report");
+        });
+
+        test("injects a request-scoped framework factory service — same instance within a request, different across requests", async () => {
+            const methodParameters = new Map([
+                [
+                    "track",
+                    [
+                        createTestParameterMetadata({ name: "context", declaredTypeName: "Context" }),
+                        createTestParameterMetadata({ name: "tracker", declaredTypeName: "FrameworkRequestTracker" }),
+                    ],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(TrackedController, methodParameters);
+            container.registerFrameworkSingleton(TrackedController, new TrackedController());
+            container.registerFrameworkRequestScopedFactory(
+                FrameworkRequestTracker,
+                () => new FrameworkRequestTracker(),
+                "FrameworkRequestTracker"
+            );
+
+            const invoker = new ControllerActionInvoker(container);
+
+            const storeA = container.createRequestScopedInstanceStore();
+            const storeB = container.createRequestScopedInstanceStore();
+
+            const contextA1 = createRequestContext("/track");
+            const contextA2 = createRequestContext("/track");
+            const contextB = createRequestContext("/track");
+
+            await invoker.invoke(createActionReference(TrackedController, "track"), contextA1, storeA);
+            await invoker.invoke(createActionReference(TrackedController, "track"), contextA2, storeA);
+            await invoker.invoke(createActionReference(TrackedController, "track"), contextB, storeB);
+
+            const responseA1 = await contextA1.response.toBunResponse().text();
+            const responseA2 = await contextA2.response.toBunResponse().text();
+            const responseB = await contextB.response.toBunResponse().text();
+
+            // Same store → same tracker instance → same id in response text
+            expect(responseA1).toBe(responseA2);
+            // Different store → different tracker instance → different id
+            expect(responseA1).not.toBe(responseB);
         });
     });
 

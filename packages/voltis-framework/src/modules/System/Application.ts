@@ -9,6 +9,7 @@ import type { MiddlewareReference } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
+import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
 import { setGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
 import { Kernel } from "@voltis/modules/System/Kernel";
 import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
@@ -209,6 +210,7 @@ export class Application
                 corsRequestProcessor: this.corsRequestProcessor,
                 hostname: hostname,
                 port: port,
+                frameworkModules: frameworkModules,
             });
 
             await this.kernel.boot();
