@@ -97,9 +97,9 @@ function buildStandardRegistries()
     const groupRegistry = new MiddlewareGroupRegistry();
     const aliasRegistry = new MiddlewareAliasRegistry();
 
-    groupRegistry.register(HttpGroup.Web,  [SessionMiddleware, CsrfMiddleware],    "modules/Shared/SharedModule.ts");
-    groupRegistry.register(HttpGroup.Api,  [ThrottleMiddleware],                   "modules/Shared/SharedModule.ts");
-    groupRegistry.register(HttpGroup.Auth, [AuthMiddleware],                       "modules/Shared/SharedModule.ts");
+    groupRegistry.register(HttpGroup.Web,  [SessionMiddleware, CsrfMiddleware],    "shared/SharedModule.ts");
+    groupRegistry.register(HttpGroup.Api,  [ThrottleMiddleware],                   "shared/SharedModule.ts");
+    groupRegistry.register(HttpGroup.Auth, [AuthMiddleware],                       "shared/SharedModule.ts");
 
     aliasRegistry.register(Alias.auth,     AuthMiddleware,    "modules/Calendar/CalendarModule.ts");
     aliasRegistry.register(Alias.throttle, ThrottleMiddleware, "modules/Calendar/CalendarModule.ts");
@@ -201,7 +201,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             const groupRegistry = new MiddlewareGroupRegistry();
             const aliasRegistry = new MiddlewareAliasRegistry();
 
-            groupRegistry.register(HttpGroup.Web,          [SessionMiddleware, CsrfMiddleware], "modules/Shared/SharedModule.ts");
+            groupRegistry.register(HttpGroup.Web,          [SessionMiddleware, CsrfMiddleware], "shared/SharedModule.ts");
             groupRegistry.register(CalendarGroup.CalendarAdmin, [HttpGroup.Web, AdminMiddleware],    "modules/Calendar/CalendarModule.ts");
 
             router.get("/admin/dashboard", (context) =>
@@ -259,7 +259,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             const groupRegistry = new MiddlewareGroupRegistry();
             const aliasRegistry = new MiddlewareAliasRegistry();
 
-            groupRegistry.register(HttpGroup.Web, [SessionMiddleware, CsrfMiddleware], "modules/Shared/SharedModule.ts");
+            groupRegistry.register(HttpGroup.Web, [SessionMiddleware, CsrfMiddleware], "shared/SharedModule.ts");
             groupRegistry.register(GroupAlpha.GroupAlpha, [HttpGroup.Web, AdminMiddleware], "modules/App/AppModule.ts");
 
             // Two separate expansions: once via GroupAlpha and once directly.
@@ -486,7 +486,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             const groupRegistry = new MiddlewareGroupRegistry();
             const aliasRegistry = new MiddlewareAliasRegistry();
 
-            groupRegistry.register(AfterGroup.Web, [SessionAfterMiddleware, CsrfAfterMiddleware], "modules/Shared/SharedModule.ts");
+            groupRegistry.register(AfterGroup.Web, [SessionAfterMiddleware, CsrfAfterMiddleware], "shared/SharedModule.ts");
 
             router.get("/after-group", (context) =>
             {
@@ -568,8 +568,8 @@ describe("Middleware group expansion (Router.compile)", () => {
             const groupRegistry = new MiddlewareGroupRegistry();
             const aliasRegistry = new MiddlewareAliasRegistry();
 
-            // Simulate SharedModule.middleware() registering HttpGroup.Web
-            groupRegistry.register(HttpGroup.Web, [SessionMiddleware], "modules/Shared/SharedModule.ts");
+        // Simulate SharedModule.middleware() registering HttpGroup.Web
+        groupRegistry.register(HttpGroup.Web, [SessionMiddleware], "shared/SharedModule.ts");
 
             // Simulate CalendarModule.middleware() registering an alias
             aliasRegistry.register(Alias.auth, AuthMiddleware, "modules/Calendar/CalendarModule.ts");
@@ -593,11 +593,11 @@ describe("Middleware group expansion (Router.compile)", () => {
         test("duplicate group key registration across two modules produces a source-aware error", () => {
             const groupRegistry = new MiddlewareGroupRegistry();
 
-            groupRegistry.register(HttpGroup.Web, [SessionMiddleware], "modules/Shared/SharedModule.ts");
+            groupRegistry.register(HttpGroup.Web, [SessionMiddleware], "shared/SharedModule.ts");
 
             expect(() => {
                 groupRegistry.register(HttpGroup.Web, [CsrfMiddleware], "modules/Calendar/CalendarModule.ts");
-            }).toThrow("modules/Shared/SharedModule.ts");
+            }).toThrow("shared/SharedModule.ts");
         });
 
         test("duplicate alias key registration across two modules produces a source-aware error", () => {

@@ -99,7 +99,11 @@ Infrastructure ↔ Domain (via Repository bridge only)
 
 ## Module entry point
 
-Every module has a `<ModuleName>Module.ts` at its root. Voltis discovers modules by scanning `modules/*/` for `*Module.ts` files at boot time — no manual config needed.
+Every module has a `<ModuleName>Module.ts` at its root. Voltis auto-discovers modules at boot time — no manual config needed.
+
+Two locations are scanned:
+- `modules/<ModuleName>/<ModuleName>Module.ts` — feature modules
+- `shared/<Prefix>Module.ts` — the shared module (`shared/SharedModule.ts`), placed directly inside `shared/` alongside the shared domain base classes
 
 **`register()` is for explicit interface → concrete bindings only.** Voltis builds a type dependency map from the TypeScript AST at boot time. Concrete classes are auto-resolved from this map. `register()` is only needed when an interface is involved because Voltis cannot determine which implementation to use without an explicit instruction.
 

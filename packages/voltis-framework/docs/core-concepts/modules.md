@@ -18,10 +18,11 @@ Voltis auto-discovers module files at boot. You do not need to manually import o
 
 ## Auto-Discovery
 
-At startup, Voltis scans your application's `modules/` directory for files matching the pattern:
+At startup, Voltis scans two locations for module entry files:
 
 ```
-modules/<ModuleName>/<ModuleName>Module.ts
+modules/<ModuleName>/<ModuleName>Module.ts   ← feature modules
+shared/<Prefix>Module.ts                     ← shared module
 ```
 
 For example:
@@ -34,10 +35,13 @@ modules/
     OrdersModule.ts      ← discovered
   Billing/
     BillingModule.ts     ← discovered
+shared/
+  SharedModule.ts        ← discovered
 ```
 
 Rules:
-- The file must be one level deep: `modules/<Name>/<Name>Module.ts`.
+- Feature modules must be one level deep: `modules/<Name>/<Name>Module.ts`.
+- The shared module lives directly inside `shared/`: `shared/<Prefix>Module.ts`.
 - Each module directory must contain **exactly one** `*Module.ts` file.
 - The class inside the file must extend `Module` from `voltis/system`.
 

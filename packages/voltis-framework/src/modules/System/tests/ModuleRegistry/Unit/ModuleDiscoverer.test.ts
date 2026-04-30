@@ -6,6 +6,7 @@ import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDi
 import {
     userlandModuleFileGlob,
     userlandModuleFilePattern,
+    userlandSharedModuleFileGlob,
 } from "@voltis/modules/System/ModuleRegistry/UserlandModuleConventions";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 
@@ -186,6 +187,89 @@ describe("ModuleDiscoverer", () => {
 
             expect(discovered).toHaveLength(1);
             expect(discovered[0]?.relativePath).toBe("modules/Billing/BillingModule.ts");
+        });
+    });
+
+    describe("discover — shared/SharedModule.ts support", () => {
+        test("discovers shared/SharedModule.ts alongside feature modules", async () => {
+            await writeFixtureFile(joinPath(tempBasePath, "shared/SharedModule.ts"));
+            await writeFixtureFile(joinPath(tempBasePath, "modules/Calendar/CalendarModule.ts"));
+
+            const discoverer = new ModuleDiscoverer();
+            const discovered = await discoverer.discover(tempBasePath);
+
+            const relativePaths = discovered.map((file) => file.relativePath).sort();
+
+            expect(relativePaths).toEqual([
+                "modules/Calendar/CalendarModule.ts",
+                "shared/SharedModule.ts",
+            ]);
+        });
+
+        test("discovers shared/SharedModule.ts even when no feature modules exist", async () => {
+            await writeFixtureFile(joinPath(tempBasePath, "shared/SharedModule.ts"));
+
+            const discoverer = new ModuleDiscoverer();
+            const discovered = await discoverer.discover(tempBasePath);
+
+            expect(discovered).toHaveLength(1);
+            expect(discovered[0]?.relativePath).toBe("shared/SharedModule.ts");
+        });
+
+        test("does not discover a shared/Module.ts — prefix before Module.ts is required", async () => {
+            await writeFixtureFile(joinPath(tempBasePath, "shared/Module.ts"));
+
+            const discoverer = new ModuleDiscoverer();
+            const discovered = await discoverer.discover(tempBasePath);
+
+            expect(discovered).toEqual([]);
+            expect(userlandModuleFilePattern.test("shared/Module.ts")).toBe(false);
+            expect(new Bun.Glob(userlandSharedModuleFileGlob).match("shared/Module.ts")).toBe(false);
+        });
+
+        test("does not discover *Module.ts nested inside shared/ subdirectories", async () => {
+            await writeFixtureFile(joinPath(tempBasePath, "shared/Interface/Middleware/WebMiddleware.ts"));
+
+            const discoverer = new ModuleDiscoverer();
+            const discovered = await discoverer.discover(tempBasePath);
+
+            expect(discovered).toEqual([]);
+        });
+
+        test("userlandModuleFilePattern matches shared/SharedModule.ts", () => {
+            expect(userlandModuleFilePattern.test("shared/SharedModule.ts")).toBe(true);
+        });
+
+        test("userlandModuleFilePattern does not match shared/Interface/Middleware/WebMiddleware.ts", () => {
+            expect(userlandModuleFilePattern.test("shared/Interface/Middleware/WebMiddleware.ts")).toBe(false);
+        });
+
+        test("userlandSharedModuleFileGlob matches shared/SharedModule.ts", () => {
+            expect(new Bun.Glob(userlandSharedModuleFileGlob).match("shared/SharedModule.ts")).toBe(true);
+        });
+
+        test("userlandSharedModuleFileGlob does NOT match modules/Calendar/CalendarModule.ts", () => {
+            expect(new Bun.Glob(userlandSharedModuleFileGlob).match("modules/Calendar/CalendarModule.ts")).toBe(false);
+        });
+
+        test("userlandModuleFileGlob does NOT match shared/SharedModule.ts — it only covers modules/", () => {
+            expect(new Bun.Glob(userlandModuleFileGlob).match("shared/SharedModule.ts")).toBe(false);
+        });
+
+        test("compiled registry path: shared/SharedModule.ts is returned when listed in moduleEntries", async () => {
+            const registry = makeRegistry([
+                "modules/Calendar/CalendarModule.ts",
+                "shared/SharedModule.ts",
+            ]);
+
+            const discoverer = new ModuleDiscoverer();
+            const discovered = await discoverer.discover(tempBasePath, registry);
+
+            const relativePaths = discovered.map((d) => d.relativePath).sort();
+            expect(relativePaths).toEqual([
+                "modules/Calendar/CalendarModule.ts",
+                "shared/SharedModule.ts",
+            ]);
         });
     });
 });
