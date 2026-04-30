@@ -297,6 +297,48 @@ describe("InvocationParameterResolver", () => {
             expect(firstCall?.[0]).toBe(secondCall?.[0]);
         });
 
+        test("resolves a transient framework factory service — returns a fresh instance on every method invocation", async () => {
+            class MethodTransientService
+            {
+                public readonly id = Math.random();
+            }
+
+            const container = createTestServiceContainer();
+            container.registerFrameworkTransientFactory(
+                MethodTransientService,
+                () => new MethodTransientService(),
+                "MethodTransientService"
+            );
+
+            const invocationParameterResolver = container.getInvocationParameterResolver();
+
+            const methodParameters = new Map<string, readonly ParameterMetadata[]>([
+                [
+                    "handle",
+                    [createTestParameterMetadata({ name: "service", declaredTypeName: "MethodTransientService" })],
+                ],
+            ]);
+            const ownerClassMetadata = createTestClassMetadata({
+                className: "TransientHandler",
+                methodParameters: methodParameters,
+            });
+
+            const firstCall = await invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "handle",
+                frameworkParameterProvider: () => undefined,
+            });
+            const secondCall = await invocationParameterResolver.resolveMethodParameters({
+                owningClassMetadata: ownerClassMetadata,
+                methodName: "handle",
+                frameworkParameterProvider: () => undefined,
+            });
+
+            expect(firstCall?.[0]).toBeInstanceOf(MethodTransientService);
+            expect(secondCall?.[0]).toBeInstanceOf(MethodTransientService);
+            expect(firstCall?.[0]).not.toBe(secondCall?.[0]);
+        });
+
         test("resolves a request-scoped framework factory service using the supplied request store", async () => {
             class MethodRequestScopedService
             {
