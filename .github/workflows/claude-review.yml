@@ -203,7 +203,10 @@ jobs:
             - No silently swallowed exceptions at the framework level
 
             **Feedback format**
-            - Every inline comment must open with a **short issue title on its own line** in bold, formatted so it can be used directly as a commit title — e.g. `**Remove stale void-fallback from ControllerActionInvoker**` or `**Guard against null context.response in error path**`. Keep it under ~60 characters, imperative mood, specific enough to be meaningful out of context.
+            - Every inline comment must open with two lines before severity and body:
+              1. A **human-readable issue title on its own line** in bold — clear and specific for reviewers scanning the thread (imperative mood, plain language; length is flexible if it aids clarity).
+              2. On the next line, a **Conventional Commits** subject line suitable for copy-paste as a commit title: `type(scope): short description` where `type` is one of `feat`, `fix`, `refactor`, `chore`, `docs`, `style`, `test`, or `performance`; `scope` is optional but use it when the area is obvious (e.g. module or component); imperative mood; keep the line under 82 characters. Show that line without bold so it is visually distinct from the title (plain text or a single monospace span is fine). Example shape: first line `**Trim long docstring on factory helper**`, second line `style(container): trim instantiateViaFrameworkFactory docstring`.
+            - The human title and the conventional line must describe the same fix; do not contradict each other.
             - Be specific: reference line numbers or short code quotes only when it helps the author locate the issue quickly.
             - Label severity: blocking (must fix), important (should fix), or suggestion (optional). Do not inflate severity.
             - One comment thread per theme when possible — avoid scattering duplicate observations.
