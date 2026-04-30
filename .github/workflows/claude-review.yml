@@ -184,6 +184,7 @@ jobs:
             - No dead code left in the codebase unless it has a `// TODO:` comment explaining why it is kept
             - Comments only where intent is not obvious from the code itself — no comments that just narrate what the code does
             - Self-documenting code is strongly preferred over explanation comments
+            - **Multi-line JSDoc is acceptable** when it adds worthwhile context that names and signatures alone cannot carry — for example: public API contracts (what callers must and must not do), lifecycle rules (registration phase vs boot phase), security or containment guarantees, or invariants future maintainers must not break. Do not flag these as violations. Only raise a comment concern when a docblock merely narrates what the code already expresses clearly on its own.
 
             **Additional security hygiene (cross-cutting)**
             - No hardcoded secrets, API keys, or credentials; no secret material in client-visible responses or logs
