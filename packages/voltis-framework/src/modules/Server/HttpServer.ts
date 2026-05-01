@@ -33,8 +33,9 @@ export class HttpServer
         this.server = Bun.serve({
             hostname: hostname,
             port: port,
-            fetch: async (request) => {
-                const context = Context.create(request);
+            fetch: async (request, server) => {
+                const remoteIp = server.requestIP(request)?.address ?? null;
+                const context = Context.create(request, remoteIp);
                 return await this.httpKernel.handle(context);
             },
         });

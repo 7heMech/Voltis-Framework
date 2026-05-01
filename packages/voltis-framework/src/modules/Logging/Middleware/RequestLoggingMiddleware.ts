@@ -71,13 +71,20 @@ export class RequestLoggingMiddleware extends Middleware
         catch (error)
         {
             const elapsedMilliseconds = Math.round(performance.now() - startedAt);
-            log().channel("HTTP").error("Request handling threw before producing a response", {
+            const errorContext: Record<string, unknown> = {
                 method: context.request.method,
                 path: context.request.path,
                 durationMs: elapsedMilliseconds,
                 requestId: requestId,
                 error: error,
-            });
+            };
+
+            if (this.shouldIncludeIp() && context.request.ip !== null)
+            {
+                errorContext.ip = context.request.ip;
+            }
+
+            log().channel("HTTP").error("Request handling threw before producing a response", errorContext);
             throw error;
         }
     }
@@ -91,13 +98,18 @@ export class RequestLoggingMiddleware extends Middleware
     {
         const httpChannel = log().channel("HTTP");
         const message = `${context.request.method} ${context.request.path} -> ${statusCode} (${durationMilliseconds}ms)`;
-        const logContext = {
+        const logContext: Record<string, unknown> = {
             method: context.request.method,
             path: context.request.path,
             status: statusCode,
             durationMs: durationMilliseconds,
             requestId: requestId,
         };
+
+        if (this.shouldIncludeIp() && context.request.ip !== null)
+        {
+            logContext.ip = context.request.ip;
+        }
 
         if (statusCode >= 500)
         {
@@ -112,6 +124,11 @@ export class RequestLoggingMiddleware extends Middleware
         }
 
         httpChannel.info(message, logContext);
+    }
+
+    protected shouldIncludeIp(): boolean
+    {
+        return config<boolean>("logging.requests.includeIp", false);
     }
 
     protected shouldSkipPath(requestPath: string): boolean

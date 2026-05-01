@@ -95,6 +95,16 @@ export type LoggingRequestsConfig = {
      * Wildcards, prefixes, and regex are not supported in v1.
      */
     readonly exclude?: readonly string[];
+    /**
+     * When `true`, the remote socket IP address is included in every request
+     * log record as `ip`. Defaults to `false`.
+     *
+     * This is the raw socket address as seen by the server. When the app runs
+     * behind a load balancer or reverse proxy the value will be the proxy's IP,
+     * not the originating client IP. Trusted-proxy / X-Forwarded-For support
+     * is a future feature.
+     */
+    readonly includeIp?: boolean;
 };
 
 export type LoggingConfigShape = {

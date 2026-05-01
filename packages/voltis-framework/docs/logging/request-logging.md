@@ -63,7 +63,7 @@ If the inner chain throws before producing a response, the middleware logs an `E
 | `400`–`499`  | `warn`    |
 | `500`+       | `error`   |
 
-This is hard-coded in v1 — if you want different mappings, copy the middleware into your app and customise it.
+This is hard-coded in v1 — if you need different mappings, extend `RequestLoggingMiddleware` and override `logFinishedRequest`.
 
 ---
 
@@ -71,7 +71,7 @@ This is hard-coded in v1 — if you want different mappings, copy the middleware
 
 Every response (including 4xx and 5xx) gets `X-Request-Id` set to the same id used in the log record. Clients that print this header on failure (for example `curl -i`) can correlate a user's experience with the exact server-side log line.
 
-If you want to receive an inbound `X-Request-Id` header from a trusted upstream proxy (instead of generating fresh ones), copy the middleware and replace the `crypto.randomUUID()` call with `context.request.headers.get('x-request-id') ?? crypto.randomUUID()`.
+If you want to receive an inbound `X-Request-Id` header from a trusted upstream proxy (instead of generating fresh ones), extend `RequestLoggingMiddleware` and override `handle` to replace the `crypto.randomUUID()` call with `context.request.headers.get('x-request-id') ?? crypto.randomUUID()`.
 
 ---
 
@@ -89,6 +89,27 @@ requests: { enabled: true, exclude: ['/health', '/ping', '/metrics'] }
 - **Not supported in v1:** wildcards (`*`, `**`), prefixes, suffixes, substrings, regular expressions, or any other pattern language. For example, listing `'/health'` does **not** suppress logging for `'/health/42'` or `'/health/live'` — you would need a separate exact entry for each path you want to skip (or replace the middleware in your app when you need richer rules).
 
 This is intentional for a small, predictable first version; glob or prefix rules may arrive later without breaking exact-match entries.
+
+---
+
+## Logging the client IP
+
+By default the IP address is not included in request log records. Enable it with `includeIp`:
+
+```typescript
+requests: { enabled: true, includeIp: true }
+```
+
+When enabled, the record gains an `ip` field with the remote socket address:
+
+```
+2026-05-01T08:36:04.182Z [Voltis] [HTTP]  INFO   GET /users -> 200 (12ms)
+  context={ method="GET", path="/users", status=200, durationMs=12, requestId="...", ip="203.0.113.42" }
+```
+
+`ip` is `null` (and omitted from the record) when the socket address is unavailable — for example in tests that construct a request without a real TCP connection.
+
+**Proxy / load-balancer note:** the value is the raw socket address as seen by the server. Behind nginx, a cloud load balancer, or any reverse proxy, this will be the proxy's IP rather than the originating client IP. Trusted-proxy / `X-Forwarded-For` support is planned for a future release; until then, if your app runs behind a proxy and you need accurate client IPs, read the forwarded header yourself in a custom subclass of `RequestLoggingMiddleware`.
 
 ---
 
