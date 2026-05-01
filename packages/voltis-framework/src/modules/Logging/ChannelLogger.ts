@@ -1,4 +1,4 @@
-import type { Logger } from "@voltis/modules/Logging/Logger";
+import type { FatalOptions, Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 
 /**
@@ -55,9 +55,17 @@ export class ChannelLogger
      * Fatal logs bypass the async queue and write synchronously through every
      * transport's `handleSync` path. Use this when the process is about to
      * crash and pending queued records would otherwise be lost.
+     *
+     * Pass `{ exit: true }` to terminate the process immediately after the
+     * record has been written. `exitCode` defaults to `1`.
      */
-    public fatal(message: string, context?: Readonly<Record<string, unknown>>): void
+    public fatal(message: string, context?: Readonly<Record<string, unknown>>, options?: FatalOptions): void
     {
         this.logger.dispatchFromChannelSync(this.channelName, LogLevel.FATAL, message, context);
+
+        if (options?.exit === true)
+        {
+            process.exit(options.exitCode ?? 1);
+        }
     }
 }

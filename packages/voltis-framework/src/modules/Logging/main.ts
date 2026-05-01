@@ -1,5 +1,6 @@
 // Core
 export { Logger } from "@voltis/modules/Logging/Logger";
+export type { FatalOptions } from "@voltis/modules/Logging/Logger";
 export { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
 export { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
 export type { LogLevelName, LogLevelInput } from "@voltis/modules/Logging/LogLevel";

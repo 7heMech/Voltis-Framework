@@ -16,6 +16,22 @@ export type LoggerOptions = {
 };
 
 /**
+ * Options accepted by {@link Logger.fatal} and {@link ChannelLogger.fatal}.
+ *
+ * `exit` — when `true`, the process is terminated via `process.exit(exitCode)`
+ * immediately after the fatal record has been written synchronously. Because
+ * `fatal()` bypasses the async queue, the record is guaranteed to land on
+ * every transport's sync path before the process ends.
+ *
+ * `exitCode` — the exit code passed to `process.exit()`. Defaults to `1`.
+ * Pass `0` only when the fatal event is considered a clean termination (rare).
+ */
+export type FatalOptions = {
+    readonly exit?: boolean;
+    readonly exitCode?: number;
+};
+
+/**
  * Root logger. Owns transports, processors, the level threshold, the async
  * queue, and the per-channel logger cache.
  *
@@ -89,9 +105,14 @@ export class Logger implements LoggerContract
         this.dispatchFromChannel(this.defaultChannelName, LogLevel.ERROR, message, context);
     }
 
-    public fatal(message: string, context?: Readonly<Record<string, unknown>>): void
+    public fatal(message: string, context?: Readonly<Record<string, unknown>>, options?: FatalOptions): void
     {
         this.dispatchFromChannelSync(this.defaultChannelName, LogLevel.FATAL, message, context);
+
+        if (options?.exit === true)
+        {
+            process.exit(options.exitCode ?? 1);
+        }
     }
 
     public setLevel(level: LogLevel): this

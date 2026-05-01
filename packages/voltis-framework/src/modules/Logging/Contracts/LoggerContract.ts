@@ -1,5 +1,6 @@
 import type { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
 import type { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import type { FatalOptions } from "@voltis/modules/Logging/Logger";
 
 /**
  * Logger contract — narrow public surface every Logger implementation must
@@ -15,7 +16,7 @@ export interface LoggerContract
     notice(message: string, context?: Readonly<Record<string, unknown>>): void;
     warn(message: string, context?: Readonly<Record<string, unknown>>): void;
     error(message: string, context?: Readonly<Record<string, unknown>>): void;
-    fatal(message: string, context?: Readonly<Record<string, unknown>>): void;
+    fatal(message: string, context?: Readonly<Record<string, unknown>>, options?: FatalOptions): void;
 
     setLevel(level: LogLevel): this;
 
