@@ -4,6 +4,7 @@ import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProce
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { Context } from "@voltis/modules/Http/Context";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 
 export type HttpServerOptions = {
     readonly router: Router;
@@ -38,6 +39,6 @@ export class HttpServer
             },
         });
 
-        console.log(`HTTP server started on ${this.server.hostname}:${this.server.port}`);
+        log().channel("Server").info(`HTTP server started on ${this.server.hostname}:${this.server.port}`);
     }
 }

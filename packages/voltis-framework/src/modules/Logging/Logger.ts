@@ -1,0 +1,309 @@
+import { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
+import type { LoggerContract } from "@voltis/modules/Logging/Contracts/LoggerContract";
+import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
+import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+import { isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
+import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
+import { LogQueue } from "@voltis/modules/Logging/LogQueue";
+import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+
+export type LoggerOptions = {
+    readonly minimumLevel: LogLevel;
+    readonly defaultChannel: string;
+    readonly transports: readonly TransportContract[];
+    readonly processors: readonly ProcessorContract[];
+    readonly queueMaxSize: number;
+};
+
+/**
+ * Root logger. Owns transports, processors, the level threshold, the async
+ * queue, and the per-channel logger cache.
+ *
+ * Phase 1 of the bootstrap creates a Logger with sensible defaults so framework
+ * startup messages (which run before config loads) can use it immediately.
+ * Phase 2 calls `setTransports`, `setProcessors`, `setMinimumLevel`, and
+ * `setFrameworkLevel` to reconfigure the same instance from
+ * `config('logging.*')`. Mutation is preferred over replacement so any class
+ * that has already grabbed a Logger reference keeps working.
+ */
+export class Logger implements LoggerContract
+{
+    private static readonly DEFAULT_QUEUE_MAX_SIZE = 10_000;
+
+    private minimumLevel: LogLevel;
+    private frameworkLevel: LogLevel | null;
+    private readonly defaultChannelName: string;
+    private transports: readonly TransportContract[];
+    private processors: readonly ProcessorContract[];
+    private readonly channelCache: Map<string, ChannelLogger>;
+    private logQueue: LogQueue;
+
+    public constructor(options: LoggerOptions)
+    {
+        this.minimumLevel = options.minimumLevel;
+        this.frameworkLevel = null;
+        this.defaultChannelName = options.defaultChannel;
+        this.transports = options.transports;
+        this.processors = options.processors;
+        this.channelCache = new Map<string, ChannelLogger>();
+        this.logQueue = this.createQueue(options.queueMaxSize);
+    }
+
+    public channel(channelName: string): ChannelLogger
+    {
+        const cachedChannel = this.channelCache.get(channelName);
+
+        if (cachedChannel !== undefined)
+        {
+            return cachedChannel;
+        }
+
+        const newChannel = new ChannelLogger(this, channelName);
+        this.channelCache.set(channelName, newChannel);
+
+        return newChannel;
+    }
+
+    public debug(message: string, context?: Readonly<Record<string, unknown>>): void
+    {
+        this.dispatchFromChannel(this.defaultChannelName, LogLevel.DEBUG, message, context);
+    }
+
+    public info(message: string, context?: Readonly<Record<string, unknown>>): void
+    {
+        this.dispatchFromChannel(this.defaultChannelName, LogLevel.INFO, message, context);
+    }
+
+    public notice(message: string, context?: Readonly<Record<string, unknown>>): void
+    {
+        this.dispatchFromChannel(this.defaultChannelName, LogLevel.NOTICE, message, context);
+    }
+
+    public warn(message: string, context?: Readonly<Record<string, unknown>>): void
+    {
+        this.dispatchFromChannel(this.defaultChannelName, LogLevel.WARN, message, context);
+    }
+
+    public error(message: string, context?: Readonly<Record<string, unknown>>): void
+    {
+        this.dispatchFromChannel(this.defaultChannelName, LogLevel.ERROR, message, context);
+    }
+
+    public fatal(message: string, context?: Readonly<Record<string, unknown>>): void
+    {
+        this.dispatchFromChannelSync(this.defaultChannelName, LogLevel.FATAL, message, context);
+    }
+
+    public setLevel(level: LogLevel): this
+    {
+        this.minimumLevel = level;
+        return this;
+    }
+
+    public setFrameworkLevel(level: LogLevel | null): this
+    {
+        this.frameworkLevel = level;
+        return this;
+    }
+
+    public setTransports(transports: readonly TransportContract[]): this
+    {
+        this.transports = transports;
+        return this;
+    }
+
+    public addTransport(transport: TransportContract): this
+    {
+        this.transports = [...this.transports, transport];
+        return this;
+    }
+
+    public setProcessors(processors: readonly ProcessorContract[]): this
+    {
+        this.processors = processors;
+        return this;
+    }
+
+    public addProcessor(processor: ProcessorContract): this
+    {
+        this.processors = [...this.processors, processor];
+        return this;
+    }
+
+    public setQueueMaxSize(maxSize: number): this
+    {
+        this.logQueue = this.createQueue(maxSize);
+        return this;
+    }
+
+    public async flush(): Promise<void>
+    {
+        await this.logQueue.flush();
+
+        await Promise.all(this.transports.map((transport) => transport.flush()));
+    }
+
+    public async close(): Promise<void>
+    {
+        await this.flush();
+
+        await Promise.all(this.transports.map((transport) => transport.close()));
+    }
+
+    /**
+     * Internal entry point used by {@link ChannelLogger} for non-fatal levels.
+     * Builds the record, runs processors, gates on level, then enqueues for
+     * async transport fan-out.
+     */
+    public dispatchFromChannel(
+        channelName: string,
+        level: LogLevel,
+        message: string,
+        context?: Readonly<Record<string, unknown>>
+    ): void
+    {
+        if (!this.passesLevelGate(level, channelName))
+        {
+            return;
+        }
+
+        const record = this.buildRecord(channelName, level, message, context);
+        const processedRecord = this.runProcessors(record);
+
+        this.logQueue.enqueue(processedRecord);
+    }
+
+    /**
+     * Synchronous escape hatch — bypasses the async queue and writes through
+     * every transport's `handleSync` path immediately. Used by `fatal()` and
+     * by startup logs emitted before the queue/transports are fully wired
+     * (Phase 1 of the bootstrap).
+     */
+    public dispatchFromChannelSync(
+        channelName: string,
+        level: LogLevel,
+        message: string,
+        context?: Readonly<Record<string, unknown>>
+    ): void
+    {
+        if (!this.passesLevelGate(level, channelName))
+        {
+            return;
+        }
+
+        const record = this.buildRecord(channelName, level, message, context);
+        const processedRecord = this.runProcessors(record);
+
+        this.dispatchToTransportsSync(processedRecord);
+    }
+
+    private passesLevelGate(level: LogLevel, channelName: string): boolean
+    {
+        if (level === LogLevel.SILENT)
+        {
+            return false;
+        }
+
+        const effectiveMinimum = this.frameworkLevel !== null && isFrameworkChannel(channelName)
+            ? this.frameworkLevel
+            : this.minimumLevel;
+
+        return level >= effectiveMinimum;
+    }
+
+    private buildRecord(
+        channelName: string,
+        level: LogLevel,
+        message: string,
+        context: Readonly<Record<string, unknown>> | undefined
+    ): LogRecord
+    {
+        return {
+            level: level,
+            levelName: logLevelName(level),
+            channel: channelName,
+            message: message,
+            context: context ?? {},
+            timestamp: new Date(),
+            extra: {},
+        };
+    }
+
+    private runProcessors(record: LogRecord): LogRecord
+    {
+        let currentRecord = record;
+
+        for (const processor of this.processors)
+        {
+            currentRecord = processor.process(currentRecord);
+        }
+
+        return currentRecord;
+    }
+
+    private async processQueuedRecord(record: LogRecord): Promise<void>
+    {
+        for (const transport of this.transports)
+        {
+            if (record.level < transport.minimumLevel)
+            {
+                continue;
+            }
+
+            try
+            {
+                await transport.handle(record);
+            }
+            catch (transportError)
+            {
+                // eslint-disable-next-line no-console
+                console.error(
+                    `[Voltis][Logging] Transport failed while handling record (channel='${record.channel}', level=${record.levelName}):`,
+                    transportError
+                );
+            }
+
+            if (transport.bubble === false)
+            {
+                return;
+            }
+        }
+    }
+
+    private dispatchToTransportsSync(record: LogRecord): void
+    {
+        for (const transport of this.transports)
+        {
+            if (record.level < transport.minimumLevel)
+            {
+                continue;
+            }
+
+            try
+            {
+                transport.handleSync(record);
+            }
+            catch (transportError)
+            {
+                // eslint-disable-next-line no-console
+                console.error(
+                    `[Voltis][Logging] Transport failed while handling sync record (channel='${record.channel}', level=${record.levelName}):`,
+                    transportError
+                );
+            }
+
+            if (transport.bubble === false)
+            {
+                return;
+            }
+        }
+    }
+
+    private createQueue(maxSize: number): LogQueue
+    {
+        return new LogQueue({
+            maxSize: maxSize > 0 ? maxSize : Logger.DEFAULT_QUEUE_MAX_SIZE,
+            processRecord: (record) => this.processQueuedRecord(record),
+        });
+    }
+}
