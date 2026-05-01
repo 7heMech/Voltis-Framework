@@ -1,4 +1,4 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
@@ -12,6 +12,9 @@ import {
     createRequestContext,
     readTrail,
 } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 
 class GlobalBeforeMiddleware extends Middleware
 {
@@ -238,7 +241,7 @@ describe("HttpKernel middleware integration", () => {
             const router = new Router();
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
-            spyOn(console, "error").mockImplementation(() => undefined);
+            const { transport: capturedTransport, restore: restoreLogger } = installCapturingLogger();
 
             router.get("/explode", (context) => {
                 appendTrail(context, "handler");
@@ -251,14 +254,20 @@ describe("HttpKernel middleware integration", () => {
             try
             {
                 const response = await httpKernel.handle(context);
+                await log().flush();
 
                 expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
                 expect(await response.text()).toBe("Internal Server Error");
                 expect(readTrail(context)).toEqual([]);
+
+                const errorRecord = capturedTransport.records().find((record) =>
+                    record.level === LogLevel.ERROR && record.channel === "HTTP"
+                );
+                expect(errorRecord).toBeDefined();
             }
             finally
             {
-                mock.restore();
+                restoreLogger();
             }
         });
 
@@ -594,11 +603,12 @@ describe("HttpKernel middleware integration", () => {
             // runner must now reject fresh instances loudly.
             //
             // HttpKernel.handle catches thrown errors and converts them to a 500
-            // response, so we verify the 500 surfaces AND console.error was called.
+            // response, so we verify the 500 surfaces AND that the framework logs
+            // the diagnostic on the HTTP channel via the Logger.
             const router = new Router();
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
-            const errorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+            const { transport: capturedTransport, restore: restoreLogger } = installCapturingLogger();
 
             class FreshResponseMiddleware extends Middleware
             {
@@ -620,19 +630,26 @@ describe("HttpKernel middleware integration", () => {
             try
             {
                 const response = await httpKernel.handle(createRequestContext("/fresh"));
+                await log().flush();
 
                 expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
                 expect(await response.text()).toBe("Internal Server Error");
-                expect(errorSpy).toHaveBeenCalledWith(
-                    "HTTP kernel failed to handle the request.",
-                    expect.objectContaining({
-                        message: expect.stringMatching(/returned a different HttpResponse instance than `context\.response`/),
-                    })
+
+                const errorRecord = capturedTransport.records().find((record) =>
+                    record.level === LogLevel.ERROR && record.channel === "HTTP"
+                );
+                expect(errorRecord).toBeDefined();
+                expect(errorRecord?.message).toBe("HTTP kernel failed to handle the request.");
+
+                const recordedError = errorRecord?.context.error;
+                expect(recordedError).toBeInstanceOf(Error);
+                expect((recordedError as Error).message).toMatch(
+                    /returned a different HttpResponse instance than `context\.response`/
                 );
             }
             finally
             {
-                mock.restore();
+                restoreLogger();
             }
         });
 
@@ -645,7 +662,7 @@ describe("HttpKernel middleware integration", () => {
             const router = new Router();
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
-            const errorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+            const { transport: capturedTransport, restore: restoreLogger } = installCapturingLogger();
 
             // Cast through `unknown` to bypass the RoutePlainHandler type-level
             // guarantee — this models a handler that escapes TypeScript via `any`,
@@ -661,19 +678,26 @@ describe("HttpKernel middleware integration", () => {
             try
             {
                 const response = await httpKernel.handle(createRequestContext("/forgot-return"));
+                await log().flush();
 
                 expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
                 expect(await response.text()).toBe("Internal Server Error");
-                expect(errorSpy).toHaveBeenCalledWith(
-                    "HTTP kernel failed to handle the request.",
-                    expect.objectContaining({
-                        message: expect.stringMatching(/did not return an HttpResponse.*context\.response\.empty\(\)/s),
-                    })
+
+                const errorRecord = capturedTransport.records().find((record) =>
+                    record.level === LogLevel.ERROR && record.channel === "HTTP"
+                );
+                expect(errorRecord).toBeDefined();
+                expect(errorRecord?.message).toBe("HTTP kernel failed to handle the request.");
+
+                const recordedError = errorRecord?.context.error;
+                expect(recordedError).toBeInstanceOf(Error);
+                expect((recordedError as Error).message).toMatch(
+                    /did not return an HttpResponse.*context\.response\.empty\(\)/s
                 );
             }
             finally
             {
-                mock.restore();
+                restoreLogger();
             }
         });
 

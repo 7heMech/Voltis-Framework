@@ -1,0 +1,132 @@
+import { LoggerBootstrapper } from "@voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
+import type { Logger } from "@voltis/modules/Logging/Logger";
+import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
+import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
+import {
+    getGlobalLogger,
+    resetGlobalLogger,
+    setGlobalLogger,
+} from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+
+/**
+ * Ensure a default Logger is published to the global slot, idempotently.
+ *
+ * Tests that exercise framework code which calls `log()` (e.g. HttpKernel's
+ * error path, Server lifecycle) need a Logger to be present. Production sets
+ * one in Application's constructor; unit tests don't construct Application.
+ *
+ * Safe to call from any test setup — it returns the existing logger if one is
+ * already bound, or creates a fresh INFO-level console logger if not.
+ */
+export function ensureTestLoggerBootstrapped(): Logger
+{
+    try
+    {
+        return getGlobalLogger();
+    }
+    catch
+    {
+        return new LoggerBootstrapper().bootDefault();
+    }
+}
+
+/**
+ * In-memory transport that captures every record it receives. Pass a fresh
+ * instance into {@link installCapturingLogger} when a test needs to assert
+ * what the framework actually logged.
+ */
+export class CapturingTransport implements TransportContract
+{
+    public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
+    public readonly bubble: boolean = true;
+
+    private readonly capturedRecords: LogRecord[] = [];
+
+    public records(): readonly LogRecord[]
+    {
+        return this.capturedRecords;
+    }
+
+    public clear(): void
+    {
+        this.capturedRecords.length = 0;
+    }
+
+    public handle(record: LogRecord): Promise<void>
+    {
+        this.capturedRecords.push(record);
+        return Promise.resolve();
+    }
+
+    public handleSync(record: LogRecord): void
+    {
+        this.capturedRecords.push(record);
+    }
+
+    public flush(): Promise<void>
+    {
+        return Promise.resolve();
+    }
+
+    public close(): Promise<void>
+    {
+        return Promise.resolve();
+    }
+}
+
+/**
+ * Replace the global Logger with one whose only transport is a
+ * {@link CapturingTransport}, so a test can assert on captured records
+ * without depending on the formatter output reaching the terminal.
+ *
+ * Returns both the capturing transport and a `restore()` callback the test
+ * should invoke in `finally` to put the previous Logger back.
+ */
+export function installCapturingLogger(): {
+    readonly transport: CapturingTransport;
+    readonly restore: () => void;
+}
+{
+    const previousLogger = (() => {
+        try { return getGlobalLogger(); }
+        catch { return null; }
+    })();
+
+    resetGlobalLogger();
+
+    const capturingTransport = new CapturingTransport();
+    const bootstrapper = new LoggerBootstrapper();
+    const capturingLogger = bootstrapper.bootDefault();
+
+    capturingLogger.setTransports([capturingTransport]);
+    capturingLogger.setProcessors([]);
+
+    return {
+        transport: capturingTransport,
+        restore: function() {
+            resetGlobalLogger();
+
+            if (previousLogger !== null)
+            {
+                setGlobalLogger(previousLogger);
+            }
+        },
+    };
+}
+
+/**
+ * Wait for any queued log records to drain through their transports. Useful
+ * after asserting that an action triggered a log call so the assertion does
+ * not race against the next event-loop tick.
+ */
+export async function flushTestLogger(): Promise<void>
+{
+    await log().flush();
+}
+
+// Re-export underused symbols to keep imports tidy in tests.
+export { ConsoleTransport, JsonFormatter };
