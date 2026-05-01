@@ -14,8 +14,10 @@ export type SizeRotationStrategyOptions = {
      */
     readonly maxBytes: number;
     /**
-     * Number of archive files to retain. Older archives are pruned after each
-     * rotation.
+     * Number of archive files to retain. Older archives beyond this count are
+     * pruned after each rotation. Omit to use the default of 5.
+     *
+     * Set to `0` to disable pruning entirely and keep every archive.
      */
     readonly maxFiles?: number;
 };
@@ -80,7 +82,7 @@ export class SizeRotationStrategy implements RotationStrategy
 
     private async pruneOverflowArchives(absolutePath: string): Promise<void>
     {
-        if (this.maxFiles <= 0)
+        if (this.maxFiles === 0)
         {
             return;
         }

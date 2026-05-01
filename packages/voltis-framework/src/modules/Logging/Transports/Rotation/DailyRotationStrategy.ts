@@ -10,8 +10,10 @@ import type {
 
 export type DailyRotationStrategyOptions = {
     /**
-     * Number of dated archive files to retain. Older archives are pruned
-     * after a successful rotation. Set to `0` to keep no archives at all.
+     * Number of dated archive files to retain. Older archives beyond this
+     * count are pruned after each rotation. Omit to use the default of 14.
+     *
+     * Set to `0` to disable pruning entirely and keep every archive.
      */
     readonly maxFiles?: number;
 };
@@ -74,7 +76,7 @@ export class DailyRotationStrategy implements RotationStrategy
 
     private async pruneOldArchives(absolutePath: string): Promise<void>
     {
-        if (this.maxFiles <= 0)
+        if (this.maxFiles === 0)
         {
             return;
         }

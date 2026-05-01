@@ -44,7 +44,8 @@ export type RotatingFileTransportConfig = {
         readonly maxBytes?: number;
         /**
          * Number of archives to keep. Strategy-specific defaults apply when
-         * omitted (14 daily archives; 5 size archives).
+         * omitted (14 daily archives; 5 size archives). Set to `0` to disable
+         * pruning entirely and keep every archive.
          */
         readonly maxFiles?: number;
     };
