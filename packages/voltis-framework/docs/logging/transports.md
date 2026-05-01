@@ -43,7 +43,7 @@ Appends formatted lines to a single file. No rotation. Use for short-lived proce
 
 Parent directories are created lazily on first write — userland does not need to pre-create `storage/logs/`.
 
-The async path uses `Bun.file().writer()` for buffered, low-overhead writes. The sync path (used by `fatal()` / startup logs) uses `node:fs.appendFileSync` so it is never gated on the JS event loop.
+The async path keeps a `node:fs` `WriteStream` open in append mode (`O_APPEND`) so writes are always added to the end of the file and never corrupt across process restarts. The sync path (used by `fatal()` / startup logs) uses `node:fs.appendFileSync`, which also uses `O_APPEND` at the OS level — both paths can safely coexist on the same file.
 
 ---
 

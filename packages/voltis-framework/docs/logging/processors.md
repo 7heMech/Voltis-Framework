@@ -24,7 +24,7 @@ processors: {
 
 Attaches `extra.env` with the current `app.environment` value.
 
-Reads from the global config repository at log time so any runtime change propagates immediately. If the config repository is not yet bootstrapped (rare — only Phase 1 startup logs hit this branch) the lookup is silently skipped.
+Reads from the global config repository at log time so any runtime change propagates immediately. If the config repository is not yet bootstrapped (rare — only Phase 1 startup logs hit this branch) the lookup is skipped and a one-line diagnostic is written to stderr. Calling `log()` inside the processor would risk recursive dispatch through the same processor pipeline, so `console.error` is used as the last-resort surface instead.
 
 ```typescript
 processors: { env: true }

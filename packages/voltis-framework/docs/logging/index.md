@@ -10,7 +10,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 - Read logs anywhere at runtime via the global `log()` helper, or constructor-inject a `Logger`.
 - Every log call produces a structured `LogRecord` that flows through processors, then transports.
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
-- `fatal()` bypasses the queue and writes synchronously, so the message lands even if the process is about to exit.
+- `fatal()` bypasses the queue and writes synchronously, so the message lands even if the process is about to exit. Pass `{ exit: true }` to terminate the process immediately after writing.
 - Framework channels (`Application`, `Kernel`, `HTTP`, `Router`, `Container`, `Server`) are reserved and protected from userland config.
 
 ---
@@ -63,11 +63,41 @@ File output (`storage/logs/app.log`, JSON one record per line):
 | `notice` | 3       | Normal but significant events.            |
 | `warn`   | 4       | Something is off, but not broken.         |
 | `error`  | 5       | A request or operation failed; recoverable. |
-| `fatal`  | 6       | Unrecoverable; the process should die.    |
+| `fatal`  | 6       | Unrecoverable; the process should die. Supports `{ exit: true }` to terminate after writing. |
 
 The `level` field in `config/logging.ts` is the **minimum** level: any record below it is dropped without ever reaching a transport. Setting `level: 'info'` in production means every `log().debug(...)` call costs essentially nothing.
 
-`fatal()` is special: it bypasses the async queue and writes synchronously through every transport's sync path so the message is guaranteed to appear before the process exits.
+`fatal()` is special: it bypasses the async queue and writes synchronously through every transport's sync path so the message is guaranteed to appear before the process exits. See [`fatal()` and the exit option](#fatal-and-the-exit-option) for details.
+
+---
+
+## `fatal()` and the exit option
+
+`fatal()` always writes synchronously, bypassing the async queue and calling every transport's sync path directly. The record is guaranteed to land even if the event loop is draining or the process is seconds from dying.
+
+In addition to the standard `(message, context)` signature, `fatal()` accepts an optional `FatalOptions` third argument:
+
+```typescript
+import type { FatalOptions } from 'voltis/logging';
+import { log } from 'voltis/logging';
+
+// Write the record and continue running (default behaviour).
+log().channel('Worker').fatal('Database connection lost', { error });
+
+// Write the record, then call process.exit(1).
+log().channel('Worker').fatal('Unrecoverable state — cannot continue', { error }, { exit: true });
+
+// Write the record, then call process.exit(2).
+log().fatal('Config schema invalid — cannot start', { error }, { exit: true, exitCode: 2 });
+```
+
+| Option     | Type      | Default | Description                                       |
+|------------|-----------|---------|---------------------------------------------------|
+| `exit`     | `boolean` | `false` | Terminate the process after the record is written. |
+| `exitCode` | `number`  | `1`     | Exit code passed to `process.exit()`.             |
+
+**Why `process.exit()` and not graceful shutdown?**  
+`fatal()` is synchronous by design, and `Application.shutdown()` (which drains the async queue) is async. Calling `process.exit()` after the sync write is safe because the fatal record has already been persisted. Any records still pending in the async queue were produced by work that did not complete — losing them is expected and acceptable in a truly unrecoverable scenario. If you want to drain the queue before exiting, call `await log().close()` manually and then `process.exit()`.
 
 ---
 
@@ -244,7 +274,7 @@ LogQueue.drain()
         - stop iteration if transport.bubble === false
 ```
 
-`fatal()` skips the queue entirely and walks the transport list synchronously through `transport.handleSync(record)`.
+`fatal()` skips the queue entirely and walks the transport list synchronously through `transport.handleSync(record)`. If `{ exit: true }` is passed, `process.exit()` is called immediately after all sync transports complete.
 
 ---
 
@@ -290,6 +320,7 @@ You should not need to wire signal handlers in `main.ts` yourself — the framew
 
 ## See also
 
+- [`fatal()` and the exit option](#fatal-and-the-exit-option) — sync write + optional process termination
 - [Transports](./transports.md) — console, file, rotating-file, null, plus writing your own
 - [Formatters](./formatters.md) — pretty vs JSON, custom formatters
 - [Processors](./processors.md) — env, memory, request-id, introspection, timestamp
