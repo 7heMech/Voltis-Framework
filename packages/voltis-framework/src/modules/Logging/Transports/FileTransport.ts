@@ -120,6 +120,32 @@ export class FileTransport extends AbstractTransport
         return this.close();
     }
 
+    /**
+     * Synchronously destroy the write stream so {@link RotatingFileTransport}
+     * can safely rename the underlying file from the sync rotation path.
+     *
+     * `.destroy()` is used rather than `.end()` because `.end()` is
+     * asynchronous — it drains the internal buffer and calls back on the next
+     * tick. In the sync/fatal path we need the handle released immediately so
+     * the rename completes before any subsequent async drain writes try to open
+     * a new stream against the same path.
+     *
+     * Any writes already in-flight on the stream before this call are headed
+     * for the old (pre-rename) file, which is correct — they belong to the
+     * archive. Writes that arrive after will open a fresh stream against the
+     * new live path.
+     */
+    public closeWriterForRotationSync(): void
+    {
+        if (this.writeStream === null)
+        {
+            return;
+        }
+
+        this.writeStream.destroy();
+        this.writeStream = null;
+    }
+
     public get path(): string
     {
         return this.absolutePath;

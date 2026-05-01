@@ -121,6 +121,8 @@ export class RotatingFileTransport extends AbstractTransport
             return;
         }
 
+        this.fileTransport.closeWriterForRotationSync();
+
         if (decision.archivePath !== null && this.fileExistsSync(this.absolutePath))
         {
             renameSync(this.absolutePath, decision.archivePath);
