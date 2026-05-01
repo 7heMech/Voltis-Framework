@@ -47,7 +47,7 @@ export class Application
     private kernel!: Kernel;
     private booted: boolean = false;
     private corsConfigured: boolean = false;
-    private shuttingDown: boolean = false;
+    private activeShutdown: Promise<void> | null = null;
 
     public constructor(options: ApplicationOptions)
     {
@@ -278,15 +278,17 @@ export class Application
      */
     public async shutdown(): Promise<void>
     {
-        if (this.shuttingDown)
+        if (this.activeShutdown !== null)
         {
-            return;
+            return this.activeShutdown;
         }
 
-        this.shuttingDown = true;
+        this.activeShutdown = (async (): Promise<void> => {
+            log().channel("Application").fatal("Application shutting down...");
+            await this.logger.close();
+        })();
 
-        log().channel("Application").fatal("Application shutting down...");
-        await this.logger.close();
+        return this.activeShutdown;
     }
 
     private requireConfigRepository(): ConfigRepository
