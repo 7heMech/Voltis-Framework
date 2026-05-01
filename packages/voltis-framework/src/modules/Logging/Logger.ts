@@ -107,11 +107,16 @@ export class Logger implements LoggerContract
 
     public fatal(message: string, context?: Readonly<Record<string, unknown>>, options?: FatalOptions): void
     {
-        this.dispatchFromChannelSync(this.defaultChannelName, LogLevel.FATAL, message, context);
-
-        if (options?.exit === true)
+        try
         {
-            process.exit(options.exitCode ?? 1);
+            this.dispatchFromChannelSync(this.defaultChannelName, LogLevel.FATAL, message, context);
+        }
+        finally
+        {
+            if (options?.exit === true)
+            {
+                process.exit(options.exitCode ?? 1);
+            }
         }
     }
 
@@ -199,6 +204,11 @@ export class Logger implements LoggerContract
      * every transport's `handleSync` path immediately. Used by `fatal()` and
      * by startup logs emitted before the queue/transports are fully wired
      * (Phase 1 of the bootstrap).
+     *
+     * Processor failures are caught and diagnosed via `console.error`; the
+     * record is still dispatched using whatever enrichment succeeded before the
+     * failure so the message always reaches transports. Transport failures are
+     * already swallowed individually by {@link dispatchToTransportsSync}.
      */
     public dispatchFromChannelSync(
         channelName: string,
@@ -213,7 +223,21 @@ export class Logger implements LoggerContract
         }
 
         const record = this.buildRecord(channelName, level, message, context);
-        const processedRecord = this.runProcessors(record);
+        let processedRecord = record;
+
+        try
+        {
+            processedRecord = this.runProcessors(record);
+        }
+        catch (processorError)
+        {
+            // eslint-disable-next-line no-console
+            console.error(
+                "[Voltis][Logging] A processor threw during sync dispatch — " +
+                "writing record with partial enrichment only.",
+                processorError
+            );
+        }
 
         this.dispatchToTransportsSync(processedRecord);
     }

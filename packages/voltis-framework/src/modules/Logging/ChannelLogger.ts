@@ -61,11 +61,16 @@ export class ChannelLogger
      */
     public fatal(message: string, context?: Readonly<Record<string, unknown>>, options?: FatalOptions): void
     {
-        this.logger.dispatchFromChannelSync(this.channelName, LogLevel.FATAL, message, context);
-
-        if (options?.exit === true)
+        try
         {
-            process.exit(options.exitCode ?? 1);
+            this.logger.dispatchFromChannelSync(this.channelName, LogLevel.FATAL, message, context);
+        }
+        finally
+        {
+            if (options?.exit === true)
+            {
+                process.exit(options.exitCode ?? 1);
+            }
         }
     }
 }
