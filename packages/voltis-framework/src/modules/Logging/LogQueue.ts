@@ -3,6 +3,13 @@ import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 export type LogQueueOptions = {
     readonly maxSize: number;
     readonly processRecord: (record: LogRecord) => Promise<void>;
+    /**
+     * Called once per drain cycle when at least one record was dropped due to
+     * queue overflow. Receives the number dropped this cycle and the lifetime
+     * total. The callback must use the sync transport path — it must never
+     * enqueue back into this queue or any queue that shares the same drain loop.
+     */
+    readonly onOverflow?: (droppedThisCycle: number, totalDropped: number) => void;
 };
 
 /**
@@ -16,25 +23,32 @@ export type LogQueueOptions = {
  * `flush()` waits for the queue to drain — used by {@link Logger.close} so
  * graceful shutdown does not lose records.
  *
- * If queue length exceeds `maxSize`, oldest records are dropped and a single
- * synthetic warning record (already enqueued) records the drop count. Drops
- * are noisy by design — the operator should always see them.
+ * If queue length exceeds `maxSize`, the oldest pending record is dropped to
+ * make room. After each drain cycle, if any records were dropped during that
+ * cycle a single `console.error` diagnostic is emitted with the drop count and
+ * a hint to increase `queue.maxSize`. One diagnostic per drain cycle means a
+ * burst of drops produces one visible message rather than flooding stderr.
+ * Drops are noisy by design — the operator should always see them.
  */
 export class LogQueue
 {
     private maxSize: number;
     private readonly processRecord: (record: LogRecord) => Promise<void>;
+    private readonly onOverflow: ((droppedThisCycle: number, totalDropped: number) => void) | undefined;
     private readonly pendingRecords: LogRecord[];
     private currentDrainPromise: Promise<void> | null;
     private droppedRecordCount: number;
+    private droppedSinceLastDrain: number;
 
     public constructor(options: LogQueueOptions)
     {
         this.maxSize = options.maxSize;
         this.processRecord = options.processRecord;
+        this.onOverflow = options.onOverflow;
         this.pendingRecords = [];
         this.currentDrainPromise = null;
         this.droppedRecordCount = 0;
+        this.droppedSinceLastDrain = 0;
     }
 
     public enqueue(record: LogRecord): void
@@ -43,6 +57,7 @@ export class LogQueue
         {
             this.pendingRecords.shift();
             this.droppedRecordCount += 1;
+            this.droppedSinceLastDrain += 1;
         }
 
         this.pendingRecords.push(record);
@@ -79,6 +94,7 @@ export class LogQueue
         {
             this.pendingRecords.splice(0, overflow);
             this.droppedRecordCount += overflow;
+            this.droppedSinceLastDrain += overflow;
         }
     }
 
@@ -129,6 +145,26 @@ export class LogQueue
         {
             const nextRecord = this.pendingRecords.shift() as LogRecord;
             await this.processRecord(nextRecord);
+        }
+
+        if (this.droppedSinceLastDrain > 0)
+        {
+            const droppedThisCycle = this.droppedSinceLastDrain;
+            this.droppedSinceLastDrain = 0;
+
+            if (this.onOverflow !== undefined)
+            {
+                this.onOverflow(droppedThisCycle, this.droppedRecordCount);
+            }
+            else
+            {
+                // eslint-disable-next-line no-console
+                console.error(
+                    `[Voltis][Logging] Queue overflow: ${droppedThisCycle} record(s) dropped ` +
+                    `(${this.droppedRecordCount} total). ` +
+                    "Increase queue.maxSize in config/logging.ts to prevent data loss."
+                );
+            }
         }
     }
 }

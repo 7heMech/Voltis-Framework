@@ -332,6 +332,14 @@ export class Logger implements LoggerContract
         return new LogQueue({
             maxSize: maxSize > 0 ? maxSize : Logger.DEFAULT_QUEUE_MAX_SIZE,
             processRecord: (record) => this.processQueuedRecord(record),
+            onOverflow: (droppedThisCycle, totalDropped) => {
+                this.dispatchFromChannelSync(
+                    "Application",
+                    LogLevel.WARN,
+                    `Log queue overflow: ${droppedThisCycle} record(s) dropped this cycle (${totalDropped} total). ` +
+                    "Increase queue.maxSize in config/logging.ts to prevent data loss."
+                );
+            },
         });
     }
 }
