@@ -229,6 +229,13 @@ export class Logger implements LoggerContract
             ? this.frameworkLevel
             : this.minimumLevel;
 
+        // SILENT as a minimum is the "suppress all output" sentinel — no record
+        // passes through regardless of its own level.
+        if (effectiveMinimum === LogLevel.SILENT)
+        {
+            return false;
+        }
+
         return level >= effectiveMinimum;
     }
 
