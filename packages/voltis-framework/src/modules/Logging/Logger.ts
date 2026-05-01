@@ -132,7 +132,7 @@ export class Logger implements LoggerContract
 
     public setQueueMaxSize(maxSize: number): this
     {
-        this.logQueue = this.createQueue(maxSize);
+        this.logQueue.resize(maxSize);
         return this;
     }
 

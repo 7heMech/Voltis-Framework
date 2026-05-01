@@ -22,7 +22,7 @@ export type LogQueueOptions = {
  */
 export class LogQueue
 {
-    private readonly maxSize: number;
+    private maxSize: number;
     private readonly processRecord: (record: LogRecord) => Promise<void>;
     private readonly pendingRecords: LogRecord[];
     private currentDrainPromise: Promise<void> | null;
@@ -61,6 +61,25 @@ export class LogQueue
     public droppedCount(): number
     {
         return this.droppedRecordCount;
+    }
+
+    /**
+     * Update the maximum queue capacity without discarding pending records.
+     *
+     * If the new cap is smaller than the current backlog, oldest records are
+     * trimmed from the front to fit (same drop semantics as a full enqueue).
+     */
+    public resize(newMaxSize: number): void
+    {
+        this.maxSize = newMaxSize;
+
+        const overflow = this.pendingRecords.length - this.maxSize;
+
+        if (overflow > 0)
+        {
+            this.pendingRecords.splice(0, overflow);
+            this.droppedRecordCount += overflow;
+        }
     }
 
     /**
