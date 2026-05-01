@@ -30,6 +30,11 @@ export class RequestLoggingMiddleware extends Middleware
 {
     public override async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
+        if (!config<boolean>("logging.requests.enabled", true))
+        {
+            return await next();
+        }
+
         const requestPath = context.request.path;
 
         if (this.shouldSkipPath(requestPath))
