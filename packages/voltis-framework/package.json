@@ -53,6 +53,7 @@
     "voltis": "./bin/voltis.ts"
   },
   "dependencies": {
+    "chalk": "^5.6.2",
     "typescript": "^6.0.0"
   },
   "devDependencies": {
