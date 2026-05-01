@@ -1,0 +1,97 @@
+import { env } from 'voltis/config';
+import type { ApplicationEnvironment } from 'voltis/config';
+import type { LogLevelInput, LoggingConfigShape } from 'voltis/logging';
+
+const environment = env<ApplicationEnvironment>('APP_ENV', 'development');
+const isDevelopment = environment === 'development';
+
+// The defaults below mirror env.schema.ts so `loggingConfig` is always fully
+// typed even when LOG_LEVEL is missing. The schema remains the source of
+// truth — change defaults there first and keep these in sync.
+export const loggingConfig: LoggingConfigShape = {
+    // In dev, default to debug so all verbose framework + app output surfaces.
+    // In prod, default to info unless LOG_LEVEL overrides it via the schema.
+    level: env<LogLevelInput>('LOG_LEVEL', isDevelopment ? 'debug' : 'info'),
+
+    default: 'app',
+
+    // Only userland channels belong here. Framework channels (HTTP, Router,
+    // Container, Kernel, Application, Server) are reserved — declaring them
+    // here will throw a LoggerError on boot.
+    channels: [
+        { name: 'app' },
+    ],
+
+    // Optional: lower verbosity for all framework-internal channels as a group.
+    // Omit to inherit the global level above. Useful in production to reduce
+    // framework noise while keeping application logs verbose.
+    framework: {
+        // level: 'warn',
+    },
+
+    // Both environments get console + file output. The difference is format:
+    // dev uses a human-readable pretty console; prod uses JSON on both
+    // transports so stdout and the log file are both machine-parseable by
+    // log aggregators (Datadog, Loki, Elasticsearch, …).
+    transports: isDevelopment
+        ? [
+            { driver: 'console', format: 'pretty' },
+            {
+                driver: 'rotating-file',
+                path: 'storage/logs/app.log',
+                rotation: { strategy: 'daily', maxFiles: 7 },
+                format: 'json',
+            },
+        ]
+        : [
+            { driver: 'console', format: 'json' },
+            {
+                driver: 'rotating-file',
+                path: 'storage/logs/app.log',
+                rotation: { strategy: 'daily', maxFiles: 30 },
+                format: 'json',
+            },
+        ],
+
+    processors: {
+        // Attaches the file, line, and function name where each log call
+        // originated. Useful for debugging, but costs a stack trace per record.
+        // Recommended: enable locally only when hunting a specific log origin.
+        introspection: false,
+
+        // Attaches current RSS and heap usage to every record (extra.memory).
+        // Costs one syscall per log call. Enable when diagnosing memory pressure.
+        memory: false,
+
+        // Attaches the current APP_ENV value to every record (extra.env).
+        // Helps distinguish records from different environments in shared
+        // aggregators (e.g. staging vs production logs in the same Datadog index).
+        env: true,
+
+        // Attaches the per-request UUID to every record made during an HTTP
+        // request (extra.requestId). Requires RequestLoggingMiddleware to be
+        // registered in bootstrap/Kernel.ts so the ID is seeded at request start.
+        // Disable if you are not using request logging at all.
+        requestId: true,
+
+        // Attaches a high-resolution timestamp (performance.now()) to each
+        // record in addition to the standard Date timestamp. Useful when you
+        // need sub-millisecond ordering within a single process run.
+        timestamp: false,
+    },
+
+    // Internal async queue that decouples log call sites from transport I/O.
+    // Records are enqueued synchronously and drained on the next event-loop
+    // tick. Increase maxSize if your app produces large bursts of log output
+    // under peak load; records exceeding the cap are dropped.
+    queue: { maxSize: 10_000 },
+
+    // Controls automatic HTTP request logging via RequestLoggingMiddleware.
+    // Each request is logged once on the HTTP channel with method, path,
+    // status code, and duration. Level is chosen by status tier:
+    //   < 400  → INFO
+    //   4xx    → WARN
+    //   5xx    → ERROR
+    // Paths listed in exclude are skipped entirely (no log record produced).
+    requests: { enabled: true, exclude: ['/health', '/ping'] },
+};

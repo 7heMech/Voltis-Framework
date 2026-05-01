@@ -13,7 +13,3 @@ catch
     // Exit here so fatal boot/run errors are terminal for production processes.
     process.exit(1);
 }
-
-// TODO: implement app.shutdown() in the Application class for graceful shutdown
-// process.on('SIGTERM', () => app.shutdown());
-// process.on('SIGINT', () => app.shutdown());
