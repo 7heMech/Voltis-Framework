@@ -1,0 +1,161 @@
+# Formatters
+
+A formatter turns a `LogRecord` into a string suitable for a transport to write. Voltis ships two built-ins.
+
+---
+
+## `PrettyFormatter`
+
+Designed for terminal output. Emits a single padded-column line per record, optionally followed by an inline context summary and a fully expanded stack trace when an `Error` is attached to `context.error`.
+
+```
+2026-05-01T08:36:03.638Z [Voltis] [Server]       INFO   HTTP server started on 0.0.0.0:80
+2026-05-01T08:36:04.182Z [Voltis] [Billing]      WARN   Invoice retry exceeded threshold
+  context={ invoiceId=7, attempt=3 }
+2026-05-01T08:36:04.331Z [Voltis] [Billing]      ERROR  Payment processing failed
+    PaymentError: Card declined
+      at processPayment (modules/Billing/PaymentService.ts:42)
+      at <anonymous> (modules/Billing/Controllers/PaymentController.ts:18)
+```
+
+Columns from left to right:
+
+1. **Timestamp** — ISO 8601 UTC, dimmed.
+2. **Brand** — `[Voltis]`, magenta. Hide by passing `brand: null` to the constructor.
+3. **Channel** — cyan, padded to a configurable column width (default 12).
+4. **Level** — bold, colour by severity. Padded to 6 characters.
+5. **Message** — coloured for `warn`, `error`, `fatal`; uncoloured otherwise.
+
+Subsequent lines for the same record:
+
+- **Context block** — dim, key/value pairs in the form `context={ key="value", ... }`. Skipped when both `context` and `extra` are empty.
+- **Exception block** — full multi-line stack trace, red. Walks the `cause` chain so wrapped errors keep their full context.
+
+### Construction
+
+```typescript
+import { PrettyFormatter } from 'voltis/logging';
+
+const formatter = new PrettyFormatter({
+    channelColumnWidth: 16,
+    brand: '[my-app]',
+    renderTimestamp: (ts) => ts.toLocaleTimeString(),
+});
+```
+
+| Option                | Type                              | Default      | Description                                  |
+|-----------------------|-----------------------------------|--------------|----------------------------------------------|
+| `channelColumnWidth`  | `number`                          | `12`         | Width to which `[ChannelName]` is padded.    |
+| `brand`               | `string \| null`                  | `'[Voltis]'` | Brand prefix. `null` removes it.             |
+| `renderTimestamp`     | `(timestamp: Date) => string`     | ISO 8601     | Custom timestamp renderer.                   |
+
+### Colour handling
+
+Colours are detected automatically:
+- `NO_COLOR` env var — disables all colours.
+- `FORCE_COLOR` env var — forces colours on.
+- TTY detection — disables colours for non-TTY targets such as piped output or CI logs.
+
+You do not need to disable colours manually for non-interactive environments.
+
+---
+
+## `JsonFormatter`
+
+Emits one JSON object per record, suitable for log aggregators and structured search tools.
+
+```json
+{
+  "ts": "2026-05-01T08:36:04.331Z",
+  "level": "error",
+  "channel": "Billing",
+  "message": "Payment processing failed",
+  "context": {
+    "error": {
+      "name": "PaymentError",
+      "message": "Card declined",
+      "stack": [
+        "processPayment (modules/Billing/PaymentService.ts:42)",
+        "<anonymous> (modules/Billing/Controllers/PaymentController.ts:18)"
+      ],
+      "cause": {
+        "name": "GatewayTimeoutError",
+        "message": "Stripe API timed out after 5s",
+        "stack": ["..."]
+      }
+    }
+  },
+  "extra": { "env": "production", "requestId": "01H4..." }
+}
+```
+
+Output is exactly one line — newlines between records are added by the transport, not the formatter.
+
+### Construction
+
+```typescript
+import { JsonFormatter } from 'voltis/logging';
+
+const formatter = new JsonFormatter();
+```
+
+`JsonFormatter` takes no options.
+
+### Error serialisation
+
+Any `Error` anywhere in `context` or `extra` is expanded into a structured object via `ExceptionFormatter`:
+
+```typescript
+{ name: string, message: string, stack: string[], cause?: SerialisedException }
+```
+
+Stack frames are split into an array (one frame per element, with the leading `at ` prefix removed) so downstream tooling can index them. The `cause` field recurses through the full cause chain.
+
+This applies to nested values too — `context.causes = [error1, error2]` will serialise both inside the array.
+
+---
+
+## Choosing per transport
+
+Formatter choice lives on each transport:
+
+```typescript
+transports: [
+    { driver: 'console', format: 'pretty' },                       // terminal
+    { driver: 'rotating-file', path: 'storage/logs/app.log',
+      rotation: { strategy: 'daily' }, format: 'json' },           // file aggregator-ready
+]
+```
+
+The same `LogRecord` is formatted by each transport's formatter independently, so a single log call produces both a pretty terminal line and a JSON file entry.
+
+---
+
+## Writing a custom formatter
+
+Implement `FormatterContract` and pass it to a transport that accepts a formatter (every built-in transport except `null` does):
+
+```typescript
+import type { FormatterContract, LogRecord } from 'voltis/logging';
+
+export class LogfmtFormatter implements FormatterContract
+{
+    public format(record: LogRecord): string
+    {
+        const segments: string[] = [
+            `level=${record.levelName.toLowerCase()}`,
+            `channel=${record.channel}`,
+            `msg=${JSON.stringify(record.message)}`,
+        ];
+
+        for (const [key, value] of Object.entries(record.context))
+        {
+            segments.push(`${key}=${JSON.stringify(value)}`);
+        }
+
+        return segments.join(' ');
+    }
+}
+```
+
+Custom formatters are not currently selectable through `config/logging.ts` — wire them by constructing the transport manually and adding it via `log().addTransport(...)` after Phase 2 of the bootstrap.

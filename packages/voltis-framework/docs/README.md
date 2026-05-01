@@ -51,6 +51,16 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## Logging
+
+- [Overview](./logging/index.md) — levels, channels, the `log()` helper, and the configuration file
+- [Transports](./logging/transports.md) — console, file, rotating-file, null, and writing your own
+- [Formatters](./logging/formatters.md) — pretty vs JSON, custom formatters
+- [Processors](./logging/processors.md) — env, memory, request-id, introspection, timestamp
+- [Request logging](./logging/request-logging.md) — the `RequestLoggingMiddleware` and request-id pipeline
+
+---
+
 ## Deployment
 
 - [Production builds](./deployment/production-builds.md) — `voltis compile`, `voltis build`, the compiled class registry, and dev vs prod differences
@@ -64,4 +74,3 @@ This documentation covers how to use the framework, understand its architecture,
 - Security *(coming soon)*
 - Server *(coming soon)*
 - System *(coming soon)*
-- Logger *(coming soon)*

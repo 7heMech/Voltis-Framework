@@ -1,0 +1,170 @@
+# Request logging
+
+Voltis ships an opt-in HTTP request logger as a global middleware: `RequestLoggingMiddleware`. New projects scaffolded with `create-voltis` register it automatically; existing apps can add it (or remove it) at any time.
+
+It does three things:
+
+1. Generates a UUIDv4 request id and tags every response with `X-Request-Id`.
+2. Enters an async-context frame so every log call made downstream — across awaits, microtasks, `setTimeout`, anywhere — automatically carries the same id via `RequestIdProcessor`.
+3. Logs one record per request on the `HTTP` channel with method, path, status, and duration.
+
+---
+
+## Registration
+
+The middleware is exported from `voltis/logging`. Register it in `bootstrap/Kernel.ts:globalBeforeMiddleware`:
+
+```typescript
+// bootstrap/Kernel.ts
+import type { MiddlewareReference } from 'voltis/http';
+import { RequestLoggingMiddleware } from 'voltis/logging';
+
+export const globalBeforeMiddleware: MiddlewareReference[] = [
+    RequestLoggingMiddleware,
+];
+
+export const globalAfterMiddleware: MiddlewareReference[] = [];
+```
+
+Order matters slightly — `RequestLoggingMiddleware` should be **before** anything that might short-circuit a response without entering the request-id frame, and the framework's CORS middleware (which is registered automatically before any global middleware) already runs first so request logs are emitted regardless of CORS verdict.
+
+---
+
+## What gets logged
+
+A successful request:
+
+```
+2026-05-01T08:36:04.182Z [Voltis] [HTTP]         INFO   GET /users -> 200 (12ms)
+  context={ method="GET", path="/users", status=200, durationMs=12, requestId="01H4PJK7..." }
+```
+
+A 4xx (validation, auth, not-found) is logged as `WARN`:
+
+```
+2026-05-01T08:36:04.331Z [Voltis] [HTTP]         WARN   POST /api/orders -> 422 (8ms)
+```
+
+A 5xx is logged as `ERROR`:
+
+```
+2026-05-01T08:36:04.501Z [Voltis] [HTTP]         ERROR  GET /reports -> 500 (1247ms)
+```
+
+If the inner chain throws before producing a response, the middleware logs an `ERROR` record with the exception attached and re-throws so the framework's standard error handling takes over.
+
+---
+
+## Status → level mapping
+
+| Status range | Level     |
+|--------------|-----------|
+| `< 400`      | `info`    |
+| `400`–`499`  | `warn`    |
+| `500`+       | `error`   |
+
+This is hard-coded in v1 — if you want different mappings, copy the middleware into your app and customise it.
+
+---
+
+## The `X-Request-Id` header
+
+Every response (including 4xx and 5xx) gets `X-Request-Id` set to the same id used in the log record. Clients that print this header on failure (for example `curl -i`) can correlate a user's experience with the exact server-side log line.
+
+If you want to receive an inbound `X-Request-Id` header from a trusted upstream proxy (instead of generating fresh ones), copy the middleware and replace the `crypto.randomUUID()` call with `context.request.headers.get('x-request-id') ?? crypto.randomUUID()`.
+
+---
+
+## Path exclusions
+
+Some paths produce far more noise than signal — health checks, metrics endpoints, ping probes. Exclude them via `config/logging.ts:requests.exclude`:
+
+```typescript
+requests: { enabled: true, exclude: ['/health', '/ping', '/metrics'] }
+```
+
+**MVP matching rules:** each entry in `exclude` is compared to `request.path` with **strict string equality** (`===`) only.
+
+- **Supported:** an excluded path must be the full path string Voltis uses for the request, e.g. `'/health'` matches only requests whose path is exactly `'/health'`.
+- **Not supported in v1:** wildcards (`*`, `**`), prefixes, suffixes, substrings, regular expressions, or any other pattern language. For example, listing `'/health'` does **not** suppress logging for `'/health/42'` or `'/health/live'` — you would need a separate exact entry for each path you want to skip (or replace the middleware in your app when you need richer rules).
+
+This is intentional for a small, predictable first version; glob or prefix rules may arrive later without breaking exact-match entries.
+
+---
+
+## Async-context propagation
+
+The middleware enters a `RequestIdProcessor` frame around the inner chain, which means every `log().channel('...').info(...)` call **inside the request** automatically carries the same request id, at any depth:
+
+```typescript
+export class OrderController extends Controller
+{
+    public async create(context: Context, orderService: OrderService): Promise<HttpResponse>
+    {
+        log().channel('Order').info('Creating order');                  // requestId attached automatically
+        const order = await orderService.create(context.request.body);  // any logs inside also carry it
+        log().channel('Order').info('Order created', { orderId: order.id });
+        return context.response.json(order);
+    }
+}
+```
+
+This works because `AsyncLocalStorage` propagates through every form of async work in Node/Bun (Promises, microtasks, timers, immediate callbacks, …). You never have to thread the id manually.
+
+---
+
+## Request-id outside HTTP
+
+The same `RequestIdProcessor` is reusable from any code that wants to stamp a batch of logs with a correlation id — queue jobs, cron tasks, scripts.
+
+The Logging module exposes the live processor via the global slot. To use it from a queue worker:
+
+```typescript
+import { log } from 'voltis/logging';
+import { getGlobalRequestIdProcessor } from 'voltis/logging';
+
+const requestIdProcessor = getGlobalRequestIdProcessor();
+
+await requestIdProcessor?.runWithRequestId('job-' + crypto.randomUUID(), async () => {
+    log().channel('Worker').info('Processing job');
+    await processJob();
+    log().channel('Worker').info('Job complete');
+});
+```
+
+The processor is `null` only before Phase 2 of the bootstrap completes — i.e. before the first request can possibly arrive — so userland code is safe to use the optional chaining shown above and rely on the processor being present at runtime.
+
+---
+
+## Removing or replacing the middleware
+
+`RequestLoggingMiddleware` is a normal middleware class. Drop it from `globalBeforeMiddleware` and the request log goes away entirely.
+
+To customise the behaviour — different log fields, different level rules, reading an inbound `X-Request-Id` header from a trusted proxy — extend the class and override the methods you want to change:
+
+```typescript
+// app/Http/Middleware/CustomRequestLoggingMiddleware.ts
+import { RequestLoggingMiddleware } from 'voltis/logging';
+import type { Context } from 'voltis/http';
+
+export class CustomRequestLoggingMiddleware extends RequestLoggingMiddleware
+{
+    protected override shouldSkipPath(requestPath: string): boolean
+    {
+        // Add your own skip logic on top of the configured exclude list.
+        return super.shouldSkipPath(requestPath) || requestPath.startsWith('/internal/');
+    }
+}
+```
+
+Then swap the registration in `bootstrap/Kernel.ts`:
+
+```typescript
+import { CustomRequestLoggingMiddleware } from '@app/Http/Middleware/CustomRequestLoggingMiddleware';
+
+export const globalBeforeMiddleware: MiddlewareReference[] = [
+    CustomRequestLoggingMiddleware,
+];
+```
+
+If the change you need cannot be achieved through extension, remove the middleware entirely and register your own class that extends `Middleware` directly.

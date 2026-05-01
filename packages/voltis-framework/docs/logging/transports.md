@@ -1,0 +1,194 @@
+# Transports
+
+A transport is a destination for log records. When a record arrives at the Logger, it is fanned out to **every** configured transport in order — so a single log call can land in the terminal, a rotating file, and any custom destination simultaneously.
+
+Transports are configured under `transports[]` in `config/logging.ts`. The framework ships four built-ins and lets you write your own.
+
+---
+
+## Built-in transports
+
+### `console`
+
+Writes formatted records to `stdout` (`info` and below) or `stderr` (`warn` and above).
+
+```typescript
+{ driver: 'console', format: 'pretty' }
+```
+
+| Option       | Type                              | Default     | Description                                             |
+|--------------|-----------------------------------|-------------|---------------------------------------------------------|
+| `format`     | `'pretty' \| 'json'`              | `'pretty'`  | Formatter used for output. See [formatters.md](./formatters.md). |
+| `level`      | `LogLevelInput`                   | inherits global | Per-transport minimum level.                       |
+| `bubble`     | `boolean`                         | `true`      | When `false`, stops the fan-out after this transport.   |
+
+`pretty` mode automatically detects whether colours should be rendered — you do not need to disable them manually when piping to `less`, when `NO_COLOR=1` is set, or when not attached to a TTY.
+
+---
+
+### `file`
+
+Appends formatted lines to a single file. No rotation. Use for short-lived processes or when you handle rotation externally (e.g. logrotate).
+
+```typescript
+{ driver: 'file', path: 'storage/logs/app.log', format: 'json' }
+```
+
+| Option       | Type                              | Default     | Description                                             |
+|--------------|-----------------------------------|-------------|---------------------------------------------------------|
+| `path`       | `string`                          | (required)  | Log file path. Relative paths resolve from the application base path. |
+| `format`     | `'pretty' \| 'json'`              | `'json'`    | Formatter used for output.                              |
+| `level`      | `LogLevelInput`                   | inherits global | Per-transport minimum level.                       |
+| `bubble`     | `boolean`                         | `true`      | When `false`, stops fan-out after this transport.       |
+
+Parent directories are created lazily on first write — userland does not need to pre-create `storage/logs/`.
+
+The async path uses `Bun.file().writer()` for buffered, low-overhead writes. The sync path (used by `fatal()` / startup logs) uses `node:fs.appendFileSync` so it is never gated on the JS event loop.
+
+---
+
+### `rotating-file`
+
+The same as `file` but with automatic rotation driven by a strategy.
+
+```typescript
+{
+    driver: 'rotating-file',
+    path: 'storage/logs/app.log',
+    rotation: { strategy: 'daily', maxFiles: 14 },
+    format: 'json',
+}
+```
+
+| Option                  | Type                              | Default     | Description                                             |
+|-------------------------|-----------------------------------|-------------|---------------------------------------------------------|
+| `path`                  | `string`                          | (required)  | Live log file path. Archives are named relative to it.  |
+| `rotation.strategy`     | `'daily' \| 'size'`               | `'daily'`   | Which rotation policy to apply.                         |
+| `rotation.maxBytes`     | `number`                          | -           | Required when `strategy: 'size'`. Live file size limit. |
+| `rotation.maxFiles`     | `number`                          | strategy-specific | Number of archives to retain (older ones pruned). |
+| `format`                | `'pretty' \| 'json'`              | `'json'`    | Formatter used for output.                              |
+| `level`                 | `LogLevelInput`                   | inherits global | Per-transport minimum level.                       |
+| `bubble`                | `boolean`                         | `true`      | When `false`, stops fan-out after this transport.       |
+
+#### Daily rotation (default)
+
+Rotates at midnight UTC. Archive naming: `app.log` becomes `app-YYYY-MM-DD.log` (where the date is the day the file was opened, i.e. the day whose records it contains). Pruning keeps the newest `maxFiles` archives by date.
+
+```typescript
+rotation: { strategy: 'daily', maxFiles: 14 }
+```
+
+#### Size-based rotation
+
+Rotates when the live file crosses `maxBytes`. Archive naming uses an ISO-derived timestamp: `app.log` becomes `app-20260501T084201Z.log`. Pruning keeps the newest `maxFiles` archives.
+
+```typescript
+rotation: { strategy: 'size', maxBytes: 50 * 1024 * 1024, maxFiles: 5 }
+```
+
+#### When does rotation actually happen?
+
+Rotation is **lazy** — checked on each write. If a process is idle across a day boundary, the first log of the new day triggers the rotation. There is no background timer, no `fs.watch`, and no separate rotation process.
+
+---
+
+### `null`
+
+Discards every record. Useful in tests that want to silence logging without disabling the queue, or as the explicit "no output" choice in environments where you really mean it.
+
+```typescript
+{ driver: 'null' }
+```
+
+`null` accepts no options.
+
+---
+
+## Combining transports
+
+Most apps want at least two transports — one for the console (developer eyes), one for a file (durable, queryable).
+
+The example template ships:
+
+```typescript
+transports: [
+    { driver: 'console', format: 'pretty' },          // dev
+    { driver: 'rotating-file', path: 'storage/logs/app.log',
+      rotation: { strategy: 'daily', maxFiles: 7 }, format: 'json' },
+]
+```
+
+In production, `console` switches to `format: 'json'` so log aggregators (Datadog, Loki, Elasticsearch, …) can scrape `stdout` while the file remains a local backup.
+
+---
+
+## Per-transport level gates
+
+Transports can opt into a stricter minimum than the global `level`. A common pattern: keep the console verbose for the operator, but only persist warnings and above to disk.
+
+```typescript
+transports: [
+    { driver: 'console', format: 'pretty', level: 'debug' },
+    { driver: 'rotating-file', path: 'storage/logs/errors.log',
+      level: 'warn', rotation: { strategy: 'daily' }, format: 'json' },
+]
+```
+
+---
+
+## Handler bubbling
+
+Every transport has a `bubble` option (default `true`). When `bubble: false`, the Logger stops the fan-out **after** that transport handles the record — subsequent transports never see it.
+
+A typical pattern: route `error`-level and above to a dedicated error log and prevent those records from also appearing in the general application log.
+
+```typescript
+transports: [
+    // Errors-only file. Stops bubbling — error records will not reach the next transport.
+    { driver: 'rotating-file', path: 'storage/logs/errors.log',
+      level: 'error', bubble: false,
+      rotation: { strategy: 'daily' }, format: 'json' },
+
+    // General log file. Receives everything except records the transport above already handled.
+    { driver: 'rotating-file', path: 'storage/logs/app.log',
+      rotation: { strategy: 'daily' }, format: 'json' },
+]
+```
+
+---
+
+## Writing a custom transport
+
+Implement `TransportContract` and add the instance manually after Phase 2 of the bootstrap (or fork `LoggerConfigurator` if you want config-driven custom drivers — the configurator's transport switch is open for extension):
+
+```typescript
+import type { LogRecord, TransportContract } from 'voltis/logging';
+import { LogLevel, log } from 'voltis/logging';
+
+export class HttpLogTransport implements TransportContract
+{
+    public readonly minimumLevel: LogLevel = LogLevel.WARN;
+    public readonly bubble: boolean = true;
+
+    public async handle(record: LogRecord): Promise<void>
+    {
+        await fetch('https://logs.example.com/ingest', {
+            method: 'POST',
+            body: JSON.stringify(record),
+        });
+    }
+
+    public handleSync(record: LogRecord): void
+    {
+        // Nothing useful we can do synchronously over HTTP — drop or buffer.
+    }
+
+    public flush(): Promise<void> { return Promise.resolve(); }
+    public close(): Promise<void> { return Promise.resolve(); }
+}
+
+// Anywhere after Application has booted:
+log().addTransport(new HttpLogTransport());
+```
+
+The Logger fans every record to your transport in the same order it appears in the list. `flush()` is awaited during graceful shutdown; `close()` is awaited last and should release any file handles, sockets, or HTTP keepalive sessions.

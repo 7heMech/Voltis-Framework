@@ -54,7 +54,7 @@ export class RequestLoggingMiddleware extends Middleware
         });
     }
 
-    private async runRequestAndLog(
+    protected async runRequestAndLog(
         context: Context,
         next: MiddlewareNext,
         requestId: string,
@@ -82,7 +82,7 @@ export class RequestLoggingMiddleware extends Middleware
         }
     }
 
-    private logFinishedRequest(
+    protected logFinishedRequest(
         context: Context,
         statusCode: number,
         durationMilliseconds: number,
@@ -114,7 +114,7 @@ export class RequestLoggingMiddleware extends Middleware
         httpChannel.info(message, logContext);
     }
 
-    private shouldSkipPath(requestPath: string): boolean
+    protected shouldSkipPath(requestPath: string): boolean
     {
         const excludedPaths = config<readonly string[]>("logging.requests.exclude", []);
 
