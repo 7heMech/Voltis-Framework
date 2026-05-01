@@ -6,7 +6,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 
 ## At a glance
 
-- Configure logging in `config/logging.ts` at your app root.
+- Configure logging in `config/logging.ts` at your app root (see [Development vs production](#development-vs-production)).
 - Read logs anywhere at runtime via the global `log()` helper, or constructor-inject a `Logger`.
 - Every log call produces a structured `LogRecord` that flows through processors, then transports.
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
@@ -161,6 +161,59 @@ export const loggingConfig: LoggingConfigShape = {
     requests: { enabled: true, exclude: ['/health', '/ping'] },
 };
 ```
+
+## Development vs production
+
+Voltis does **not** infer logging shape from `NODE_ENV` or similar alone. You decide how each environment should behave in `config/logging.ts` by reading validated env values through `env()` from `voltis/config` (the same pattern `create-voltis` scaffolds for you).
+
+### Typical pattern
+
+1. **Pick an environment flag** — most apps use `APP_ENV` (typed as `ApplicationEnvironment` in the scaffold) and derive a boolean such as `isDevelopment` or `isProduction`.
+2. **Set the global minimum level** — e.g. `debug` locally so verbose framework and app output is visible; `info` (or stricter) in production so `log().debug(...)` is dropped at the gate with almost no cost. Override per deploy with `LOG_LEVEL` if your `env.schema.ts` exposes it.
+3. **Split transports and formatters** — pretty console + JSON file in development (human-readable terminal, structured disk backup); JSON on both console and file in production so `stdout` and files are both safe for aggregators (Datadog, Loki, Elasticsearch, and so on). Adjust `rotation.maxFiles` on each `rotating-file` transport when retention should differ by environment (`0` means keep every archive — pruning is disabled; see [Rotating file](./transports.md#rotating-file)).
+4. **Tune processors** — expensive options such as `introspection` and `memory` are usually left `false` everywhere except short-lived debugging sessions; you can still branch them with `isDevelopment` if you prefer.
+5. **Framework noise** — optional `framework.level` (e.g. `warn` in production) quiets reserved channels (`HTTP`, `Router`, …) as a group while your own channels stay verbose.
+6. **Request logging** — `requests.enabled`, `exclude`, and optional `includeIp` can all be driven from the same `environment` variable. See [request logging](./request-logging.md).
+
+### Example: staging or multiple non-production environments
+
+When you have more than `development` and `production`, branch on `environment` explicitly instead of a single `isDevelopment` flag:
+
+```typescript
+const environment = env<ApplicationEnvironment>('APP_ENV', 'development');
+const isProduction = environment === 'production';
+const isDevelopment = environment === 'development';
+
+export const loggingConfig: LoggingConfigShape = {
+    level: env<LogLevelInput>('LOG_LEVEL', isDevelopment ? 'debug' : 'info'),
+    // ...
+    transports: isProduction
+        ? [
+            { driver: 'console', format: 'json' },
+            { driver: 'rotating-file', path: 'storage/logs/app.log',
+              rotation: { strategy: 'daily', maxFiles: 30 }, format: 'json' },
+        ]
+        : [
+            { driver: 'console', format: 'pretty' },
+            { driver: 'rotating-file', path: 'storage/logs/app.log',
+              rotation: { strategy: 'daily', maxFiles: 14 }, format: 'json' },
+        ],
+};
+```
+
+Staging then gets the same 'verbose console / longer retention' shape as development unless you add another branch for `environment === 'staging'`.
+
+### Checklist
+
+| Concern | Where to configure |
+|---------|-------------------|
+| Minimum level for all channels | `level` + optional `LOG_LEVEL` env |
+| Quieter framework-only output | `framework.level` |
+| Console vs file, pretty vs JSON | `transports[]` (often a ternary on `environment`) |
+| Archive retention | `rotation.maxFiles` (`0` = keep all archives, no pruning) |
+| Expensive metadata (stack, memory) | `processors.introspection`, `processors.memory` |
+| HTTP access lines and path skips | `requests` — [request-logging.md](./request-logging.md) |
+| Queue back-pressure | `queue.maxSize` |
 
 Because `config/logging.ts` is plain TypeScript evaluated at boot, you can use any conditional logic to compute the shape — environment-conditional transports, runtime feature flags, and so on. There is no DSL, no schema-only declaration; the file _is_ the configuration.
 

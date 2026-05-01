@@ -65,7 +65,7 @@ The same as `file` but with automatic rotation driven by a strategy.
 | `path`                  | `string`                          | (required)  | Live log file path. Archives are named relative to it.  |
 | `rotation.strategy`     | `'daily' \| 'size'`               | `'daily'`   | Which rotation policy to apply.                         |
 | `rotation.maxBytes`     | `number`                          | -           | Required when `strategy: 'size'`. Live file size limit. |
-| `rotation.maxFiles`     | `number`                          | strategy-specific | Number of archives to retain (older ones pruned). |
+| `rotation.maxFiles`     | `number`                          | strategy-specific | Number of archives to retain after pruning. `0` disables pruning (every archive is kept). |
 | `format`                | `'pretty' \| 'json'`              | `'json'`    | Formatter used for output.                              |
 | `level`                 | `LogLevelInput`                   | inherits global | Per-transport minimum level.                       |
 | `bubble`                | `boolean`                         | `true`      | When `false`, stops fan-out after this transport.       |
