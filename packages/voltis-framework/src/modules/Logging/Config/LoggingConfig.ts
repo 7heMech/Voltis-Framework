@@ -89,6 +89,11 @@ export type LoggingQueueConfig = {
 
 export type LoggingRequestsConfig = {
     readonly enabled: boolean;
+    /**
+     * Paths for which `RequestLoggingMiddleware` skips the access log.
+     * Each value must match `request.path` with strict equality (`===`).
+     * Wildcards, prefixes, and regex are not supported in v1.
+     */
     readonly exclude?: readonly string[];
 };
 
