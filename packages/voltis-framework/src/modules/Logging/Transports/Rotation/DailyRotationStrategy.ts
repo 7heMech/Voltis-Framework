@@ -7,6 +7,7 @@ import type {
     RotationDecision,
     RotationStrategy,
 } from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
+import { escapeRegularExpression } from "@voltis/modules/Logging/Transports/Rotation/escapeRegularExpression";
 
 export type DailyRotationStrategyOptions = {
     /**
@@ -85,7 +86,7 @@ export class DailyRotationStrategy implements RotationStrategy
         const extension = extname(absolutePath);
         const baseWithoutExtension = basename(absolutePath, extension);
         const archivePattern = new RegExp(
-            `^${this.escapeForRegex(baseWithoutExtension)}-(\\d{4}-\\d{2}-\\d{2})(?:-\\d+)?${this.escapeForRegex(extension)}$`,
+            `^${escapeRegularExpression(baseWithoutExtension)}-(\\d{4}-\\d{2}-\\d{2})(?:-\\d+)?${escapeRegularExpression(extension)}$`,
             "u"
         );
 
@@ -100,10 +101,5 @@ export class DailyRotationStrategy implements RotationStrategy
         {
             await unlink(joinPath(directory, archiveName));
         }
-    }
-
-    private escapeForRegex(value: string): string
-    {
-        return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     }
 }
