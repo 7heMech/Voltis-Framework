@@ -158,7 +158,7 @@ export class Logger implements LoggerContract
 
     public setQueueMaxSize(maxSize: number): this
     {
-        this.logQueue.resize(maxSize);
+        this.logQueue.resize(this.resolveEffectiveQueueMaxSize(maxSize));
         return this;
     }
 
@@ -354,7 +354,7 @@ export class Logger implements LoggerContract
     private createQueue(maxSize: number): LogQueue
     {
         return new LogQueue({
-            maxSize: maxSize > 0 ? maxSize : Logger.DEFAULT_QUEUE_MAX_SIZE,
+            maxSize: this.resolveEffectiveQueueMaxSize(maxSize),
             processRecord: (record) => this.processQueuedRecord(record),
             onOverflow: (droppedThisCycle, totalDropped) => {
                 this.dispatchFromChannelSync(
@@ -365,5 +365,16 @@ export class Logger implements LoggerContract
                 );
             },
         });
+    }
+
+    /**
+     * Non-positive values are rejected — they would make `LogQueue.enqueue`
+     * treat the buffer as permanently full (`length >= 0`), silently dropping
+     * every record. Match the constructor fallback so Phase 2 config mistakes
+     * recover the same safe default as Phase 1.
+     */
+    private resolveEffectiveQueueMaxSize(candidate: number): number
+    {
+        return candidate > 0 ? candidate : Logger.DEFAULT_QUEUE_MAX_SIZE;
     }
 }

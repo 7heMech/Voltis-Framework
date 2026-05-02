@@ -539,6 +539,34 @@ describe("Logger", () => {
 
             expect(transport.records().map((r) => r.message)).toEqual(["phase-1"]);
         });
+
+        test("setQueueMaxSize ignores zero or negative caps — matches constructor fallback so enqueue never sees maxSize 0", async () => {
+            // queue.maxSize: 0 in config would pass 0 into resize(); LogQueue then
+            // treats `length >= 0` as always true and drops on every enqueue.
+            const { logger, transport } = buildLogger({ queueMaxSize: 100 });
+            const logQueue = (logger as unknown as { logQueue: { droppedCount(): number } }).logQueue;
+
+            logger.setQueueMaxSize(0);
+
+            for (let index = 0; index < 25; index++)
+            {
+                logger.info(`burst-a-${index}`);
+            }
+
+            expect(logQueue.droppedCount()).toBe(0);
+
+            logger.setQueueMaxSize(-10);
+
+            for (let index = 0; index < 25; index++)
+            {
+                logger.info(`burst-b-${index}`);
+            }
+
+            await logger.flush();
+
+            expect(logQueue.droppedCount()).toBe(0);
+            expect(transport.records()).toHaveLength(50);
+        });
     });
 
     describe("close", () => {
