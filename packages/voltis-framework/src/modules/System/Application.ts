@@ -272,9 +272,12 @@ export class Application
      *
      * Deliberately does not call `process.exit()` — the framework stays
      * embeddable and testable, and the caller (typically the signal handler
-     * registered by `run()`) decides the exit code. The single fatal log here
-     * uses the synchronous escape hatch so it is guaranteed to appear before
-     * shutdown completes even if the queue has a backlog.
+     * registered by `run()`) decides the exit code.
+     *
+     * The shutdown line is logged at `warn` (not `fatal`): graceful shutdown is
+     * an expected operator action, not an unrecoverable failure. Reliability is
+     * unchanged — {@link Logger.close} awaits {@link Logger.flush} first, so the
+     * enqueued record is written before transports are torn down.
      */
     public async shutdown(): Promise<void>
     {
@@ -284,7 +287,7 @@ export class Application
         }
 
         this.activeShutdown = (async (): Promise<void> => {
-            log().channel("Application").fatal("Application shutting down...");
+            log().channel("Application").warn("Application shutting down...");
             await this.logger.close();
         })();
 

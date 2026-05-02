@@ -309,9 +309,9 @@ The framework registers the same singleton Logger on the service container under
 
 `Application.run()` registers `SIGTERM` and `SIGINT` handlers automatically. On signal:
 
-1. The signal handler calls `Application.shutdown()`.
-2. `shutdown()` emits one final `fatal()` log via the sync escape hatch.
-3. `await log().close()` drains the queue, flushes every transport, and ends any open file writers.
+1. The signal handler logs an `info` line that the signal was received.
+2. `Application.shutdown()` logs a `warn` line that the application is shutting down (expected operator action — not `fatal`, which reads as an unrecoverable failure).
+3. `await log().close()` drains the queue, flushes every transport, and ends any open file writers — so the shutdown line is persisted before transports are torn down.
 4. The signal handler then calls `process.exit(0)`.
 
 You should not need to wire signal handlers in `main.ts` yourself — the framework handles it. If you want to plug in custom shutdown logic, override or call `Application.shutdown()` from your own code.
