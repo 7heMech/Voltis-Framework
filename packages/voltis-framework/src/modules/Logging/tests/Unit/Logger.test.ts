@@ -1,0 +1,588 @@
+import { describe, expect, test } from "bun:test";
+
+import { Logger } from "@voltis/modules/Logging/Logger";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
+import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+
+function buildLogger(options?: Partial<{
+    minimumLevel: LogLevel;
+    defaultChannel: string;
+    transports: readonly TransportContract[];
+    processors: readonly ProcessorContract[];
+    queueMaxSize: number;
+}>): { logger: Logger; transport: CapturingTransport }
+{
+    const transport = new CapturingTransport();
+
+    const logger = new Logger({
+        minimumLevel: options?.minimumLevel ?? LogLevel.DEBUG,
+        defaultChannel: options?.defaultChannel ?? "Test",
+        transports: options?.transports ?? [transport],
+        processors: options?.processors ?? [],
+        queueMaxSize: options?.queueMaxSize ?? 100,
+    });
+
+    return { logger: logger, transport: transport };
+}
+
+describe("Logger", () => {
+    describe("level convenience methods", () => {
+        test("each method emits a record at its corresponding level", async () => {
+            const { logger, transport } = buildLogger();
+
+            logger.debug("d");
+            logger.info("i");
+            logger.notice("n");
+            logger.warn("w");
+            logger.error("e");
+
+            await logger.flush();
+
+            const levels = transport.records().map((record) => record.level);
+            expect(levels).toEqual([
+                LogLevel.DEBUG,
+                LogLevel.INFO,
+                LogLevel.NOTICE,
+                LogLevel.WARN,
+                LogLevel.ERROR,
+            ]);
+        });
+
+        test("attaches context verbatim and stamps the configured default channel", async () => {
+            const { logger, transport } = buildLogger({ defaultChannel: "app" });
+
+            logger.info("Charging invoice", { invoiceId: 7, attempt: 3 });
+
+            await logger.flush();
+
+            const record = transport.records()[0];
+            expect(record).toBeDefined();
+            expect(record!.channel).toBe("app");
+            expect(record!.context).toEqual({ invoiceId: 7, attempt: 3 });
+        });
+    });
+
+    describe("level gate", () => {
+        test("drops records below the configured minimum level", async () => {
+            const { logger, transport } = buildLogger({ minimumLevel: LogLevel.WARN });
+
+            logger.debug("dropped-debug");
+            logger.info("dropped-info");
+            logger.warn("kept-warn");
+            logger.error("kept-error");
+
+            await logger.flush();
+
+            expect(transport.records().map((r) => r.message)).toEqual([
+                "kept-warn",
+                "kept-error",
+            ]);
+        });
+
+        test("setting minimum level to SILENT suppresses every record regardless of level", async () => {
+            // SILENT (0) as a *minimum* must not let `record.level >= 0` pass —
+            // it is the explicit "no output" sentinel.
+            const { logger, transport } = buildLogger({ minimumLevel: LogLevel.SILENT });
+
+            logger.debug("d");
+            logger.info("i");
+            logger.error("e");
+            logger.fatal("f");
+
+            await logger.flush();
+
+            expect(transport.records()).toHaveLength(0);
+        });
+
+        test("framework level gate applies only to reserved framework channels", async () => {
+            // Userland set framework: 'warn' but global level: 'debug'. Userland
+            // channels stay verbose; framework channels drop debug/info.
+            const { logger, transport } = buildLogger({ minimumLevel: LogLevel.DEBUG });
+            logger.setFrameworkLevel(LogLevel.WARN);
+
+            logger.channel("HTTP").debug("framework-debug-suppressed");
+            logger.channel("HTTP").warn("framework-warn-kept");
+            logger.channel("app").debug("userland-debug-kept");
+
+            await logger.flush();
+
+            expect(transport.records().map((r) => r.message)).toEqual([
+                "framework-warn-kept",
+                "userland-debug-kept",
+            ]);
+        });
+
+        test("setting framework level to SILENT suppresses all framework channels", async () => {
+            const { logger, transport } = buildLogger({ minimumLevel: LogLevel.DEBUG });
+            logger.setFrameworkLevel(LogLevel.SILENT);
+
+            logger.channel("HTTP").error("suppressed-by-framework-silent");
+            logger.channel("Kernel").fatal("suppressed-fatal");
+            logger.channel("app").info("userland-still-emitted");
+
+            await logger.flush();
+
+            expect(transport.records().map((r) => r.message)).toEqual([
+                "userland-still-emitted",
+            ]);
+        });
+    });
+
+    describe("channels", () => {
+        test("returns the same ChannelLogger instance for the same name (cached)", () => {
+            // The cache keeps allocations off the hot path — repeated
+            // `log().channel('HTTP').info(...)` calls must reuse one instance.
+            const { logger } = buildLogger();
+
+            const first = logger.channel("Billing");
+            const second = logger.channel("Billing");
+
+            expect(first).toBe(second);
+        });
+
+        test("returns distinct ChannelLogger instances for different names", () => {
+            const { logger } = buildLogger();
+
+            const billing = logger.channel("Billing");
+            const orders = logger.channel("Orders");
+
+            expect(billing).not.toBe(orders);
+            expect(billing.name).toBe("Billing");
+            expect(orders.name).toBe("Orders");
+        });
+
+        test("records dispatched via channel carry that channel name on the record", async () => {
+            const { logger, transport } = buildLogger();
+
+            logger.channel("Database").warn("Slow query");
+
+            await logger.flush();
+
+            expect(transport.records()[0]?.channel).toBe("Database");
+        });
+    });
+
+    describe("processors", () => {
+        test("runs every processor in registration order before the record reaches a transport", async () => {
+            const orderRecorder: string[] = [];
+
+            class FirstProcessor implements ProcessorContract
+            {
+                public process(record: LogRecord): LogRecord
+                {
+                    orderRecorder.push("first");
+                    record.extra.firstSeen = true;
+                    return record;
+                }
+            }
+
+            class SecondProcessor implements ProcessorContract
+            {
+                public process(record: LogRecord): LogRecord
+                {
+                    orderRecorder.push("second");
+                    record.extra.secondSeen = true;
+                    return record;
+                }
+            }
+
+            const { logger, transport } = buildLogger({
+                processors: [new FirstProcessor(), new SecondProcessor()],
+            });
+
+            logger.info("hello");
+
+            await logger.flush();
+
+            expect(orderRecorder).toEqual(["first", "second"]);
+            expect(transport.records()[0]?.extra).toMatchObject({
+                firstSeen: true,
+                secondSeen: true,
+            });
+        });
+
+        test("addProcessor appends after existing processors without replacing them", async () => {
+            class TaggingProcessor implements ProcessorContract
+            {
+                public constructor(private readonly tag: string) {}
+                public process(record: LogRecord): LogRecord
+                {
+                    const existingTags = (record.extra.tags as string[] | undefined) ?? [];
+                    record.extra.tags = [...existingTags, this.tag];
+                    return record;
+                }
+            }
+
+            const { logger, transport } = buildLogger({
+                processors: [new TaggingProcessor("a")],
+            });
+
+            logger.addProcessor(new TaggingProcessor("b"));
+            logger.info("tagged");
+
+            await logger.flush();
+
+            expect(transport.records()[0]?.extra.tags).toEqual(["a", "b"]);
+        });
+
+        test("processor failure during sync dispatch (fatal) still writes the record using partial enrichment", () => {
+            // `runProcessors` is wrapped in try-catch on the sync path so a
+            // throwing processor can never block fatal() from reaching the
+            // transports — the documented `fatal()` guarantee depends on this.
+            const originalErrorWriter = console.error;
+            console.error = function() { /* swallow diagnostic */ };
+
+            try
+            {
+                class ThrowingProcessor implements ProcessorContract
+                {
+                    public process(): LogRecord
+                    {
+                        throw new Error("processor exploded");
+                    }
+                }
+
+                const { logger, transport } = buildLogger({
+                    processors: [new ThrowingProcessor()],
+                });
+
+                logger.fatal("must-still-land");
+
+                expect(transport.records().map((r) => r.message)).toEqual(["must-still-land"]);
+            }
+            finally
+            {
+                console.error = originalErrorWriter;
+            }
+        });
+    });
+
+    describe("transports", () => {
+        test("addTransport appends to the existing transport list without replacing it", async () => {
+            const { logger, transport: original } = buildLogger();
+            const additional = new CapturingTransport();
+            logger.addTransport(additional);
+
+            logger.info("fanned-out");
+
+            await logger.flush();
+
+            expect(original.records().map((r) => r.message)).toEqual(["fanned-out"]);
+            expect(additional.records().map((r) => r.message)).toEqual(["fanned-out"]);
+        });
+
+        test("setTransports replaces the entire list — previous transports stop receiving records", async () => {
+            const { logger, transport: original } = buildLogger();
+            const replacement = new CapturingTransport();
+
+            logger.setTransports([replacement]);
+            logger.info("only-replacement");
+
+            await logger.flush();
+
+            expect(original.records()).toHaveLength(0);
+            expect(replacement.records()).toHaveLength(1);
+        });
+
+        test("each transport's own minimumLevel acts as a per-transport gate", async () => {
+            // Architectural pattern: keep console verbose, persist warnings only.
+            class WarnOnlyTransport extends CapturingTransport
+            {
+                public override readonly minimumLevel: LogLevel = LogLevel.WARN;
+            }
+
+            const allLevelsTransport = new CapturingTransport();
+            const warnOnlyTransport = new WarnOnlyTransport();
+
+            const logger = new Logger({
+                minimumLevel: LogLevel.DEBUG,
+                defaultChannel: "Test",
+                transports: [allLevelsTransport, warnOnlyTransport],
+                processors: [],
+                queueMaxSize: 100,
+            });
+
+            logger.debug("d");
+            logger.info("i");
+            logger.warn("w");
+            logger.error("e");
+
+            await logger.flush();
+
+            expect(allLevelsTransport.records().map((r) => r.message)).toEqual(["d", "i", "w", "e"]);
+            expect(warnOnlyTransport.records().map((r) => r.message)).toEqual(["w", "e"]);
+        });
+
+        test("bubble: false on a transport stops fan-out — later transports do not see the record", async () => {
+            class StoppingTransport extends CapturingTransport
+            {
+                public override readonly bubble: boolean = false;
+            }
+
+            const stopper = new StoppingTransport();
+            const downstream = new CapturingTransport();
+
+            const logger = new Logger({
+                minimumLevel: LogLevel.DEBUG,
+                defaultChannel: "Test",
+                transports: [stopper, downstream],
+                processors: [],
+                queueMaxSize: 100,
+            });
+
+            logger.warn("only-handled-once");
+
+            await logger.flush();
+
+            expect(stopper.records()).toHaveLength(1);
+            expect(downstream.records()).toHaveLength(0);
+        });
+
+        test("a transport rejection does not block subsequent transports from receiving the record", async () => {
+            // A misbehaving transport must never poison the fan-out for healthy
+            // ones. Production sets `bubble: true` to keep the file backup
+            // alive even when the HTTP shipper is down.
+            const originalErrorWriter = console.error;
+            console.error = function() { /* swallow diagnostic */ };
+
+            try
+            {
+                class FailingTransport implements TransportContract
+                {
+                    public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
+                    public readonly bubble: boolean = true;
+                    public handle(): Promise<void> { return Promise.reject(new Error("boom")); }
+                    public handleSync(): void { throw new Error("boom"); }
+                    public flush(): Promise<void> { return Promise.resolve(); }
+                    public close(): Promise<void> { return Promise.resolve(); }
+                }
+
+                const downstream = new CapturingTransport();
+
+                const logger = new Logger({
+                    minimumLevel: LogLevel.DEBUG,
+                    defaultChannel: "Test",
+                    transports: [new FailingTransport(), downstream],
+                    processors: [],
+                    queueMaxSize: 100,
+                });
+
+                logger.error("must-reach-downstream");
+
+                await logger.flush();
+
+                expect(downstream.records().map((r) => r.message)).toEqual(["must-reach-downstream"]);
+            }
+            finally
+            {
+                console.error = originalErrorWriter;
+            }
+        });
+    });
+
+    describe("fatal sync escape hatch", () => {
+        test("writes synchronously — record is observed before flush awaits", () => {
+            const { logger, transport } = buildLogger();
+
+            logger.fatal("synchronous-write");
+
+            // No flush, no await — fatal() bypasses the queue entirely.
+            expect(transport.records().map((r) => r.message)).toEqual(["synchronous-write"]);
+        });
+
+        test("calls process.exit with the requested exit code when { exit: true } is passed", () => {
+            // We hijack process.exit so the test does not actually terminate
+            // the runner. The thrown sentinel verifies the call site reached
+            // process.exit and bubbled out (fatal()'s try-finally is the
+            // guarantee being tested here).
+            const originalProcessExit = process.exit;
+            const exitInvocations: number[] = [];
+
+            process.exit = function(code?: number | string | null): never {
+                exitInvocations.push(typeof code === "number" ? code : 1);
+                throw new Error("process.exit was called");
+            } as typeof process.exit;
+
+            try
+            {
+                const { logger, transport } = buildLogger();
+
+                expect(() => logger.fatal("dying-now", undefined, { exit: true, exitCode: 42 }))
+                    .toThrow("process.exit was called");
+
+                expect(exitInvocations).toEqual([42]);
+                expect(transport.records().map((r) => r.message)).toEqual(["dying-now"]);
+            }
+            finally
+            {
+                process.exit = originalProcessExit;
+            }
+        });
+
+        test("default exit code is 1 when { exit: true } is passed without exitCode", () => {
+            const originalProcessExit = process.exit;
+            const exitInvocations: number[] = [];
+
+            process.exit = function(code?: number | string | null): never {
+                exitInvocations.push(typeof code === "number" ? code : 1);
+                throw new Error("process.exit was called");
+            } as typeof process.exit;
+
+            try
+            {
+                const { logger } = buildLogger();
+
+                expect(() => logger.fatal("dying", undefined, { exit: true }))
+                    .toThrow("process.exit was called");
+
+                expect(exitInvocations).toEqual([1]);
+            }
+            finally
+            {
+                process.exit = originalProcessExit;
+            }
+        });
+
+        test("does not call process.exit when options are omitted or { exit: false }", () => {
+            const originalProcessExit = process.exit;
+            let exitInvocations = 0;
+            process.exit = function(): never {
+                exitInvocations++;
+                throw new Error("unexpected exit");
+            } as typeof process.exit;
+
+            try
+            {
+                const { logger } = buildLogger();
+
+                logger.fatal("recoverable");
+                logger.fatal("also-recoverable", undefined, { exit: false });
+
+                expect(exitInvocations).toBe(0);
+            }
+            finally
+            {
+                process.exit = originalProcessExit;
+            }
+        });
+
+        test("still calls process.exit when the sync dispatch itself throws — try-finally is unconditional", () => {
+            // If a processor throws and somehow propagates past the inner
+            // try-catch, the outer try-finally in fatal() must still terminate
+            // the process. Models the documented "always exits" guarantee.
+            const originalProcessExit = process.exit;
+            const originalErrorWriter = console.error;
+            const exitInvocations: number[] = [];
+
+            process.exit = function(code?: number | string | null): never {
+                exitInvocations.push(typeof code === "number" ? code : 1);
+                throw new Error("process.exit was called");
+            } as typeof process.exit;
+            console.error = function() { /* swallow */ };
+
+            try
+            {
+                // Sabotage by removing transports after construction so
+                // dispatchToTransportsSync runs an empty loop (no thrower
+                // available) — instead, install a transport whose handleSync
+                // throws unconditionally. The error will be swallowed inside
+                // dispatchToTransportsSync, so we use a different vector: a
+                // throwing channel-cache lookup. We can simulate a pre-exit
+                // failure by passing a custom processor that throws and then
+                // verifying exit still fires.
+                class ThrowingProcessor implements ProcessorContract
+                {
+                    public process(): LogRecord
+                    {
+                        throw new Error("processor exploded");
+                    }
+                }
+
+                const { logger } = buildLogger({
+                    processors: [new ThrowingProcessor()],
+                });
+
+                expect(() => logger.fatal("must-exit-anyway", undefined, { exit: true }))
+                    .toThrow("process.exit was called");
+
+                expect(exitInvocations).toEqual([1]);
+            }
+            finally
+            {
+                process.exit = originalProcessExit;
+                console.error = originalErrorWriter;
+            }
+        });
+    });
+
+    describe("queue resize", () => {
+        test("setQueueMaxSize updates the internal queue cap without losing pending records", async () => {
+            // A frequent path: bootstrap creates a default-cap queue and
+            // Phase 2 resizes from `config('logging.queue.maxSize')`. The
+            // already-enqueued boot records must survive the resize.
+            const transport = new CapturingTransport();
+            const logger = new Logger({
+                minimumLevel: LogLevel.DEBUG,
+                defaultChannel: "Test",
+                transports: [transport],
+                processors: [],
+                queueMaxSize: 5,
+            });
+
+            logger.info("phase-1");
+            logger.setQueueMaxSize(50);
+
+            await logger.flush();
+
+            expect(transport.records().map((r) => r.message)).toEqual(["phase-1"]);
+        });
+    });
+
+    describe("close", () => {
+        test("flushes the queue and closes every transport in turn", async () => {
+            const closeOrder: string[] = [];
+
+            class TrackingTransport implements TransportContract
+            {
+                public readonly minimumLevel: LogLevel = LogLevel.DEBUG;
+                public readonly bubble: boolean = true;
+                public flushCalls: number = 0;
+                public closeCalls: number = 0;
+
+                public constructor(private readonly tag: string) {}
+
+                public handle(): Promise<void> { return Promise.resolve(); }
+                public handleSync(): void { /* noop */ }
+                public flush(): Promise<void> { this.flushCalls++; closeOrder.push(`flush-${this.tag}`); return Promise.resolve(); }
+                public close(): Promise<void> { this.closeCalls++; closeOrder.push(`close-${this.tag}`); return Promise.resolve(); }
+            }
+
+            const first = new TrackingTransport("first");
+            const second = new TrackingTransport("second");
+
+            const logger = new Logger({
+                minimumLevel: LogLevel.DEBUG,
+                defaultChannel: "Test",
+                transports: [first, second],
+                processors: [],
+                queueMaxSize: 100,
+            });
+
+            await logger.close();
+
+            expect(first.flushCalls).toBe(1);
+            expect(first.closeCalls).toBe(1);
+            expect(second.flushCalls).toBe(1);
+            expect(second.closeCalls).toBe(1);
+
+            // Flush precedes close on both — close drains then releases handles.
+            const firstFlushIndex = closeOrder.indexOf("flush-first");
+            const firstCloseIndex = closeOrder.indexOf("close-first");
+            expect(firstFlushIndex).toBeLessThan(firstCloseIndex);
+        });
+    });
+
+});

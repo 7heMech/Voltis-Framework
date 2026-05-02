@@ -47,7 +47,8 @@
     "test:container": "bun test src/modules/Container/tests/",
     "test:system": "bun test src/modules/System/tests/",
     "test:http": "bun test src/modules/Http/tests/",
-    "test:cli": "bun test src/modules/Cli/tests/"
+    "test:cli": "bun test src/modules/Cli/tests/",
+    "test:logging": "bun test src/modules/Logging/tests/"
   },
   "bin": {
     "voltis": "./bin/voltis.ts"

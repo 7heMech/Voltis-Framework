@@ -1,7 +1,11 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
+
 import { LoggerBootstrapper } from "@voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
 import type { Logger } from "@voltis/modules/Logging/Logger";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
-import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
 import {
@@ -126,6 +130,55 @@ export function installCapturingLogger(): {
 export async function flushTestLogger(): Promise<void>
 {
     await log().flush();
+}
+
+/**
+ * Build a {@link LogRecord} with sensible defaults — useful in tests that
+ * exercise formatters, transports, or processors without going through the
+ * full Logger dispatch pipeline. Override any field via the partial argument.
+ */
+export function createTestLogRecord(overrides: Partial<LogRecord> = {}): LogRecord
+{
+    const level = overrides.level ?? LogLevel.INFO;
+
+    return {
+        level: level,
+        levelName: overrides.levelName ?? logLevelName(level),
+        channel: overrides.channel ?? "Test",
+        message: overrides.message ?? "test message",
+        context: overrides.context ?? {},
+        timestamp: overrides.timestamp ?? new Date("2026-05-01T08:36:04.182Z"),
+        extra: overrides.extra ?? {},
+    };
+}
+
+/**
+ * Create a fresh temporary directory under the OS tmpdir for tests that exercise
+ * file-writing transports. Returns the absolute path; callers must remove it
+ * via {@link removeTempLogDirectory} in `afterEach`/`afterAll` to keep the
+ * filesystem tidy.
+ */
+export function createTempLogDirectory(prefix: string = "voltis-logging-test-"): string
+{
+    return mkdtempSync(joinPath(tmpdir(), prefix));
+}
+
+/**
+ * Remove a directory created by {@link createTempLogDirectory}. Safe to call
+ * even when the directory does not exist (e.g. when a test failed before it
+ * was created); errors are swallowed because the cleanup must never fail the
+ * test that ran before it.
+ */
+export function removeTempLogDirectory(absolutePath: string): void
+{
+    try
+    {
+        rmSync(absolutePath, { recursive: true, force: true });
+    }
+    catch
+    {
+        // intentional no-op — cleanup must never throw.
+    }
 }
 
 // Re-export underused symbols to keep imports tidy in tests.
