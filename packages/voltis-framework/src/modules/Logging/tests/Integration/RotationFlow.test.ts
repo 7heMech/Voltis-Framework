@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -60,7 +60,9 @@ describe("Rotation flow (integration)", () => {
         await logger.close();
 
         const directoryEntries = readdirSync(temporaryDirectory);
-        const archives = directoryEntries.filter((name) => /^app-\d{8}T\d{6}Z\.log$/u.test(name));
+        const archives = directoryEntries.filter((name) =>
+            /^app-\d{8}T(?:\d{6}Z|\d{9}Z)\.log$/u.test(name)
+        );
 
         // We expect at least one archive — the exact count depends on how
         // many writes crossed the boundary.
@@ -72,13 +74,54 @@ describe("Rotation flow (integration)", () => {
         expect(readFileSync(livePath, "utf8").length).toBeGreaterThan(0);
     });
 
+    test("when the strategy archive path already exists, the live file is renamed with a numeric suffix", async () => {
+        const archiveTarget = joinPath(temporaryDirectory, "collision.log");
+        writeFileSync(archiveTarget, "pre-existing body\n");
+
+        const collisionStrategy: RotationStrategy = {
+            decide: function(_record: LogRecord, context: RotationContext): RotationDecision {
+                if (context.bytesWrittenSinceOpen < 100)
+                {
+                    return { shouldRotate: false, archivePath: null };
+                }
+
+                return { shouldRotate: true, archivePath: archiveTarget };
+            },
+            afterRotation: function(): Promise<void> {
+                return Promise.resolve();
+            },
+        };
+
+        const logger = new Logger({
+            minimumLevel: LogLevel.DEBUG,
+            defaultChannel: "Test",
+            transports: [new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: collisionStrategy,
+            })],
+            processors: [],
+            queueMaxSize: 100,
+        });
+
+        logger.info("x".repeat(120));
+        await logger.flush();
+        logger.info("y".repeat(120));
+        await logger.flush();
+        await logger.close();
+
+        expect(existsSync(archiveTarget)).toBe(true);
+        expect(existsSync(joinPath(temporaryDirectory, "collision-1.log"))).toBe(true);
+        expect(existsSync(livePath)).toBe(true);
+    });
+
     test("maxFiles: 0 keeps every archive (no pruning) — regression guard for the 0-as-disable contract", async () => {
         // Same shape as the previous test, but the assertion is that no
         // archives are deleted regardless of how many are produced.
         //
-        // The built-in size strategy uses second-precision ISO timestamps in
-        // archive names, so multiple writes in the same second collide. To
-        // keep this test fast and deterministic, we inject a strategy that
+        // The built-in size strategy uses millisecond-precision ISO timestamps
+        // in archive names; collisions are still possible in theory. To keep
+        // this test fast and deterministic, we inject a strategy that
         // produces a unique archive path on every rotation by maintaining
         // its own monotonic counter — but still calls afterRotation, which
         // is the actual code path under test (afterRotation is where the

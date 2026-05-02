@@ -84,7 +84,10 @@ export class DailyRotationStrategy implements RotationStrategy
         const directory = dirname(absolutePath);
         const extension = extname(absolutePath);
         const baseWithoutExtension = basename(absolutePath, extension);
-        const archivePattern = new RegExp(`^${this.escapeForRegex(baseWithoutExtension)}-(\\d{4}-\\d{2}-\\d{2})${this.escapeForRegex(extension)}$`, "u");
+        const archivePattern = new RegExp(
+            `^${this.escapeForRegex(baseWithoutExtension)}-(\\d{4}-\\d{2}-\\d{2})(?:-\\d+)?${this.escapeForRegex(extension)}$`,
+            "u"
+        );
 
         const directoryEntries = await readdir(directory);
         const matchedArchives: string[] = directoryEntries

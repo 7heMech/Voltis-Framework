@@ -53,8 +53,8 @@ describe("SizeRotationStrategy", () => {
         });
 
         test("archive name uses a compact ISO timestamp suffix taken from currentTimestamp", () => {
-            // Compact ISO removes separators and millisecond precision —
-            // `2026-05-01T08:42:01.123Z` -> `20260501T084201Z`.
+            // Compact ISO removes separators and keeps milliseconds —
+            // `2026-05-01T08:42:01.123Z` -> `20260501T084201123Z`.
             const strategy = new SizeRotationStrategy({ maxBytes: 100 });
 
             const decision = strategy.decide(createTestLogRecord(), {
@@ -65,7 +65,7 @@ describe("SizeRotationStrategy", () => {
             });
 
             expect(decision.archivePath).toBe(
-                joinPath(temporaryDirectory, "app-20260501T084201Z.log")
+                joinPath(temporaryDirectory, "app-20260501T084201123Z.log")
             );
         });
     });

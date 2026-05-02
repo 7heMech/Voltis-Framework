@@ -1,5 +1,6 @@
 import { rename, stat } from "node:fs/promises";
 import { renameSync, statSync } from "node:fs";
+import { extname } from "node:path";
 
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
@@ -93,7 +94,8 @@ export class RotatingFileTransport extends AbstractTransport
 
         if (decision.archivePath !== null && await this.fileExists(this.absolutePath))
         {
-            await rename(this.absolutePath, decision.archivePath);
+            const uniqueArchivePath = await this.resolveUniqueArchivePath(decision.archivePath);
+            await rename(this.absolutePath, uniqueArchivePath);
         }
 
         this.bytesWrittenSinceOpen = 0;
@@ -125,7 +127,8 @@ export class RotatingFileTransport extends AbstractTransport
 
         if (decision.archivePath !== null && this.fileExistsSync(this.absolutePath))
         {
-            renameSync(this.absolutePath, decision.archivePath);
+            const uniqueArchivePath = this.resolveUniqueArchivePathSync(decision.archivePath);
+            renameSync(this.absolutePath, uniqueArchivePath);
         }
 
         this.bytesWrittenSinceOpen = 0;
@@ -140,6 +143,42 @@ export class RotatingFileTransport extends AbstractTransport
             openTimestamp: this.openTimestamp,
             currentTimestamp: this.openTimestamp,
         });
+    }
+
+    private async resolveUniqueArchivePath(candidateArchivePath: string): Promise<string>
+    {
+        let path = candidateArchivePath;
+        let counter = 0;
+
+        while (await this.fileExists(path))
+        {
+            counter += 1;
+            path = this.appendCounterBeforeExtension(candidateArchivePath, counter);
+        }
+
+        return path;
+    }
+
+    private resolveUniqueArchivePathSync(candidateArchivePath: string): string
+    {
+        let path = candidateArchivePath;
+        let counter = 0;
+
+        while (this.fileExistsSync(path))
+        {
+            counter += 1;
+            path = this.appendCounterBeforeExtension(candidateArchivePath, counter);
+        }
+
+        return path;
+    }
+
+    private appendCounterBeforeExtension(absolutePath: string, counter: number): string
+    {
+        const extension = extname(absolutePath);
+        const basePath = absolutePath.slice(0, -extension.length);
+
+        return `${basePath}-${counter}${extension}`;
     }
 
     private async fileExists(absolutePath: string): Promise<boolean>

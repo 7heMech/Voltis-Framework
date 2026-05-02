@@ -25,10 +25,11 @@ export type SizeRotationStrategyOptions = {
 /**
  * Rotates when the live file size crosses `maxBytes`.
  *
- * Archive naming uses an ISO-derived timestamp suffix (e.g.
- * `app-20260501T084201Z.log`). This avoids the rename-cascade required by
- * indexed naming (`app.1.log → app.2.log → …`) and gives each archive a
- * naturally sortable, collision-free name.
+ * Archive naming uses an ISO-derived timestamp suffix including
+ * milliseconds (e.g. `app-20260501T084201123Z.log`). This avoids the
+ * rename-cascade required by indexed naming (`app.1.log → app.2.log → …`)
+ * and gives each archive a naturally sortable name; the transport still
+ * disambiguates if the destination path already exists.
  *
  * Pruning sorts archives lexicographically (which equals chronological order
  * for ISO timestamps) and removes everything beyond `maxFiles`.
@@ -76,8 +77,8 @@ export class SizeRotationStrategy implements RotationStrategy
     private compactIsoTimestamp(timestamp: Date): string
     {
         const isoString = timestamp.toISOString();
-        // Strip separators and millisecond precision: 2026-05-01T08:42:01.123Z -> 20260501T084201Z
-        return isoString.replace(/[-:]/gu, "").replace(/\.\d+Z$/u, "Z");
+        // Strip separators only — keep milliseconds: 2026-05-01T08:42:01.123Z -> 20260501T084201123Z
+        return isoString.replace(/[-:.]/gu, "");
     }
 
     private async pruneOverflowArchives(absolutePath: string): Promise<void>
@@ -90,7 +91,11 @@ export class SizeRotationStrategy implements RotationStrategy
         const directory = dirname(absolutePath);
         const extension = extname(absolutePath);
         const baseWithoutExtension = basename(absolutePath, extension);
-        const archivePattern = new RegExp(`^${this.escapeForRegex(baseWithoutExtension)}-(\\d{8}T\\d{6}Z)${this.escapeForRegex(extension)}$`, "u");
+        const timestampPart = "(\\d{8}T(?:\\d{6}Z|\\d{9}Z))";
+        const archivePattern = new RegExp(
+            `^${this.escapeForRegex(baseWithoutExtension)}-${timestampPart}(?:-\\d+)?${this.escapeForRegex(extension)}$`,
+            "u"
+        );
 
         const directoryEntries = await readdir(directory);
         const matchedArchives = directoryEntries
