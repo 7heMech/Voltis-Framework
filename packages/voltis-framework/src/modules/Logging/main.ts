@@ -9,6 +9,7 @@ export { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
 
 // Helpers
 export { log } from "@voltis/modules/Logging/Helpers/log";
+export { getGlobalRequestIdProcessor } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 
 // Contracts — implement these to write a custom transport, formatter, or processor
 export type { LoggerContract } from "@voltis/modules/Logging/Contracts/LoggerContract";
