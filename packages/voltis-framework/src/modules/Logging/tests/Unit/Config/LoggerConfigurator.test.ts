@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 
 import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigurator";
 import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
@@ -126,6 +129,20 @@ describe("LoggerConfigurator", () => {
     });
 
     describe("apply — transport construction", () => {
+        // Tests that construct file or rotating-file transports need a real
+        // writable directory on disk — the permission pre-flight added to
+        // LoggerConfigurator.apply() eagerly tries mkdirSync + accessSync so
+        // it can fail fast at boot rather than inside the async queue drain.
+        let writableBasePath: string;
+
+        beforeAll(() => {
+            writableBasePath = mkdtempSync(joinPath(tmpdir(), "voltis-configurator-test-"));
+        });
+
+        afterAll(() => {
+            rmSync(writableBasePath, { recursive: true, force: true });
+        });
+
         test("constructs a ConsoleTransport for { driver: 'console' }", () => {
             const logger = buildLogger();
             const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
@@ -144,7 +161,7 @@ describe("LoggerConfigurator", () => {
             // makes it absolute against the app base path so logs land under
             // the userland app, not the framework package.
             const logger = buildLogger();
-            const configurator = new LoggerConfigurator({ applicationBasePath: "/app/base" });
+            const configurator = new LoggerConfigurator({ applicationBasePath: writableBasePath });
 
             configurator.apply(logger, makeMinimalConfig({
                 transports: [{ driver: "file", path: "storage/logs/app.log" }],
@@ -152,24 +169,27 @@ describe("LoggerConfigurator", () => {
 
             const transports = (logger as unknown as { transports: ReadonlyArray<unknown> }).transports;
             expect(transports[0]).toBeInstanceOf(FileTransport);
-            expect((transports[0] as FileTransport).path).toBe("/app/base/storage/logs/app.log");
+            expect((transports[0] as FileTransport).path).toBe(joinPath(writableBasePath, "storage/logs/app.log"));
         });
 
         test("preserves an absolute path verbatim instead of joining it under applicationBasePath", () => {
+            // Even when applicationBasePath is set, an absolute transport path
+            // must not be prefixed — the user gave us the exact location they want.
+            const absoluteLogPath = joinPath(writableBasePath, "absolute", "voltis.log");
             const logger = buildLogger();
-            const configurator = new LoggerConfigurator({ applicationBasePath: "/app/base" });
+            const configurator = new LoggerConfigurator({ applicationBasePath: joinPath(writableBasePath, "other") });
 
             configurator.apply(logger, makeMinimalConfig({
-                transports: [{ driver: "file", path: "/var/log/voltis.log" }],
+                transports: [{ driver: "file", path: absoluteLogPath }],
             }));
 
             const transports = (logger as unknown as { transports: ReadonlyArray<unknown> }).transports;
-            expect((transports[0] as FileTransport).path).toBe("/var/log/voltis.log");
+            expect((transports[0] as FileTransport).path).toBe(absoluteLogPath);
         });
 
         test("constructs a RotatingFileTransport with the daily strategy by default", () => {
             const logger = buildLogger();
-            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+            const configurator = new LoggerConfigurator({ applicationBasePath: writableBasePath });
 
             configurator.apply(logger, makeMinimalConfig({
                 transports: [{
@@ -187,7 +207,7 @@ describe("LoggerConfigurator", () => {
             // Failing fast at boot is the right move; a size-based rotation
             // without maxBytes would never rotate, defeating the point.
             const logger = buildLogger();
-            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+            const configurator = new LoggerConfigurator({ applicationBasePath: writableBasePath });
 
             expect(() => configurator.apply(logger, makeMinimalConfig({
                 transports: [{
@@ -296,6 +316,118 @@ describe("LoggerConfigurator", () => {
             expect(requestIdProcessor).toBeDefined();
             expect(getGlobalRequestIdProcessor()).toBe(requestIdProcessor);
             expect(configurator.requestIdProcessor).toBe(requestIdProcessor);
+        });
+    });
+
+    describe("apply — log directory accessibility checks", () => {
+        // These tests force `mkdirSync({ recursive: true })` to fail by creating
+        // a regular file where the configurator expects a directory. The kernel
+        // returns ENOTDIR for that case regardless of user (including root in
+        // Docker), so the tests exercise the real fs path with no mocking and
+        // no permission-bit dependence.
+        let tempDirectory: string;
+        let blockingFilePath: string;
+
+        beforeEach(() => {
+            tempDirectory = mkdtempSync(joinPath(tmpdir(), "voltis-logdir-test-"));
+            // A real file occupying the spot where the log directory would go.
+            blockingFilePath = joinPath(tempDirectory, "logs");
+            writeFileSync(blockingFilePath, "blocking content", "utf8");
+        });
+
+        afterEach(() => {
+            rmSync(tempDirectory, { recursive: true, force: true });
+        });
+
+        test("throws a LoggerError at apply() time when the log directory cannot be created — not deferred until first write", () => {
+            // The file transport opens its handle lazily on first write. Without
+            // an eager check at boot, this failure would only surface inside the
+            // async queue drain — silently and too late for the developer.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: tempDirectory });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "file", path: "logs/sub/app.log" }],
+            }))).toThrow(LoggerError);
+        });
+
+        test("error message names the directory and includes the underlying errno code so the developer knows what to fix", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: tempDirectory });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "file", path: "logs/sub/app.log" }],
+            }))).toThrow(/logs[\\/]sub.*ENOTDIR/u);
+        });
+
+        test("the same accessibility check is enforced for rotating-file transports", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: tempDirectory });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                transports: [{
+                    driver: "rotating-file",
+                    path: "logs/sub/app.log",
+                    rotation: {},
+                }],
+            }))).toThrow(LoggerError);
+        });
+
+        test("apply() succeeds and creates the directory when the path is genuinely writable — happy path", () => {
+            // Regression guard: the accessibility check must not reject valid
+            // configurations. This runs the full mkdir + accessSync flow under
+            // a clean temp directory and asserts no LoggerError is thrown.
+            const writableBasePath = mkdtempSync(joinPath(tmpdir(), "voltis-logdir-ok-"));
+
+            try
+            {
+                const logger = buildLogger();
+                const configurator = new LoggerConfigurator({ applicationBasePath: writableBasePath });
+
+                expect(() => configurator.apply(logger, makeMinimalConfig({
+                    transports: [{ driver: "file", path: "storage/logs/app.log" }],
+                }))).not.toThrow();
+            }
+            finally
+            {
+                rmSync(writableBasePath, { recursive: true, force: true });
+            }
+        });
+
+        test("verifyDirectoryAccessibility: false bypasses the check entirely so framework-internal tests can wire up file transports against synthetic paths", () => {
+            // Escape hatch for framework-internal integration tests that need
+            // a configured Logger but do not want the boot-time fs check to
+            // touch disk. The same blocking-file path that would normally
+            // produce a LoggerError must produce no throw with the flag off.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({
+                applicationBasePath: tempDirectory,
+                verifyDirectoryAccessibility: false,
+            });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "file", path: "logs/sub/app.log" }],
+            }))).not.toThrow();
+        });
+
+        test("verifyDirectoryAccessibility defaults to true so production callers retain the boot-time guard automatically", () => {
+            // Belt-and-braces: omitting the option must produce identical
+            // behaviour to passing { verifyDirectoryAccessibility: true }.
+            // Both should throw against the blocking file.
+            const logger = buildLogger();
+            const omittedConfigurator = new LoggerConfigurator({ applicationBasePath: tempDirectory });
+            const explicitConfigurator = new LoggerConfigurator({
+                applicationBasePath: tempDirectory,
+                verifyDirectoryAccessibility: true,
+            });
+
+            expect(() => omittedConfigurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "file", path: "logs/sub/app.log" }],
+            }))).toThrow(LoggerError);
+
+            expect(() => explicitConfigurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "file", path: "logs/sub/app.log" }],
+            }))).toThrow(LoggerError);
         });
     });
 

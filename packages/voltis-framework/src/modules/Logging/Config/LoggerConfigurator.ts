@@ -1,4 +1,5 @@
-import { isAbsolute as isAbsolutePath, join as joinPath } from "node:path";
+import { accessSync, constants as fsConstants, mkdirSync } from "node:fs";
+import { dirname, isAbsolute as isAbsolutePath, join as joinPath } from "node:path";
 import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
 import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
@@ -35,6 +36,19 @@ export type LoggerConfiguratorOptions = {
      * framework package.
      */
     readonly applicationBasePath: string;
+    /**
+     * Whether to verify that the directory backing each file/rotating-file
+     * transport exists and is writable when {@link LoggerConfigurator.apply}
+     * runs. Defaults to `true` so the framework surfaces permission and path
+     * problems as a fatal boot error instead of letting them silently corrupt
+     * the async log queue at first write.
+     *
+     * Set to `false` ONLY in framework-internal tests that wire up a
+     * configurator with synthetic paths and do not want the check to interfere.
+     * Production callers must never disable this — that is what guarantees the
+     * developer sees a clear error at boot if the log directory is misconfigured.
+     */
+    readonly verifyDirectoryAccessibility?: boolean;
 };
 
 /**
@@ -49,11 +63,13 @@ export type LoggerConfiguratorOptions = {
 export class LoggerConfigurator
 {
     private readonly applicationBasePath: string;
+    private readonly directoryAccessibilityVerificationEnabled: boolean;
     private readonly sharedRequestIdProcessor: RequestIdProcessor;
 
     public constructor(options: LoggerConfiguratorOptions)
     {
         this.applicationBasePath = options.applicationBasePath;
+        this.directoryAccessibilityVerificationEnabled = options.verifyDirectoryAccessibility ?? true;
         this.sharedRequestIdProcessor = new RequestIdProcessor();
     }
 
@@ -138,8 +154,11 @@ export class LoggerConfigurator
 
         if (transportConfig.driver === "file")
         {
+            const absolutePath = this.resolveLogFilePath(transportConfig.path);
+            this.verifyLogDirectoryIsWritable(absolutePath);
+
             return new FileTransport({
-                absolutePath: this.resolveLogFilePath(transportConfig.path),
+                absolutePath: absolutePath,
                 formatter: this.buildFormatter(transportConfig.format ?? "json"),
                 ...(transportConfig.level !== undefined ? { minimumLevel: parseLogLevelName(transportConfig.level) } : {}),
                 ...(transportConfig.bubble !== undefined ? { bubble: transportConfig.bubble } : {}),
@@ -148,8 +167,11 @@ export class LoggerConfigurator
 
         if (transportConfig.driver === "rotating-file")
         {
+            const absolutePath = this.resolveLogFilePath(transportConfig.path);
+            this.verifyLogDirectoryIsWritable(absolutePath);
+
             return new RotatingFileTransport({
-                absolutePath: this.resolveLogFilePath(transportConfig.path),
+                absolutePath: absolutePath,
                 formatter: this.buildFormatter(transportConfig.format ?? "json"),
                 rotationStrategy: this.buildRotationStrategy(transportConfig),
                 ...(transportConfig.level !== undefined ? { minimumLevel: parseLogLevelName(transportConfig.level) } : {}),
@@ -235,6 +257,58 @@ export class LoggerConfigurator
         }
 
         return processors;
+    }
+
+    /**
+     * Ensures the directory that will hold a log file is accessible for writing
+     * before the transport is handed to the Logger. Running this check eagerly at
+     * boot — rather than discovering the error the first time the queue tries to
+     * flush — surfaces a fatal boot error with a clear, actionable message so
+     * the developer can resolve the issue immediately.
+     *
+     * Two failure modes are handled:
+     * 1. The directory cannot be created at all (locked permissions, a regular
+     *    file already occupies the path, the disk is full, the filesystem is
+     *    read-only, etc.) — caught from `mkdirSync`.
+     * 2. The directory exists but the process cannot write to it — caught from
+     *    `accessSync(W_OK)`.
+     */
+    private verifyLogDirectoryIsWritable(absoluteFilePath: string): void
+    {
+        if (!this.directoryAccessibilityVerificationEnabled)
+        {
+            return;
+        }
+
+        const directory = dirname(absoluteFilePath);
+
+        try
+        {
+            mkdirSync(directory, { recursive: true });
+        }
+        catch (error)
+        {
+            const nodeError = error as NodeJS.ErrnoException;
+            const errorCode = nodeError.code ?? "UNKNOWN";
+
+            throw new LoggerError(
+                `Cannot create log directory '${directory}' (${errorCode}). ` +
+                `Check that the parent directory exists, is a directory, and is writable by this process. ` +
+                `Underlying error: ${nodeError.message}`
+            );
+        }
+
+        try
+        {
+            accessSync(directory, fsConstants.W_OK);
+        }
+        catch
+        {
+            throw new LoggerError(
+                `Log directory '${directory}' is not writable by this process. ` +
+                `Fix the permissions with: chmod u+w ${directory}`
+            );
+        }
     }
 
     private resolveLogFilePath(rawPath: string): string

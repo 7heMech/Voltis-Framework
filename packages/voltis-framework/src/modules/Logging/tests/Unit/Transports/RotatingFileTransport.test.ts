@@ -174,7 +174,7 @@ describe("RotatingFileTransport (real disk writes)", () => {
     });
 
     describe("byte counter recovery", () => {
-        test("seeds bytesWrittenSinceOpen from the existing file size on construction", () => {
+        test("seeds bytesWrittenSinceOpen from the existing file size on construction", async () => {
             // Important so that size-based rotation does not over-grow when a
             // previous process left a partially-filled file behind. The
             // strategy must see the true file size from the very first
@@ -201,9 +201,20 @@ describe("RotatingFileTransport (real disk writes)", () => {
                 rotationStrategy: strategy,
             });
 
-            return transport.handle(createTestLogRecord({ message: "first" })).then(() => {
+            // `close()` must be awaited before returning so the underlying
+            // WriteStream fully flushes and releases its file handle before
+            // `afterEach` deletes the temp directory. Without this, Node.js
+            // schedules the async `open` syscall after the directory is gone,
+            // producing an unhandled ENOENT between tests.
+            try
+            {
+                await transport.handle(createTestLogRecord({ message: "first" }));
                 expect(recordedContexts[0]?.bytesWrittenSinceOpen).toBe(preExistingContent.length);
-            });
+            }
+            finally
+            {
+                await transport.close();
+            }
         });
     });
 });
