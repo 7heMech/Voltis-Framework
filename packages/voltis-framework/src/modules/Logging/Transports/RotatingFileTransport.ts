@@ -134,14 +134,30 @@ export class RotatingFileTransport extends AbstractTransport
         this.bytesWrittenSinceOpen = 0;
         this.openTimestamp = new Date();
 
-        // afterRotation is async (pruning); for the sync escape hatch we
-        // intentionally fire-and-forget so fatal/startup paths never await.
-        // Misses on prune in this rare branch are recovered next normal write.
+        // afterRotation is async (pruning); for the sync escape hatch we must
+        // not await — but the returned promise must be rejection-handled so a
+        // failed prune never becomes an unhandled rejection on modern runtimes.
+        this.scheduleAfterRotationFollowingSyncRotation();
+    }
+
+    /**
+     * Runs {@link RotationStrategy.afterRotation} without blocking the sync
+     * write path. Failures are logged once; pruning can run again on the next
+     * async rotation.
+     */
+    private scheduleAfterRotationFollowingSyncRotation(): void
+    {
         void this.rotationStrategy.afterRotation({
             absolutePath: this.absolutePath,
             bytesWrittenSinceOpen: 0,
             openTimestamp: this.openTimestamp,
             currentTimestamp: this.openTimestamp,
+        }).catch((error: unknown) => {
+            // eslint-disable-next-line no-console
+            console.error(
+                "[Voltis][Logging] afterRotation failed after sync rotation — pruning may be deferred until the next async write.",
+                error
+            );
         });
     }
 

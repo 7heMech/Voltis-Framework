@@ -26,6 +26,12 @@ class ProgrammableStrategy implements RotationStrategy
 {
     public afterRotationCalls: number = 0;
     private nextDecision: RotationDecision = { shouldRotate: false, archivePath: null };
+    private nextAfterRotationError: Error | null = null;
+
+    public armNextAfterRotationRejection(error: Error): void
+    {
+        this.nextAfterRotationError = error;
+    }
 
     public triggerNextRotation(archivePath: string): void
     {
@@ -42,6 +48,14 @@ class ProgrammableStrategy implements RotationStrategy
     public afterRotation(_context: RotationContext): Promise<void>
     {
         this.afterRotationCalls++;
+
+        if (this.nextAfterRotationError !== null)
+        {
+            const error = this.nextAfterRotationError;
+            this.nextAfterRotationError = null;
+            return Promise.reject(error);
+        }
+
         return Promise.resolve();
     }
 }
@@ -194,6 +208,32 @@ describe("RotatingFileTransport (real disk writes)", () => {
             // The first record lands in the live file (archive was skipped
             // because the file did not exist yet at rename time).
             expect(readFileSync(livePath, "utf8")).toContain("first");
+        });
+
+        test("sync rotation attaches rejection handling so a failing afterRotation does not become unhandled", async () => {
+            const strategy = new ProgrammableStrategy();
+            strategy.armNextAfterRotationRejection(new Error("simulated-prune-failure"));
+
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: strategy,
+            });
+
+            transport.handleSync(createTestLogRecord({ message: "before" }));
+            strategy.triggerNextRotation(joinPath(temporaryDirectory, "sync-arch.log"));
+
+            expect(() => transport.handleSync(createTestLogRecord({ message: "after" }))).not.toThrow();
+
+            await new Promise<void>((resolve) => {
+                setImmediate(() => {
+                    resolve();
+                });
+            });
+
+            expect(strategy.afterRotationCalls).toBe(1);
+
+            await transport.close();
         });
     });
 
