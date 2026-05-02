@@ -99,8 +99,20 @@ export class FileTransport extends AbstractTransport
             }
 
             // Back-pressure: wait for the stream to drain before resolving.
-            stream.once("drain", resolve);
-            stream.once("error", reject);
+            // Whichever event fires first must remove the other listener — otherwise
+            // the orphan listener leaks (MaxListenersExceededWarning under load).
+            const onDrain = (): void => {
+                stream.off("error", onError);
+                resolve();
+            };
+
+            const onError = (error: unknown): void => {
+                stream.off("drain", onDrain);
+                reject(error);
+            };
+
+            stream.once("drain", onDrain);
+            stream.once("error", onError);
         });
     }
 
