@@ -43,7 +43,10 @@ describe("Logging dispatch pipeline (integration)", () => {
             queueMaxSize: 100,
         });
 
-        const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+        const configurator = new LoggerConfigurator({
+            applicationBasePath: "/app",
+            verifyDirectoryAccessibility: false,
+        });
         const loggingConfig: LoggingConfigShape = {
             level: "info",
             default: "app",
