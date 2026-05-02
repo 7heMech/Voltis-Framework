@@ -1,6 +1,6 @@
 import { rename, stat } from "node:fs/promises";
 import { renameSync, statSync } from "node:fs";
-import { extname } from "node:path";
+import { basename, dirname, extname, join as joinPath } from "node:path";
 
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
@@ -176,9 +176,10 @@ export class RotatingFileTransport extends AbstractTransport
     private appendCounterBeforeExtension(absolutePath: string, counter: number): string
     {
         const extension = extname(absolutePath);
-        const basePath = absolutePath.slice(0, -extension.length);
+        const directory = dirname(absolutePath);
+        const baseWithoutExtension = basename(absolutePath, extension);
 
-        return `${basePath}-${counter}${extension}`;
+        return joinPath(directory, `${baseWithoutExtension}-${counter}${extension}`);
     }
 
     private async fileExists(absolutePath: string): Promise<boolean>

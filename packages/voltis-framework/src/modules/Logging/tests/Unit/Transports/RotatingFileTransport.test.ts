@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -103,6 +103,30 @@ describe("RotatingFileTransport (real disk writes)", () => {
             await transport.close();
 
             expect(strategy.afterRotationCalls).toBe(1);
+        });
+
+        test("collision disambiguation uses basename-counter when archive path has no extension", async () => {
+            const nestedDirectory = joinPath(temporaryDirectory, "logs");
+            mkdirSync(nestedDirectory, { recursive: true });
+            const liveNoExtension = joinPath(nestedDirectory, "app");
+            const archiveTarget = joinPath(nestedDirectory, "collision");
+            writeFileSync(archiveTarget, "occupied\n");
+
+            const strategy = new ProgrammableStrategy();
+            const transport = new RotatingFileTransport({
+                absolutePath: liveNoExtension,
+                formatter: new JsonFormatter(),
+                rotationStrategy: strategy,
+            });
+
+            await transport.handle(createTestLogRecord({ message: "first" }));
+            strategy.triggerNextRotation(archiveTarget);
+            await transport.handle(createTestLogRecord({ message: "second" }));
+            await transport.close();
+
+            expect(existsSync(archiveTarget)).toBe(true);
+            expect(existsSync(joinPath(nestedDirectory, "collision-1"))).toBe(true);
+            expect(existsSync(liveNoExtension)).toBe(true);
         });
 
         test("does not rename when the strategy returns shouldRotate: false", async () => {
