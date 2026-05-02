@@ -37,9 +37,9 @@ export type FatalOptions = {
  *
  * Phase 1 of the bootstrap creates a Logger with sensible defaults so framework
  * startup messages (which run before config loads) can use it immediately.
- * Phase 2 calls `setTransports`, `setProcessors`, `setMinimumLevel`, and
- * `setFrameworkLevel` to reconfigure the same instance from
- * `config('logging.*')`. Mutation is preferred over replacement so any class
+ * Phase 2 calls `setTransports`, `setProcessors`, `setLevel`,
+ * `setDefaultChannel`, and `setFrameworkLevel` to reconfigure the same instance
+ * from `config('logging.*')`. Mutation is preferred over replacement so any class
  * that has already grabbed a Logger reference keeps working.
  */
 export class Logger implements LoggerContract
@@ -48,7 +48,7 @@ export class Logger implements LoggerContract
 
     private minimumLevel: LogLevel;
     private frameworkLevel: LogLevel | null;
-    private readonly defaultChannelName: string;
+    private defaultChannelName: string;
     private transports: readonly TransportContract[];
     private processors: readonly ProcessorContract[];
     private readonly channelCache: Map<string, ChannelLogger>;
@@ -129,6 +129,12 @@ export class Logger implements LoggerContract
     public setFrameworkLevel(level: LogLevel | null): this
     {
         this.frameworkLevel = level;
+        return this;
+    }
+
+    public setDefaultChannel(channelName: string): this
+    {
+        this.defaultChannelName = channelName;
         return this;
     }
 

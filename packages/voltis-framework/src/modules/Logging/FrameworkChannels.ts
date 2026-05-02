@@ -3,8 +3,8 @@
  *
  * These names appear in framework-emitted log records (e.g. Kernel boot
  * progress, HTTP request errors). Userland must not declare them in
- * `config('logging.channels')` — `LoggerConfigurator` rejects collisions at
- * boot time with a {@link LoggerError}.
+ * `config('logging.channels')` or as `logging.default` — `LoggerConfigurator`
+ * rejects collisions at boot time with a {@link LoggerError}.
  *
  * Users that want to quiet framework noise should set `logging.framework.level`
  * instead, which applies a level threshold to every framework channel as a

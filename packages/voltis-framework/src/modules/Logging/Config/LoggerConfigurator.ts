@@ -86,6 +86,7 @@ export class LoggerConfigurator
     {
         this.assertNoReservedChannelNames(configShape);
 
+        logger.setDefaultChannel(configShape.default);
         logger.setLevel(parseLogLevelName(configShape.level));
         logger.setFrameworkLevel(this.resolveFrameworkLevel(configShape));
 
@@ -108,6 +109,14 @@ export class LoggerConfigurator
 
     private assertNoReservedChannelNames(configShape: LoggingConfigShape): void
     {
+        if (isFrameworkChannel(configShape.default))
+        {
+            throw new LoggerError(
+                `'${configShape.default}' is a reserved framework channel and cannot be used as logging.default. ` +
+                "Use logging.framework.level to control framework channel verbosity."
+            );
+        }
+
         for (const channel of configShape.channels)
         {
             if (isFrameworkChannel(channel.name))

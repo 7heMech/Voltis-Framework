@@ -126,6 +126,53 @@ describe("LoggerConfigurator", () => {
                 channels: [{ name: "HTTP" }],
             }))).toThrow(/'HTTP' is a reserved framework channel/u);
         });
+
+        test("throws a LoggerError when logging.default is a reserved framework channel name", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                default: "Router",
+            }))).toThrow(LoggerError);
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                default: "Router",
+            }))).toThrow(/'Router' is a reserved framework channel/u);
+        });
+    });
+
+    describe("apply — default channel", () => {
+        test("sets the root logger default channel from logging.default", async () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({ default: "billing" }));
+
+            const captured: string[] = [];
+            logger.setTransports([{
+                minimumLevel: LogLevel.DEBUG,
+                bubble: true,
+                handle: function(record) {
+                    captured.push(record.channel);
+                    return Promise.resolve();
+                },
+                handleSync: function(record) {
+                    captured.push(record.channel);
+                },
+                flush: function() {
+                    return Promise.resolve();
+                },
+                close: function() {
+                    return Promise.resolve();
+                },
+            }]);
+            logger.setProcessors([]);
+
+            logger.info("hello");
+            await logger.flush();
+
+            expect(captured).toEqual(["billing"]);
+        });
     });
 
     describe("apply — transport construction", () => {

@@ -110,6 +110,11 @@ export type LoggingRequestsConfig = {
 
 export type LoggingConfigShape = {
     readonly level: LogLevelInput;
+    /**
+     * Channel name used for root {@link Logger} convenience methods (`info()`,
+     * `warn()`, and `log()` after config load). Phase 1 bootstrap uses
+     * `'Voltis'` until {@link LoggerConfigurator.apply} runs.
+     */
     readonly default: string;
     readonly channels: readonly LoggingChannelConfig[];
     readonly framework?: LoggingFrameworkConfig;
