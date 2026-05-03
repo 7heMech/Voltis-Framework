@@ -1,0 +1,59 @@
+# Voltis Coding Style Rules
+
+## General style
+- Write clean, readable, elegant TypeScript
+- Prefer clarity over cleverness
+- Use strong, explicit naming
+- Avoid over-engineering
+- Do not leave in dead-code, always remove it, unless it is documented for future use and has a TODO comment.
+
+## Laravel-inspired style
+- Code should feel developer-friendly and expressive
+- Prefer straightforward APIs
+- Use dependency injection where useful
+- Keep orchestration code readable
+- Avoid unnecessary boilerplate
+
+## Classes
+- Classes should have one clear responsibility
+- Public APIs should be simple and intentional
+- Hide unnecessary internal complexity
+- Prefer constructor injection for dependencies where relevant
+
+## Types
+- Use types or interfaces only where they improve clarity
+- Do not create excessive type indirection
+- Keep types close to the module they belong to
+
+## Comments
+- Do not add noisy comments or restate what the code already expresses.
+- Only add comments where intent, invariants, or reasoning are not obvious from the code itself.
+- Prefer self-explanatory naming over explanation comments.
+- **Length and form:** Single-line comments are the default. Multi-line block comments or multi-paragraph JSDoc are fine when they add **worthwhile context** that names alone cannot carry (for example: production or minifier semantics, security or containment guarantees, cache or resolution keys, or a contract future maintainers must not break). Use that sparingly — not on every method or field — so the codebase is not flooded with long blocks that merely narrate obvious code.
+
+## Error handling
+- Fail clearly
+- Use meaningful error messages
+- Do not silently swallow framework-level failures
+
+## Object literals
+
+Never use shorthand method syntax in object literals. Always use the explicit `key: function(params)` form so the intent is immediately clear when reading.
+
+```typescript
+// ❌ BAD
+const source = {
+    start(controller) { controller.close(); }
+};
+
+// ✅ GOOD
+const source = {
+    start: function(controller) { controller.close(); }
+};
+```
+
+## Reference-First Wiring
+
+Prefer class/instance references over string aliases for framework wiring and configuration; use strings only when required by an explicit external API or standard.
+- Prefer type-safe imports: When wiring framework components, import concrete classes/types and pass references directly to preserve static checking and refactor safety.
+- No string indirection unless justified: If a string key is introduced, document why a reference-based API cannot be used (e.g. external protocol boundary, serialisation, CLI/user input)
