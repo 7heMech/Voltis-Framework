@@ -139,4 +139,83 @@ describe("JsonFormatter", () => {
             });
         });
     });
+
+    describe("circular reference handling", () => {
+        test("replaces a self-referencing object with '[Circular: Object]' instead of throwing", () => {
+            const formatter = new JsonFormatter();
+            const obj: Record<string, unknown> = { name: "self-ref" };
+            obj["self"] = obj;
+
+            const record = createTestLogRecord({ context: obj });
+
+            expect(() => formatter.format(record)).not.toThrow();
+
+            const parsed = JSON.parse(formatter.format(record));
+            expect(parsed.context.name).toBe("self-ref");
+            expect(parsed.context.self).toBe("[Circular: Object]");
+        });
+
+        test("includes the constructor name in the sentinel so the dev can identify the type", () => {
+            class HttpRequest { public path = "/checkout"; }
+            const req = new HttpRequest() as unknown as Record<string, unknown>;
+            req["self"] = req;
+
+            const formatter = new JsonFormatter();
+            const record = createTestLogRecord({ context: { req } });
+
+            expect(() => formatter.format(record)).not.toThrow();
+
+            const parsed = JSON.parse(formatter.format(record));
+            expect(parsed.context.req.self).toBe("[Circular: HttpRequest]");
+        });
+
+        test("replaces a circular reference inside a nested object with '[Circular: Object]'", () => {
+            const formatter = new JsonFormatter();
+            const parent: Record<string, unknown> = { name: "parent" };
+            const child: Record<string, unknown> = { name: "child", parent };
+            parent["child"] = child;
+
+            const record = createTestLogRecord({ context: { tree: parent } });
+
+            expect(() => formatter.format(record)).not.toThrow();
+
+            const parsed = JSON.parse(formatter.format(record));
+            expect(parsed.context.tree.name).toBe("parent");
+            expect(parsed.context.tree.child.name).toBe("child");
+            expect(parsed.context.tree.child.parent).toBe("[Circular: Object]");
+        });
+
+        test("replaces a circular reference inside an array with '[Circular: Array]'", () => {
+            const formatter = new JsonFormatter();
+            const arr: unknown[] = [1, 2];
+            arr.push(arr);
+
+            const record = createTestLogRecord({ context: { list: arr } });
+
+            expect(() => formatter.format(record)).not.toThrow();
+
+            const parsed = JSON.parse(formatter.format(record));
+            expect(parsed.context.list[0]).toBe(1);
+            expect(parsed.context.list[1]).toBe(2);
+            expect(parsed.context.list[2]).toBe("[Circular: Array]");
+        });
+
+        test("does not falsely flag an object that appears in both context and extra", () => {
+            // context and extra each get their own WeakSet — the same object
+            // legitimately referenced in both fields must not be flagged.
+            const formatter = new JsonFormatter();
+            const shared = { id: 42 };
+
+            const record = createTestLogRecord({
+                context: { ref: shared },
+                extra: { ref: shared },
+            });
+
+            expect(() => formatter.format(record)).not.toThrow();
+
+            const parsed = JSON.parse(formatter.format(record));
+            expect(parsed.context.ref).toEqual({ id: 42 });
+            expect(parsed.extra.ref).toEqual({ id: 42 });
+        });
+    });
 });
