@@ -18,6 +18,26 @@ export default tseslint.config(
                 accessibility: 'explicit',
             }],
 
+            '@typescript-eslint/naming-convention': [
+                'error',
+                // No single-letter (T, K, V) or T-prefixed (TId, TValue) generic type parameters.
+                {
+                    selector: 'typeParameter',
+                    format: null,
+                    custom: {
+                        regex: '^(?![A-Z]$)(?!T[A-Z]).+',
+                        match: true,
+                    },
+                },
+                // No underscore-prefixed class members or variables — use access modifiers instead.
+                {
+                    selector: ['classProperty', 'classMethod', 'variable'],
+                    leadingUnderscore: 'forbid',
+                    trailingUnderscore: 'forbid',
+                    format: null,
+                },
+            ],
+
             'no-restricted-syntax': [
                 'error',
                 {
