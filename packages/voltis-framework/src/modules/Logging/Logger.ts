@@ -402,7 +402,7 @@ export class Logger implements LoggerContract
             onOverflow: (droppedThisCycle, totalDropped) => {
                 this.dispatchFromChannelSync(
                     "Application",
-                    LogLevel.WARN,
+                    LogLevel.ERROR,
                     `Log queue overflow: ${droppedThisCycle} record(s) dropped this cycle (${totalDropped} total). ` +
                     "Increase queue.maxSize in config/logging.ts to prevent data loss."
                 );

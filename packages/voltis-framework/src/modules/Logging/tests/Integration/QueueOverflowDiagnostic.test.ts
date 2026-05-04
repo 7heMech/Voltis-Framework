@@ -10,12 +10,13 @@ import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/Log
  * This integration test verifies that contract end-to-end.
  */
 describe("Queue overflow diagnostic (integration)", () => {
-    test("queue overflow surfaces as a WARN record on the Application channel through the configured transports", async () => {
+    test("queue overflow surfaces as an ERROR record on the Application channel through the configured transports", async () => {
         // The Logger wires `onOverflow` to dispatchFromChannelSync on the
-        // 'Application' channel at WARN. That sync call goes through the
+        // 'Application' channel at ERROR. That sync call goes through the
         // *exact same transports* the rest of the framework uses, so an
         // operator will see "queue overflowed" in their log file alongside
-        // every other framework record.
+        // every other framework record. ERROR is used (not WARN) so the
+        // diagnostic is never silenced by `framework: { level: 'error' }` config.
         const transport = new CapturingTransport();
 
         const logger = new Logger({
@@ -36,7 +37,7 @@ describe("Queue overflow diagnostic (integration)", () => {
 
         const overflowDiagnostics = transport.records().filter((record) => {
             return record.channel === "Application"
-                && record.level === LogLevel.WARN
+                && record.level === LogLevel.ERROR
                 && record.message.includes("Log queue overflow");
         });
 
