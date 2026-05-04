@@ -1,5 +1,9 @@
 # Voltis Framework
 
+## Context7
+
+Use Context7 proactively whenever a task involves library or framework documentation, API references, code generation against a specific library, or setup and configuration steps. Do not wait to be asked — reach for Context7 as the first source of truth for any library-specific knowledge.
+
 @.claude/rules/code-quality-and-modern-ts-standards.md
 @.claude/rules/voltis-architecture.md
 @.claude/rules/voltis-coding-style.md
