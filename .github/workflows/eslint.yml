@@ -1,0 +1,95 @@
+name: ESLint
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  lint:
+    name: Run ESLint
+    runs-on: ubuntu-latest
+    if: |
+      github.event.issue.pull_request &&
+      contains(github.event.comment.body, '/run-eslint') &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.issue.number }}/head
+          persist-credentials: false
+
+      - name: Resolve PR head commit
+        id: pr-head
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Mark ESLint as pending
+        uses: actions/github-script@v7
+        env:
+          COMMIT_SHA: ${{ steps.pr-head.outputs.sha }}
+        with:
+          script: |
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: process.env.COMMIT_SHA,
+              state: 'pending',
+              context: 'Run ESLint',
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              description: 'ESLint is running',
+            });
+
+      - name: Read Bun version
+        id: bun-version
+        run: echo "version=$(cat .bun-version | tr -d '[:space:]')" >> $GITHUB_OUTPUT
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.bun-version.outputs.version }}
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Run ESLint
+        run: bun run lint
+
+      - name: Mark ESLint result
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          JOB_STATUS: ${{ job.status }}
+          COMMIT_SHA: ${{ steps.pr-head.outputs.sha }}
+        with:
+          script: |
+            const stateByStatus = {
+              success: 'success',
+              failure: 'failure',
+              cancelled: 'error',
+            };
+
+            const descriptionByStatus = {
+              success: 'ESLint passed',
+              failure: 'ESLint failed',
+              cancelled: 'ESLint was cancelled',
+            };
+
+            const state = stateByStatus[process.env.JOB_STATUS] ?? 'error';
+            const description =
+              descriptionByStatus[process.env.JOB_STATUS] ??
+              'ESLint completed with an unknown result';
+
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: process.env.COMMIT_SHA,
+              state,
+              context: 'Run ESLint',
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              description,
+            });
