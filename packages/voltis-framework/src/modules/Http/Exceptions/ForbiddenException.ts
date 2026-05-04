@@ -5,7 +5,7 @@ export class ForbiddenException extends HttpException
 {
     public constructor(message?: string, options?: { cause?: unknown })
     {
-        super(HttpStatus.FORBIDDEN, message ?? "Forbidden.", options);
+        super(HttpStatus.FORBIDDEN, "forbidden", message ?? "Forbidden.", options);
         this.name = "ForbiddenException";
     }
 }

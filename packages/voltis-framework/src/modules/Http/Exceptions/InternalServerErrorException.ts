@@ -5,7 +5,7 @@ export class InternalServerErrorException extends HttpException
 {
     public constructor(message?: string, options?: { cause?: unknown })
     {
-        super(HttpStatus.INTERNAL_SERVER_ERROR, message ?? "Internal Server Error.", options);
+        super(HttpStatus.INTERNAL_SERVER_ERROR, "internal_server_error", message ?? "Internal Server Error.", options);
         this.name = "InternalServerErrorException";
     }
 }

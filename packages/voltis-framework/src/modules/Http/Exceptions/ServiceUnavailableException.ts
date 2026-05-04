@@ -7,7 +7,7 @@ export class ServiceUnavailableException extends HttpException
 
     public constructor(retryAfter: number | null = null, message?: string, options?: { cause?: unknown })
     {
-        super(HttpStatus.SERVICE_UNAVAILABLE, message ?? "Service Unavailable.", options);
+        super(HttpStatus.SERVICE_UNAVAILABLE, "service_unavailable", message ?? "Service Unavailable.", options);
         this.name = "ServiceUnavailableException";
         this.retryAfter = retryAfter;
     }

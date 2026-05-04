@@ -5,7 +5,7 @@ export class GoneException extends HttpException
 {
     public constructor(message?: string, options?: { cause?: unknown })
     {
-        super(HttpStatus.GONE, message ?? "Gone.", options);
+        super(HttpStatus.GONE, "gone", message ?? "Gone.", options);
         this.name = "GoneException";
     }
 }

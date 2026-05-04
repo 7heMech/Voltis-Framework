@@ -7,7 +7,7 @@ export class ValidationException extends HttpException
 
     public constructor(errors: Record<string, string[]>, message?: string, options?: { cause?: unknown })
     {
-        super(HttpStatus.UNPROCESSABLE_ENTITY, message ?? "The given data was invalid.", options);
+        super(HttpStatus.UNPROCESSABLE_ENTITY, "validation_failed", message ?? "The given data was invalid.", options);
         this.name = "ValidationException";
         this.errors = errors;
     }

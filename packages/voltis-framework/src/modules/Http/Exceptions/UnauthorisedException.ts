@@ -5,7 +5,7 @@ export class UnauthorisedException extends HttpException
 {
     public constructor(message?: string, options?: { cause?: unknown })
     {
-        super(HttpStatus.UNAUTHORIZED, message ?? "Unauthorized.", options);
+        super(HttpStatus.UNAUTHORIZED, "unauthorised", message ?? "Unauthorized.", options);
         this.name = "UnauthorisedException";
     }
 }
