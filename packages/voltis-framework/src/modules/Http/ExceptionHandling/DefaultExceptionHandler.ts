@@ -3,6 +3,7 @@ import { ExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/Excepti
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
@@ -44,6 +45,20 @@ export class DefaultExceptionHandler extends ExceptionHandler
         }
 
         if (error instanceof TooManyRequestsException)
+        {
+            if (error.retryAfter !== null)
+            {
+                context.response.setHeader("Retry-After", String(error.retryAfter));
+            }
+
+            context.response.json(
+                { message: this.prefixStatus(error.statusCode, error.message) },
+                error.statusCode
+            );
+            return;
+        }
+
+        if (error instanceof ServiceUnavailableException)
         {
             if (error.retryAfter !== null)
             {

@@ -8,6 +8,7 @@ import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundExcep
 import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
 import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
 import type { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 
@@ -55,6 +56,11 @@ export abstract class Controller
     protected tooManyRequests(retryAfter?: number, message?: string): never
     {
         throw new TooManyRequestsException(retryAfter ?? null, message);
+    }
+
+    protected serviceUnavailable(retryAfter?: number, message?: string): never
+    {
+        throw new ServiceUnavailableException(retryAfter ?? null, message);
     }
 
     protected validationFailed(errors: Record<string, string[]>, message?: string): never

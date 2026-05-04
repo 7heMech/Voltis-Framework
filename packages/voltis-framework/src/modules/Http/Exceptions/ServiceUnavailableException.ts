@@ -3,9 +3,12 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 
 export class ServiceUnavailableException extends HttpException
 {
-    public constructor(message?: string, options?: { cause?: unknown })
+    public readonly retryAfter: number | null;
+
+    public constructor(retryAfter: number | null = null, message?: string, options?: { cause?: unknown })
     {
         super(HttpStatus.SERVICE_UNAVAILABLE, message ?? "Service Unavailable.", options);
         this.name = "ServiceUnavailableException";
+        this.retryAfter = retryAfter;
     }
 }
