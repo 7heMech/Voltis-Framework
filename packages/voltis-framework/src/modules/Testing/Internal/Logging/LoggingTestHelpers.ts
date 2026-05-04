@@ -6,8 +6,6 @@ import { LoggerBootstrapper } from "@voltis/modules/Logging/Bootstrap/LoggerBoot
 import type { Logger } from "@voltis/modules/Logging/Logger";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
-import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
-import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
 import {
     getGlobalLogger,
     resetGlobalLogger,
@@ -180,6 +178,3 @@ export function removeTempLogDirectory(absolutePath: string): void
         // intentional no-op — cleanup must never throw.
     }
 }
-
-// Re-export underused symbols to keep imports tidy in tests.
-export { ConsoleTransport, JsonFormatter };
