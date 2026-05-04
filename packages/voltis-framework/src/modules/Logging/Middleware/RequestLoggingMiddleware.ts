@@ -61,17 +61,17 @@ export class RequestLoggingMiddleware extends Middleware
         try
         {
             const response = await next();
-            const elapsedMilliseconds = Math.round(performance.now() - startedAt);
-            this.logFinishedRequest(context, response.status, elapsedMilliseconds, requestId);
+            const elapsed = performance.now() - startedAt;
+            this.logFinishedRequest(context, response.status, elapsed, requestId);
             return response;
         }
         catch (error)
         {
-            const elapsedMilliseconds = Math.round(performance.now() - startedAt);
+            const elapsed = performance.now() - startedAt;
             const errorContext: Record<string, unknown> = {
                 method: context.request.method,
                 path: context.request.path,
-                durationMs: elapsedMilliseconds,
+                durationMs: this.normaliseDuration(elapsed),
                 requestId: requestId,
                 error: error,
             };
@@ -89,17 +89,17 @@ export class RequestLoggingMiddleware extends Middleware
     protected logFinishedRequest(
         context: Context,
         statusCode: number,
-        durationMilliseconds: number,
+        elapsed: number,
         requestId: string
     ): void
     {
         const httpChannel = log().channel("HTTP");
-        const message = `${context.request.method} ${context.request.path} -> ${statusCode} (${durationMilliseconds}ms)`;
+        const message = `${context.request.method} ${context.request.path} -> ${statusCode} (${this.formatDuration(elapsed)})`;
         const logContext: Record<string, unknown> = {
             method: context.request.method,
             path: context.request.path,
             status: statusCode,
-            durationMs: durationMilliseconds,
+            durationMs: this.normaliseDuration(elapsed),
             requestId: requestId,
         };
 
@@ -141,5 +141,39 @@ export class RequestLoggingMiddleware extends Middleware
         }
 
         return false;
+    }
+
+    /**
+     * Format a raw `performance.now()` delta for display in the log message.
+     *
+     * Requests that complete in under 1 ms are shown with one decimal place
+     * (e.g. `0.3ms`) so the output is informative rather than a flat `0ms`.
+     * Requests at or above 1 ms are rounded to the nearest whole millisecond
+     * (e.g. `12ms`) — sub-millisecond precision is noise at that scale.
+     */
+    private formatDuration(elapsedMilliseconds: number): string
+    {
+        if (elapsedMilliseconds < 1)
+        {
+            return `${elapsedMilliseconds.toFixed(1)}ms`;
+        }
+
+        return `${Math.round(elapsedMilliseconds)}ms`;
+    }
+
+    /**
+     * Numeric counterpart to {@link formatDuration} for the `durationMs` field
+     * stored in the log context. Keeps sub-millisecond values to one decimal
+     * place for machine-readable log aggregators; rounds everything else to an
+     * integer so the common case stays clean.
+     */
+    private normaliseDuration(elapsedMilliseconds: number): number
+    {
+        if (elapsedMilliseconds < 1)
+        {
+            return parseFloat(elapsedMilliseconds.toFixed(1));
+        }
+
+        return Math.round(elapsedMilliseconds);
     }
 }
