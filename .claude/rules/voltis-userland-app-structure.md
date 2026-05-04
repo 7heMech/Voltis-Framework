@@ -70,6 +70,8 @@ modules/Calendar/
   Interface/
     Commands/                  ← CLI commands for this module
     Controllers/
+      Exceptions/                ← per-controller exception handlers (optional)
+        <Name>ControllerExceptionHandler.ts
     Middleware/
     Routes/                      ← one or more *.routes.ts files
     Requests/
@@ -209,6 +211,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - CLI commands: `SyncCalendarCommand` (`Command` suffix, lives in `Interface/Commands/`)
 - Jobs: `SyncCalendarJob` (`Job` suffix, lives in `Application/Jobs/`)
 - Service providers: `CalendarServiceProvider` (`ServiceProvider` suffix, lives in `Infrastructure/Providers/`)
+- Controller exception handlers: `CalendarControllerExceptionHandler` (`ControllerExceptionHandler` suffix, lives in `Interface/Controllers/Exceptions/`)
 
 ## Key distinctions
 
@@ -228,3 +231,4 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - **`Entity.create()`** — for new instances, fires domain events
 - **`Entity.reconstitute()`** — rehydrates from storage, no domain events fired
 - **Migrations** — live inside the module (`Infrastructure/Persistence/Migrations/`), not in a global folder
+- **ControllerExceptionHandler** — per-controller class that extends `ControllerExceptionHandler` from `voltis/http`. Attached to a controller via `protected static override exceptionHandler = MyControllerExceptionHandler;`. Gets first chance at rendering an exception before the framework's global handler runs. `render()` returns `HttpResponse | null` — return `null` to pass through to the framework. Lives in `Interface/Controllers/Exceptions/`. Can have services injected (resolved through the DI container). Inherited by subclasses automatically via JavaScript static inheritance — declare once on a base controller and all concrete subclasses pick it up.

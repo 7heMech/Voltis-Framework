@@ -1,0 +1,11 @@
+import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
+import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+
+export class UnauthorisedException extends HttpException
+{
+    public constructor(message?: string, options?: { cause?: unknown })
+    {
+        super(HttpStatus.UNAUTHORIZED, message ?? "Unauthorized.", options);
+        this.name = "UnauthorisedException";
+    }
+}

@@ -1,11 +1,18 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { Context } from "@voltis/modules/Http/Context";
 import type { ControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
+import type { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+import type { ControllerExceptionHandlerConstructor } from "@voltis/modules/Http/Controllers/Controller";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 
 const frameworkProvidedTypeNames: ReadonlySet<string> = new Set(["Context", "RouteContext"]);
+
+type ControllerClassWithHandler = ServiceConstructor & {
+    readonly exceptionHandler?: ControllerExceptionHandlerConstructor;
+};
 
 export class ControllerActionInvoker
 {
@@ -60,51 +67,76 @@ export class ControllerActionInvoker
             );
         }
 
-        const methodResult = (controllerMethod as (...args: unknown[]) => unknown).apply(
-            controllerInstance,
-            methodArguments
-        );
-
-        const awaitedResult = methodResult instanceof Promise
-            ? await methodResult
-            : methodResult;
-
-        // Every action must return `context.response`. The BoundControllerActions
-        // type filter rejects void-returning methods at compile time, but the runtime
-        // guard covers bypass paths — methods reached through untyped casts, `any`
-        // returns, dynamically-attached methods, inherited methods whose types were
-        // invisible to the extractor, or forgotten returns in otherwise well-typed
-        // code. See BoundControllerActions for the full contract.
-        if (awaitedResult === undefined)
+        try
         {
-            throw new Error(
-                `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' did not return an HttpResponse. ` +
-                "Every action must return `context.response` (e.g. `return context.response.json(...)`); " +
-                "for empty responses use `context.response.empty()` (204 by default) or `context.response.noContent()`. " +
-                "A forgotten `return` is the most likely cause."
+            const methodResult = (controllerMethod as (...args: unknown[]) => unknown).apply(
+                controllerInstance,
+                methodArguments
             );
-        }
 
-        if (!(awaitedResult instanceof HttpResponse))
+            const awaitedResult = methodResult instanceof Promise
+                ? await methodResult
+                : methodResult;
+
+            // Every action must return `context.response`. The BoundControllerActions
+            // type filter rejects void-returning methods at compile time, but the runtime
+            // guard covers bypass paths — methods reached through untyped casts, `any`
+            // returns, dynamically-attached methods, inherited methods whose types were
+            // invisible to the extractor, or forgotten returns in otherwise well-typed
+            // code. See BoundControllerActions for the full contract.
+            if (awaitedResult === undefined)
+            {
+                throw new Error(
+                    `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' did not return an HttpResponse. ` +
+                    "Every action must return `context.response` (e.g. `return context.response.json(...)`); " +
+                    "for empty responses use `context.response.empty()` (204 by default) or `context.response.noContent()`. " +
+                    "A forgotten `return` is the most likely cause."
+                );
+            }
+
+            if (!(awaitedResult instanceof HttpResponse))
+            {
+                throw new Error(
+                    `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' must return \`context.response\` ` +
+                    `(e.g. \`return context.response.json(...)\`, or \`return context.response.empty()\` for 204 No Content). ` +
+                    `Received '${typeof awaitedResult}' instead.`
+                );
+            }
+
+            if (awaitedResult !== context.response)
+            {
+                throw new Error(
+                    `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' returned a different HttpResponse instance than \`context.response\`. ` +
+                    "Every request has a single response object (`context.response`) and actions must return it. " +
+                    "Constructing a fresh `HttpResponse` and returning it would silently strip framework decorators such as CORS headers — " +
+                    "copy your data onto `context.response` instead (e.g. `context.response.setStatus(...).setBody(...)`)."
+                );
+            }
+
+            return awaitedResult;
+        }
+        catch (error)
         {
-            throw new Error(
-                `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' must return \`context.response\` ` +
-                `(e.g. \`return context.response.json(...)\`, or \`return context.response.empty()\` for 204 No Content). ` +
-                `Received '${typeof awaitedResult}' instead.`
-            );
-        }
+            const ControllerClass = controllerActionReference.controllerClass as ControllerClassWithHandler;
+            const HandlerClass = ControllerClass.exceptionHandler;
 
-        if (awaitedResult !== context.response)
-        {
-            throw new Error(
-                `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' returned a different HttpResponse instance than \`context.response\`. ` +
-                "Every request has a single response object (`context.response`) and actions must return it. " +
-                "Constructing a fresh `HttpResponse` and returning it would silently strip framework decorators such as CORS headers — " +
-                "copy your data onto `context.response` instead (e.g. `context.response.setStatus(...).setBody(...)`)."
-            );
-        }
+            if (HandlerClass !== undefined)
+            {
+                const handler: ControllerExceptionHandler = await this.serviceContainer.resolve(
+                    HandlerClass,
+                    requestScopedInstanceStore
+                );
 
-        return awaitedResult;
+                const handlerResponse = await handler.render(error, context);
+
+                if (handlerResponse !== null)
+                {
+                    return handlerResponse;
+                }
+            }
+
+            throw error;
+        }
     }
 
     private provideFrameworkParameter(parameterMetadata: ParameterMetadata, context: Context): unknown

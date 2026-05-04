@@ -1,3 +1,19 @@
+// Exception handling
+export { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+
+// HTTP exceptions
+export { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
+export { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
+export { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
+export { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
+export { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
+export { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
+export { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
+export { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+export { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
+export { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
+export { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
+
 // Core classes
 export { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 export { HttpResponse } from "@voltis/modules/Http/HttpResponse";

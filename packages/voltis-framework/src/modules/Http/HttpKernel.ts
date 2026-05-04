@@ -4,9 +4,10 @@ import { Context } from "@voltis/modules/Http/Context";
 import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
 import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
+import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
+import { ExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandler";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
 import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
@@ -16,7 +17,6 @@ import type { RouteHandlerInvoker, RouteResolveResult } from "@voltis/modules/Ht
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerInvoker";
 import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
-import { log } from "@voltis/modules/Logging/Helpers/log";
 
 export type HttpKernelOptions = {
     readonly router: Router;
@@ -35,6 +35,7 @@ export class HttpKernel
     private readonly serviceContainer: ServiceContainer;
     private readonly controllerActionInvoker: ControllerActionInvoker;
     private readonly plainHandlerInvoker: PlainHandlerInvoker;
+    private readonly exceptionHandler: ExceptionHandler;
 
     public constructor(options: HttpKernelOptions)
     {
@@ -46,6 +47,7 @@ export class HttpKernel
         this.serviceContainer = options.serviceContainer;
         this.controllerActionInvoker = new ControllerActionInvoker(this.serviceContainer);
         this.plainHandlerInvoker = new PlainHandlerInvoker();
+        this.exceptionHandler = new DefaultExceptionHandler();
     }
 
     public async handle(context: Context): Promise<Response>
@@ -93,11 +95,20 @@ export class HttpKernel
         }
         catch (error)
         {
-            log().channel("HTTP").error("HTTP kernel failed to handle the request.", { error: error });
+            context.response.reset();
 
-            context.response
-                .reset()
-                .text("Internal Server Error", HttpStatus.INTERNAL_SERVER_ERROR);
+            try
+            {
+                this.exceptionHandler.report(error);
+                this.exceptionHandler.render(error, context);
+            }
+            catch
+            {
+                context.response.json(
+                    { message: "Internal Server Error" },
+                    500
+                );
+            }
 
             if (this.corsRequestProcessor !== null)
             {
@@ -120,13 +131,11 @@ export class HttpKernel
         }
         else if (routeResolveResult.status === "not-found")
         {
-            context.response.text("Not Found", HttpStatus.NOT_FOUND);
+            this.exceptionHandler.renderNotFound(context);
         }
         else if (routeResolveResult.status === "method-not-allowed")
         {
-            context.response
-                .setHeader("Allow", routeResolveResult.allowHeader)
-                .text("Method Not Allowed", HttpStatus.METHOD_NOT_ALLOWED);
+            this.exceptionHandler.renderMethodNotAllowed(context, routeResolveResult.allowHeader);
         }
     }
 

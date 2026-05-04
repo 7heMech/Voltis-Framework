@@ -1,0 +1,11 @@
+import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
+import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+
+export class GoneException extends HttpException
+{
+    public constructor(message?: string, options?: { cause?: unknown })
+    {
+        super(HttpStatus.GONE, message ?? "Gone.", options);
+        this.name = "GoneException";
+    }
+}
