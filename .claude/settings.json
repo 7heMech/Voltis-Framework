@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bun test packages/voltis-framework/*)",
+      "Bash(bun run test:all)"
+    ]
+  }
+}
