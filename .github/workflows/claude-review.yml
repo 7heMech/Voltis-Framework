@@ -75,10 +75,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Record start time
+        id: timing
+        run: |
+          echo "timestamp=$(date +%s)" >> "$GITHUB_OUTPUT"
+          echo "display=$(date -u '+%H:%M UTC')" >> "$GITHUB_OUTPUT"
+
       - name: Mark review as pending
         uses: actions/github-script@v7
         env:
           COMMIT_SHA: ${{ steps.pr-context.outputs.head_sha }}
+          START_DISPLAY: ${{ steps.timing.outputs.display }}
         with:
           script: |
             await github.rest.repos.createCommitStatus({
@@ -88,7 +95,7 @@ jobs:
               state: 'pending',
               context: 'Claude PR Review',
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
-              description: 'Manual Claude review is running',
+              description: `Manual Claude review started at ${process.env.START_DISPLAY}`,
             });
 
       - name: Run Claude PR Review
@@ -231,8 +238,14 @@ jobs:
         env:
           JOB_STATUS: ${{ job.status }}
           COMMIT_SHA: ${{ steps.pr-context.outputs.head_sha }}
+          START_TIMESTAMP: ${{ steps.timing.outputs.timestamp }}
         with:
           script: |
+            const elapsedSeconds = Math.floor(Date.now() / 1000) - Number(process.env.START_TIMESTAMP);
+            const minutes = Math.floor(elapsedSeconds / 60);
+            const seconds = elapsedSeconds % 60;
+            const elapsed = minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
+
             const stateByStatus = {
               success: 'success',
               failure: 'failure',
@@ -240,15 +253,15 @@ jobs:
             };
 
             const descriptionByStatus = {
-              success: 'Manual Claude review completed',
-              failure: 'Manual Claude review failed',
-              cancelled: 'Manual Claude review was cancelled',
+              success: `Manual Claude review completed in ${elapsed}`,
+              failure: `Manual Claude review failed after ${elapsed}`,
+              cancelled: `Manual Claude review was cancelled after ${elapsed}`,
             };
 
             const state = stateByStatus[process.env.JOB_STATUS] ?? 'error';
             const description =
               descriptionByStatus[process.env.JOB_STATUS] ??
-              'Manual Claude review completed with an unknown result';
+              `Manual Claude review completed in ${elapsed}`;
 
             await github.rest.repos.createCommitStatus({
               owner: context.repo.owner,
