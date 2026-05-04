@@ -38,7 +38,7 @@ export class RequestIdProcessor implements ProcessorContract
         return record;
     }
 
-    public runWithRequestId<ReturnType>(requestId: string, callback: () => ReturnType): ReturnType
+    public runWithRequestId<CallbackReturn>(requestId: string, callback: () => CallbackReturn): CallbackReturn
     {
         return this.storage.run({ requestId: requestId }, callback);
     }
