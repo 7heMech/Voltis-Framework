@@ -99,5 +99,5 @@ export const loggingConfig: LoggingConfigShape = {
     //   4xx    → WARN
     //   5xx    → ERROR
     // Paths listed in exclude are skipped entirely (no log record produced).
-    requests: { enabled: true, exclude: ['/health', '/ping'] },
+    requests: { enabled: true, exclude: ['/health', '/ping'], includeIp: false },
 };
