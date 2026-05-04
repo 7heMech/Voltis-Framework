@@ -113,6 +113,28 @@ log().channel('Database').warn('Query took 1.4s — consider an index');
 
 Each call to `log().channel('X')` returns the *same* `ChannelLogger` instance for the same name — channels are cheap and the cache is built into the root Logger.
 
+### Per-channel level overrides
+
+Every channel listed in `config/logging.ts:channels` can carry its own `level` that takes precedence over the global minimum for records emitted on that channel:
+
+```typescript
+channels: [
+    { name: 'app' },
+    { name: 'Billing', level: 'debug' },   // verbose even when global level is 'info'
+    { name: 'Analytics', level: 'warn' },  // quieter than the global level
+],
+```
+
+The priority order the Logger applies at the gate is:
+
+1. **Channel-specific override** — if the channel has a `level` entry, use it.
+2. **Framework level** — if `framework.level` is set and the channel is a reserved framework channel, use that.
+3. **Global minimum** — fall back to the top-level `level` field.
+
+A channel-specific level of `'silent'` suppresses every record on that channel regardless of severity — useful for completely muting a noisy dependency channel during development.
+
+> **Note:** Channels must still be declared in `config/logging.ts:channels` to receive a level override. Channels you write to without declaring them fall through to the global minimum.
+
 ### Reserved framework channels
 
 These channel names are owned by the framework. You cannot declare them in your `config/logging.ts:channels` array — boot will fail with a `LoggerError` if you try.
@@ -160,6 +182,9 @@ export const loggingConfig: LoggingConfigShape = {
 
     channels: [
         { name: 'app' },
+        // Add a level override to make a specific channel more or less verbose
+        // than the global minimum. Omit level to inherit the global minimum.
+        // { name: 'Billing', level: 'debug' },
     ],
 
     framework: {
@@ -238,6 +263,7 @@ Staging then gets the same 'verbose console / longer retention' shape as develop
 | Concern | Where to configure |
 |---------|-------------------|
 | Minimum level for all channels | `level` + optional `LOG_LEVEL` env |
+| Per-channel level override | `channels[].level` |
 | Quieter framework-only output | `framework.level` |
 | Console vs file, pretty vs JSON | `transports[]` (often a ternary on `environment`) |
 | Archive retention | `rotation.maxFiles` (`0` = keep all archives, no pruning) |
@@ -258,7 +284,7 @@ log().channel('Foo').info('msg', { key: 'value' })
     │
     ▼
 Logger.dispatchFromChannel(...)
-    │  - level gate (drops if below minimum)
+    │  - level gate: channel override → framework level → global minimum
     │  - build LogRecord
     │  - run every Processor in order (mutates record.extra)
     │

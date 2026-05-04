@@ -18,6 +18,12 @@ export const loggingConfig: LoggingConfigShape = {
     // Only userland channels belong here. Framework channels (HTTP, Router,
     // Container, Kernel, Application, Server) are reserved — declaring them
     // here will throw a LoggerError on boot.
+    //
+    // Each channel accepts an optional `level` override that takes precedence
+    // over the global minimum for that channel only. Omit to inherit the global
+    // minimum. Priority: channel level → framework level → global level.
+    //   { name: 'Billing', level: 'debug' }  — more verbose than global
+    //   { name: 'Analytics', level: 'warn' } — quieter than global
     channels: [
         { name: 'app' },
     ],

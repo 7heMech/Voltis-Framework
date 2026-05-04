@@ -141,6 +141,86 @@ describe("LoggerConfigurator", () => {
         });
     });
 
+    describe("apply — per-channel level overrides", () => {
+        test("applies channel level overrides so a channel can be more verbose than the global minimum", async () => {
+            // Global level: warn. Billing channel level: debug.
+            // A DEBUG record on Billing must be dispatched; a DEBUG record on any
+            // other channel must be suppressed.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({
+                level: "warn",
+                channels: [{ name: "Billing", level: "debug" }],
+            }));
+
+            // Replace transport with capturing stub and strip EnvProcessor
+            // (config repo is not bootstrapped in unit tests).
+            const captured: Array<{ channel: string; level: number }> = [];
+            logger.setTransports([{
+                minimumLevel: LogLevel.DEBUG,
+                bubble: true,
+                handle(record) { captured.push({ channel: record.channel, level: record.level }); return Promise.resolve(); },
+                handleSync(record) { captured.push({ channel: record.channel, level: record.level }); },
+                flush() { return Promise.resolve(); },
+                close() { return Promise.resolve(); },
+            }]);
+            logger.setProcessors([]);
+
+            logger.channel("Billing").debug("billing-debug-kept");
+            logger.channel("Orders").debug("orders-debug-suppressed");
+            logger.channel("Billing").warn("billing-warn-kept");
+
+            await logger.flush();
+
+            expect(captured.map((r) => r.channel + ":" + r.level)).toEqual([
+                `Billing:${LogLevel.DEBUG}`,
+                `Billing:${LogLevel.WARN}`,
+            ]);
+        });
+
+        test("clears previous channel overrides when apply() is called again without them", async () => {
+            // Simulates a hot-reload that removes a channel override.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            const captured: string[] = [];
+            const capturingTransport = {
+                minimumLevel: LogLevel.DEBUG,
+                bubble: true,
+                handle(record: { message: string }) { captured.push(record.message); return Promise.resolve(); },
+                handleSync(record: { message: string }) { captured.push(record.message); },
+                flush() { return Promise.resolve(); },
+                close() { return Promise.resolve(); },
+            };
+
+            // First apply — Billing has a debug override.
+            configurator.apply(logger, makeMinimalConfig({
+                level: "warn",
+                channels: [{ name: "Billing", level: "debug" }],
+            }));
+            logger.setTransports([capturingTransport]);
+            logger.setProcessors([]);
+
+            logger.channel("Billing").debug("first-apply-kept");
+            await logger.flush();
+
+            // Second apply — Billing no longer has an override; falls back to warn.
+            configurator.apply(logger, makeMinimalConfig({
+                level: "warn",
+                channels: [{ name: "Billing" }],
+            }));
+            logger.setTransports([capturingTransport]);
+            logger.setProcessors([]);
+
+            logger.channel("Billing").debug("second-apply-suppressed");
+            logger.channel("Billing").warn("second-apply-kept");
+            await logger.flush();
+
+            expect(captured).toEqual(["first-apply-kept", "second-apply-kept"]);
+        });
+    });
+
     describe("apply — default channel", () => {
         test("sets the root logger default channel from logging.default", async () => {
             const logger = buildLogger();

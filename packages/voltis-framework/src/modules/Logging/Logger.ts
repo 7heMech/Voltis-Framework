@@ -48,6 +48,7 @@ export class Logger implements LoggerContract
 
     private minimumLevel: LogLevel;
     private frameworkLevel: LogLevel | null;
+    private channelLevels: Map<string, LogLevel>;
     private defaultChannelName: string;
     private transports: readonly TransportContract[];
     private processors: readonly ProcessorContract[];
@@ -58,6 +59,7 @@ export class Logger implements LoggerContract
     {
         this.minimumLevel = options.minimumLevel;
         this.frameworkLevel = null;
+        this.channelLevels = new Map();
         this.defaultChannelName = options.defaultChannel;
         this.transports = options.transports;
         this.processors = options.processors;
@@ -129,6 +131,24 @@ export class Logger implements LoggerContract
     public setFrameworkLevel(level: LogLevel | null): this
     {
         this.frameworkLevel = level;
+        return this;
+    }
+
+    /**
+     * Replace the entire per-channel level override map.
+     *
+     * Channels listed here use their own minimum level instead of the global
+     * `minimumLevel`. Passing an empty map clears all overrides. Called by
+     * {@link LoggerConfigurator.apply} on every reconfiguration so that removing
+     * a channel override from `config/logging.ts` takes effect immediately.
+     *
+     * Framework channels (`HTTP`, `Router`, etc.) are forbidden from appearing
+     * in the channels config, so their level is always controlled by
+     * `frameworkLevel`, never by this map.
+     */
+    public setChannelLevels(levels: ReadonlyMap<string, LogLevel>): this
+    {
+        this.channelLevels = new Map(levels);
         return this;
     }
 
@@ -255,9 +275,26 @@ export class Logger implements LoggerContract
             return false;
         }
 
-        const effectiveMinimum = this.frameworkLevel !== null && isFrameworkChannel(channelName)
-            ? this.frameworkLevel
-            : this.minimumLevel;
+        // Priority: channel-specific override → framework level → global minimum.
+        // Framework channels are forbidden from appearing in the channels config
+        // (enforced by LoggerConfigurator), so channel-specific and framework
+        // paths are mutually exclusive.
+        let effectiveMinimum: LogLevel;
+
+        const channelOverride = this.channelLevels.get(channelName);
+
+        if (channelOverride !== undefined)
+        {
+            effectiveMinimum = channelOverride;
+        }
+        else if (this.frameworkLevel !== null && isFrameworkChannel(channelName))
+        {
+            effectiveMinimum = this.frameworkLevel;
+        }
+        else
+        {
+            effectiveMinimum = this.minimumLevel;
+        }
 
         // SILENT as a minimum is the "suppress all output" sentinel — no record
         // passes through regardless of its own level.

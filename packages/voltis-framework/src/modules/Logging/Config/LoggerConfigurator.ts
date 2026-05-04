@@ -96,6 +96,16 @@ export class LoggerConfigurator
         const processors = this.buildProcessors(configShape);
         logger.setProcessors(processors);
 
+        const channelLevels = new Map<string, LogLevel>();
+        for (const channel of configShape.channels)
+        {
+            if (channel.level !== undefined)
+            {
+                channelLevels.set(channel.name, parseLogLevelName(channel.level));
+            }
+        }
+        logger.setChannelLevels(channelLevels);
+
         if (configShape.queue !== undefined)
         {
             logger.setQueueMaxSize(configShape.queue.maxSize);

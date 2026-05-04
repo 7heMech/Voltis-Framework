@@ -131,6 +131,110 @@ describe("Logger", () => {
         });
     });
 
+    describe("per-channel level gating", () => {
+        test("a channel with a debug override passes DEBUG records even when the global minimum is warn", async () => {
+            const { logger, transport } = buildLogger({ minimumLevel: LogLevel.WARN });
+            logger.setChannelLevels(new Map([["Billing", LogLevel.DEBUG]]));
+
+            logger.channel("Billing").debug("billing-debug-kept");
+            logger.channel("Billing").info("billing-info-kept");
+            logger.channel("app").debug("app-debug-suppressed");
+
+            await logger.flush();
+
+            expect(transport.records().map((r) => r.message)).toEqual([
+                "billing-debug-kept",
+                "billing-info-kept",
+            ]);
+        });
+
+        test("a channel with an error override suppresses warn records even when the global minimum is debug", async () => {
+            const { logger, transport } = buildLogger({ minimumLevel: LogLevel.DEBUG });
+            logger.setChannelLevels(new Map([["Payments", LogLevel.ERROR]]));
+
+            logger.channel("Payments").debug("payments-debug-suppressed");
+            logger.channel("Payments").warn("payments-warn-suppressed");
+            logger.channel("Payments").error("payments-error-kept");
+            logger.channel("app").debug("app-debug-kept");
+
+            await logger.flush();
+
+            expect(transport.records().map((r) => r.message)).toEqual([
+                "payments-error-kept",
+                "app-debug-kept",
+            ]);
+        });
+
+        test("a channel without an override falls back to the global minimum level", async () => {
+            const { logger, transport } = buildLogger({ minimumLevel: LogLevel.WARN });
+            logger.setChannelLevels(new Map([["Billing", LogLevel.DEBUG]]));
+
+            logger.channel("Orders").debug("orders-debug-suppressed");
+            logger.channel("Orders").warn("orders-warn-kept");
+
+            await logger.flush();
+
+            expect(transport.records().map((r) => r.message)).toEqual([
+                "orders-warn-kept",
+            ]);
+        });
+
+        test("setChannelLevels with an empty map clears all overrides and channels fall back to global minimum", async () => {
+            const { logger, transport } = buildLogger({ minimumLevel: LogLevel.WARN });
+            logger.setChannelLevels(new Map([["Billing", LogLevel.DEBUG]]));
+
+            // Confirm override is active.
+            logger.channel("Billing").debug("before-clear");
+            await logger.flush();
+            expect(transport.records()).toHaveLength(1);
+
+            // Clear all overrides — Billing should now obey the global WARN minimum.
+            logger.setChannelLevels(new Map());
+            logger.channel("Billing").debug("after-clear-suppressed");
+            logger.channel("Billing").warn("after-clear-kept");
+            await logger.flush();
+
+            expect(transport.records().map((r) => r.message)).toEqual([
+                "before-clear",
+                "after-clear-kept",
+            ]);
+        });
+
+        test("a channel override of silent suppresses all records for that channel", async () => {
+            const { logger, transport } = buildLogger({ minimumLevel: LogLevel.DEBUG });
+            logger.setChannelLevels(new Map([["Noisy", LogLevel.SILENT]]));
+
+            logger.channel("Noisy").fatal("suppressed-even-fatal");
+            logger.channel("app").info("app-still-emitted");
+
+            await logger.flush();
+
+            expect(transport.records().map((r) => r.message)).toEqual([
+                "app-still-emitted",
+            ]);
+        });
+
+        test("channel override takes precedence over framework level for non-framework channels", async () => {
+            // Framework level only applies to reserved framework channels.
+            // A userland channel with its own override must use that override,
+            // not the framework level.
+            const { logger, transport } = buildLogger({ minimumLevel: LogLevel.INFO });
+            logger.setFrameworkLevel(LogLevel.ERROR);
+            logger.setChannelLevels(new Map([["Billing", LogLevel.DEBUG]]));
+
+            logger.channel("Billing").debug("billing-debug-kept");
+            logger.channel("HTTP").debug("framework-debug-suppressed-by-framework-level");
+            logger.channel("HTTP").error("framework-error-kept");
+
+            await logger.flush();
+
+            expect(transport.records().map((r) => r.message)).toEqual([
+                "billing-debug-kept",
+                "framework-error-kept",
+            ]);
+        });
+    });
+
     describe("channels", () => {
         test("returns the same ChannelLogger instance for the same name (cached)", () => {
             // The cache keeps allocations off the hot path — repeated
