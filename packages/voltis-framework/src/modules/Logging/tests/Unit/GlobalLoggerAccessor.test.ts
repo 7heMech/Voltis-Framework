@@ -3,13 +3,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
-import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
 import {
     getGlobalLogger,
-    getGlobalRequestIdProcessor,
     resetGlobalLogger,
     setGlobalLogger,
-    setGlobalRequestIdProcessor,
 } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 
 function buildIsolatedLogger(): Logger
@@ -72,30 +69,5 @@ describe("GlobalLoggerAccessor", () => {
         });
     });
 
-    describe("request id processor slot", () => {
-        test("returns null until a processor has been published", () => {
-            // Userland code that uses `getGlobalRequestIdProcessor()` from a
-            // queue worker before HTTP is wired must see null and handle it
-            // gracefully (the docs show the optional-chain pattern).
-            expect(getGlobalRequestIdProcessor()).toBeNull();
-        });
-
-        test("set/get round-trips the published processor instance", () => {
-            const processor = new RequestIdProcessor();
-
-            setGlobalRequestIdProcessor(processor);
-
-            expect(getGlobalRequestIdProcessor()).toBe(processor);
-        });
-
-        test("resetGlobalLogger also clears the request id processor slot", () => {
-            // Both the logger and the request-id processor live in the same
-            // global slot; resetting must drop both so a test reset is total.
-            setGlobalRequestIdProcessor(new RequestIdProcessor());
-
-            resetGlobalLogger();
-
-            expect(getGlobalRequestIdProcessor()).toBeNull();
-        });
-    });
 });
+

@@ -1,20 +1,18 @@
 import type { Logger } from "@voltis/modules/Logging/Logger";
-import type { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
 
 /**
- * Cross-bundle global slot for singletons owned by the Logging module.
+ * Cross-bundle global slot for the Logger singleton owned by the Logging module.
  *
  * Mirrors {@link GlobalConfigAccessor}'s rationale: when the framework is
  * bundled but userland files (e.g. `config/*.ts`) load via dynamic `import()`
  * from disk, two physical copies of `@voltis/modules/Logging/*` can coexist.
- * Storing bound instances on `globalThis` under a stable Symbol key keeps a
+ * Storing the bound instance on `globalThis` under a stable Symbol key keeps a
  * single shared copy across every duplicate.
  */
 const GLOBAL_LOGGER_SLOT_KEY = Symbol.for("voltis.framework.GlobalLoggerAccessor.slot");
 
 type GlobalLoggerSlot = {
     boundLogger: Logger | null;
-    boundRequestIdProcessor: RequestIdProcessor | null;
 };
 
 function readSlot(): GlobalLoggerSlot
@@ -29,7 +27,6 @@ function readSlot(): GlobalLoggerSlot
 
     const freshSlot: GlobalLoggerSlot = {
         boundLogger: null,
-        boundRequestIdProcessor: null,
     };
 
     globalRecord[GLOBAL_LOGGER_SLOT_KEY] = freshSlot;
@@ -55,16 +52,6 @@ export function getGlobalLogger(): Logger
     }
 
     return boundLogger;
-}
-
-export function setGlobalRequestIdProcessor(requestIdProcessor: RequestIdProcessor): void
-{
-    readSlot().boundRequestIdProcessor = requestIdProcessor;
-}
-
-export function getGlobalRequestIdProcessor(): RequestIdProcessor | null
-{
-    return readSlot().boundRequestIdProcessor;
 }
 
 export function resetGlobalLogger(): void

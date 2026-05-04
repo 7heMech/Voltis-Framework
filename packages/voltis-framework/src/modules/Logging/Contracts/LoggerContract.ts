@@ -15,6 +15,8 @@ export interface LoggerContract
 {
     channel(channelName: string): ChannelLogger;
 
+    runWithRequestId<CallbackReturn>(requestId: string, callback: () => CallbackReturn): CallbackReturn;
+
     debug(message: string, context?: Readonly<Record<string, unknown>>): void;
     info(message: string, context?: Readonly<Record<string, unknown>>): void;
     notice(message: string, context?: Readonly<Record<string, unknown>>): void;

@@ -6,6 +6,7 @@ import { isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
 import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
 import { LogQueue } from "@voltis/modules/Logging/LogQueue";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import type { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
 
 export type LoggerOptions = {
     readonly minimumLevel: LogLevel;
@@ -52,6 +53,7 @@ export class Logger implements LoggerContract
     private defaultChannelName: string;
     private transports: readonly TransportContract[];
     private processors: readonly ProcessorContract[];
+    private requestIdProcessor: RequestIdProcessor | null;
     private readonly channelCache: Map<string, ChannelLogger>;
     private logQueue: LogQueue;
 
@@ -63,6 +65,7 @@ export class Logger implements LoggerContract
         this.defaultChannelName = options.defaultChannel;
         this.transports = options.transports;
         this.processors = options.processors;
+        this.requestIdProcessor = null;
         this.channelCache = new Map<string, ChannelLogger>();
         this.logQueue = this.createQueue(options.queueMaxSize);
     }
@@ -150,6 +153,39 @@ export class Logger implements LoggerContract
     {
         this.channelLevels = new Map(levels);
         return this;
+    }
+
+    public setRequestIdProcessor(processor: RequestIdProcessor | null): this
+    {
+        this.requestIdProcessor = processor;
+        return this;
+    }
+
+    /**
+     * Run `callback` inside an async context that tags every log call made
+     * within it with `requestId` (via {@link RequestIdProcessor}).
+     *
+     * Useful for background jobs, queue workers, and scheduled tasks that run
+     * outside of the HTTP request lifecycle — anywhere you want a correlation
+     * ID to appear on log records without threading it through every call site.
+     *
+     * If the `requestId` processor is disabled in config, the callback is
+     * executed as-is and no tagging occurs.
+     *
+     * ```ts
+     * await log().runWithRequestId('job-' + crypto.randomUUID(), async () => {
+     *     log().info('Processing job...'); // extra.requestId is set automatically
+     * });
+     * ```
+     */
+    public runWithRequestId<CallbackReturn>(requestId: string, callback: () => CallbackReturn): CallbackReturn
+    {
+        if (this.requestIdProcessor === null)
+        {
+            return callback();
+        }
+
+        return this.requestIdProcessor.runWithRequestId(requestId, callback);
     }
 
     public setDefaultChannel(channelName: string): this

@@ -138,22 +138,19 @@ This works because `AsyncLocalStorage` propagates through every form of async wo
 
 The same `RequestIdProcessor` is reusable from any code that wants to stamp a batch of logs with a correlation id — queue jobs, cron tasks, scripts.
 
-The Logging module exposes the live processor via the global slot. To use it from a queue worker:
+Call `log().runWithRequestId(id, fn)` directly. The method is available on the `Logger` instance returned by `log()`, so there is nothing extra to import:
 
 ```typescript
 import { log } from 'voltis/logging';
-import { getGlobalRequestIdProcessor } from 'voltis/logging';
 
-const requestIdProcessor = getGlobalRequestIdProcessor();
-
-await requestIdProcessor?.runWithRequestId('job-' + crypto.randomUUID(), async () => {
+await log().runWithRequestId('job-' + crypto.randomUUID(), async () => {
     log().channel('Worker').info('Processing job');
     await processJob();
     log().channel('Worker').info('Job complete');
 });
 ```
 
-The processor is `null` only before Phase 2 of the bootstrap completes — i.e. before the first request can possibly arrive — so userland code is safe to use the optional chaining shown above and rely on the processor being present at runtime.
+If the `requestId` processor is disabled in `config/logging.ts`, the callback executes as-is and no id is attached — the call is always safe to make.
 
 ---
 

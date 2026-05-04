@@ -17,9 +17,9 @@ import { TimestampProcessor } from "@voltis/modules/Logging/Processors/Timestamp
 import { IntrospectionProcessor } from "@voltis/modules/Logging/Processors/IntrospectionProcessor";
 import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
 import {
-    getGlobalRequestIdProcessor,
     resetGlobalLogger,
 } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
 
@@ -428,21 +428,40 @@ describe("LoggerConfigurator", () => {
             expect(processors).toHaveLength(0);
         });
 
-        test("the same RequestIdProcessor instance is published to the global slot for HTTP middleware to use", () => {
-            // The middleware must enter request-id frames using the *exact*
-            // instance the configured processor reads from — otherwise log
-            // calls inside the request would not see the id.
-            const logger = buildLogger();
-            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+        test("apply wires the RequestIdProcessor into the Logger so log().runWithRequestId() tags records", async () => {
+            // The processor instance must be the same one the Logger uses
+            // internally — otherwise frames entered via log().runWithRequestId()
+            // would not be visible to the processor that stamps records.
+            const capturingTransport = new CapturingTransport();
+            const logger = new Logger({
+                minimumLevel: LogLevel.DEBUG,
+                defaultChannel: "Test",
+                transports: [capturingTransport],
+                processors: [],
+                queueMaxSize: 100,
+            });
+            const configurator = new LoggerConfigurator({
+                applicationBasePath: "/app",
+                verifyDirectoryAccessibility: false,
+            });
 
             configurator.apply(logger, makeMinimalConfig({}));
 
-            const processors = (logger as unknown as { processors: ReadonlyArray<unknown> }).processors;
-            const requestIdProcessor = processors.find((p) => p instanceof RequestIdProcessor);
+            // EnvProcessor (installed by apply) calls config() which is not
+            // bootstrapped in unit tests — replace the processor list with just
+            // the RequestIdProcessor so the dispatch path stays clean.
+            logger.setTransports([capturingTransport]);
+            logger.setProcessors([configurator.requestIdProcessor]);
 
-            expect(requestIdProcessor).toBeDefined();
-            expect(getGlobalRequestIdProcessor()).toBe(requestIdProcessor);
-            expect(configurator.requestIdProcessor).toBe(requestIdProcessor);
+            await logger.runWithRequestId("test-req-id", async () => {
+                logger.info("inside frame");
+            });
+
+            await logger.flush();
+
+            const record = capturingTransport.records()[0];
+            expect(record?.extra.requestId).toBe("test-req-id");
+            expect(configurator.requestIdProcessor).toBeInstanceOf(RequestIdProcessor);
         });
     });
 

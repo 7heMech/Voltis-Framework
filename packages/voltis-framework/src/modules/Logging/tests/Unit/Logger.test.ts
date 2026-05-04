@@ -5,6 +5,7 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
 import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 function buildLogger(options?: Partial<{
@@ -714,6 +715,73 @@ describe("Logger", () => {
             const firstFlushIndex = closeOrder.indexOf("flush-first");
             const firstCloseIndex = closeOrder.indexOf("close-first");
             expect(firstFlushIndex).toBeLessThan(firstCloseIndex);
+        });
+    });
+
+    describe("runWithRequestId", () => {
+        test("tags log records with the request id when a RequestIdProcessor is set", async () => {
+            const processor = new RequestIdProcessor();
+            const { logger, transport } = buildLogger({ processors: [processor] });
+
+            logger.setRequestIdProcessor(processor);
+
+            await logger.runWithRequestId("req-abc-123", async () => {
+                logger.info("inside the request frame");
+            });
+
+            await logger.flush();
+
+            const record = transport.records()[0];
+            expect(record?.extra.requestId).toBe("req-abc-123");
+        });
+
+        test("executes the callback and returns its value even when no processor is set", async () => {
+            const { logger } = buildLogger();
+
+            // No setRequestIdProcessor call — processor is null.
+            const result = logger.runWithRequestId("req-xyz", () => "callback-return-value");
+
+            expect(result).toBe("callback-return-value");
+        });
+
+        test("records emitted outside the frame do not carry the request id", async () => {
+            const processor = new RequestIdProcessor();
+            const { logger, transport } = buildLogger({ processors: [processor] });
+
+            logger.setRequestIdProcessor(processor);
+
+            await logger.runWithRequestId("req-scoped", async () => {
+                logger.info("inside frame");
+            });
+
+            logger.info("outside frame");
+
+            await logger.flush();
+
+            const [inside, outside] = transport.records();
+            expect(inside?.extra.requestId).toBe("req-scoped");
+            expect(outside?.extra.requestId).toBeUndefined();
+        });
+
+        test("nested runWithRequestId calls are isolated — inner id does not leak to outer", async () => {
+            const processor = new RequestIdProcessor();
+            const { logger, transport } = buildLogger({ processors: [processor] });
+
+            logger.setRequestIdProcessor(processor);
+
+            await logger.runWithRequestId("outer-id", async () => {
+                await logger.runWithRequestId("inner-id", async () => {
+                    logger.info("inside inner frame");
+                });
+
+                logger.info("back in outer frame");
+            });
+
+            await logger.flush();
+
+            const [inner, outer] = transport.records();
+            expect(inner?.extra.requestId).toBe("inner-id");
+            expect(outer?.extra.requestId).toBe("outer-id");
         });
     });
 

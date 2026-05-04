@@ -3,7 +3,6 @@ import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import { config } from "@voltis/modules/Config/Helpers/config";
-import { getGlobalRequestIdProcessor } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
 const REQUEST_ID_HEADER = "X-Request-Id";
@@ -47,14 +46,7 @@ export class RequestLoggingMiddleware extends Middleware
 
         context.response.setHeader(REQUEST_ID_HEADER, requestId);
 
-        const requestIdProcessor = getGlobalRequestIdProcessor();
-
-        if (requestIdProcessor === null)
-        {
-            return await this.runRequestAndLog(context, next, requestId, startedAt);
-        }
-
-        return await requestIdProcessor.runWithRequestId(requestId, async () => {
+        return await log().runWithRequestId(requestId, async () => {
             return await this.runRequestAndLog(context, next, requestId, startedAt);
         });
     }

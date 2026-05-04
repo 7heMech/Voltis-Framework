@@ -7,7 +7,6 @@ import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { PrettyFormatter } from "@voltis/modules/Logging/Formatters/PrettyFormatter";
 import { isFrameworkChannel } from "@voltis/modules/Logging/FrameworkChannels";
-import { setGlobalRequestIdProcessor } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import type { Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel, parseLogLevelName } from "@voltis/modules/Logging/LogLevel";
 import { EnvProcessor } from "@voltis/modules/Logging/Processors/EnvProcessor";
@@ -111,10 +110,12 @@ export class LoggerConfigurator
             logger.setQueueMaxSize(configShape.queue.maxSize);
         }
 
-        // Publish the request-id processor to the global slot so HTTP middleware
-        // and any other framework-internal callsites can enter request-scoped
-        // frames using the exact instance the configured processor reads from.
-        setGlobalRequestIdProcessor(this.sharedRequestIdProcessor);
+        // Wire the shared RequestIdProcessor into the Logger so log().runWithRequestId()
+        // works without userland needing to know about the processor instance directly.
+        // Only set it when the requestId processor is actually enabled; pass null
+        // otherwise so runWithRequestId() falls through to a plain callback execution.
+        const requestIdEnabled = configShape.processors?.requestId ?? true;
+        logger.setRequestIdProcessor(requestIdEnabled ? this.sharedRequestIdProcessor : null);
     }
 
     private assertNoReservedChannelNames(configShape: LoggingConfigShape): void

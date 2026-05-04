@@ -60,7 +60,7 @@ Default: **off**.
 
 ### `RequestIdProcessor`
 
-Reads from a per-request `AsyncLocalStorage` frame and attaches `extra.requestId`. The frame is populated by `RequestLoggingMiddleware` (or any other code that calls `requestIdProcessor.runWithRequestId(id, fn)`).
+Reads from a per-request `AsyncLocalStorage` frame and attaches `extra.requestId`. The frame is populated by `RequestLoggingMiddleware` for HTTP requests, or by calling `log().runWithRequestId(id, fn)` directly for background work (queue jobs, scheduled tasks, etc.).
 
 ```typescript
 processors: { requestId: true }
