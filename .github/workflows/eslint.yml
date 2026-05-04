@@ -1,0 +1,125 @@
+name: ESLint
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  lint:
+    name: Run ESLint
+    runs-on: ubuntu-latest
+    if: |
+      github.event.issue.pull_request &&
+      contains(github.event.comment.body, '/run-eslint') &&
+      contains(fromJSON('["OWNER", "MEMBER"]'), github.event.comment.author_association)
+
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.issue.number }}/head
+          persist-credentials: false
+
+      - name: Resolve PR head commit
+        id: pr-head
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Mark ESLint as pending
+        uses: actions/github-script@v7
+        env:
+          COMMIT_SHA: ${{ steps.pr-head.outputs.sha }}
+        with:
+          script: |
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: process.env.COMMIT_SHA,
+              state: 'pending',
+              context: 'Run ESLint',
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              description: 'ESLint is running',
+            });
+
+      - name: Read Bun version
+        id: bun-version
+        run: echo "version=$(cat .bun-version | tr -d '[:space:]')" >> $GITHUB_OUTPUT
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.bun-version.outputs.version }}
+
+      # bun install runs against the PR branch's own lockfile.
+      # postinstall hooks from modified dependencies will execute.
+      # The OWNER/MEMBER guard above is the primary defence against untrusted trigger sources.
+      - name: Install dependencies
+        run: bun install
+
+      - name: Get changed TypeScript files
+        id: changed-files
+        uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ github.event.issue.number }}
+        with:
+          script: |
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: Number(process.env.PR_NUMBER),
+              per_page: 100,
+            });
+
+            const tsFiles = files
+              .filter(f => f.filename.endsWith('.ts') && f.status !== 'removed')
+              .map(f => f.filename);
+
+            require('fs').writeFileSync('changed-ts-files.txt', tsFiles.join('\n'));
+            core.setOutput('count', String(tsFiles.length));
+
+      - name: Run ESLint on changed files
+        run: |
+          if [ ! -s changed-ts-files.txt ]; then
+            echo "No TypeScript files changed in this PR."
+            exit 0
+          fi
+          readarray -t FILES < changed-ts-files.txt
+          ./node_modules/.bin/eslint "${FILES[@]}"
+
+      - name: Mark ESLint result
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          JOB_STATUS: ${{ job.status }}
+          COMMIT_SHA: ${{ steps.pr-head.outputs.sha }}
+        with:
+          script: |
+            const stateByStatus = {
+              success: 'success',
+              failure: 'failure',
+              cancelled: 'error',
+            };
+
+            const descriptionByStatus = {
+              success: 'ESLint passed',
+              failure: 'ESLint failed',
+              cancelled: 'ESLint was cancelled',
+            };
+
+            const state = stateByStatus[process.env.JOB_STATUS] ?? 'error';
+            const description =
+              descriptionByStatus[process.env.JOB_STATUS] ??
+              'ESLint completed with an unknown result';
+
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: process.env.COMMIT_SHA,
+              state,
+              context: 'Run ESLint',
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              description,
+            });

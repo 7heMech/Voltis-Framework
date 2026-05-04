@@ -6,6 +6,7 @@
         "apps/*"
     ],
     "scripts": {
+        "lint": "eslint .",
         "build:voltis": "cd packages/voltis-framework && bun run build",
         "test:all": "cd packages/voltis-framework && bun test ./src/modules",
         "test:coverage": "cd packages/voltis-framework && bun test --coverage ./src/modules",
@@ -19,5 +20,9 @@
         "test:cli": "cd packages/voltis-framework && bun test ./src/modules/Cli/tests",
         "test:logging": "cd packages/voltis-framework && bun test ./src/modules/Logging/tests",
         "test:e2e:build": "cd apps/example-app && bun run test:e2e:build"
+    },
+    "devDependencies": {
+        "eslint": "^10.3.0",
+        "typescript-eslint": "^8.59.1"
     }
 }

@@ -24,6 +24,7 @@ jobs:
               '> **Available PR commands**',
               '>',
               '> - `/run-ci` to run the full CI workflow for this PR',
+              '> - `/run-eslint` to run ESLint for this PR',
               '> - `/claude-review` to ask Claude to review this PR',
               blockEndMarker,
             ].join('\n');
