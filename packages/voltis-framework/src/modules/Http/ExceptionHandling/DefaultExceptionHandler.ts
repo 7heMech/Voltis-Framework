@@ -8,14 +8,28 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 
 export class DefaultExceptionHandler extends ExceptionHandler
 {
-    public report(error: unknown): void
+    public report(error: unknown, context: Context): void
     {
         if (error instanceof HttpException && error.statusCode < 500)
         {
             return;
         }
 
-        log().channel("HTTP").error("An unhandled exception occurred.", { error });
+        const statusCode = error instanceof HttpException ? error.statusCode : 500;
+        const method = context.request.method;
+        const url = context.request.pathWithQueryString;
+
+        log().channel("HTTP").error(
+            `Unhandled exception on ${method} ${url}`,
+            {
+                method,
+                url,
+                statusCode,
+                error: error instanceof Error ? error.message : String(error),
+                stack: error instanceof Error ? error.stack : undefined,
+                cause: error instanceof Error && error.cause !== undefined ? error.cause : undefined,
+            }
+        );
     }
 
     public render(error: unknown, context: Context): void

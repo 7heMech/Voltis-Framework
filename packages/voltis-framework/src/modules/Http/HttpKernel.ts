@@ -99,7 +99,7 @@ export class HttpKernel
 
             try
             {
-                this.exceptionHandler.report(error);
+                this.exceptionHandler.report(error, context);
                 this.exceptionHandler.render(error, context);
             }
             catch
