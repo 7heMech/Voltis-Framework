@@ -354,7 +354,7 @@ export class Application
                 });
         };
 
-        process.on("SIGTERM", () => handleShutdownSignal("SIGTERM"));
-        process.on("SIGINT", () => handleShutdownSignal("SIGINT"));
+        process.once("SIGTERM", () => handleShutdownSignal("SIGTERM"));
+        process.once("SIGINT", () => handleShutdownSignal("SIGINT"));
     }
 }
