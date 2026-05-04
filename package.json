@@ -19,8 +19,5 @@
         "test:cli": "cd packages/voltis-framework && bun test ./src/modules/Cli/tests",
         "test:logging": "cd packages/voltis-framework && bun test ./src/modules/Logging/tests",
         "test:e2e:build": "cd apps/example-app && bun run test:e2e:build"
-    },
-    "dependencies": {
-        "chalk": "^5.6.2"
     }
 }
