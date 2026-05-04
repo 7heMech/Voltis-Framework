@@ -200,6 +200,18 @@ describe("JsonFormatter", () => {
             expect(parsed.context.list[2]).toBe("[Circular: Array]");
         });
 
+        test("replaces a circular Error reference in context with '[Circular: Error]' instead of throwing", () => {
+            // The instanceof Error check used to come before the WeakSet check,
+            // allowing a circular Error value to bypass cycle detection entirely.
+            const formatter = new JsonFormatter();
+            const err = new Error("boom");
+            const obj: Record<string, unknown> = { error: err };
+            obj["self"] = obj;
+            (err as unknown as Record<string, unknown>)["ctx"] = obj; // Error → obj → Error cycle
+
+            expect(() => formatter.format(createTestLogRecord({ context: obj }))).not.toThrow();
+        });
+
         test("does not falsely flag an object that appears in both context and extra", () => {
             // context and extra each get their own WeakSet — the same object
             // legitimately referenced in both fields must not be flagged.

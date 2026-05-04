@@ -81,6 +81,46 @@ describe("ExceptionFormatter", () => {
         });
     });
 
+    describe("circular cause chain handling", () => {
+        test("replaces a self-referencing cause with a CircularCause sentinel instead of throwing", () => {
+            const exceptionFormatter = new ExceptionFormatter();
+            const err = new Error("self-caused");
+            (err as unknown as Record<string, unknown>)["cause"] = err;
+
+            expect(() => exceptionFormatter.toSerialisableObject(err)).not.toThrow();
+
+            const serialised = exceptionFormatter.toSerialisableObject(err);
+            expect(serialised.message).toBe("self-caused");
+            expect(serialised.cause?.name).toBe("CircularCause");
+            expect(serialised.cause?.message).toContain("[Circular");
+        });
+
+        test("replaces a two-hop circular cause chain with a CircularCause sentinel", () => {
+            const exceptionFormatter = new ExceptionFormatter();
+            const errA = new Error("A");
+            const errB = new Error("B", { cause: errA });
+            (errA as unknown as Record<string, unknown>)["cause"] = errB;
+
+            expect(() => exceptionFormatter.toSerialisableObject(errA)).not.toThrow();
+
+            const serialised = exceptionFormatter.toSerialisableObject(errA);
+            expect(serialised.message).toBe("A");
+            expect(serialised.cause?.message).toBe("B");
+            expect(serialised.cause?.cause?.name).toBe("CircularCause");
+        });
+
+        test("toMultilineString does not throw on a circular cause chain", () => {
+            const exceptionFormatter = new ExceptionFormatter();
+            const err = new Error("loop");
+            (err as unknown as Record<string, unknown>)["cause"] = err;
+
+            expect(() => exceptionFormatter.toMultilineString(err)).not.toThrow();
+
+            const rendered = exceptionFormatter.toMultilineString(err);
+            expect(rendered).toContain("CircularCause");
+        });
+    });
+
     describe("toMultilineString", () => {
         test("renders the header line followed by indented stack frames", () => {
             const exceptionFormatter = new ExceptionFormatter();

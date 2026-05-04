@@ -60,16 +60,17 @@ export class JsonFormatter implements FormatterContract
 
     private serialiseValue(value: unknown, seen: WeakSet<object>): unknown
     {
-        if (value instanceof Error)
-        {
-            return this.exceptionFormatter.toSerialisableObject(value);
-        }
-
+        // Primitives and null can never form cycles — return immediately.
         if (value === null || typeof value !== "object")
         {
             return value;
         }
 
+        // Cycle check must come before `instanceof Error` so that a circular
+        // Error reference stored in context is caught here rather than being
+        // delegated to `toSerialisableObject`, which has its own cause-chain
+        // cycle guard but no guard against the same Error appearing twice as a
+        // context value.
         if (seen.has(value))
         {
             const typeName = Object.getPrototypeOf(value)?.constructor?.name ?? "Object";
@@ -77,6 +78,11 @@ export class JsonFormatter implements FormatterContract
         }
 
         seen.add(value);
+
+        if (value instanceof Error)
+        {
+            return this.exceptionFormatter.toSerialisableObject(value);
+        }
 
         if (Array.isArray(value))
         {
