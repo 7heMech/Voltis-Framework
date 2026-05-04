@@ -20,7 +20,7 @@ jobs:
       group: claude-review-pr-${{ github.event.issue.number || github.event.pull_request.number }}
       cancel-in-progress: true
     if: |
-      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association) &&
+      contains(fromJSON('["OWNER", "MEMBER"]'), github.event.comment.author_association) &&
       contains(github.event.comment.body, '/claude-review') &&
       (github.event_name == 'pull_request_review_comment' || (github.event_name == 'issue_comment' && github.event.issue.pull_request != null))
 
