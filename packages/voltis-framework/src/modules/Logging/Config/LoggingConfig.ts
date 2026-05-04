@@ -1,0 +1,125 @@
+import type { LogLevelInput } from "@voltis/modules/Logging/LogLevel";
+
+export type LoggingFormatName = "pretty" | "json";
+
+export type ConsoleTransportConfig = {
+    readonly driver: "console";
+    readonly level?: LogLevelInput;
+    readonly format?: LoggingFormatName;
+    readonly bubble?: boolean;
+    /**
+     * Controls the timestamp format in the console when `format` is `'pretty'`.
+     * Ignored when `format` is `'json'` (JSON always uses ISO 8601).
+     *
+     * - `'human'` (default) — `YYYY-MM-DD HH:mm:ss`, easy to read in a terminal.
+     * - `'iso'` — full ISO 8601, e.g. `2026-05-01T09:42:24.884Z`. Use when
+     *   piping stdout to a log aggregator that parses the timestamp string.
+     */
+    readonly timestampFormat?: "human" | "iso";
+};
+
+export type FileTransportConfig = {
+    readonly driver: "file";
+    readonly path: string;
+    readonly level?: LogLevelInput;
+    readonly format?: LoggingFormatName;
+    readonly bubble?: boolean;
+};
+
+export type RotatingFileTransportConfig = {
+    readonly driver: "rotating-file";
+    readonly path: string;
+    readonly level?: LogLevelInput;
+    readonly format?: LoggingFormatName;
+    readonly bubble?: boolean;
+    readonly rotation: {
+        /**
+         * Defaults to `'daily'` when omitted.
+         */
+        readonly strategy?: "daily" | "size";
+        /**
+         * Required when `strategy === 'size'`. Number of bytes the live file
+         * may reach before rotation.
+         */
+        readonly maxBytes?: number;
+        /**
+         * Number of archives to keep. Strategy-specific defaults apply when
+         * omitted (14 daily archives; 5 size archives). Set to `0` to disable
+         * pruning entirely and keep every archive.
+         */
+        readonly maxFiles?: number;
+    };
+};
+
+export type NullTransportConfig = {
+    readonly driver: "null";
+};
+
+export type LoggingTransportConfig =
+    | ConsoleTransportConfig
+    | FileTransportConfig
+    | RotatingFileTransportConfig
+    | NullTransportConfig;
+
+export type LoggingChannelConfig = {
+    readonly name: string;
+    readonly level?: LogLevelInput;
+};
+
+export type LoggingProcessorsConfig = {
+    readonly introspection?: boolean;
+    readonly memory?: boolean;
+    readonly env?: boolean;
+    readonly requestId?: boolean;
+    readonly timestamp?: boolean;
+};
+
+export type LoggingFrameworkConfig = {
+    /**
+     * Optional minimum level for every framework-owned channel
+     * (Application, Kernel, HTTP, Router, Container, Server). Useful for
+     * silencing framework noise in production while keeping userland channels
+     * verbose.
+     */
+    readonly level?: LogLevelInput;
+};
+
+export type LoggingQueueConfig = {
+    readonly maxSize: number;
+};
+
+export type LoggingRequestsConfig = {
+    readonly enabled: boolean;
+    /**
+     * Paths for which `RequestLoggingMiddleware` skips the access log.
+     * Each value must match `request.path` with strict equality (`===`).
+     * Wildcards, prefixes, and regex are not supported in v1.
+     */
+    readonly exclude?: readonly string[];
+    /**
+     * When `true`, the remote socket IP address is included in every request
+     * log record as `ip`. Defaults to `false`.
+     *
+     * This is the raw socket address as seen by the server. When the app runs
+     * behind a load balancer or reverse proxy the value will be the proxy's IP,
+     * not the originating client IP. Trusted-proxy / X-Forwarded-For support
+     * is a future feature.
+     */
+    readonly includeIp?: boolean;
+};
+
+export type LoggingConfigShape = {
+    readonly level: LogLevelInput;
+    /**
+     * Channel name used for root {@link Logger} convenience methods (`info()`,
+     * `warn()`, and `log()` after config load). Phase 1 bootstrap uses
+     * `'Voltis'` until {@link LoggerConfigurator.apply} runs.
+     */
+    readonly default: string;
+    readonly channels: readonly LoggingChannelConfig[];
+    readonly framework?: LoggingFrameworkConfig;
+    readonly transports: readonly LoggingTransportConfig[];
+    readonly processors?: LoggingProcessorsConfig;
+    readonly queue?: LoggingQueueConfig;
+    readonly requests?: LoggingRequestsConfig;
+};

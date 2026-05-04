@@ -15,11 +15,14 @@ export class Context
     }
 
     /**
-     * Create a new Context from a Bun Request
+     * Create a new Context from a Bun Request.
+     *
+     * Pass `remoteIp` when the socket address is available at the server level.
+     * Omit or pass `null` in tests and contexts where it is unavailable.
      */
-    public static create(bunRequest: Request): Context
+    public static create(bunRequest: Request, remoteIp: string | null = null): Context
     {
-        const request = HttpRequest.fromBunRequest(bunRequest);
+        const request = HttpRequest.fromBunRequest(bunRequest, remoteIp);
         const response = new HttpResponse();
 
         return new Context(request, response);

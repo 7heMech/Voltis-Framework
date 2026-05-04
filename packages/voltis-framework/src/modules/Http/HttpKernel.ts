@@ -16,6 +16,7 @@ import type { RouteHandlerInvoker, RouteResolveResult } from "@voltis/modules/Ht
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerInvoker";
 import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 
 export type HttpKernelOptions = {
     readonly router: Router;
@@ -92,7 +93,7 @@ export class HttpKernel
         }
         catch (error)
         {
-            console.error("HTTP kernel failed to handle the request.", error);
+            log().channel("HTTP").error("HTTP kernel failed to handle the request.", { error: error });
 
             context.response
                 .reset()

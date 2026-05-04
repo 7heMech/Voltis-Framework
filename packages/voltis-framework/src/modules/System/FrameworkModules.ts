@@ -1,4 +1,5 @@
 import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import { LoggingFrameworkModule } from "@voltis/modules/Logging/LoggingFrameworkModule";
 
 /**
  * All framework modules that register injectable services on the container.
@@ -8,18 +9,15 @@ import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
  * queue drivers) into the DI container. Modules are registered in order,
  * after framework singletons and before userland module registration.
  *
+ * Order matters: modules that depend on services owned by another framework
+ * module should appear later in the list. Logging is registered first so any
+ * framework module that wants to constructor-inject `Logger` can do so.
+ *
  * When building a new framework module, add its instance here so the kernel
  * picks it up automatically on boot.
- *
- * Example (once the Database module exists):
- *
- *   import { DatabaseFrameworkModule } from "@voltis/modules/Database/DatabaseFrameworkModule";
- *
- *   export const frameworkModules: readonly FrameworkModule[] = [
- *       new DatabaseFrameworkModule(),
- *   ];
  */
 export const frameworkModules: readonly FrameworkModule[] = [
+    new LoggingFrameworkModule(),
     // TODO: new DatabaseFrameworkModule(),
     // TODO: new MailFrameworkModule(),
     // TODO: new QueueFrameworkModule(),

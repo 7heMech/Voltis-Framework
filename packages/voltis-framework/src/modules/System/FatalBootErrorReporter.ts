@@ -6,6 +6,16 @@
  * successfully initialise or launch, the process must exit rather than leaving
  * it in a partially-initialised state. This class centralises how those failures
  * are surfaced so the output is consistent and actionable.
+ *
+ * ## Why this stays on `console.error`
+ *
+ * Every other framework startup path now goes through the {@link Logger}, but
+ * fatal-boot reporting deliberately does **not**. The Logger and its transports
+ * may themselves be the cause of the boot failure (e.g. invalid `logging`
+ * config, unwritable log directory) — routing the diagnostic through the same
+ * machinery that just failed would silently swallow the error or trigger a
+ * cascading crash. `console.error` is the most reliable channel available and
+ * is guaranteed to work even when the Logger has not yet been bootstrapped.
  */
 export class FatalBootErrorReporter
 {

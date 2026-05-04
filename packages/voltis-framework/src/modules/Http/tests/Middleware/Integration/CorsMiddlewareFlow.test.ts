@@ -17,6 +17,7 @@ import {
     createRequestContext,
     readTrail,
 } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 class BlockingGlobalMiddleware extends Middleware
 {
@@ -240,6 +241,11 @@ describe("CorsMiddleware integration", () => {
             try
             {
                 const response = await httpKernel.handle(context);
+
+                // HttpKernel logs the failure via `log()` on an async queue; drain
+                // it before restoring `console.error` so Bun does not count the
+                // intentional handler error as a leaked test-time console error.
+                await flushTestLogger();
 
                 expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
                 expect(await response.text()).toBe("Internal Server Error");

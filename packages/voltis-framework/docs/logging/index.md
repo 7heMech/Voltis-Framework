@@ -1,0 +1,353 @@
+# Logging
+
+Voltis ships a first-party Logger module with structured records, log levels, channels, async transports, formatters, processors, and a synchronous escape hatch for fatal errors and startup messages. It is designed for the common modern shapes: pretty terminal output in development, JSON to log aggregators in production, and a durable rotating file backup at all times.
+
+---
+
+## At a glance
+
+- Configure logging in `config/logging.ts` at your app root (see [Development vs production](#development-vs-production)).
+- Read logs anywhere at runtime via the global `log()` helper, or constructor-inject a `Logger`.
+- Every log call produces a structured `LogRecord` that flows through processors, then transports.
+- Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
+- `fatal()` bypasses the queue and writes synchronously, so the message lands even if the process is about to exit. Pass `{ exit: true }` to terminate the process immediately after writing.
+- Framework channels (`Application`, `Kernel`, `HTTP`, `Router`, `Container`, `Server`) are reserved and protected from userland config.
+
+---
+
+## A quick tour
+
+```typescript
+import { log } from 'voltis/logging';
+
+log().info('Server ready');
+log().channel('Billing').warn('Invoice retry exceeded threshold', { invoiceId: 7 });
+
+try
+{
+    await processPayment();
+}
+catch (error)
+{
+    log().channel('Billing').error('Payment processing failed', { error: error });
+}
+```
+
+Console output (development):
+
+```
+2026-05-01T08:36:03.638Z [Voltis] [Server]       INFO   Server ready
+2026-05-01T08:36:04.182Z [Voltis] [Billing]      WARN   Invoice retry exceeded threshold
+  context={ invoiceId=7 }
+2026-05-01T08:36:04.331Z [Voltis] [Billing]      ERROR  Payment processing failed
+    PaymentError: Card declined
+      at processPayment (modules/Billing/PaymentService.ts:42)
+      at <anonymous> (modules/Billing/Controllers/PaymentController.ts:18)
+```
+
+File output (`storage/logs/app.log`, JSON one record per line):
+
+```json
+{"ts":"2026-05-01T08:36:04.331Z","level":"error","channel":"Billing","message":"Payment processing failed","context":{"error":{"name":"PaymentError","message":"Card declined","stack":["processPayment (modules/Billing/PaymentService.ts:42)","..."]}},"extra":{"env":"production"}}
+```
+
+---
+
+## Log levels
+
+| Level    | Numeric | Use for                                   |
+|----------|---------|-------------------------------------------|
+| `silent` | 0       | Sentinel — used as a minimum to suppress all output. |
+| `debug`  | 1       | Verbose development info; route matches, container resolutions. |
+| `info`   | 2       | General operational messages.             |
+| `notice` | 3       | Normal but significant events.            |
+| `warn`   | 4       | Something is off, but not broken.         |
+| `error`  | 5       | A request or operation failed; recoverable. |
+| `fatal`  | 6       | Unrecoverable; the process should die. Supports `{ exit: true }` to terminate after writing. |
+
+The `level` field in `config/logging.ts` is the **minimum** level: any record below it is dropped without ever reaching a transport. Setting `level: 'info'` in production means every `log().debug(...)` call costs essentially nothing.
+
+`fatal()` is special: it bypasses the async queue and writes synchronously through every transport's sync path so the message is guaranteed to appear before the process exits. See [`fatal()` and the exit option](#fatal-and-the-exit-option) for details.
+
+---
+
+## `fatal()` and the exit option
+
+`fatal()` always writes synchronously, bypassing the async queue and calling every transport's sync path directly. The record is guaranteed to land even if the event loop is draining or the process is seconds from dying.
+
+In addition to the standard `(message, context)` signature, `fatal()` accepts an optional `FatalOptions` third argument:
+
+```typescript
+import type { FatalOptions } from 'voltis/logging';
+import { log } from 'voltis/logging';
+
+// Write the record and continue running (default behaviour).
+log().channel('Worker').fatal('Database connection lost', { error });
+
+// Write the record, then call process.exit(1).
+log().channel('Worker').fatal('Unrecoverable state — cannot continue', { error }, { exit: true });
+
+// Write the record, then call process.exit(2).
+log().fatal('Config schema invalid — cannot start', { error }, { exit: true, exitCode: 2 });
+```
+
+| Option     | Type      | Default | Description                                       |
+|------------|-----------|---------|---------------------------------------------------|
+| `exit`     | `boolean` | `false` | Terminate the process after the record is written. |
+| `exitCode` | `number`  | `1`     | Exit code passed to `process.exit()`.             |
+
+**Why `process.exit()` and not graceful shutdown?**  
+`fatal()` is synchronous by design, and `Application.shutdown()` (which drains the async queue) is async. Calling `process.exit()` after the sync write is safe because the fatal record has already been persisted. Any records still pending in the async queue were produced by work that did not complete — losing them is expected and acceptable in a truly unrecoverable scenario. If you want to drain the queue before exiting, call `await log().close()` manually and then `process.exit()`.
+
+---
+
+## Channels
+
+A channel is a label attached to every record produced through it. Channels are how you tell the logs apart in a busy stream.
+
+```typescript
+log().channel('Router').debug('Matched route users.index');
+log().channel('HTTP').info('GET /users -> 200 (12ms)');
+log().channel('Database').warn('Query took 1.4s — consider an index');
+```
+
+Each call to `log().channel('X')` returns the *same* `ChannelLogger` instance for the same name — channels are cheap and the cache is built into the root Logger.
+
+### Per-channel level overrides
+
+Every channel listed in `config/logging.ts:channels` can carry its own `level` that takes precedence over the global minimum for records emitted on that channel:
+
+```typescript
+channels: [
+    { name: 'app' },
+    { name: 'Billing', level: 'debug' },   // verbose even when global level is 'info'
+    { name: 'Analytics', level: 'warn' },  // quieter than the global level
+],
+```
+
+The priority order the Logger applies at the gate is:
+
+1. **Channel-specific override** — if the channel has a `level` entry, use it.
+2. **Framework level** — if `framework.level` is set and the channel is a reserved framework channel, use that.
+3. **Global minimum** — fall back to the top-level `level` field.
+
+A channel-specific level of `'silent'` suppresses every record on that channel regardless of severity — useful for completely muting a noisy dependency channel during development.
+
+> **Note:** Channels must still be declared in `config/logging.ts:channels` to receive a level override. Channels you write to without declaring them fall through to the global minimum.
+
+### Reserved framework channels
+
+These channel names are owned by the framework. You cannot declare them in your `config/logging.ts:channels` array — boot will fail with a `LoggerError` if you try.
+
+| Channel       | Used by                                       |
+|---------------|-----------------------------------------------|
+| `Application` | Application boot/init/shutdown messages.      |
+| `Kernel`      | Module discovery, dependency map, route compilation. |
+| `HTTP`        | Request lifecycle, middleware errors.         |
+| `Router`      | Route resolution, redirect logic.             |
+| `Container`   | DI resolution events (debug only).            |
+| `Server`      | HTTP server lifecycle.                        |
+
+To quiet the framework as a group without giving up control of individual channels, set `framework.level` in your config:
+
+```typescript
+export const loggingConfig: LoggingConfigShape = {
+    level: 'debug',
+    framework: { level: 'warn' },   // framework channels stay quieter
+    // ...
+};
+```
+
+You can still _write_ to a framework channel from userland (`log().channel('Router').info(...)`) — that is just a label and is not a security boundary. You only cannot _reconfigure_ one.
+
+---
+
+## The configuration file
+
+A complete annotated example, exactly what `create-voltis` ships with new projects:
+
+```typescript
+// config/logging.ts
+import { env } from 'voltis/config';
+import type { ApplicationEnvironment } from 'voltis/config';
+import type { LogLevelInput, LoggingConfigShape } from 'voltis/logging';
+
+const environment = env<ApplicationEnvironment>('APP_ENV', 'development');
+const isDevelopment = environment === 'development';
+
+export const loggingConfig: LoggingConfigShape = {
+    level: env<LogLevelInput>('LOG_LEVEL', isDevelopment ? 'debug' : 'info'),
+
+    default: 'app',
+
+    channels: [
+        { name: 'app' },
+        // Add a level override to make a specific channel more or less verbose
+        // than the global minimum. Omit level to inherit the global minimum.
+        // { name: 'Billing', level: 'debug' },
+    ],
+
+    framework: {
+        // level: 'warn',
+    },
+
+    transports: isDevelopment
+        ? [
+            { driver: 'console', format: 'pretty' },
+            { driver: 'rotating-file', path: 'storage/logs/app.log',
+              rotation: { strategy: 'daily', maxFiles: 7 }, format: 'json' },
+        ]
+        : [
+            { driver: 'console', format: 'json' },
+            { driver: 'rotating-file', path: 'storage/logs/app.log',
+              rotation: { strategy: 'daily', maxFiles: 30 }, format: 'json' },
+        ],
+
+    processors: {
+        introspection: false,
+        memory: false,
+        env: true,
+        requestId: true,
+        timestamp: false,
+    },
+
+    queue: { maxSize: 10_000 },
+
+    requests: { enabled: true, exclude: ['/health', '/ping'] },
+};
+```
+
+## Development vs production
+
+Voltis does **not** infer logging shape from `NODE_ENV` or similar alone. You decide how each environment should behave in `config/logging.ts` by reading validated env values through `env()` from `voltis/config` (the same pattern `create-voltis` scaffolds for you).
+
+### Typical pattern
+
+1. **Pick an environment flag** — most apps use `APP_ENV` (typed as `ApplicationEnvironment` in the scaffold) and derive a boolean such as `isDevelopment` or `isProduction`.
+2. **Set the global minimum level** — e.g. `debug` locally so verbose framework and app output is visible; `info` (or stricter) in production so `log().debug(...)` is dropped at the gate with almost no cost. Override per deploy with `LOG_LEVEL` if your `env.schema.ts` exposes it.
+3. **Split transports and formatters** — pretty console + JSON file in development (human-readable terminal, structured disk backup); JSON on both console and file in production so `stdout` and files are both safe for aggregators (Datadog, Loki, Elasticsearch, and so on). Adjust `rotation.maxFiles` on each `rotating-file` transport when retention should differ by environment (`0` means keep every archive — pruning is disabled; see [Rotating file](./transports.md#rotating-file)).
+4. **Tune processors** — expensive options such as `introspection` and `memory` are usually left `false` everywhere except short-lived debugging sessions; you can still branch them with `isDevelopment` if you prefer.
+5. **Framework noise** — optional `framework.level` (e.g. `warn` in production) quiets reserved channels (`HTTP`, `Router`, …) as a group while your own channels stay verbose.
+6. **Request logging** — `requests.enabled`, `exclude`, and optional `includeIp` can all be driven from the same `environment` variable. See [request logging](./request-logging.md).
+
+### Example: staging or multiple non-production environments
+
+When you have more than `development` and `production`, branch on `environment` explicitly instead of a single `isDevelopment` flag:
+
+```typescript
+const environment = env<ApplicationEnvironment>('APP_ENV', 'development');
+const isProduction = environment === 'production';
+const isDevelopment = environment === 'development';
+
+export const loggingConfig: LoggingConfigShape = {
+    level: env<LogLevelInput>('LOG_LEVEL', isDevelopment ? 'debug' : 'info'),
+    // ...
+    transports: isProduction
+        ? [
+            { driver: 'console', format: 'json' },
+            { driver: 'rotating-file', path: 'storage/logs/app.log',
+              rotation: { strategy: 'daily', maxFiles: 30 }, format: 'json' },
+        ]
+        : [
+            { driver: 'console', format: 'pretty' },
+            { driver: 'rotating-file', path: 'storage/logs/app.log',
+              rotation: { strategy: 'daily', maxFiles: 14 }, format: 'json' },
+        ],
+};
+```
+
+Staging then gets the same 'verbose console / longer retention' shape as development unless you add another branch for `environment === 'staging'`.
+
+### Checklist
+
+| Concern | Where to configure |
+|---------|-------------------|
+| Minimum level for all channels | `level` + optional `LOG_LEVEL` env |
+| Per-channel level override | `channels[].level` |
+| Quieter framework-only output | `framework.level` |
+| Console vs file, pretty vs JSON | `transports[]` (often a ternary on `environment`) |
+| Archive retention | `rotation.maxFiles` (`0` = keep all archives, no pruning) |
+| Expensive metadata (stack, memory) | `processors.introspection`, `processors.memory` |
+| HTTP access lines and path skips | `requests` — [request-logging.md](./request-logging.md) |
+| Queue back-pressure | `queue.maxSize` |
+
+Because `config/logging.ts` is plain TypeScript evaluated at boot, you can use any conditional logic to compute the shape — environment-conditional transports, runtime feature flags, and so on. There is no DSL, no schema-only declaration; the file _is_ the configuration.
+
+See [transports.md](./transports.md), [formatters.md](./formatters.md), [processors.md](./processors.md), and [request-logging.md](./request-logging.md) for the deep dives. Request `exclude` paths are **exact `request.path` matches only** (no wildcards or patterns in v1); see [Path exclusions](./request-logging.md#path-exclusions) in the request-logging guide.
+
+---
+
+## How records flow
+
+```
+log().channel('Foo').info('msg', { key: 'value' })
+    │
+    ▼
+Logger.dispatchFromChannel(...)
+    │  - level gate: channel override → framework level → global minimum
+    │  - build LogRecord
+    │  - run every Processor in order (mutates record.extra)
+    │
+    ▼
+LogQueue.enqueue(record)             ← returns synchronously
+    │
+    ▼ (next event-loop tick via setImmediate)
+LogQueue.drain()
+    │
+    ▼ for each transport:
+        - skip if record.level < transport.minimumLevel
+        - await transport.handle(record)
+        - stop iteration if transport.bubble === false
+```
+
+`fatal()` skips the queue entirely and walks the transport list synchronously through `transport.handleSync(record)`. If `{ exit: true }` is passed, `process.exit()` is called immediately after all sync transports complete.
+
+---
+
+## Reading logs at runtime
+
+Two equivalent ways to get the Logger:
+
+```typescript
+// Global helper — works anywhere after Application is constructed
+import { log } from 'voltis/logging';
+log().channel('Billing').info('...');
+
+// Constructor injection — preferred inside DI-managed classes
+import { Logger } from 'voltis/logging';
+
+export class BillingService
+{
+    public constructor(private readonly logger: Logger) {}
+
+    public charge(invoiceId: number): void
+    {
+        this.logger.channel('Billing').info('Charging invoice', { invoiceId });
+    }
+}
+```
+
+The framework registers the same singleton Logger on the service container under the type name `'Logger'`, so any class with a constructor parameter typed `Logger` gets the global instance auto-injected.
+
+---
+
+## Graceful shutdown
+
+`Application.run()` registers `SIGTERM` and `SIGINT` handlers automatically. On signal:
+
+1. The signal handler logs an `info` line that the signal was received.
+2. `Application.shutdown()` logs a `warn` line that the application is shutting down (expected operator action — not `fatal`, which reads as an unrecoverable failure).
+3. `await log().close()` drains the queue, flushes every transport, and ends any open file writers — so the shutdown line is persisted before transports are torn down.
+4. The signal handler then calls `process.exit(0)`.
+
+You should not need to wire signal handlers in `main.ts` yourself — the framework handles it. If you want to plug in custom shutdown logic, override or call `Application.shutdown()` from your own code.
+
+---
+
+## See also
+
+- [`fatal()` and the exit option](#fatal-and-the-exit-option) — sync write + optional process termination
+- [Transports](./transports.md) — console, file, rotating-file, null, plus writing your own
+- [Formatters](./formatters.md) — pretty vs JSON, custom formatters
+- [Processors](./processors.md) — env, memory, request-id, introspection, timestamp
+- [Request logging](./request-logging.md) — `RequestLoggingMiddleware` and the request-id pipeline

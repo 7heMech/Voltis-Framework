@@ -35,6 +35,13 @@ export const envSchema = defineEnvSchema({
         default: 'en',
     },
 
+    // Logging — minimum level for log output (overrides config/logging.ts default)
+    LOG_LEVEL: {
+        type: 'enum',
+        values: ['silent', 'debug', 'info', 'notice', 'warn', 'error', 'fatal'] as const,
+        default: 'info',
+    },
+
     // Database — optional until voltis/database lands
     DB_CONNECTION: { type: 'string',  optional: true },
     DB_HOST:       { type: 'string',  optional: true },

@@ -1,7 +1,11 @@
 import type { MiddlewareReference } from 'voltis/http';
+import { RequestLoggingMiddleware } from 'voltis/logging';
 
 export const globalBeforeMiddleware: MiddlewareReference[] = [
-    // Add global before middleware here
+    // RequestLoggingMiddleware emits one log record per request on the HTTP
+    // channel and threads a request id through async context. Remove if you
+    // prefer a different request log format or none at all.
+    RequestLoggingMiddleware,
 ];
 
 export const globalAfterMiddleware: MiddlewareReference[] = [

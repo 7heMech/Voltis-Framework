@@ -1,0 +1,36 @@
+import { describe, expect, test } from "bun:test";
+
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
+import { createTestLogRecord } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+
+describe("NullTransport", () => {
+    test("minimumLevel is SILENT so it acts as the explicit no-output sink", () => {
+        // Setting minimumLevel to SILENT was historically a footgun (records
+        // with `level >= 0` would all pass) but Logger now gates against this
+        // so a null transport that is the only output behaves correctly.
+        const transport = new NullTransport();
+
+        expect(transport.minimumLevel).toBe(LogLevel.SILENT);
+    });
+
+    test("bubble defaults to true — irrelevant when null is the only transport, but consistent with siblings", () => {
+        const transport = new NullTransport();
+        expect(transport.bubble).toBe(true);
+    });
+
+    test("handle and handleSync return without throwing for any record", async () => {
+        const transport = new NullTransport();
+        const record = createTestLogRecord({ message: "discarded" });
+
+        await expect(transport.handle(record)).resolves.toBeUndefined();
+        expect(() => transport.handleSync(record)).not.toThrow();
+    });
+
+    test("flush and close are no-op resolved promises", async () => {
+        const transport = new NullTransport();
+
+        await expect(transport.flush()).resolves.toBeUndefined();
+        await expect(transport.close()).resolves.toBeUndefined();
+    });
+});

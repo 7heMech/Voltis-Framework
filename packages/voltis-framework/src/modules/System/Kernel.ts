@@ -8,6 +8,7 @@ import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
 import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
 import { Application } from "@voltis/modules/System/Application";
 import type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
@@ -74,56 +75,57 @@ export class Kernel
 
     public async boot(): Promise<void>
     {
-        // TODO: Remove these console.logs and use a structured logger, logging module to be created.
-        console.log("Kernel booting...");
+        const kernelLog = log().channel("Kernel");
+
+        kernelLog.info("Kernel booting...");
 
         const installedCompiledArtefacts = getCompiledArtefacts();
 
         if (installedCompiledArtefacts !== null)
         {
-            console.log("Loading pre-compiled dependency map from bundled artefacts...");
+            kernelLog.debug("Loading pre-compiled dependency map from bundled artefacts...");
         }
         else
         {
-            console.log("Compiling dependency map...");
+            kernelLog.debug("Compiling dependency map...");
         }
 
         const compiledDependencyMapArtefacts = await this.resolveDependencyMapArtefacts(installedCompiledArtefacts);
-        console.log(`Dependency map ready with ${compiledDependencyMapArtefacts.dependencyMap.size} classes.`);
+        kernelLog.info(`Dependency map ready with ${compiledDependencyMapArtefacts.dependencyMap.size} classes.`);
 
         this.serviceContainer = this.createServiceContainer(compiledDependencyMapArtefacts, installedCompiledArtefacts);
         this.registerFrameworkSingletons(this.serviceContainer);
 
-        console.log("Registering framework module services...");
+        kernelLog.debug("Registering framework module services...");
         this.registerFrameworkModules(this.serviceContainer);
-        console.log(`Framework module services registered (${this.frameworkModules.length} module(s)).`);
+        kernelLog.info(`Framework module services registered (${this.frameworkModules.length} module(s)).`);
 
-        console.log("Discovering userland modules...");
+        kernelLog.debug("Discovering userland modules...");
         const moduleRegistrar = await this.loadUserlandModules(installedCompiledArtefacts);
-        console.log(`Discovered ${moduleRegistrar.moduleCount()} userland modules.`);
+        kernelLog.info(`Discovered ${moduleRegistrar.moduleCount()} userland modules.`);
 
-        console.log("Collecting module config contributions...");
+        kernelLog.debug("Collecting module config contributions...");
         moduleRegistrar.collectConfigContributions(this.configRepository);
 
-        console.log("Registering module bindings...");
+        kernelLog.debug("Registering module bindings...");
         moduleRegistrar.registerAll(this.serviceContainer);
 
-        console.log("Validating dependency graph...");
+        kernelLog.debug("Validating dependency graph...");
         this.serviceContainer.validateGraph();
-        console.log("Dependency graph validation succeeded.");
+        kernelLog.debug("Dependency graph validation succeeded.");
 
-        console.log("Registering module middleware groups and aliases...");
+        kernelLog.debug("Registering module middleware groups and aliases...");
         moduleRegistrar.registerMiddlewareGroups(
             this.middlewareGroupRegistry,
             this.middlewareAliasRegistry
         );
 
-        console.log("Booting modules...");
+        kernelLog.debug("Booting modules...");
         await moduleRegistrar.bootAll(this.serviceContainer);
 
-        console.log("Compiling routes...");
+        kernelLog.debug("Compiling routes...");
         this.router.compile(this.middlewareGroupRegistry, this.middlewareAliasRegistry, this.serviceContainer);
-        console.log(`Routing initialised with ${this.router.count()} compiled routes.`);
+        kernelLog.info(`Routing initialised with ${this.router.count()} compiled routes.`);
 
         this.serverManager = new ServerManager({
             router: this.router,

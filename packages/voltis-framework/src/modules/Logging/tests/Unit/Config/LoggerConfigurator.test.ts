@@ -1,0 +1,609 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
+
+import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigurator";
+import { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
+import { Logger } from "@voltis/modules/Logging/Logger";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
+import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
+import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
+import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
+import { EnvProcessor } from "@voltis/modules/Logging/Processors/EnvProcessor";
+import { MemoryProcessor } from "@voltis/modules/Logging/Processors/MemoryProcessor";
+import { TimestampProcessor } from "@voltis/modules/Logging/Processors/TimestampProcessor";
+import { IntrospectionProcessor } from "@voltis/modules/Logging/Processors/IntrospectionProcessor";
+import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
+import {
+    resetGlobalLogger,
+} from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+
+import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+
+function buildLogger(): Logger
+{
+    return new Logger({
+        minimumLevel: LogLevel.INFO,
+        defaultChannel: "Voltis",
+        transports: [],
+        processors: [],
+        queueMaxSize: 100,
+    });
+}
+
+function makeMinimalConfig(overrides: Partial<LoggingConfigShape> = {}): LoggingConfigShape
+{
+    return {
+        level: "info",
+        default: "app",
+        channels: [{ name: "app" }],
+        transports: [{ driver: "null" }],
+        ...overrides,
+    } as LoggingConfigShape;
+}
+
+describe("LoggerConfigurator", () => {
+    afterEach(() => {
+        resetGlobalLogger();
+    });
+
+    describe("apply — level + framework level", () => {
+        test("translates the lowercase level string to the numeric LogLevel and sets it on the Logger", async () => {
+            // We assert behaviour, not internals: an info record must be dropped
+            // and a warn record must reach the transport when level is 'warn'.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({ level: "warn" }));
+
+            const captured: string[] = [];
+            logger.setTransports([{
+                minimumLevel: LogLevel.DEBUG,
+                bubble: true,
+                handle(record) { captured.push(record.message); return Promise.resolve(); },
+                handleSync(record) { captured.push(record.message); },
+                flush() { return Promise.resolve(); },
+                close() { return Promise.resolve(); },
+            }]);
+            logger.setProcessors([]);
+
+            logger.info("dropped-by-warn");
+            logger.warn("kept-by-warn");
+
+            await logger.flush();
+
+            expect(captured).toEqual(["kept-by-warn"]);
+        });
+
+        test("framework.level on the config is applied as an additional gate for framework channels only", async () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({
+                level: "debug",
+                framework: { level: "error" },
+            }));
+
+            // Replace the null transport with a capturing-style transport.
+            const captured: Array<{ channel: string; level: number }> = [];
+            logger.setTransports([{
+                minimumLevel: LogLevel.DEBUG,
+                bubble: true,
+                handle(record) { captured.push({ channel: record.channel, level: record.level }); return Promise.resolve(); },
+                handleSync(record) { captured.push({ channel: record.channel, level: record.level }); },
+                flush() { return Promise.resolve(); },
+                close() { return Promise.resolve(); },
+            }]);
+            // Strip env processor since config repo isn't installed.
+            logger.setProcessors([]);
+
+            logger.channel("HTTP").info("framework-info-suppressed-by-error-floor");
+            logger.channel("HTTP").error("framework-error-kept");
+            logger.channel("app").debug("userland-debug-kept-by-debug-floor");
+
+            await logger.flush();
+
+            const channels = captured.map((entry) => entry.channel);
+            expect(channels).toEqual(["HTTP", "app"]);
+        });
+    });
+
+    describe("apply — channel validation", () => {
+        test("throws a LoggerError when userland declares a reserved framework channel by name", () => {
+            // Reserved names must remain framework-owned. The error message
+            // points users to logging.framework.level instead.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                channels: [{ name: "HTTP" }],
+            }))).toThrow(LoggerError);
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                channels: [{ name: "HTTP" }],
+            }))).toThrow(/'HTTP' is a reserved framework channel/u);
+        });
+
+        test("throws a LoggerError when logging.default is a reserved framework channel name", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                default: "Router",
+            }))).toThrow(LoggerError);
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                default: "Router",
+            }))).toThrow(/'Router' is a reserved framework channel/u);
+        });
+    });
+
+    describe("apply — per-channel level overrides", () => {
+        test("applies channel level overrides so a channel can be more verbose than the global minimum", async () => {
+            // Global level: warn. Billing channel level: debug.
+            // A DEBUG record on Billing must be dispatched; a DEBUG record on any
+            // other channel must be suppressed.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({
+                level: "warn",
+                channels: [{ name: "Billing", level: "debug" }],
+            }));
+
+            // Replace transport with capturing stub and strip EnvProcessor
+            // (config repo is not bootstrapped in unit tests).
+            const captured: Array<{ channel: string; level: number }> = [];
+            logger.setTransports([{
+                minimumLevel: LogLevel.DEBUG,
+                bubble: true,
+                handle(record) { captured.push({ channel: record.channel, level: record.level }); return Promise.resolve(); },
+                handleSync(record) { captured.push({ channel: record.channel, level: record.level }); },
+                flush() { return Promise.resolve(); },
+                close() { return Promise.resolve(); },
+            }]);
+            logger.setProcessors([]);
+
+            logger.channel("Billing").debug("billing-debug-kept");
+            logger.channel("Orders").debug("orders-debug-suppressed");
+            logger.channel("Billing").warn("billing-warn-kept");
+
+            await logger.flush();
+
+            expect(captured.map((r) => r.channel + ":" + r.level)).toEqual([
+                `Billing:${LogLevel.DEBUG}`,
+                `Billing:${LogLevel.WARN}`,
+            ]);
+        });
+
+        test("clears previous channel overrides when apply() is called again without them", async () => {
+            // Simulates a hot-reload that removes a channel override.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            const captured: string[] = [];
+            const capturingTransport = {
+                minimumLevel: LogLevel.DEBUG,
+                bubble: true,
+                handle(record: { message: string }) { captured.push(record.message); return Promise.resolve(); },
+                handleSync(record: { message: string }) { captured.push(record.message); },
+                flush() { return Promise.resolve(); },
+                close() { return Promise.resolve(); },
+            };
+
+            // First apply — Billing has a debug override.
+            configurator.apply(logger, makeMinimalConfig({
+                level: "warn",
+                channels: [{ name: "Billing", level: "debug" }],
+            }));
+            logger.setTransports([capturingTransport]);
+            logger.setProcessors([]);
+
+            logger.channel("Billing").debug("first-apply-kept");
+            await logger.flush();
+
+            // Second apply — Billing no longer has an override; falls back to warn.
+            configurator.apply(logger, makeMinimalConfig({
+                level: "warn",
+                channels: [{ name: "Billing" }],
+            }));
+            logger.setTransports([capturingTransport]);
+            logger.setProcessors([]);
+
+            logger.channel("Billing").debug("second-apply-suppressed");
+            logger.channel("Billing").warn("second-apply-kept");
+            await logger.flush();
+
+            expect(captured).toEqual(["first-apply-kept", "second-apply-kept"]);
+        });
+    });
+
+    describe("apply — default channel", () => {
+        test("sets the root logger default channel from logging.default", async () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({ default: "billing" }));
+
+            const captured: string[] = [];
+            logger.setTransports([{
+                minimumLevel: LogLevel.DEBUG,
+                bubble: true,
+                handle: function(record) {
+                    captured.push(record.channel);
+                    return Promise.resolve();
+                },
+                handleSync: function(record) {
+                    captured.push(record.channel);
+                },
+                flush: function() {
+                    return Promise.resolve();
+                },
+                close: function() {
+                    return Promise.resolve();
+                },
+            }]);
+            logger.setProcessors([]);
+
+            logger.info("hello");
+            await logger.flush();
+
+            expect(captured).toEqual(["billing"]);
+        });
+    });
+
+    describe("apply — transport construction", () => {
+        // Tests that construct file or rotating-file transports need a real
+        // writable directory on disk — the permission pre-flight added to
+        // LoggerConfigurator.apply() eagerly tries mkdirSync + accessSync so
+        // it can fail fast at boot rather than inside the async queue drain.
+        let writableBasePath: string;
+
+        beforeAll(() => {
+            writableBasePath = mkdtempSync(joinPath(tmpdir(), "voltis-configurator-test-"));
+        });
+
+        afterAll(() => {
+            rmSync(writableBasePath, { recursive: true, force: true });
+        });
+
+        test("constructs a ConsoleTransport for { driver: 'console' }", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "console", format: "pretty" }],
+            }));
+
+            const constructedTransports = (logger as unknown as { transports: ReadonlyArray<unknown> }).transports;
+            expect(constructedTransports).toHaveLength(1);
+            expect(constructedTransports[0]).toBeInstanceOf(ConsoleTransport);
+        });
+
+        test("constructs a FileTransport for { driver: 'file' } and resolves the path against applicationBasePath", () => {
+            // Userland writes a relative path in config; the configurator
+            // makes it absolute against the app base path so logs land under
+            // the userland app, not the framework package.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: writableBasePath });
+
+            configurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "file", path: "storage/logs/app.log" }],
+            }));
+
+            const transports = (logger as unknown as { transports: ReadonlyArray<unknown> }).transports;
+            expect(transports[0]).toBeInstanceOf(FileTransport);
+            expect((transports[0] as FileTransport).path).toBe(joinPath(writableBasePath, "storage/logs/app.log"));
+        });
+
+        test("preserves an absolute path verbatim instead of joining it under applicationBasePath", () => {
+            // Even when applicationBasePath is set, an absolute transport path
+            // must not be prefixed — the user gave us the exact location they want.
+            const absoluteLogPath = joinPath(writableBasePath, "absolute", "voltis.log");
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: joinPath(writableBasePath, "other") });
+
+            configurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "file", path: absoluteLogPath }],
+            }));
+
+            const transports = (logger as unknown as { transports: ReadonlyArray<unknown> }).transports;
+            expect((transports[0] as FileTransport).path).toBe(absoluteLogPath);
+        });
+
+        test("constructs a RotatingFileTransport with the daily strategy by default", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: writableBasePath });
+
+            configurator.apply(logger, makeMinimalConfig({
+                transports: [{
+                    driver: "rotating-file",
+                    path: "storage/logs/app.log",
+                    rotation: {},
+                }],
+            }));
+
+            const transports = (logger as unknown as { transports: ReadonlyArray<unknown> }).transports;
+            expect(transports[0]).toBeInstanceOf(RotatingFileTransport);
+        });
+
+        test("rotating-file with strategy: 'size' requires maxBytes — throws LoggerError otherwise", () => {
+            // Failing fast at boot is the right move; a size-based rotation
+            // without maxBytes would never rotate, defeating the point.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: writableBasePath });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                transports: [{
+                    driver: "rotating-file",
+                    path: "storage/logs/app.log",
+                    rotation: { strategy: "size" },
+                }],
+            }))).toThrow(LoggerError);
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                transports: [{
+                    driver: "rotating-file",
+                    path: "storage/logs/app.log",
+                    rotation: { strategy: "size" },
+                }],
+            }))).toThrow(/maxBytes/u);
+        });
+
+        test("constructs a NullTransport for { driver: 'null' }", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "null" }],
+            }));
+
+            const transports = (logger as unknown as { transports: ReadonlyArray<unknown> }).transports;
+            expect(transports[0]).toBeInstanceOf(NullTransport);
+        });
+
+        test("throws a LoggerError listing valid drivers when an unknown driver is supplied", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "syslog" } as never],
+            }))).toThrow(LoggerError);
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "syslog" } as never],
+            }))).toThrow(/Valid drivers are: console, file, rotating-file, null/u);
+        });
+    });
+
+    describe("apply — processors", () => {
+        test("default processor set is [EnvProcessor, RequestIdProcessor] (env on, requestId on)", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({}));
+
+            const processors = (logger as unknown as { processors: ReadonlyArray<unknown> }).processors;
+
+            expect(processors).toHaveLength(2);
+            expect(processors[0]).toBeInstanceOf(EnvProcessor);
+            expect(processors[1]).toBeInstanceOf(RequestIdProcessor);
+        });
+
+        test("registers processors in the documented order: timestamp, env, memory, requestId, introspection", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({
+                processors: {
+                    timestamp: true,
+                    env: true,
+                    memory: true,
+                    requestId: true,
+                    introspection: true,
+                },
+            }));
+
+            const processors = (logger as unknown as { processors: ReadonlyArray<unknown> }).processors;
+
+            expect(processors[0]).toBeInstanceOf(TimestampProcessor);
+            expect(processors[1]).toBeInstanceOf(EnvProcessor);
+            expect(processors[2]).toBeInstanceOf(MemoryProcessor);
+            expect(processors[3]).toBeInstanceOf(RequestIdProcessor);
+            expect(processors[4]).toBeInstanceOf(IntrospectionProcessor);
+        });
+
+        test("env: false disables EnvProcessor entirely", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({
+                processors: { env: false, requestId: false },
+            }));
+
+            const processors = (logger as unknown as { processors: ReadonlyArray<unknown> }).processors;
+            expect(processors).toHaveLength(0);
+        });
+
+        test("apply wires the RequestIdProcessor into the Logger so log().runWithRequestId() tags records", async () => {
+            // The processor instance must be the same one the Logger uses
+            // internally — otherwise frames entered via log().runWithRequestId()
+            // would not be visible to the processor that stamps records.
+            const capturingTransport = new CapturingTransport();
+            const logger = new Logger({
+                minimumLevel: LogLevel.DEBUG,
+                defaultChannel: "Test",
+                transports: [capturingTransport],
+                processors: [],
+                queueMaxSize: 100,
+            });
+            const configurator = new LoggerConfigurator({
+                applicationBasePath: "/app",
+                verifyDirectoryAccessibility: false,
+            });
+
+            configurator.apply(logger, makeMinimalConfig({}));
+
+            // EnvProcessor (installed by apply) calls config() which is not
+            // bootstrapped in unit tests — replace the processor list with just
+            // the RequestIdProcessor so the dispatch path stays clean.
+            logger.setTransports([capturingTransport]);
+            logger.setProcessors([configurator.requestIdProcessor]);
+
+            await logger.runWithRequestId("test-req-id", async () => {
+                logger.info("inside frame");
+            });
+
+            await logger.flush();
+
+            const record = capturingTransport.records()[0];
+            expect(record?.extra.requestId).toBe("test-req-id");
+            expect(configurator.requestIdProcessor).toBeInstanceOf(RequestIdProcessor);
+        });
+    });
+
+    describe("apply — log directory accessibility checks", () => {
+        // These tests force `mkdirSync({ recursive: true })` to fail by creating
+        // a regular file where the configurator expects a directory. The kernel
+        // returns ENOTDIR for that case regardless of user (including root in
+        // Docker), so the tests exercise the real fs path with no mocking and
+        // no permission-bit dependence.
+        let tempDirectory: string;
+        let blockingFilePath: string;
+
+        beforeEach(() => {
+            tempDirectory = mkdtempSync(joinPath(tmpdir(), "voltis-logdir-test-"));
+            // A real file occupying the spot where the log directory would go.
+            blockingFilePath = joinPath(tempDirectory, "logs");
+            writeFileSync(blockingFilePath, "blocking content", "utf8");
+        });
+
+        afterEach(() => {
+            rmSync(tempDirectory, { recursive: true, force: true });
+        });
+
+        test("throws a LoggerError at apply() time when the log directory cannot be created — not deferred until first write", () => {
+            // The file transport opens its handle lazily on first write. Without
+            // an eager check at boot, this failure would only surface inside the
+            // async queue drain — silently and too late for the developer.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: tempDirectory });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "file", path: "logs/sub/app.log" }],
+            }))).toThrow(LoggerError);
+        });
+
+        test("error message names the directory and includes the underlying errno code so the developer knows what to fix", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: tempDirectory });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "file", path: "logs/sub/app.log" }],
+            }))).toThrow(/logs[\\/]sub.*ENOTDIR/u);
+        });
+
+        test("the same accessibility check is enforced for rotating-file transports", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: tempDirectory });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                transports: [{
+                    driver: "rotating-file",
+                    path: "logs/sub/app.log",
+                    rotation: {},
+                }],
+            }))).toThrow(LoggerError);
+        });
+
+        test("apply() succeeds and creates the directory when the path is genuinely writable — happy path", () => {
+            // Regression guard: the accessibility check must not reject valid
+            // configurations. This runs the full mkdir + accessSync flow under
+            // a clean temp directory and asserts no LoggerError is thrown.
+            const writableBasePath = mkdtempSync(joinPath(tmpdir(), "voltis-logdir-ok-"));
+
+            try
+            {
+                const logger = buildLogger();
+                const configurator = new LoggerConfigurator({ applicationBasePath: writableBasePath });
+
+                expect(() => configurator.apply(logger, makeMinimalConfig({
+                    transports: [{ driver: "file", path: "storage/logs/app.log" }],
+                }))).not.toThrow();
+            }
+            finally
+            {
+                rmSync(writableBasePath, { recursive: true, force: true });
+            }
+        });
+
+        test("verifyDirectoryAccessibility: false bypasses the check entirely so framework-internal tests can wire up file transports against synthetic paths", () => {
+            // Escape hatch for framework-internal integration tests that need
+            // a configured Logger but do not want the boot-time fs check to
+            // touch disk. The same blocking-file path that would normally
+            // produce a LoggerError must produce no throw with the flag off.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({
+                applicationBasePath: tempDirectory,
+                verifyDirectoryAccessibility: false,
+            });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "file", path: "logs/sub/app.log" }],
+            }))).not.toThrow();
+        });
+
+        test("verifyDirectoryAccessibility defaults to true so production callers retain the boot-time guard automatically", () => {
+            // Belt-and-braces: omitting the option must produce identical
+            // behaviour to passing { verifyDirectoryAccessibility: true }.
+            // Both should throw against the blocking file.
+            const logger = buildLogger();
+            const omittedConfigurator = new LoggerConfigurator({ applicationBasePath: tempDirectory });
+            const explicitConfigurator = new LoggerConfigurator({
+                applicationBasePath: tempDirectory,
+                verifyDirectoryAccessibility: true,
+            });
+
+            expect(() => omittedConfigurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "file", path: "logs/sub/app.log" }],
+            }))).toThrow(LoggerError);
+
+            expect(() => explicitConfigurator.apply(logger, makeMinimalConfig({
+                transports: [{ driver: "file", path: "logs/sub/app.log" }],
+            }))).toThrow(LoggerError);
+        });
+    });
+
+    describe("apply — queue", () => {
+        test("calls setQueueMaxSize on the Logger when queue.maxSize is provided", () => {
+            // We can't directly observe the LogQueue's maxSize, so we observe
+            // a downstream behaviour: at maxSize 1, two synchronous enqueues
+            // produce a drop.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(logger, makeMinimalConfig({
+                queue: { maxSize: 1 },
+            }));
+
+            const queue = (logger as unknown as { logQueue: { droppedCount(): number } }).logQueue;
+            const droppedBefore = queue.droppedCount();
+
+            // Stub processors and transports to keep this focused on queue behaviour.
+            logger.setProcessors([]);
+            logger.setTransports([new NullTransport()]);
+
+            logger.info("first");
+            logger.info("second");
+            logger.info("third");
+
+            return logger.flush().then(() => {
+                const droppedAfter = queue.droppedCount();
+                expect(droppedAfter - droppedBefore).toBeGreaterThan(0);
+            });
+        });
+    });
+});

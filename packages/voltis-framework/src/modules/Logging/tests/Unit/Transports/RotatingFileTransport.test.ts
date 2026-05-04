@@ -1,0 +1,284 @@
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join as joinPath } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
+import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
+import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
+import type {
+    RotationContext,
+    RotationDecision,
+    RotationStrategy,
+} from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
+import {
+    createTempLogDirectory,
+    createTestLogRecord,
+    removeTempLogDirectory,
+} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+
+/**
+ * Test strategy that rotates on demand via {@link triggerNextRotation}. Avoids
+ * having to manipulate timestamps or file sizes — the transport is exercised
+ * end-to-end against the real filesystem.
+ */
+class ProgrammableStrategy implements RotationStrategy
+{
+    public afterRotationCalls: number = 0;
+    private nextDecision: RotationDecision = { shouldRotate: false, archivePath: null };
+    private nextAfterRotationError: Error | null = null;
+
+    public armNextAfterRotationRejection(error: Error): void
+    {
+        this.nextAfterRotationError = error;
+    }
+
+    public triggerNextRotation(archivePath: string): void
+    {
+        this.nextDecision = { shouldRotate: true, archivePath: archivePath };
+    }
+
+    public decide(_record: LogRecord, _context: RotationContext): RotationDecision
+    {
+        const decision = this.nextDecision;
+        this.nextDecision = { shouldRotate: false, archivePath: null };
+        return decision;
+    }
+
+    public afterRotation(_context: RotationContext): Promise<void>
+    {
+        this.afterRotationCalls++;
+
+        if (this.nextAfterRotationError !== null)
+        {
+            const error = this.nextAfterRotationError;
+            this.nextAfterRotationError = null;
+            return Promise.reject(error);
+        }
+
+        return Promise.resolve();
+    }
+}
+
+describe("RotatingFileTransport (real disk writes)", () => {
+    let temporaryDirectory: string;
+    let livePath: string;
+
+    beforeEach(() => {
+        temporaryDirectory = createTempLogDirectory();
+        livePath = joinPath(temporaryDirectory, "app.log");
+    });
+
+    afterEach(() => {
+        removeTempLogDirectory(temporaryDirectory);
+    });
+
+    describe("async rotation path", () => {
+        test("renames the live file to the archive path on the rotating write and reopens fresh", async () => {
+            const strategy = new ProgrammableStrategy();
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: strategy,
+            });
+
+            await transport.handle(createTestLogRecord({ message: "before-rotate" }));
+
+            // Schedule a rotation for the next write.
+            const archivePath = joinPath(temporaryDirectory, "app-archive.log");
+            strategy.triggerNextRotation(archivePath);
+
+            await transport.handle(createTestLogRecord({ message: "after-rotate" }));
+            await transport.close();
+
+            // Archive must contain only the pre-rotation record; the live
+            // file must contain only the post-rotation record.
+            expect(existsSync(archivePath)).toBe(true);
+            expect(readFileSync(archivePath, "utf8")).toContain("before-rotate");
+
+            expect(existsSync(livePath)).toBe(true);
+            expect(readFileSync(livePath, "utf8")).toContain("after-rotate");
+            expect(readFileSync(livePath, "utf8")).not.toContain("before-rotate");
+        });
+
+        test("invokes afterRotation on the strategy after a successful rotation so pruning runs", async () => {
+            const strategy = new ProgrammableStrategy();
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: strategy,
+            });
+
+            await transport.handle(createTestLogRecord({ message: "first" }));
+
+            strategy.triggerNextRotation(joinPath(temporaryDirectory, "app-archive.log"));
+            await transport.handle(createTestLogRecord({ message: "second" }));
+
+            await transport.close();
+
+            expect(strategy.afterRotationCalls).toBe(1);
+        });
+
+        test("collision disambiguation uses basename-counter when archive path has no extension", async () => {
+            const nestedDirectory = joinPath(temporaryDirectory, "logs");
+            mkdirSync(nestedDirectory, { recursive: true });
+            const liveNoExtension = joinPath(nestedDirectory, "app");
+            const archiveTarget = joinPath(nestedDirectory, "collision");
+            writeFileSync(archiveTarget, "occupied\n");
+
+            const strategy = new ProgrammableStrategy();
+            const transport = new RotatingFileTransport({
+                absolutePath: liveNoExtension,
+                formatter: new JsonFormatter(),
+                rotationStrategy: strategy,
+            });
+
+            await transport.handle(createTestLogRecord({ message: "first" }));
+            strategy.triggerNextRotation(archiveTarget);
+            await transport.handle(createTestLogRecord({ message: "second" }));
+            await transport.close();
+
+            expect(existsSync(archiveTarget)).toBe(true);
+            expect(existsSync(joinPath(nestedDirectory, "collision-1"))).toBe(true);
+            expect(existsSync(liveNoExtension)).toBe(true);
+        });
+
+        test("does not rename when the strategy returns shouldRotate: false", async () => {
+            const strategy = new ProgrammableStrategy();
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: strategy,
+            });
+
+            for (let index = 0; index < 3; index++)
+            {
+                await transport.handle(createTestLogRecord({ message: `m-${index}` }));
+            }
+
+            await transport.close();
+
+            expect(strategy.afterRotationCalls).toBe(0);
+            expect(readdirSync(temporaryDirectory)).toEqual(["app.log"]);
+        });
+    });
+
+    describe("sync rotation path", () => {
+        test("closes the underlying writer before renaming so no async drain ever lands in the archive", () => {
+            // Regression test for the bug where sync rotation renamed the
+            // file but left the FileTransport's WriteStream pointing at the
+            // archived inode. Subsequent async writes then ended up in the
+            // archive instead of the new live file.
+            const strategy = new ProgrammableStrategy();
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: strategy,
+            });
+
+            // Force the async path to open the WriteStream first.
+            transport.handleSync(createTestLogRecord({ message: "before-rotate" }));
+
+            const archivePath = joinPath(temporaryDirectory, "app-sync-archive.log");
+            strategy.triggerNextRotation(archivePath);
+
+            transport.handleSync(createTestLogRecord({ message: "after-rotate" }));
+
+            // Archive contains only pre-rotation; live file contains only
+            // post-rotation. If the writer was not closed, async drain bytes
+            // would have leaked into the archive.
+            expect(readFileSync(archivePath, "utf8")).toContain("before-rotate");
+            expect(readFileSync(livePath, "utf8")).toContain("after-rotate");
+            expect(readFileSync(livePath, "utf8")).not.toContain("before-rotate");
+        });
+
+        test("does not crash when the strategy decides to rotate but the live file does not exist yet", () => {
+            // A newly-constructed transport with no writes yet must not fail
+            // when someone manually triggers rotation (rare, but possible).
+            const strategy = new ProgrammableStrategy();
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: strategy,
+            });
+
+            strategy.triggerNextRotation(joinPath(temporaryDirectory, "app-archive.log"));
+
+            expect(() => transport.handleSync(createTestLogRecord({ message: "first" }))).not.toThrow();
+            // The first record lands in the live file (archive was skipped
+            // because the file did not exist yet at rename time).
+            expect(readFileSync(livePath, "utf8")).toContain("first");
+        });
+
+        test("sync rotation attaches rejection handling so a failing afterRotation does not become unhandled", async () => {
+            const strategy = new ProgrammableStrategy();
+            strategy.armNextAfterRotationRejection(new Error("simulated-prune-failure"));
+
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: strategy,
+            });
+
+            transport.handleSync(createTestLogRecord({ message: "before" }));
+            strategy.triggerNextRotation(joinPath(temporaryDirectory, "sync-arch.log"));
+
+            expect(() => transport.handleSync(createTestLogRecord({ message: "after" }))).not.toThrow();
+
+            await new Promise<void>((resolve) => {
+                setImmediate(() => {
+                    resolve();
+                });
+            });
+
+            expect(strategy.afterRotationCalls).toBe(1);
+
+            await transport.close();
+        });
+    });
+
+    describe("byte counter recovery", () => {
+        test("seeds bytesWrittenSinceOpen from the existing file size on construction", async () => {
+            // Important so that size-based rotation does not over-grow when a
+            // previous process left a partially-filled file behind. The
+            // strategy must see the true file size from the very first
+            // decide() call.
+            const preExistingContent = "x".repeat(2048) + "\n";
+            writeFileSync(livePath, preExistingContent, "utf8");
+
+            const recordedContexts: RotationContext[] = [];
+
+            class CapturingStrategy implements RotationStrategy
+            {
+                public decide(_record: LogRecord, context: RotationContext): RotationDecision
+                {
+                    recordedContexts.push(context);
+                    return { shouldRotate: false, archivePath: null };
+                }
+                public afterRotation(): Promise<void> { return Promise.resolve(); }
+            }
+
+            const strategy = new CapturingStrategy();
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: strategy,
+            });
+
+            // `close()` must be awaited before returning so the underlying
+            // WriteStream fully flushes and releases its file handle before
+            // `afterEach` deletes the temp directory. Without this, Node.js
+            // schedules the async `open` syscall after the directory is gone,
+            // producing an unhandled ENOENT between tests.
+            try
+            {
+                await transport.handle(createTestLogRecord({ message: "first" }));
+                expect(recordedContexts[0]?.bytesWrittenSinceOpen).toBe(preExistingContent.length);
+            }
+            finally
+            {
+                await transport.close();
+            }
+        });
+    });
+});

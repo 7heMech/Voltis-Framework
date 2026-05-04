@@ -3,6 +3,7 @@ import { HttpServer } from "@voltis/modules/Server/HttpServer";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 
 export type ServerManagerOptions = {
     readonly router: Router;
@@ -35,7 +36,7 @@ export class ServerManager
 
     public boot(): void
     {
-        console.log("Server manager booting...");
+        log().channel("Server").debug("Server manager booting...");
         this.httpServer = new HttpServer({
             router: this.router,
             middlewareGlobalRegistry: this.middlewareGlobalRegistry,

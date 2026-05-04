@@ -8,6 +8,11 @@ import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 import type { MiddlewareReference } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { LoggerBootstrapper } from "@voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
+import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigurator";
+import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import { Logger } from "@voltis/modules/Logging/Logger";
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
 import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
 import { setGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
@@ -28,6 +33,8 @@ export class Application
     private readonly corsRequestProcessor: CorsRequestProcessor;
     private readonly fatalBootErrorReporter: FatalBootErrorReporter;
     private readonly configBootstrapper: ConfigBootstrapper;
+    private readonly logger: Logger;
+    private readonly loggerConfigurator: LoggerConfigurator;
 
     // Lazily assigned during boot(). Accessed through requireConfigRepository()
     // so every code path that reads config after boot gets a safe, typed value
@@ -40,11 +47,18 @@ export class Application
     private kernel!: Kernel;
     private booted: boolean = false;
     private corsConfigured: boolean = false;
+    private activeShutdown: Promise<void> | null = null;
 
     public constructor(options: ApplicationOptions)
     {
-        // TODO: Remove these console.logs and use a structured logger, logging module to be created.
-        console.log("Initialising application...");
+        // Phase 1 of the logger bootstrap: stand up a console-only Logger so
+        // any framework code running before ConfigBootstrapper completes
+        // (Application init, config loading itself) can still produce log
+        // output. Phase 2 reconfigures this same instance from
+        // config('logging.*') after the repository is available.
+        this.logger = new LoggerBootstrapper().bootDefault();
+
+        log().channel("Application").info("Initialising application...");
 
         // In a production bundle, `voltis build` embeds the absolute app root
         // in the compiled artefacts. In dev (bun run main.ts), no artefacts are
@@ -56,6 +70,7 @@ export class Application
         this.corsRequestProcessor = new CorsRequestProcessor();
         this.fatalBootErrorReporter = new FatalBootErrorReporter();
         this.configBootstrapper = new ConfigBootstrapper();
+        this.loggerConfigurator = new LoggerConfigurator({ applicationBasePath: this.basePath });
 
         this.middlewareGlobalRegistry.registerBeforeMiddleware(
             new CorsMiddleware(this.corsRequestProcessor)
@@ -65,7 +80,7 @@ export class Application
         // all fields are initialised, ensuring app() returns a complete object.
         setGlobalApplication(this);
 
-        console.log("Application initialised successfully...");
+        log().channel("Application").info("Application initialised successfully...");
     }
 
     public get applicationName(): string
@@ -189,18 +204,19 @@ export class Application
 
         try
         {
-            console.log("Application boot process started...");
+            log().channel("Application").info("Application boot process started...");
 
-            console.log("Loading configuration...");
+            log().channel("Application").info("Loading configuration...");
             this.configRepository = await this.configBootstrapper.bootstrap(this.basePath);
-            console.log("Configuration loaded successfully.");
+            log().channel("Application").info("Configuration loaded successfully.");
 
+            this.applyLoggerConfig();
             this.configureCorsFromConfig();
 
             const hostname = this.config<string>("app.hostname", DEFAULT_HOSTNAME);
             const port = this.config<number>("app.port", DEFAULT_PORT);
 
-            console.log("Initialising kernel...");
+            log().channel("Application").info("Initialising kernel...");
             this.kernel = new Kernel({
                 basePath: this.basePath,
                 application: this,
@@ -236,8 +252,9 @@ export class Application
 
         try
         {
-            console.log("Application running...");
+            log().channel("Application").info("Application running...");
             this.kernel.run();
+            this.registerShutdownSignalHandlers();
         }
         catch (error)
         {
@@ -247,6 +264,34 @@ export class Application
             this.fatalBootErrorReporter.report("application run", error);
             throw error;
         }
+    }
+
+    /**
+     * Drain the logger queue and close every transport so no records are
+     * silently lost when the process exits.
+     *
+     * Deliberately does not call `process.exit()` — the framework stays
+     * embeddable and testable, and the caller (typically the signal handler
+     * registered by `run()`) decides the exit code.
+     *
+     * The shutdown line is logged at `warn` (not `fatal`): graceful shutdown is
+     * an expected operator action, not an unrecoverable failure. Reliability is
+     * unchanged — {@link Logger.close} awaits {@link Logger.flush} first, so the
+     * enqueued record is written before transports are torn down.
+     */
+    public async shutdown(): Promise<void>
+    {
+        if (this.activeShutdown !== null)
+        {
+            return this.activeShutdown;
+        }
+
+        this.activeShutdown = (async (): Promise<void> => {
+            log().channel("Application").warn("Application shutting down...");
+            await this.logger.close();
+        })();
+
+        return this.activeShutdown;
     }
 
     private requireConfigRepository(): ConfigRepository
@@ -278,5 +323,38 @@ export class Application
 
         this.corsRequestProcessor.configureGlobalPolicy(corsConfig);
         this.corsConfigured = true;
+    }
+
+    private applyLoggerConfig(): void
+    {
+        const loggingConfigShape = this.requireConfigRepository().get<LoggingConfigShape>("logging");
+
+        if (loggingConfigShape === undefined)
+        {
+            // No logging config provided — keep the Phase 1 console-only logger
+            // running. This is the safe fallback for apps that have not yet
+            // added a config/logging.ts file.
+            return;
+        }
+
+        this.loggerConfigurator.apply(this.logger, loggingConfigShape);
+    }
+
+    private registerShutdownSignalHandlers(): void
+    {
+        const handleShutdownSignal = (signalName: string): void => {
+            log().channel("Application").info(`Received ${signalName}; beginning graceful shutdown...`);
+
+            this.shutdown()
+                .then(function() {
+                    process.exit(0);
+                })
+                .catch(function() {
+                    process.exit(1);
+                });
+        };
+
+        process.once("SIGTERM", () => handleShutdownSignal("SIGTERM"));
+        process.once("SIGINT", () => handleShutdownSignal("SIGINT"));
     }
 }

@@ -84,6 +84,8 @@ export class Context {}
 export function createServer() {}
 ```
 
+Before adding or changing exports in any framework module `main.ts` barrel, read **Public API Export Discipline** in [voltis-module-pattern.mdc](.cursor/rules/voltis-module-pattern.mdc) — only symbols intended for userland belong on the public surface; framework internals import their own files via `@voltis/...` and must not be re-exported “for convenience”.
+
 # Avoid using TypeScript `enum`
 
 Prefer `as const` objects with derived union types instead.

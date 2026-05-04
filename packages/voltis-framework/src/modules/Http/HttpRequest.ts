@@ -23,6 +23,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     private readonly normalisedRequestPath: string;
     private readonly requestHeaders: Headers;
     private readonly bodyInstance: HttpRequestBody;
+    private readonly remoteIpAddress: string | null;
     private parsedRequestUrl: URL | null;
     private matchedRoute: MatchedRoute<RouteParamValues> | null;
 
@@ -32,7 +33,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         path: string,
         queryString: string,
         headers: Headers,
-        body: HttpRequestBody
+        body: HttpRequestBody,
+        remoteIp: string | null
     )
     {
         this.requestMethod = method;
@@ -42,14 +44,21 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         this.normalisedRequestPath = normaliseRoutePath(path);
         this.requestHeaders = headers;
         this.bodyInstance = body;
+        this.remoteIpAddress = remoteIp;
         this.parsedRequestUrl = null;
         this.matchedRoute = null;
     }
 
     /**
-     * Create a Voltis HTTP request from a Bun Request
+     * Create a Voltis HTTP request from a Bun Request.
+     *
+     * Pass `remoteIp` when the socket address is known at the server level
+     * (via `server.requestIP(request).address`). It is intentionally separate
+     * from the `Request` object because Bun only exposes it on the `Server`
+     * instance, not on the request itself. Omit or pass `null` in tests and
+     * contexts where the socket address is unavailable.
      */
-    public static fromBunRequest(bunRequest: Request): HttpRequest
+    public static fromBunRequest(bunRequest: Request, remoteIp: string | null = null): HttpRequest
     {
         const method = bunRequest.method.toUpperCase();
 
@@ -68,7 +77,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
             requestPathDetails.pathname,
             requestPathDetails.queryString,
             headers,
-            body
+            body,
+            remoteIp
         );
     }
 
@@ -174,6 +184,21 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     public get hasBody(): boolean
     {
         return this.bodyInstance.hasBody;
+    }
+
+    /**
+     * Get the remote socket IP address for this request, or `null` when
+     * unavailable (e.g. in tests or behind a reverse proxy that does not
+     * forward the original address).
+     *
+     * This is the raw socket address as seen by the server. When the app
+     * runs behind a load balancer or reverse proxy, this will be the proxy's
+     * IP rather than the real client IP. Trusted-proxy / X-Forwarded-For
+     * support is deferred to a future release.
+     */
+    public get ip(): string | null
+    {
+        return this.remoteIpAddress;
     }
 
     /**
