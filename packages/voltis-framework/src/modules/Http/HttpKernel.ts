@@ -12,6 +12,7 @@ import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareRe
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
 import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { AlreadyReportedError } from "@voltis/modules/Http/ExceptionHandling/AlreadyReportedError";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandlerInvoker, RouteResolveResult } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
@@ -97,10 +98,17 @@ export class HttpKernel
         {
             context.response.reset();
 
+            const alreadyReported = error instanceof AlreadyReportedError;
+            const originalError = alreadyReported ? error.original : error;
+
             try
             {
-                this.exceptionHandler.report(error, context);
-                this.exceptionHandler.render(error, context);
+                if (!alreadyReported)
+                {
+                    this.exceptionHandler.report(originalError, context);
+                }
+
+                this.exceptionHandler.render(originalError, context);
             }
             catch
             {

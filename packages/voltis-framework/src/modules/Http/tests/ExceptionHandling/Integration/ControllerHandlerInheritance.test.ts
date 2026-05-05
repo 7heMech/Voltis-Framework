@@ -9,6 +9,8 @@ import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/Contro
 import { controllerActionReferenceBrand } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import type { ControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+import { AlreadyReportedError } from "@voltis/modules/Http/ExceptionHandling/AlreadyReportedError";
+import { ExceptionReport } from "@voltis/modules/Http/ExceptionHandling/ExceptionReport";
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
@@ -16,6 +18,7 @@ import {
     createTestClassMetadata,
     createTestParameterMetadata,
 } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 // ---------------------------------------------------------------------------
 // Shared exception handlers used across tests
@@ -23,6 +26,13 @@ import {
 
 class DomainNotFoundHandler extends ControllerExceptionHandler
 {
+    public report(error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.error(
+            error instanceof Error ? error.message : "An unexpected error occurred."
+        );
+    }
+
     public async render(error: unknown, context: Context): Promise<HttpResponse | null>
     {
         if (error instanceof NotFoundException)
@@ -39,6 +49,13 @@ class DomainNotFoundHandler extends ControllerExceptionHandler
 
 class AdminExceptionHandler extends ControllerExceptionHandler
 {
+    public report(error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.error(
+            error instanceof Error ? error.message : "An unexpected error occurred."
+        );
+    }
+
     public async render(error: unknown, context: Context): Promise<HttpResponse | null>
     {
         if (error instanceof ForbiddenException)
@@ -120,6 +137,8 @@ function makeContext(path: string = "/test"): Context
 // Tests
 // ---------------------------------------------------------------------------
 
+ensureTestLoggerBootstrapped();
+
 describe("ControllerExceptionHandler static inheritance (integration)", () => {
     describe("handler declared on a concrete controller", () => {
         test("handler on the concrete class intercepts a matching exception", async () => {
@@ -149,7 +168,7 @@ describe("ControllerExceptionHandler static inheritance (integration)", () => {
             expect(body.hint).toBe("Event missing.");
         });
 
-        test("handler on the concrete class returns null for unrecognised exceptions — they bubble up", async () => {
+        test("handler returning null for unrecognised exceptions calls report() and throws AlreadyReportedError", async () => {
             class EventController extends Controller
             {
                 protected static override exceptionHandler = DomainNotFoundHandler;
@@ -164,14 +183,25 @@ describe("ControllerExceptionHandler static inheritance (integration)", () => {
             const invoker = new ControllerActionInvoker(container);
 
             // DomainNotFoundHandler only handles NotFoundException → returns null for
-            // ForbiddenException → invoker re-throws → caller receives the original error.
-            await expect(
-                invoker.invoke(
+            // ForbiddenException → report() is called → AlreadyReportedError wraps the
+            // original so HttpKernel knows not to log it a second time.
+            let caughtError: unknown;
+
+            try
+            {
+                await invoker.invoke(
                     makeActionRef(EventController),
                     makeContext("/events/1"),
                     container.createRequestScopedInstanceStore()
-                )
-            ).rejects.toBeInstanceOf(ForbiddenException);
+                );
+            }
+            catch (error)
+            {
+                caughtError = error;
+            }
+
+            expect(caughtError).toBeInstanceOf(AlreadyReportedError);
+            expect((caughtError as AlreadyReportedError).original).toBeInstanceOf(ForbiddenException);
         });
     });
 
@@ -313,6 +343,13 @@ describe("ControllerExceptionHandler static inheritance (integration)", () => {
 
             class TrackingExceptionHandler extends ControllerExceptionHandler
             {
+                public report(error: unknown, _context: Context): ExceptionReport
+                {
+                    return ExceptionReport.error(
+                        error instanceof Error ? error.message : "Unknown error."
+                    );
+                }
+
                 public async render(error: unknown, context: Context): Promise<HttpResponse | null>
                 {
                     if (error instanceof HttpException)

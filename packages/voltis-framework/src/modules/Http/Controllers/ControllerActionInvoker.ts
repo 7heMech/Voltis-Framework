@@ -6,7 +6,10 @@ import type { Context } from "@voltis/modules/Http/Context";
 import type { ControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import type { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
 import type { ControllerExceptionHandlerConstructor } from "@voltis/modules/Http/Controllers/Controller";
+import type { ExceptionReport } from "@voltis/modules/Http/ExceptionHandling/ExceptionReport";
+import { AlreadyReportedError } from "@voltis/modules/Http/ExceptionHandling/AlreadyReportedError";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 
 const frameworkProvidedTypeNames: ReadonlySet<string> = new Set(["Context", "RouteContext"]);
 
@@ -133,9 +136,39 @@ export class ControllerActionInvoker
                 {
                     return handlerResponse;
                 }
+
+                const report = handler.report(error, context);
+                this.writeExceptionReport(report, context);
+                throw new AlreadyReportedError(error);
             }
 
             throw error;
+        }
+    }
+
+    private writeExceptionReport(report: ExceptionReport, context: Context): void
+    {
+        if (report.isSuppressed)
+        {
+            return;
+        }
+
+        const method = context.request.method;
+        const url = context.request.pathWithQueryString;
+        const logContext = { method, url, ...report.context };
+        const channel = log().channel("HTTP");
+
+        if (report.level === "error")
+        {
+            channel.error(report.message, logContext);
+        }
+        else if (report.level === "warn")
+        {
+            channel.warn(report.message, logContext);
+        }
+        else
+        {
+            channel.info(report.message, logContext);
         }
     }
 

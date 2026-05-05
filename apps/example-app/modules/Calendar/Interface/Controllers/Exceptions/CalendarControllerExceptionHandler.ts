@@ -1,8 +1,19 @@
 import type { Context, HttpResponse } from 'voltis/http';
-import { ControllerExceptionHandler, NotFoundException } from 'voltis/http';
+import { ControllerExceptionHandler, ExceptionReport, NotFoundException } from 'voltis/http';
 
 export class CalendarControllerExceptionHandler extends ControllerExceptionHandler
 {
+    public report(error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.error(
+            error instanceof Error ? error.message : "An unexpected error occurred in the calendar module.",
+            {
+                error: error instanceof Error ? error.message : String(error),
+                stack: error instanceof Error ? error.stack : undefined,
+            }
+        );
+    }
+
     public async render(error: unknown, context: Context): Promise<HttpResponse | null>
     {
         if (error instanceof NotFoundException)

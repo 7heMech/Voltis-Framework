@@ -12,6 +12,7 @@ import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooMan
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
 import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+import { ExceptionReport } from "@voltis/modules/Http/ExceptionHandling/ExceptionReport";
 import type { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 
@@ -359,12 +360,17 @@ describe("Controller", () => {
         test("is undefined by default on a plain subclass", () => {
             class PlainController extends Controller {}
 
-            expect(PlainController.exceptionHandler).toBeUndefined();
+            expect((PlainController as unknown as { exceptionHandler: unknown }).exceptionHandler).toBeUndefined();
         });
 
         test("can be declared as a static override on a concrete controller", () => {
             class MyExceptionHandler extends ControllerExceptionHandler
             {
+                public report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    return ExceptionReport.error("test_error");
+                }
+
                 public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
                 {
                     return null;
@@ -382,6 +388,11 @@ describe("Controller", () => {
         test("is inherited by subclasses that do not redeclare it", () => {
             class SharedExceptionHandler extends ControllerExceptionHandler
             {
+                public report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    return ExceptionReport.error("test_error");
+                }
+
                 public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
                 {
                     return null;

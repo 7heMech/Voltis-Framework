@@ -107,15 +107,32 @@ Use one when:
 
 ### Creating a handler
 
-Extend `ControllerExceptionHandler` from `voltis/http` and implement `render()`. Return a response to handle the exception, or `null` to pass it through to the framework default:
+Extend `ControllerExceptionHandler` from `voltis/http` and implement both `render()` and `report()`. The `report()` method tells the framework what to log when `render()` passes an exception through. Both methods are required — TypeScript enforces this at compile time.
 
 ```typescript
 // modules/Calendar/Interface/Controllers/Exceptions/CalendarControllerExceptionHandler.ts
 
-import { Context, ControllerExceptionHandler, HttpResponse, NotFoundException } from "voltis/http";
+import {
+    Context,
+    ControllerExceptionHandler,
+    ExceptionReport,
+    HttpResponse,
+    NotFoundException,
+} from "voltis/http";
 
 export class CalendarControllerExceptionHandler extends ControllerExceptionHandler
 {
+    public report(error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.error(
+            error instanceof Error ? error.message : "An unexpected calendar error occurred.",
+            {
+                error: error instanceof Error ? error.message : String(error),
+                stack: error instanceof Error ? error.stack : undefined,
+            }
+        );
+    }
+
     public async render(error: unknown, context: Context): Promise<HttpResponse | null>
     {
         if (error instanceof NotFoundException)
@@ -136,10 +153,40 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
 }
 ```
 
-- **Return `HttpResponse`** — exception is handled, this response is sent to the client. The framework default handler does **not** run — including its logger. If you intercept a 5xx exception and return a response, no automatic log entry is written. Log it yourself if you need it.
-- **Return `null`** — exception is not handled here, falls through to the framework default, which renders the response and logs 5xx exceptions automatically.
+**How `render()` and `report()` interact:**
 
-The example above only intercepts `NotFoundException` (a 4xx), which the framework default does not log anyway. For everything else it returns `null`, so the default handler still runs and logs any 5xx exceptions as normal.
+- **`render()` returns `HttpResponse`** — exception is handled, this response is sent to the client. `report()` is **not** called. The framework default handler does not run — including its logger. If you intercept a 5xx exception and return a response, no automatic log entry is written. Log it yourself inside `render()` if you need it.
+- **`render()` returns `null`** — exception is not handled here. The framework calls `report()`, writes the log entry, then passes the exception to `DefaultExceptionHandler` for rendering. The `DefaultExceptionHandler.report()` is **not** called a second time — there is exactly one log entry.
+
+The example above only intercepts `NotFoundException` (a 4xx), which the framework default does not log anyway. For everything else it returns `null`, so `report()` runs first (writing your log entry) and the default handler renders the JSON 500 response.
+
+---
+
+## `ExceptionReport`
+
+`report()` must return an `ExceptionReport` — it cannot return `void`. TypeScript enforces this. The value controls what gets logged and at what level.
+
+Four factory methods cover every case:
+
+```typescript
+// Log at ERROR level (default for unexpected failures)
+ExceptionReport.error("Payment gateway timeout.", { orderId: "ord_123" });
+
+// Log at WARN level (degraded but not critical)
+ExceptionReport.warn("Slow external API response.", { duration: 4200 });
+
+// Log at INFO level (informational, expected in some scenarios)
+ExceptionReport.info("User exceeded their quota.");
+
+// Suppress logging entirely — a conscious, visible opt-out
+ExceptionReport.suppress();
+```
+
+All factory methods accept an optional `context` object of structured key-value pairs that appear alongside the log message. The framework automatically includes `method` and `url` from the current request in every entry.
+
+### When to suppress
+
+`ExceptionReport.suppress()` is the explicit opt-out. Use it when the error is genuinely expected, already tracked elsewhere, or not worth logging. Because `suppress()` is harder to write than `error()`, the friction is intentional — it keeps accidental silent failures visible in code review.
 
 ### Attaching the handler to a controller
 
@@ -180,12 +227,18 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
         super();
     }
 
+    public report(error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.error(
+            error instanceof Error ? error.message : "An unexpected error occurred.",
+            { error: error instanceof Error ? error.message : String(error) }
+        );
+    }
+
     public async render(error: unknown, context: Context): Promise<HttpResponse | null>
     {
         if (error instanceof NotFoundException)
         {
-            await this.errorReporter.report(error);
-
             return context.response.json(
                 { error: "not_found", message: this.translator.translate("errors.not_found") },
                 404
@@ -206,6 +259,16 @@ The handler is resolved using the request-scoped instance store for the current 
 If you want the handler to catch every exception — not just typed `HttpException` subclasses — inspect the `error` parameter before narrowing:
 
 ```typescript
+public report(error: unknown, _context: Context): ExceptionReport
+{
+    // report() is only called when render() returns null.
+    // Here we use it to log unexpected errors from this module.
+    return ExceptionReport.error(
+        error instanceof Error ? error.message : "An unexpected calendar error occurred.",
+        { error: error instanceof Error ? error.message : String(error) }
+    );
+}
+
 public async render(error: unknown, context: Context): Promise<HttpResponse | null>
 {
     if (error instanceof NotFoundException)
@@ -215,16 +278,18 @@ public async render(error: unknown, context: Context): Promise<HttpResponse | nu
 
     if (error instanceof Error)
     {
-        // Generic runtime error from this controller — render a domain-specific 500
+        // Generic runtime error from this controller — render a domain-specific 500.
+        // Because we return a response here, report() is NOT called. Log it explicitly.
         await this.notifier.alert(error);
         return context.response.json({ type: "calendar_error" }, 500);
     }
 
+    // Anything else passes through to DefaultExceptionHandler — report() will be called.
     return null;
 }
 ```
 
-Returning a response for a 5xx error means the framework default's logger **does not run** for that exception — if you want logging you must do it yourself inside the handler.
+When `render()` returns a response (even for a 5xx), `report()` is never called and the framework default's logger does not run. Log it yourself inside `render()` if you need a record of it.
 
 ---
 
@@ -300,6 +365,20 @@ public async render(error: unknown, context: Context): Promise<HttpResponse | nu
 ```
 
 ---
+
+## `report()` is enforced by design
+
+`report()` returns `ExceptionReport` — it cannot return `void`. This is a compile-time guarantee, not a runtime check. The framework makes it hard to accidentally swallow exceptions without a log entry: you must explicitly choose between logging at a specific level or calling `ExceptionReport.suppress()` to declare the silence intentional.
+
+This design makes the contract visible. A `suppress()` call in `report()` says "I know this error is not worth logging" — which is easy to spot and question in code review. A missing log entry due to forgetting to instrument is much harder to diagnose in production.
+
+**Summary of the reporting contract:**
+
+| `render()` returns | `report()` called? | Log entry written by |
+|---|---|---|
+| `HttpResponse` | No | You (if you want one) — do it inside `render()` |
+| `null` | Yes | Framework, using the `ExceptionReport` you return |
+
 ---
 
 ## Full example
@@ -310,6 +389,7 @@ public async render(error: unknown, context: Context): Promise<HttpResponse | nu
 import {
     Context,
     ControllerExceptionHandler,
+    ExceptionReport,
     HttpResponse,
     NotFoundException,
     ValidationException,
@@ -323,6 +403,19 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
     )
     {
         super();
+    }
+
+    // Called only when render() returns null — i.e. the exception is passing through to
+    // DefaultExceptionHandler for rendering. Controls what gets logged before that happens.
+    public report(error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.error(
+            error instanceof Error ? error.message : "An unexpected calendar error occurred.",
+            {
+                error: error instanceof Error ? error.message : String(error),
+                stack: error instanceof Error ? error.stack : undefined,
+            }
+        );
     }
 
     public async render(error: unknown, context: Context): Promise<HttpResponse | null>
@@ -350,13 +443,8 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
             );
         }
 
-        // Unexpected error in the Calendar module — report it, then let the
-        // framework default render the 500 response.
-        if (error instanceof Error)
-        {
-            await this.errorReporter.report(error, context.request);
-        }
-
+        // Unexpected error — return null so DefaultExceptionHandler renders the 500.
+        // report() above will be called to log it before the default handler runs.
         return null;
     }
 }

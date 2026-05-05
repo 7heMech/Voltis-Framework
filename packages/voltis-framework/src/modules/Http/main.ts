@@ -1,5 +1,6 @@
 // Exception handling
 export { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+export { ExceptionReport } from "@voltis/modules/Http/ExceptionHandling/ExceptionReport";
 
 // HTTP exceptions
 export { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";

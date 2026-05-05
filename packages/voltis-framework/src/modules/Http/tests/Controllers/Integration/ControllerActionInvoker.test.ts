@@ -14,7 +14,15 @@ import {
 import type { ControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import { Controller } from "@voltis/modules/Http/Controllers/Controller";
 import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+import { AlreadyReportedError } from "@voltis/modules/Http/ExceptionHandling/AlreadyReportedError";
+import { ExceptionReport } from "@voltis/modules/Http/ExceptionHandling/ExceptionReport";
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
+import {
+    installCapturingLogger,
+    ensureTestLoggerBootstrapped,
+} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
@@ -586,7 +594,7 @@ describe("ControllerActionInvoker integration", () => {
         // A controller that always throws a NotFoundException from its action.
         class ThrowingController extends Controller
         {
-            public async index(context: Context): Promise<HttpResponse>
+            public async index(_context: Context): Promise<HttpResponse>
             {
                 throw new NotFoundException("Event not found.");
             }
@@ -595,6 +603,13 @@ describe("ControllerActionInvoker integration", () => {
         // A handler that intercepts NotFoundException and renders a domain-specific JSON body.
         class DomainExceptionHandler extends ControllerExceptionHandler
         {
+            public report(error: unknown, _context: Context): ExceptionReport
+            {
+                return ExceptionReport.error(
+                    error instanceof Error ? error.message : "Unknown error."
+                );
+            }
+
             public async render(error: unknown, context: Context): Promise<HttpResponse | null>
             {
                 if (error instanceof NotFoundException)
@@ -612,27 +627,17 @@ describe("ControllerActionInvoker integration", () => {
         // A handler that always returns null (pass-through) for every error.
         class PassThroughExceptionHandler extends ControllerExceptionHandler
         {
+            public report(error: unknown, _context: Context): ExceptionReport
+            {
+                return ExceptionReport.error(
+                    error instanceof Error ? error.message : "Unknown error."
+                );
+            }
+
             public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
             {
                 return null;
             }
-        }
-
-        function buildContainerWithHandler(
-            controllerClass: ServiceConstructor,
-            handlerClass: ServiceConstructor
-        ): ServiceContainer
-        {
-            const methodParameters = new Map([
-                [
-                    "index",
-                    [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })],
-                ],
-            ]);
-            const container = buildContainerWithControllerMetadata(controllerClass, methodParameters);
-            container.registerFrameworkSingleton(controllerClass, new (controllerClass as new () => object)() as ThrowingController);
-            container.registerFrameworkSingleton(handlerClass, new (handlerClass as new () => object)() as DomainExceptionHandler);
-            return container;
         }
 
         test("controller exception handler intercepts a thrown exception and returns a domain-specific response", async () => {
@@ -640,7 +645,7 @@ describe("ControllerActionInvoker integration", () => {
             {
                 protected static override exceptionHandler = DomainExceptionHandler;
 
-                public async index(context: Context): Promise<HttpResponse>
+                public async index(_context: Context): Promise<HttpResponse>
                 {
                     throw new NotFoundException("Event not found.");
                 }
@@ -668,7 +673,7 @@ describe("ControllerActionInvoker integration", () => {
             expect(body.detail).toBe("Event not found.");
         });
 
-        test("controller exception handler returning null re-throws the error for the framework to handle", async () => {
+        test("controller exception handler returning null calls report() then throws AlreadyReportedError wrapping the original", async () => {
             class PassThroughController extends Controller
             {
                 protected static override exceptionHandler = PassThroughExceptionHandler;
@@ -688,15 +693,26 @@ describe("ControllerActionInvoker integration", () => {
 
             const invoker = new ControllerActionInvoker(container);
 
-            // The handler returns null so the invoker re-throws — the NotFoundException
-            // propagates to the caller (normally HttpKernel's catch block).
-            await expect(
-                invoker.invoke(
+            // render() returns null → report() is called → AlreadyReportedError wraps the
+            // original for HttpKernel to unwrap. The original NotFoundException is preserved
+            // in AlreadyReportedError.original so the kernel can render the correct response.
+            let caughtError: unknown;
+
+            try
+            {
+                await invoker.invoke(
                     createActionReference(PassThroughController, "index"),
                     createRequestContext("/events/1"),
                     container.createRequestScopedInstanceStore()
-                )
-            ).rejects.toBeInstanceOf(NotFoundException);
+                );
+            }
+            catch (error)
+            {
+                caughtError = error;
+            }
+
+            expect(caughtError).toBeInstanceOf(AlreadyReportedError);
+            expect((caughtError as AlreadyReportedError).original).toBeInstanceOf(NotFoundException);
         });
 
         test("controller with no exceptionHandler lets exceptions bubble directly to the caller", async () => {
@@ -729,7 +745,7 @@ describe("ControllerActionInvoker integration", () => {
 
             class ConcreteInheritingController extends BaseWithHandler
             {
-                public async index(context: Context): Promise<HttpResponse>
+                public async index(_context: Context): Promise<HttpResponse>
                 {
                     throw new NotFoundException("Inherited handler should fire.");
                 }
@@ -757,9 +773,16 @@ describe("ControllerActionInvoker integration", () => {
             expect(body.domain_error).toBe("not_found");
         });
 
-        test("exception handler only intercepts errors it recognises — unrecognised errors bubble after null return", async () => {
+        test("exception handler only intercepts errors it recognises — unrecognised errors are wrapped in AlreadyReportedError", async () => {
             class PartialHandler extends ControllerExceptionHandler
             {
+                public report(error: unknown, _context: Context): ExceptionReport
+                {
+                    return ExceptionReport.error(
+                        error instanceof Error ? error.message : "Unknown error."
+                    );
+                }
+
                 public async render(error: unknown, _context: Context): Promise<HttpResponse | null>
                 {
                     // Only handles NotFoundException, passes everything else through.
@@ -790,13 +813,243 @@ describe("ControllerActionInvoker integration", () => {
 
             const invoker = new ControllerActionInvoker(container);
 
-            await expect(
-                invoker.invoke(
+            let caughtError: unknown;
+
+            try
+            {
+                await invoker.invoke(
                     createActionReference(UnexpectedErrorController, "index"),
                     createRequestContext("/system"),
                     container.createRequestScopedInstanceStore()
-                )
-            ).rejects.toThrow("Unexpected system failure.");
+                );
+            }
+            catch (error)
+            {
+                caughtError = error;
+            }
+
+            expect(caughtError).toBeInstanceOf(AlreadyReportedError);
+            expect((caughtError as AlreadyReportedError).original).toBeInstanceOf(Error);
+            expect(((caughtError as AlreadyReportedError).original as Error).message).toBe("Unexpected system failure.");
+        });
+    });
+
+    describe("report() semantics", () => {
+        // Exercises the report() path: render() returns null → report() is called →
+        // log entry written (or suppressed) → AlreadyReportedError thrown.
+        ensureTestLoggerBootstrapped();
+
+        function buildSimpleContainer(controllerClass: ServiceConstructor<object>, handlerClass: ServiceConstructor<object>): ServiceContainer
+        {
+            const methodParameters = new Map([
+                ["index", [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })]],
+            ]);
+            const container = buildContainerWithControllerMetadata(controllerClass, methodParameters);
+            container.registerFrameworkSingleton(controllerClass, new (controllerClass as new () => object)() as object);
+            container.registerFrameworkSingleton(handlerClass, new (handlerClass as new () => object)() as object);
+            return container;
+        }
+
+        test("report() is called with the thrown error and a log entry is written when render() returns null", async () => {
+            class ErrorReportingHandler extends ControllerExceptionHandler
+            {
+                public report(error: unknown, _context: Context): ExceptionReport
+                {
+                    return ExceptionReport.error(
+                        "calendar_module_error",
+                        { detail: error instanceof Error ? error.message : String(error) }
+                    );
+                }
+
+                public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                {
+                    return null;
+                }
+            }
+
+            class ErrorController extends Controller
+            {
+                protected static override exceptionHandler = ErrorReportingHandler;
+
+                public async index(_context: Context): Promise<HttpResponse>
+                {
+                    throw new Error("Something went wrong.");
+                }
+            }
+
+            const container = buildSimpleContainer(ErrorController, ErrorReportingHandler);
+            const invoker = new ControllerActionInvoker(container);
+            const { transport, restore } = installCapturingLogger();
+
+            try
+            {
+                await invoker.invoke(
+                    createActionReference(ErrorController, "index"),
+                    createRequestContext("/errors/1"),
+                    container.createRequestScopedInstanceStore()
+                );
+            }
+            catch
+            {
+                // AlreadyReportedError expected — ignore at this level
+            }
+            finally
+            {
+                await log().flush();
+                restore();
+            }
+
+            const record = transport.records().find((r) =>
+                r.level === LogLevel.ERROR && r.channel === "HTTP"
+            );
+
+            expect(record).toBeDefined();
+            expect(record?.message).toBe("calendar_module_error");
+            expect(record?.context.detail).toBe("Something went wrong.");
+        });
+
+        test("report() is NOT called when render() handles the exception — handler returned a response", async () => {
+            let reportCallCount = 0;
+
+            class InterceptingHandler extends ControllerExceptionHandler
+            {
+                public report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    reportCallCount++;
+                    return ExceptionReport.error("should_not_be_called");
+                }
+
+                public async render(_error: unknown, context: Context): Promise<HttpResponse | null>
+                {
+                    return context.response.json({ handled: true }, 200);
+                }
+            }
+
+            class InterceptedController extends Controller
+            {
+                protected static override exceptionHandler = InterceptingHandler;
+
+                public async index(_context: Context): Promise<HttpResponse>
+                {
+                    throw new Error("Handled by render.");
+                }
+            }
+
+            const container = buildSimpleContainer(InterceptedController, InterceptingHandler);
+            const invoker = new ControllerActionInvoker(container);
+
+            await invoker.invoke(
+                createActionReference(InterceptedController, "index"),
+                createRequestContext("/intercepted/1"),
+                container.createRequestScopedInstanceStore()
+            );
+
+            expect(reportCallCount).toBe(0);
+        });
+
+        test("ExceptionReport.suppress() prevents any log entry from being written", async () => {
+            class SuppressingHandler extends ControllerExceptionHandler
+            {
+                public report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    return ExceptionReport.suppress();
+                }
+
+                public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                {
+                    return null;
+                }
+            }
+
+            class SuppressedController extends Controller
+            {
+                protected static override exceptionHandler = SuppressingHandler;
+
+                public async index(_context: Context): Promise<HttpResponse>
+                {
+                    throw new Error("Silent failure.");
+                }
+            }
+
+            const container = buildSimpleContainer(SuppressedController, SuppressingHandler);
+            const invoker = new ControllerActionInvoker(container);
+            const { transport, restore } = installCapturingLogger();
+
+            try
+            {
+                await invoker.invoke(
+                    createActionReference(SuppressedController, "index"),
+                    createRequestContext("/suppressed/1"),
+                    container.createRequestScopedInstanceStore()
+                );
+            }
+            catch
+            {
+                // AlreadyReportedError expected
+            }
+            finally
+            {
+                await log().flush();
+                restore();
+            }
+
+            const httpRecords = transport.records().filter((r) => r.channel === "HTTP");
+            expect(httpRecords).toHaveLength(0);
+        });
+
+        test("ExceptionReport.warn() writes a warn-level log entry", async () => {
+            class WarnReportingHandler extends ControllerExceptionHandler
+            {
+                public report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    return ExceptionReport.warn("degraded_mode_activated", { reason: "external_service_timeout" });
+                }
+
+                public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                {
+                    return null;
+                }
+            }
+
+            class WarnController extends Controller
+            {
+                protected static override exceptionHandler = WarnReportingHandler;
+
+                public async index(_context: Context): Promise<HttpResponse>
+                {
+                    throw new Error("External timeout.");
+                }
+            }
+
+            const container = buildSimpleContainer(WarnController, WarnReportingHandler);
+            const invoker = new ControllerActionInvoker(container);
+            const { transport, restore } = installCapturingLogger();
+
+            try
+            {
+                await invoker.invoke(
+                    createActionReference(WarnController, "index"),
+                    createRequestContext("/warn/1"),
+                    container.createRequestScopedInstanceStore()
+                );
+            }
+            catch
+            {
+                // AlreadyReportedError expected
+            }
+            finally
+            {
+                await log().flush();
+                restore();
+            }
+
+            const record = transport.records().find((r) =>
+                r.level === LogLevel.WARN && r.channel === "HTTP"
+            );
+
+            expect(record).toBeDefined();
+            expect(record?.message).toBe("degraded_mode_activated");
+            expect(record?.context.reason).toBe("external_service_timeout");
         });
     });
 });

@@ -23,6 +23,8 @@ import {
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { AlreadyReportedError } from "@voltis/modules/Http/ExceptionHandling/AlreadyReportedError";
+import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
 
 async function readJson(response: Response): Promise<Record<string, unknown>>
 {
@@ -414,6 +416,80 @@ describe("Exception flow through HttpKernel (integration)", () => {
 
             expect(response.status).toBe(HttpStatus.FORBIDDEN);
             expect(response.headers.get("X-Partial")).toBeNull();
+        });
+    });
+
+    describe("AlreadyReportedError — double-logging prevention in HttpKernel", () => {
+        // ControllerActionInvoker wraps re-thrown errors in AlreadyReportedError after
+        // calling report() on the controller's exception handler. HttpKernel must unwrap
+        // this and skip DefaultExceptionHandler.report() to prevent a duplicate log entry.
+
+        test("HttpKernel renders the unwrapped exception and skips DefaultExceptionHandler.report() for AlreadyReportedError", async () => {
+            // A 5xx exception wrapped in AlreadyReportedError simulates what the invoker
+            // produces after the controller handler's report() runs. DefaultExceptionHandler
+            // would normally log 5xx exceptions — wrapping prevents that second log entry.
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+            const { transport, restore } = installCapturingLogger();
+
+            router.get("/already-reported", () => {
+                throw new AlreadyReportedError(
+                    new InternalServerErrorException("Payment gateway timeout.")
+                );
+            });
+            router.compile();
+
+            try
+            {
+                const response = await httpKernel.handle(
+                    createRequestContext("/already-reported")
+                );
+                await log().flush();
+
+                // The original exception is rendered correctly.
+                expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                const body = await readJson(response);
+                expect(body.code).toBe("internal_server_error");
+
+                // DefaultExceptionHandler.report() must NOT run for the 5xx — it was
+                // already reported by the controller handler upstream.
+                const errorRecords = transport.records().filter((r) =>
+                    r.level === LogLevel.ERROR && r.channel === "HTTP"
+                );
+                expect(errorRecords).toHaveLength(0);
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        test("unhandled 5xx errors that are not AlreadyReportedError are still logged by DefaultExceptionHandler", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+            const { transport, restore } = installCapturingLogger();
+
+            router.get("/plain-5xx", () => {
+                throw new InternalServerErrorException("Direct 5xx — not pre-reported.");
+            });
+            router.compile();
+
+            try
+            {
+                await httpKernel.handle(createRequestContext("/plain-5xx"));
+                await log().flush();
+
+                const errorRecords = transport.records().filter((r) =>
+                    r.level === LogLevel.ERROR && r.channel === "HTTP"
+                );
+
+                expect(errorRecords).toHaveLength(1);
+                expect(errorRecords[0]?.message).toBe("Unhandled exception on GET /plain-5xx");
+            }
+            finally
+            {
+                restore();
+            }
         });
     });
 });
