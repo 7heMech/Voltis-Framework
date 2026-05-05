@@ -1,26 +1,405 @@
 import { describe, expect, test } from "bun:test";
 import { Controller } from "@voltis/modules/Http/Controllers/Controller";
+import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
+import { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
+import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
+import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
+import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
+import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
+import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
+import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
+import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+import type { Context } from "@voltis/modules/Http/Context";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+
+// Concrete subclass that exposes protected helper methods under public wrappers
+// so tests can invoke them without using `any` casts.
+class TestController extends Controller
+{
+    public callAbort(status: HttpStatus, message?: string): never
+    {
+        return this.abort(status, message);
+    }
+
+    public callNotFound(message?: string): never
+    {
+        return this.notFound(message);
+    }
+
+    public callBadRequest(message?: string): never
+    {
+        return this.badRequest(message);
+    }
+
+    public callUnauthorised(message?: string): never
+    {
+        return this.unauthorised(message);
+    }
+
+    public callForbidden(message?: string): never
+    {
+        return this.forbidden(message);
+    }
+
+    public callConflict(message?: string): never
+    {
+        return this.conflict(message);
+    }
+
+    public callGone(message?: string): never
+    {
+        return this.gone(message);
+    }
+
+    public callTooManyRequests(retryAfter?: number, message?: string): never
+    {
+        return this.tooManyRequests(retryAfter, message);
+    }
+
+    public callServiceUnavailable(retryAfter?: number, message?: string): never
+    {
+        return this.serviceUnavailable(retryAfter, message);
+    }
+
+    public callValidationFailed(errors: Record<string, string[]>, message?: string): never
+    {
+        return this.validationFailed(errors, message);
+    }
+}
 
 describe("Controller", () => {
-    test("can be subclassed", () => {
-        class ExampleController extends Controller
-        {
-            public index(): string
+    describe("subclassing", () => {
+        test("can be subclassed", () => {
+            class ExampleController extends Controller
             {
-                return "hello";
+                public index(): string
+                {
+                    return "hello";
+                }
             }
-        }
 
-        const controllerInstance = new ExampleController();
+            const controllerInstance = new ExampleController();
 
-        expect(controllerInstance).toBeInstanceOf(Controller);
-        expect(controllerInstance.index()).toBe("hello");
+            expect(controllerInstance).toBeInstanceOf(Controller);
+            expect(controllerInstance.index()).toBe("hello");
+        });
+
+        test("is a constructable class (used as a DI token)", () => {
+            class ExampleController extends Controller {}
+
+            expect(typeof ExampleController).toBe("function");
+            expect(typeof ExampleController.prototype).toBe("object");
+        });
     });
 
-    test("is a constructable class (used as a DI token)", () => {
-        class ExampleController extends Controller {}
+    describe("abort()", () => {
+        test("throws an HttpException with the given status code", () => {
+            const controller = new TestController();
 
-        expect(typeof ExampleController).toBe("function");
-        expect(typeof ExampleController.prototype).toBe("object");
+            expect(() => controller.callAbort(HttpStatus.FORBIDDEN)).toThrow(HttpException);
+        });
+
+        test("thrown exception has the correct status code", () => {
+            const controller = new TestController();
+
+            try { controller.callAbort(HttpStatus.NOT_FOUND); }
+            catch (error)
+            {
+                expect(error).toBeInstanceOf(HttpException);
+                expect((error as HttpException).statusCode).toBe(HttpStatus.NOT_FOUND);
+            }
+        });
+
+        test("thrown exception uses the generic 'http_exception' machine-readable code", () => {
+            const controller = new TestController();
+
+            try { controller.callAbort(HttpStatus.FORBIDDEN); }
+            catch (error)
+            {
+                expect((error as HttpException).code).toBe("http_exception");
+            }
+        });
+
+        test("thrown exception carries the provided message", () => {
+            const controller = new TestController();
+
+            try { controller.callAbort(HttpStatus.FORBIDDEN, "Custom forbidden."); }
+            catch (error)
+            {
+                expect((error as HttpException).message).toBe("Custom forbidden.");
+            }
+        });
+
+        test("thrown exception uses the default HttpException message when none is provided", () => {
+            const controller = new TestController();
+
+            try { controller.callAbort(HttpStatus.FORBIDDEN); }
+            catch (error)
+            {
+                expect((error as HttpException).message).toBe("An HTTP error occurred.");
+            }
+        });
+    });
+
+    describe("notFound()", () => {
+        test("throws a NotFoundException with the default message", () => {
+            const controller = new TestController();
+
+            expect(() => controller.callNotFound()).toThrow(NotFoundException);
+        });
+
+        test("thrown NotFoundException has 404 status code", () => {
+            const controller = new TestController();
+
+            try { controller.callNotFound(); }
+            catch (error)
+            {
+                expect((error as NotFoundException).statusCode).toBe(HttpStatus.NOT_FOUND);
+            }
+        });
+
+        test("thrown NotFoundException has the provided custom message", () => {
+            const controller = new TestController();
+
+            try { controller.callNotFound("Resource not found."); }
+            catch (error)
+            {
+                expect((error as NotFoundException).message).toBe("Resource not found.");
+            }
+        });
+    });
+
+    describe("badRequest()", () => {
+        test("throws a BadRequestException with 400 status code", () => {
+            const controller = new TestController();
+
+            expect(() => controller.callBadRequest()).toThrow(BadRequestException);
+
+            try { controller.callBadRequest(); }
+            catch (error)
+            {
+                expect((error as BadRequestException).statusCode).toBe(HttpStatus.BAD_REQUEST);
+            }
+        });
+
+        test("thrown BadRequestException carries a custom message", () => {
+            const controller = new TestController();
+
+            try { controller.callBadRequest("Invalid input."); }
+            catch (error)
+            {
+                expect((error as BadRequestException).message).toBe("Invalid input.");
+            }
+        });
+    });
+
+    describe("unauthorised()", () => {
+        test("throws an UnauthorisedException with 401 status code", () => {
+            const controller = new TestController();
+
+            expect(() => controller.callUnauthorised()).toThrow(UnauthorisedException);
+
+            try { controller.callUnauthorised(); }
+            catch (error)
+            {
+                expect((error as UnauthorisedException).statusCode).toBe(HttpStatus.UNAUTHORIZED);
+            }
+        });
+    });
+
+    describe("forbidden()", () => {
+        test("throws a ForbiddenException with 403 status code", () => {
+            const controller = new TestController();
+
+            expect(() => controller.callForbidden()).toThrow(ForbiddenException);
+
+            try { controller.callForbidden(); }
+            catch (error)
+            {
+                expect((error as ForbiddenException).statusCode).toBe(HttpStatus.FORBIDDEN);
+            }
+        });
+    });
+
+    describe("conflict()", () => {
+        test("throws a ConflictException with 409 status code", () => {
+            const controller = new TestController();
+
+            expect(() => controller.callConflict()).toThrow(ConflictException);
+
+            try { controller.callConflict(); }
+            catch (error)
+            {
+                expect((error as ConflictException).statusCode).toBe(HttpStatus.CONFLICT);
+            }
+        });
+    });
+
+    describe("gone()", () => {
+        test("throws a GoneException with 410 status code", () => {
+            const controller = new TestController();
+
+            expect(() => controller.callGone()).toThrow(GoneException);
+
+            try { controller.callGone(); }
+            catch (error)
+            {
+                expect((error as GoneException).statusCode).toBe(HttpStatus.GONE);
+            }
+        });
+    });
+
+    describe("tooManyRequests()", () => {
+        test("throws a TooManyRequestsException with 429 status code", () => {
+            const controller = new TestController();
+
+            expect(() => controller.callTooManyRequests()).toThrow(TooManyRequestsException);
+
+            try { controller.callTooManyRequests(); }
+            catch (error)
+            {
+                expect((error as TooManyRequestsException).statusCode).toBe(HttpStatus.TOO_MANY_REQUESTS);
+            }
+        });
+
+        test("thrown exception carries the retryAfter value when provided", () => {
+            const controller = new TestController();
+
+            try { controller.callTooManyRequests(60); }
+            catch (error)
+            {
+                expect((error as TooManyRequestsException).retryAfter).toBe(60);
+            }
+        });
+
+        test("retryAfter is null when no value is provided", () => {
+            const controller = new TestController();
+
+            try { controller.callTooManyRequests(); }
+            catch (error)
+            {
+                expect((error as TooManyRequestsException).retryAfter).toBeNull();
+            }
+        });
+    });
+
+    describe("serviceUnavailable()", () => {
+        test("throws a ServiceUnavailableException with 503 status code", () => {
+            const controller = new TestController();
+
+            expect(() => controller.callServiceUnavailable()).toThrow(ServiceUnavailableException);
+
+            try { controller.callServiceUnavailable(); }
+            catch (error)
+            {
+                expect((error as ServiceUnavailableException).statusCode).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+            }
+        });
+
+        test("thrown exception carries the retryAfter value when provided", () => {
+            const controller = new TestController();
+
+            try { controller.callServiceUnavailable(120); }
+            catch (error)
+            {
+                expect((error as ServiceUnavailableException).retryAfter).toBe(120);
+            }
+        });
+
+        test("retryAfter is null when no value is provided", () => {
+            const controller = new TestController();
+
+            try { controller.callServiceUnavailable(); }
+            catch (error)
+            {
+                expect((error as ServiceUnavailableException).retryAfter).toBeNull();
+            }
+        });
+    });
+
+    describe("validationFailed()", () => {
+        test("throws a ValidationException with 422 status code", () => {
+            const controller = new TestController();
+
+            expect(() => controller.callValidationFailed({ email: ["required"] })).toThrow(ValidationException);
+
+            try { controller.callValidationFailed({ email: ["required"] }); }
+            catch (error)
+            {
+                expect((error as ValidationException).statusCode).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+            }
+        });
+
+        test("thrown ValidationException carries the errors payload", () => {
+            const controller = new TestController();
+            const errors = { email: ["required", "invalid format"], name: ["too short"] };
+
+            try { controller.callValidationFailed(errors); }
+            catch (error)
+            {
+                expect((error as ValidationException).errors).toEqual(errors);
+            }
+        });
+
+        test("thrown ValidationException carries a custom message", () => {
+            const controller = new TestController();
+
+            try { controller.callValidationFailed({ email: ["required"] }, "Custom validation message."); }
+            catch (error)
+            {
+                expect((error as ValidationException).message).toBe("Custom validation message.");
+            }
+        });
+    });
+
+    describe("static exceptionHandler property", () => {
+        test("is undefined by default on a plain subclass", () => {
+            class PlainController extends Controller {}
+
+            expect(PlainController.exceptionHandler).toBeUndefined();
+        });
+
+        test("can be declared as a static override on a concrete controller", () => {
+            class MyExceptionHandler extends ControllerExceptionHandler
+            {
+                public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                {
+                    return null;
+                }
+            }
+
+            class MyController extends Controller
+            {
+                protected static override exceptionHandler = MyExceptionHandler;
+            }
+
+            expect((MyController as unknown as { exceptionHandler: unknown }).exceptionHandler).toBe(MyExceptionHandler);
+        });
+
+        test("is inherited by subclasses that do not redeclare it", () => {
+            class SharedExceptionHandler extends ControllerExceptionHandler
+            {
+                public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                {
+                    return null;
+                }
+            }
+
+            class BaseController extends Controller
+            {
+                protected static override exceptionHandler = SharedExceptionHandler;
+            }
+
+            class ConcreteController extends BaseController {}
+
+            // ConcreteController does not redeclare exceptionHandler, but inherits it via
+            // the prototype chain — exactly the same mechanism the invoker relies on.
+            expect(
+                (ConcreteController as unknown as { exceptionHandler: unknown }).exceptionHandler
+            ).toBe(SharedExceptionHandler);
+        });
     });
 });

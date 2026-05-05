@@ -20,7 +20,7 @@ export abstract class Controller
 
     protected abort(status: HttpStatus, message?: string): never
     {
-        throw new HttpException(status, message);
+        throw new HttpException(status, "http_exception", message);
     }
 
     protected notFound(message?: string): never

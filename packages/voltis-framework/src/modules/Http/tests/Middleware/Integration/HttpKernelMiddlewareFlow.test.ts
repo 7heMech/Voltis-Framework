@@ -257,7 +257,9 @@ describe("HttpKernel middleware integration", () => {
                 await log().flush();
 
                 expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
-                expect(await response.text()).toBe("Internal Server Error");
+                const errorBody = JSON.parse(await response.text());
+                expect(errorBody.code).toBe("internal_server_error");
+                expect(errorBody.message).toBe("500 Internal Server Error");
                 expect(readTrail(context)).toEqual([]);
 
                 const errorRecord = capturedTransport.records().find((record) =>
@@ -633,17 +635,17 @@ describe("HttpKernel middleware integration", () => {
                 await log().flush();
 
                 expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
-                expect(await response.text()).toBe("Internal Server Error");
+                const freshErrorBody = JSON.parse(await response.text());
+                expect(freshErrorBody.code).toBe("internal_server_error");
+                expect(freshErrorBody.message).toBe("500 Internal Server Error");
 
                 const errorRecord = capturedTransport.records().find((record) =>
                     record.level === LogLevel.ERROR && record.channel === "HTTP"
                 );
                 expect(errorRecord).toBeDefined();
-                expect(errorRecord?.message).toBe("HTTP kernel failed to handle the request.");
+                expect(errorRecord?.message).toBe("Unhandled exception on GET /fresh");
 
-                const recordedError = errorRecord?.context.error;
-                expect(recordedError).toBeInstanceOf(Error);
-                expect((recordedError as Error).message).toMatch(
+                expect(errorRecord?.context.error).toMatch(
                     /returned a different HttpResponse instance than `context\.response`/
                 );
             }
@@ -681,17 +683,17 @@ describe("HttpKernel middleware integration", () => {
                 await log().flush();
 
                 expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
-                expect(await response.text()).toBe("Internal Server Error");
+                const forgotReturnBody = JSON.parse(await response.text());
+                expect(forgotReturnBody.code).toBe("internal_server_error");
+                expect(forgotReturnBody.message).toBe("500 Internal Server Error");
 
                 const errorRecord = capturedTransport.records().find((record) =>
                     record.level === LogLevel.ERROR && record.channel === "HTTP"
                 );
                 expect(errorRecord).toBeDefined();
-                expect(errorRecord?.message).toBe("HTTP kernel failed to handle the request.");
+                expect(errorRecord?.message).toBe("Unhandled exception on GET /forgot-return");
 
-                const recordedError = errorRecord?.context.error;
-                expect(recordedError).toBeInstanceOf(Error);
-                expect((recordedError as Error).message).toMatch(
+                expect(errorRecord?.context.error).toMatch(
                     /did not return an HttpResponse.*context\.response\.empty\(\)/s
                 );
             }

@@ -13,6 +13,8 @@ import {
 } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import type { ControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import { Controller } from "@voltis/modules/Http/Controllers/Controller";
+import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import {
     createTestClassMetadata,
     createTestParameterMetadata,
@@ -577,6 +579,224 @@ describe("ControllerActionInvoker integration", () => {
                 context,
                 container.createRequestScopedInstanceStore()
             )).rejects.toThrow(/must return `context\.response`/);
+        });
+    });
+
+    describe("per-controller exception handler delegation", () => {
+        // A controller that always throws a NotFoundException from its action.
+        class ThrowingController extends Controller
+        {
+            public async index(context: Context): Promise<HttpResponse>
+            {
+                throw new NotFoundException("Event not found.");
+            }
+        }
+
+        // A handler that intercepts NotFoundException and renders a domain-specific JSON body.
+        class DomainExceptionHandler extends ControllerExceptionHandler
+        {
+            public async render(error: unknown, context: Context): Promise<HttpResponse | null>
+            {
+                if (error instanceof NotFoundException)
+                {
+                    return context.response.json(
+                        { domain_error: "not_found", detail: error.message },
+                        HttpStatus.NOT_FOUND
+                    );
+                }
+
+                return null;
+            }
+        }
+
+        // A handler that always returns null (pass-through) for every error.
+        class PassThroughExceptionHandler extends ControllerExceptionHandler
+        {
+            public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+            {
+                return null;
+            }
+        }
+
+        function buildContainerWithHandler(
+            controllerClass: ServiceConstructor,
+            handlerClass: ServiceConstructor
+        ): ServiceContainer
+        {
+            const methodParameters = new Map([
+                [
+                    "index",
+                    [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })],
+                ],
+            ]);
+            const container = buildContainerWithControllerMetadata(controllerClass, methodParameters);
+            container.registerFrameworkSingleton(controllerClass, new (controllerClass as new () => object)() as ThrowingController);
+            container.registerFrameworkSingleton(handlerClass, new (handlerClass as new () => object)() as DomainExceptionHandler);
+            return container;
+        }
+
+        test("controller exception handler intercepts a thrown exception and returns a domain-specific response", async () => {
+            class HandledController extends Controller
+            {
+                protected static override exceptionHandler = DomainExceptionHandler;
+
+                public async index(context: Context): Promise<HttpResponse>
+                {
+                    throw new NotFoundException("Event not found.");
+                }
+            }
+
+            const methodParameters = new Map([
+                ["index", [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })]],
+            ]);
+            const container = buildContainerWithControllerMetadata(HandledController, methodParameters);
+            container.registerFrameworkSingleton(HandledController, new HandledController());
+            container.registerFrameworkSingleton(DomainExceptionHandler, new DomainExceptionHandler());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/events/1");
+
+            const response = await invoker.invoke(
+                createActionReference(HandledController, "index"),
+                context,
+                container.createRequestScopedInstanceStore()
+            );
+
+            expect(response.status).toBe(HttpStatus.NOT_FOUND);
+            const body = JSON.parse(await response.toBunResponse().text());
+            expect(body.domain_error).toBe("not_found");
+            expect(body.detail).toBe("Event not found.");
+        });
+
+        test("controller exception handler returning null re-throws the error for the framework to handle", async () => {
+            class PassThroughController extends Controller
+            {
+                protected static override exceptionHandler = PassThroughExceptionHandler;
+
+                public async index(_context: Context): Promise<HttpResponse>
+                {
+                    throw new NotFoundException("Will pass through.");
+                }
+            }
+
+            const methodParameters = new Map([
+                ["index", [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })]],
+            ]);
+            const container = buildContainerWithControllerMetadata(PassThroughController, methodParameters);
+            container.registerFrameworkSingleton(PassThroughController, new PassThroughController());
+            container.registerFrameworkSingleton(PassThroughExceptionHandler, new PassThroughExceptionHandler());
+
+            const invoker = new ControllerActionInvoker(container);
+
+            // The handler returns null so the invoker re-throws — the NotFoundException
+            // propagates to the caller (normally HttpKernel's catch block).
+            await expect(
+                invoker.invoke(
+                    createActionReference(PassThroughController, "index"),
+                    createRequestContext("/events/1"),
+                    container.createRequestScopedInstanceStore()
+                )
+            ).rejects.toBeInstanceOf(NotFoundException);
+        });
+
+        test("controller with no exceptionHandler lets exceptions bubble directly to the caller", async () => {
+            // No static exceptionHandler on the class — exceptions propagate unmodified.
+            const methodParameters = new Map([
+                ["index", [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })]],
+            ]);
+            const container = buildContainerWithControllerMetadata(ThrowingController, methodParameters);
+            container.registerFrameworkSingleton(ThrowingController, new ThrowingController());
+
+            const invoker = new ControllerActionInvoker(container);
+
+            await expect(
+                invoker.invoke(
+                    createActionReference(ThrowingController, "index"),
+                    createRequestContext("/events/1"),
+                    container.createRequestScopedInstanceStore()
+                )
+            ).rejects.toBeInstanceOf(NotFoundException);
+        });
+
+        test("exception handler is inherited by a subclass that does not redeclare it", async () => {
+            // Declares the handler on the base — ConcreteInheritingController does not
+            // redeclare it, verifying that static property inheritance works through the
+            // invoker's read of controllerClass.exceptionHandler.
+            class BaseWithHandler extends Controller
+            {
+                protected static override exceptionHandler = DomainExceptionHandler;
+            }
+
+            class ConcreteInheritingController extends BaseWithHandler
+            {
+                public async index(context: Context): Promise<HttpResponse>
+                {
+                    throw new NotFoundException("Inherited handler should fire.");
+                }
+            }
+
+            const methodParameters = new Map([
+                ["index", [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })]],
+            ]);
+            const container = buildContainerWithControllerMetadata(ConcreteInheritingController, methodParameters);
+            container.registerFrameworkSingleton(ConcreteInheritingController, new ConcreteInheritingController());
+            container.registerFrameworkSingleton(DomainExceptionHandler, new DomainExceptionHandler());
+
+            const invoker = new ControllerActionInvoker(container);
+            const context = createRequestContext("/inherited/1");
+
+            const response = await invoker.invoke(
+                createActionReference(ConcreteInheritingController, "index"),
+                context,
+                container.createRequestScopedInstanceStore()
+            );
+
+            // Handler fired via inherited static property → domain response
+            expect(response.status).toBe(HttpStatus.NOT_FOUND);
+            const body = JSON.parse(await response.toBunResponse().text());
+            expect(body.domain_error).toBe("not_found");
+        });
+
+        test("exception handler only intercepts errors it recognises — unrecognised errors bubble after null return", async () => {
+            class PartialHandler extends ControllerExceptionHandler
+            {
+                public async render(error: unknown, _context: Context): Promise<HttpResponse | null>
+                {
+                    // Only handles NotFoundException, passes everything else through.
+                    if (error instanceof NotFoundException)
+                    {
+                        return null; // even NotFoundException passes through here
+                    }
+                    return null;
+                }
+            }
+
+            class UnexpectedErrorController extends Controller
+            {
+                protected static override exceptionHandler = PartialHandler;
+
+                public async index(_context: Context): Promise<HttpResponse>
+                {
+                    throw new Error("Unexpected system failure.");
+                }
+            }
+
+            const methodParameters = new Map([
+                ["index", [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })]],
+            ]);
+            const container = buildContainerWithControllerMetadata(UnexpectedErrorController, methodParameters);
+            container.registerFrameworkSingleton(UnexpectedErrorController, new UnexpectedErrorController());
+            container.registerFrameworkSingleton(PartialHandler, new PartialHandler());
+
+            const invoker = new ControllerActionInvoker(container);
+
+            await expect(
+                invoker.invoke(
+                    createActionReference(UnexpectedErrorController, "index"),
+                    createRequestContext("/system"),
+                    container.createRequestScopedInstanceStore()
+                )
+            ).rejects.toThrow("Unexpected system failure.");
         });
     });
 });

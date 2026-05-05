@@ -1,0 +1,419 @@
+import { describe, expect, test } from "bun:test";
+import { Context } from "@voltis/modules/Http/Context";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
+import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { Router } from "@voltis/modules/Http/Routing/Router";
+import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
+import { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
+import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
+import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
+import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
+import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
+import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
+import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
+import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import {
+    installCapturingLogger,
+} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+
+async function readJson(response: Response): Promise<Record<string, unknown>>
+{
+    return JSON.parse(await response.text());
+}
+
+describe("Exception flow through HttpKernel (integration)", () => {
+    describe("HttpException subclasses thrown from route handlers", () => {
+        test("NotFoundException thrown from a handler produces a JSON 404 response", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/events/:id", () => {
+                throw new NotFoundException("Event not found.");
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/events/99"));
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.NOT_FOUND);
+            expect(body.code).toBe("not_found");
+            expect(body.message).toBe("404 Event not found.");
+        });
+
+        test("BadRequestException produces a JSON 400 response", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.post("/submit", () => { throw new BadRequestException("Missing field."); });
+            router.compile();
+
+            const response = await httpKernel.handle(
+                createRequestContext("/submit", { method: "POST" })
+            );
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.BAD_REQUEST);
+            expect(body.code).toBe("bad_request");
+            expect(body.message).toBe("400 Missing field.");
+        });
+
+        test("UnauthorisedException produces a JSON 401 response", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/secure", () => { throw new UnauthorisedException(); });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/secure"));
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.UNAUTHORIZED);
+            expect(body.code).toBe("unauthorised");
+        });
+
+        test("ForbiddenException produces a JSON 403 response", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/admin", () => { throw new ForbiddenException(); });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/admin"));
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.FORBIDDEN);
+            expect(body.code).toBe("forbidden");
+        });
+
+        test("ConflictException produces a JSON 409 response", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.post("/register", () => { throw new ConflictException("Email already taken."); });
+            router.compile();
+
+            const response = await httpKernel.handle(
+                createRequestContext("/register", { method: "POST" })
+            );
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.CONFLICT);
+            expect(body.code).toBe("conflict");
+            expect(body.message).toBe("409 Email already taken.");
+        });
+
+        test("GoneException produces a JSON 410 response", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/deprecated", () => { throw new GoneException(); });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/deprecated"));
+
+            expect(response.status).toBe(HttpStatus.GONE);
+        });
+
+        test("plain HttpException with arbitrary status renders its code and prefixed message", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/custom", () => {
+                throw new HttpException(HttpStatus.BAD_REQUEST, "custom_code", "Custom error.");
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/custom"));
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.BAD_REQUEST);
+            expect(body.code).toBe("custom_code");
+            expect(body.message).toBe("400 Custom error.");
+        });
+    });
+
+    describe("ValidationException", () => {
+        test("ValidationException produces a JSON 422 response with errors payload", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+            const errors = { email: ["required", "invalid format"], name: ["too short"] };
+
+            router.post("/validate", () => { throw new ValidationException(errors); });
+            router.compile();
+
+            const response = await httpKernel.handle(
+                createRequestContext("/validate", { method: "POST" })
+            );
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+            expect(body.code).toBe("validation_failed");
+            expect(body.message).toBe("422 The given data was invalid.");
+            expect(body.errors).toEqual(errors);
+        });
+    });
+
+    describe("TooManyRequestsException", () => {
+        test("TooManyRequestsException produces a JSON 429 response with Retry-After header", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/rate-limited", () => { throw new TooManyRequestsException(60); });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/rate-limited"));
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.TOO_MANY_REQUESTS);
+            expect(body.code).toBe("too_many_requests");
+            expect(response.headers.get("Retry-After")).toBe("60");
+        });
+
+        test("TooManyRequestsException with null retryAfter does not set Retry-After header", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/rate-limited", () => { throw new TooManyRequestsException(null); });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/rate-limited"));
+
+            expect(response.headers.get("Retry-After")).toBeNull();
+        });
+    });
+
+    describe("ServiceUnavailableException", () => {
+        test("ServiceUnavailableException produces a JSON 503 response with Retry-After header", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/maintenance", () => { throw new ServiceUnavailableException(300); });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/maintenance"));
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+            expect(body.code).toBe("service_unavailable");
+            expect(response.headers.get("Retry-After")).toBe("300");
+        });
+    });
+
+    describe("unhandled plain Error fallback", () => {
+        test("plain Error thrown from a handler produces a JSON 500 fallback response", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/crash", () => { throw new Error("Unexpected crash."); });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/crash"));
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+            expect(body.code).toBe("internal_server_error");
+            expect(body.message).toBe("500 Internal Server Error");
+        });
+
+        test("plain Error is logged to the HTTP channel at ERROR level with request context", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+            const { transport, restore } = installCapturingLogger();
+
+            router.get("/logged-crash", () => { throw new Error("Logged failure."); });
+            router.compile();
+
+            try
+            {
+                await httpKernel.handle(createRequestContext("/logged-crash"));
+                await log().flush();
+
+                const record = transport.records().find((r) =>
+                    r.level === LogLevel.ERROR && r.channel === "HTTP"
+                );
+
+                expect(record).toBeDefined();
+                expect(record?.message).toBe("Unhandled exception on GET /logged-crash");
+                expect(record?.context.method).toBe("GET");
+                expect(record?.context.url).toBe("/logged-crash");
+                expect(record?.context.statusCode).toBe(500);
+                expect(record?.context.error).toBe("Logged failure.");
+            }
+            finally
+            {
+                restore();
+            }
+        });
+    });
+
+    describe("HttpException logging behaviour", () => {
+        test("4xx HttpExceptions are not logged (client errors are not framework bugs)", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+            const { transport, restore } = installCapturingLogger();
+
+            router.get("/not-found", () => { throw new NotFoundException(); });
+            router.compile();
+
+            try
+            {
+                await httpKernel.handle(createRequestContext("/not-found"));
+                await log().flush();
+
+                const errorRecords = transport.records().filter((r) =>
+                    r.level === LogLevel.ERROR && r.channel === "HTTP"
+                );
+
+                expect(errorRecords).toHaveLength(0);
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        test("5xx HttpExceptions are logged to the HTTP channel", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+            const { transport, restore } = installCapturingLogger();
+
+            router.get("/server-error", () => {
+                throw new HttpException(HttpStatus.INTERNAL_SERVER_ERROR, "server_error", "Server failed.");
+            });
+            router.compile();
+
+            try
+            {
+                await httpKernel.handle(createRequestContext("/server-error"));
+                await log().flush();
+
+                const record = transport.records().find((r) =>
+                    r.level === LogLevel.ERROR && r.channel === "HTTP"
+                );
+
+                expect(record).toBeDefined();
+                expect(record?.message).toBe("Unhandled exception on GET /server-error");
+            }
+            finally
+            {
+                restore();
+            }
+        });
+    });
+
+    describe("exceptions thrown from middleware", () => {
+        test("HttpException thrown from before-middleware produces a JSON error response", async () => {
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+            class AuthMiddleware extends Middleware
+            {
+                public handle(_context: Context, _next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    throw new UnauthorisedException("No token provided.");
+                }
+            }
+
+            middlewareGlobalRegistry.registerBeforeMiddleware(AuthMiddleware);
+
+            router.get("/protected", (context) => context.response.json({ ok: true }));
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/protected"));
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.UNAUTHORIZED);
+            expect(body.code).toBe("unauthorised");
+            expect(body.message).toBe("401 No token provided.");
+        });
+
+        test("plain Error thrown from middleware produces a JSON 500 response", async () => {
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+            class BrokenMiddleware extends Middleware
+            {
+                public handle(_context: Context, _next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    throw new Error("Middleware exploded.");
+                }
+            }
+
+            middlewareGlobalRegistry.registerBeforeMiddleware(BrokenMiddleware);
+
+            router.get("/guarded", (context) => context.response.json({ ok: true }));
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/guarded"));
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+            expect(body.code).toBe("internal_server_error");
+        });
+    });
+
+    describe("routing outcomes (non-matched routes)", () => {
+        test("request to an unregistered path produces a JSON 404 response", async () => {
+            const router = new Router();
+            router.get("/exists", (context) => context.response.json({ ok: true }));
+            router.compile();
+
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+            const response = await httpKernel.handle(createRequestContext("/does-not-exist"));
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.NOT_FOUND);
+            expect(body.code).toBe("not_found");
+            expect(body.message).toBe("404 Not Found");
+        });
+
+        test("request with wrong HTTP method produces a JSON 405 response with Allow header", async () => {
+            const router = new Router();
+            router.get("/resource", (context) => context.response.json({ ok: true }));
+            router.post("/resource", (context) => context.response.json({ ok: true }));
+            router.compile();
+
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+            const response = await httpKernel.handle(
+                createRequestContext("/resource", { method: "DELETE" })
+            );
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.METHOD_NOT_ALLOWED);
+            expect(body.code).toBe("method_not_allowed");
+            expect(body.message).toBe("405 Method Not Allowed");
+            expect(response.headers.get("Allow")).toBeDefined();
+        });
+    });
+
+    describe("response reset on error", () => {
+        test("a partial response written before the exception is reset — client sees only the error JSON", async () => {
+            // If a handler calls context.response.setHeader(...) before throwing, those
+            // headers must be discarded. The kernel resets context.response before
+            // rendering the error so partial state does not leak into the error response.
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/partial", (context) => {
+                context.response.setHeader("X-Partial", "yes");
+                throw new ForbiddenException();
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/partial"));
+
+            expect(response.status).toBe(HttpStatus.FORBIDDEN);
+            expect(response.headers.get("X-Partial")).toBeNull();
+        });
+    });
+});
