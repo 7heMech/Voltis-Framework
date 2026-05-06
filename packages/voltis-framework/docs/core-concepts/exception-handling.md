@@ -851,6 +851,52 @@ This means **a handler with only a `render()` override still gets a log entry fo
 
 **The single-log-entry rule** keeps `report()` from running multiple times across layers. Once it has fired in any layer, every subsequent layer's `report()` is skipped — even when their `render()` runs to produce a response.
 
+### What runs when you override different combinations
+
+`report()` and `render()` are independent and both have sensible defaults. Combine them however you need — but understand what each combination means in practice:
+
+| Userland override | What actually runs | Log written by | Response shape |
+|---|---|---|---|
+| **Both** `report()` and `render()` overridden | Both your overrides (in that order) | Your `report()` | Your `render()` |
+| **Only `report()`** overridden — *reporting-only* | Your `report()` + inherited `render()` returning `null` | Your `report()` | Framework default renders |
+| **Only `render()`** overridden | Inherited default `report()` + your `render()` | Inherited default at `ERROR` level | Your `render()` |
+| **Neither** overridden — *empty handler* | Both inherited defaults — `ERROR` log + `null` render | Inherited default at `ERROR` level | Framework default renders |
+| **Handler not registered** for this exception class | Framework default `report()` + `render()` | Framework default (skips 4xx, logs 5xx at `ERROR`) | Framework default renders |
+
+#### What the framework default does (no userland handler involved)
+
+When no userland handler matches the thrown exception, the framework default takes over:
+
+- **`render()`** — produces the standard JSON envelope `{ code, message }` based on the exception type and status code. Sets `Retry-After` / `Allow` headers where applicable.
+- **`report()`** — applies status-code-aware logging:
+  - **5xx exceptions:** logged to the HTTP channel at `ERROR` level with full request context.
+  - **4xx exceptions:** **not logged.** Client errors are not framework bugs — silent rendering keeps the log clean.
+  - **Non-`HttpException` errors:** treated as 5xx for logging purposes (logged at `ERROR`).
+
+This is more sophisticated than the inherited userland default, which logs everything at `ERROR` regardless of the error's nature.
+
+#### Anti-pattern: never register an empty handler
+
+```typescript
+// ⚠️ Don't do this.
+class MyHandler extends HttpExceptionHandler {}
+
+export const exceptionHandlers: ExceptionHandlerMapping[] = [
+    { exceptions: [HttpException], handler: MyHandler },
+];
+```
+
+An empty handler is **not** a no-op. It short-circuits the framework default's smarter logging (which skips 4xx) by replacing it with the inherited userland default (which logs everything at `ERROR`). The result: every 4xx client error now floods your logs as if it were a server bug.
+
+**If you want the framework default's behaviour, don't register a handler at all.** The framework default is always the safety floor — userland registrations are purely additive and only useful when you're customising something. Register a handler only when you actually intend to:
+
+- Reshape the response (override `render()`)
+- Change the log level or shape (override `report()` — typical for 4xx where you want `info` instead of `error`)
+- Add an external integration (Sentry, audit trail) — usually a reporting-only handler at `[Error]` or `[HttpException]`
+- Route to a domain-specific renderer for a custom exception family
+
+If none of those apply, leave the slot empty.
+
 ---
 
 ## Full example
