@@ -161,12 +161,13 @@ this.validationFailed(errors: Record<string, string[]>, message?: string): never
 this.abort(status: HttpStatus, message?: string): never
 ```
 
-`abort()` is a catch-all for status codes that do not have a dedicated helper. It throws a generic `HttpException` with the `http_exception` code:
+`abort()` is a catch-all for status codes that do not have a dedicated helper. It always produces `code: "http_exception"` in the JSON response body regardless of the status code passed — it is intentionally generic. If the client needs a meaningful machine-readable `code` field, throw the specific exception class directly instead (e.g. `throw new ForbiddenException()` gives `code: "forbidden"`):
 
 ```typescript
 import { HttpStatus } from "voltis/http";
 
 this.abort(HttpStatus.PAYMENT_REQUIRED, "Please subscribe to continue.");
+// → { "code": "http_exception", "message": "402 Please subscribe to continue." }
 ```
 
 ---

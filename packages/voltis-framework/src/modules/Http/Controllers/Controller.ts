@@ -18,6 +18,16 @@ export abstract class Controller
 {
     protected static exceptionHandler?: ControllerExceptionHandlerConstructor;
 
+    /**
+     * Abort the request with any HTTP status code.
+     *
+     * Always produces `code: "http_exception"` in the JSON response body
+     * regardless of which status code is passed. This is intentional —
+     * `abort()` is a generic escape hatch. If the client needs a
+     * meaningful machine-readable `code` field, throw the specific
+     * exception class instead (e.g. `throw new ForbiddenException()` gives
+     * `code: "forbidden"`).
+     */
     protected abort(status: HttpStatus, message?: string): never
     {
         throw new HttpException(status, "http_exception", message);
