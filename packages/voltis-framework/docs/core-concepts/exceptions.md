@@ -270,6 +270,14 @@ The cause is accessible on the exception object at `exception.cause` if your own
 
 ---
 
+## Domain and application exceptions
+
+Not every exception your application throws is an HTTP error. Domain exceptions signal business rule violations (`InsufficientStockException`, `OrderAlreadyProcessedException`); application exceptions signal coordination failures deeper in the stack. Neither should import from `voltis/http` — they live in `Domain/Exceptions/` and `Application/Exceptions/` respectively, and get translated to HTTP responses at the interface boundary by a `ControllerExceptionHandler` or `HttpExceptionHandler`.
+
+See the full guide: [Domain and Application Exceptions](./domain-exceptions.md)
+
+---
+
 ## Throwing from outside controllers
 
 Exceptions can be thrown from anywhere inside the request lifecycle — middleware, application services, domain services, repository implementations. The framework catches everything that escapes to the kernel boundary.

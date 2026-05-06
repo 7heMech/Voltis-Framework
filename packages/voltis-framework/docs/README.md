@@ -31,6 +31,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Middleware Parameters](./core-concepts/middleware-params.md)
 - [Controllers](./core-concepts/controllers.md)
 - [Exceptions](./core-concepts/exceptions.md)
+- [Domain and Application Exceptions](./core-concepts/domain-exceptions.md)
 - [Exception Handling](./core-concepts/exception-handling.md)
 - [Modules](./core-concepts/modules.md)
 - [Service Container](./core-concepts/service-container.md)
