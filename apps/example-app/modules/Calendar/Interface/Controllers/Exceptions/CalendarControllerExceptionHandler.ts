@@ -3,7 +3,7 @@ import { ControllerExceptionHandler, ExceptionReport, NotFoundException } from '
 
 export class CalendarControllerExceptionHandler extends ControllerExceptionHandler
 {
-    public report(error: unknown, _context: Context): ExceptionReport
+    public override report(error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.error(
             error instanceof Error ? error.message : "An unexpected error occurred in the calendar module.",

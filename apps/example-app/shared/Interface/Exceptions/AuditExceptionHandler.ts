@@ -19,7 +19,7 @@ import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
  */
 export class AuditExceptionHandler extends HttpExceptionHandler
 {
-    public report(error: unknown, context: Context): ExceptionReport
+    public override report(error: unknown, context: Context): ExceptionReport
     {
         return ExceptionReport.warn(
             "Audit: unhandled exception passed through application layer.",

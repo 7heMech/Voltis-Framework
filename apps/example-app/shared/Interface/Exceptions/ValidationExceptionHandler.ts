@@ -16,7 +16,7 @@ import { ExceptionReport, HttpExceptionHandler, ValidationException } from 'volt
  */
 export class ValidationExceptionHandler extends HttpExceptionHandler
 {
-    public report(error: unknown, _context: Context): ExceptionReport
+    public override report(error: unknown, _context: Context): ExceptionReport
     {
         // 4xx validation errors are client-input issues — log at info so
         // the volume doesn't drown out signal in the HTTP error stream.
