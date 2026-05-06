@@ -14,6 +14,8 @@ For most applications you do not need to implement any of these — the framewor
 | Global | `bootstrap/Kernel.ts` `exceptionHandlers` const | App-wide error shapes (e.g. consistent `ValidationException` shape across every controller) |
 | Framework default | Built into the kernel | Always-on safety floor — never replaced |
 
+> **Looking for app-wide audit logs / Sentry / monitoring?** Jump straight to [Catch-all handlers — when and how](#catch-all-handlers--when-and-how) for the recommended shape and safety considerations.
+
 ---
 
 ## The exception flow
@@ -466,11 +468,116 @@ export class AuditExceptionHandler extends HttpExceptionHandler
 
 Use this pattern for:
 
-- **Application audit logs** — every uncaught exception leaves a structured trail without changing the response shape.
-- **Sentry / monitoring integrations** — forward errors to an external service while letting the framework default render the JSON envelope.
+- **Application audit logs** — exceptions that bubble past your specific handlers leave a structured trail without changing the response shape.
+- **Sentry / monitoring integrations** — forward errors to an external service while letting the framework default render the JSON envelope. (Long-term, prefer a logger transport for this; calling the SDK directly from `report()` is a valid stopgap until logger transports support it.)
 - **Metrics counters** — increment a counter on each matched exception class.
 
 **Single-log-entry rule:** reporting-only handlers respect `alreadyReported`. If a per-controller handler already reported the exception, the global reporting-only handler's `report()` is **skipped** to avoid double-logging. This means a global reporting-only handler does not always fire — if you need always-on logging regardless of upstream layers, do it inside the per-controller handler's `report()` (or your own logging middleware).
+
+> Pairing reporting-only with a catch-all exception class (e.g. `[Error]` or `[HttpException]`) is the canonical pattern for app-wide audit logging. See [Catch-all handlers — when and how](#catch-all-handlers--when-and-how) below for the safety considerations and recommended shape.
+
+### Catch-all handlers — when and how
+
+It is possible — and supported — to register a single handler that runs for **every exception** in your app. The dispatch rule (closest registered ancestor wins) means catch-alls coexist safely with specific handlers: any specific handler still preempts the catch-all, and the catch-all only sees what no specific handler claimed.
+
+This section documents the pattern, when to reach for it, and where the sharp edges are.
+
+#### Two ways to write a catch-all
+
+```typescript
+// Option A — register against the JS root error class.
+//          Catches LITERALLY everything thrown via `throw new SomeError(...)`,
+//          including non-HTTP exceptions raised from controllers, services,
+//          middleware, etc.
+{ exceptions: [Error], handler: AuditExceptionHandler }
+
+// Option B — register against HttpException to catch every HTTP error
+//          (less broad, but still effectively universal for HTTP work —
+//          every framework-thrown error type extends HttpException).
+{ exceptions: [HttpException], handler: AuditExceptionHandler }
+```
+
+Pick `[Error]` when you want a single hook for **every** exception including unexpected non-HTTP errors (e.g. a bare `throw new TypeError(...)` from a service). Pick `[HttpException]` when you only care about deliberate HTTP-shaped errors and want non-HTTP exceptions to fall through to the framework default untouched.
+
+#### Default behaviour without a catch-all
+
+Out of the box you do **not** need a catch-all. The framework's `DefaultExceptionHandler` is the unconditional safety floor for everything no userland handler claims:
+
+- Produces a sensible JSON envelope (`{ code, message }`) for every exception type
+- Logs 5xx errors to the HTTP channel automatically
+- Sets `Retry-After`, `Allow`, and similar headers where applicable
+
+A catch-all is for **customising** what happens to exceptions no specific handler claims — it is not a safety net, because the framework already provides one.
+
+#### When a catch-all is appropriate
+
+| Use case | Pattern | Why it fits |
+|---|---|---|
+| App-wide audit log (every exception leaves a trail) | Reporting-only handler on `[Error]` | Adds a domain-specific log entry; framework default still shapes the response. |
+| Sentry / external monitoring | Reporting-only handler on `[Error]` | Forwards to the external service; response shape unchanged. |
+| Domain-wide HTTP envelope override (every HTTP error follows our company's response convention) | Render+report handler on `[HttpException]` | Replaces the framework default's JSON shape across every HTTP error type. |
+| "Wrap all unexpected errors with our own request id" | Render+report handler on `[Error]`, narrowly customising the 500 case | Targeted reshape; specific 4xx handlers still preempt. |
+
+#### When a catch-all is the wrong tool
+
+| Anti-pattern | What goes wrong | Better approach |
+|---|---|---|
+| Catch-all `[Error]` with broad `render()` overrides | Reshapes responses for exception types you've never seen, including framework-thrown types you don't want to touch. | Register specific exception classes you actually want to reshape. Leave the rest to the framework default. |
+| Catch-all relied on for "make sure errors are logged" | Already provided by the framework default for 5xx — adding a catch-all just to get a log entry is redundant. | Trust the framework default. Add a catch-all only when you need to *enrich* the log (extra context, external service, audit format). |
+| Catch-all paired with `render()` that swallows exceptions silently | Hides bugs by always returning a generic response, even for unexpected runtime errors. | Use `instanceof` checks inside `render()` and return `null` for anything not deliberately handled, so unexpected errors still surface via the framework default. |
+| Multiple overlapping catch-alls (`[Error]` and `[HttpException]` registered to two different handlers) | Confusing dispatch — `HttpException`-derived errors hit one, plain `Error` hits another. | Pick one. Combine the concerns into a single catch-all if both are reporting-only. |
+
+#### Best-practice catch-all (reporting-only on `[Error]`)
+
+The safest, most useful shape — covers audit / Sentry / monitoring without the foot-guns of a custom `render()`:
+
+```typescript
+// shared/Interface/Exceptions/AuditExceptionHandler.ts
+
+import type { Context } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
+
+export class AuditExceptionHandler extends HttpExceptionHandler
+{
+    // Reporting-only — no render() override. The framework default still
+    // shapes every response. We only add a domain-specific log entry.
+    public report(error: unknown, context: Context): ExceptionReport
+    {
+        return ExceptionReport.warn(
+            "Audit: exception bubbled past specific handlers.",
+            {
+                error: error instanceof Error ? error.message : String(error),
+                method: context.request.method,
+                path: context.request.pathWithQueryString,
+            }
+        );
+    }
+}
+```
+
+```typescript
+// bootstrap/Kernel.ts
+export const exceptionHandlers: ExceptionHandlerMapping[] = [
+    // Specific handlers first (order doesn't matter for dispatch — listed
+    // first here purely for readability)
+    { exceptions: [ValidationException], handler: ValidationExceptionHandler },
+
+    // Catch-all reporting-only handler — sees only what specific handlers
+    // didn't claim, thanks to the closest-ancestor-wins dispatch rule.
+    { exceptions: [Error],               handler: AuditExceptionHandler },
+];
+```
+
+What this gives you:
+
+- ✅ Every exception leaves an audit log entry (via `AuditExceptionHandler.report()`)
+- ✅ `ValidationException` still gets the custom validation response shape (specific handler wins)
+- ✅ Every other exception still gets the framework default's JSON envelope (no `render()` override on the catch-all)
+- ✅ Single-log-entry rule preserved — if a per-controller handler already reported, the audit handler's `report()` is skipped
+
+#### Mental shortcut
+
+> Catch-all handlers are an opt-in tool, not a default. Reach for them when you need to *enrich* what happens for "everything else" — typically to add a log entry or audit hook. Avoid them for *response-shape* changes unless you're confident your `instanceof` filter is tight. The framework default is always the real safety floor; userland handlers (specific or catch-all) only run on top.
 
 ### File layout for global handlers
 
