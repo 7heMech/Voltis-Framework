@@ -18,10 +18,9 @@ import { ExceptionHandler } from "@voltis/modules/ExceptionHandling/ExceptionHan
  *
  * Two modes:
  *
- * 1. Render + report — override both methods. `render()` returns an
- *    `HttpResponse` to fully handle the exception. `report()` is not
- *    called when `render()` returns a response — log explicitly inside
- *    `render()` if you need a record.
+ * 1. Render + report — override both methods. `report()` always fires
+ *    first and declares the log entry. `render()` runs independently
+ *    and returns an `HttpResponse` to produce a custom response shape.
  *
  * 2. Reporting-only — override only `report()`. The default `render()`
  *    returns `null`, which causes the framework default to render the
