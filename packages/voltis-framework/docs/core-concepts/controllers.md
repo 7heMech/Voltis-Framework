@@ -376,23 +376,45 @@ For most controllers, the default (transient) behaviour is correct.
 
 ## Error Handling
 
-If an action throws (synchronously or via a rejected promise), the HTTP kernel catches the error, logs it, and returns a generic `500 Internal Server Error` response. The controller instance is not reused across requests by default, so a thrown error does not pollute subsequent handling.
+If an action throws, the framework catches it and converts it into an appropriate JSON response. Typed exception classes — `NotFoundException`, `ForbiddenException`, `ValidationException`, and others — are rendered with the matching HTTP status and a machine-readable `code`:
 
 ```typescript
 public async show(context: Context): Promise<HttpResponse>
 {
-    const event = await this.repository.findById(context.request.params.id);
+    const event = await this.service.findEvent(context.request.params.id);
+    return context.response.json(event);
+}
+
+// Inside CalendarService:
+public async findEvent(id: string): Promise<CalendarEvent>
+{
+    const event = await this.repository.findById(id);
 
     if (event === null)
     {
-        throw new Error("Event not found");  // → 500 with the framework's default handler
+        throw new NotFoundException(`Event ${id} not found.`);
     }
 
-    return context.response.json(event);
+    return event;
 }
 ```
 
-Per-controller and per-action exception handlers are on the roadmap (see [Not Yet Supported](#not-yet-supported)). Until then, prefer returning an explicit status from the action itself for recoverable error cases (e.g. `return context.response.json({ error: "not found" }, 404)`), and reserve `throw` for genuine server-side faults.
+The controller also exposes shorthand helpers for the most common cases:
+
+```typescript
+public async destroy(context: Context): Promise<HttpResponse>
+{
+    if (!context.user.can("delete:events"))
+    {
+        this.forbidden("Insufficient permissions.");
+    }
+
+    await this.service.delete(context.request.params.id);
+    return context.response.empty();
+}
+```
+
+See [Exceptions](./exceptions.md) for the full list of exception classes and helper methods, and [Exception Handling](./exception-handling.md) for how to attach a per-controller handler.
 
 ---
 
@@ -401,7 +423,6 @@ Per-controller and per-action exception handlers are on the roadmap (see [Not Ye
 The following controller features are deliberately deferred and will be added in future releases:
 
 - **Controller-level middleware** — declaring middleware once on a controller class that applies to every action. Today, attach middleware at the route or route-group level. See [Middleware](./middleware.md).
-- **Controller-level exception handlers** — declaring a single `handleException()` on a controller that catches errors from any of its actions. Today, the framework's global 500 handler catches unhandled exceptions.
 - **Route parameter auto-binding** — injecting URL params (`/users/:id`) directly into method arguments. Today, read them from `context.request.params.id`.
 
 None of these block shipping your application — they are ergonomic additions.
@@ -470,3 +491,5 @@ export const OrderController = bindController(OrderControllerDefinition);
 - [Modules](./modules.md) — where to register bindings and route registrations.
 - [Routing](./routing.md) — full routing reference.
 - [Middleware](./middleware.md) — applying middleware to controller routes.
+- [Exceptions](./exceptions.md) — throwable HTTP exception classes and controller helper methods.
+- [Exception Handling](./exception-handling.md) — per-controller handlers and the full exception flow.

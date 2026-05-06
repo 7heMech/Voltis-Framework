@@ -5,6 +5,7 @@ import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { Router } from "@voltis/modules/Http/main";
 import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
+import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import type { MiddlewareReference } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -35,6 +36,7 @@ export class Application
     private readonly configBootstrapper: ConfigBootstrapper;
     private readonly logger: Logger;
     private readonly loggerConfigurator: LoggerConfigurator;
+    private readonly registeredExceptionHandlers: ExceptionHandlerMapping[] = [];
 
     // Lazily assigned during boot(). Accessed through requireConfigRepository()
     // so every code path that reads config after boot gets a safe, typed value
@@ -195,6 +197,32 @@ export class Application
         return this;
     }
 
+    /**
+     * Register one or more global exception handler mappings. Each mapping
+     * binds a set of exception classes to a handler that will be given a
+     * first chance to render or report the exception before the framework
+     * default runs.
+     *
+     * Dispatch walks the thrown exception's prototype chain and runs the
+     * handler mapped to the closest registered ancestor — specific classes
+     * automatically beat their base classes regardless of registration
+     * order. Each exception class can appear in at most one mapping;
+     * duplicates are rejected at boot with `DuplicateExceptionMappingError`.
+     * The framework's `DefaultExceptionHandler` always runs as the safety
+     * floor for anything no userland handler claims.
+     */
+    public exceptionHandlers(...mappings: ExceptionHandlerMapping[]): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register exception handlers after the application has booted.");
+        }
+
+        this.registeredExceptionHandlers.push(...mappings);
+
+        return this;
+    }
+
     public async boot(): Promise<void>
     {
         if (this.booted)
@@ -227,6 +255,7 @@ export class Application
                 hostname: hostname,
                 port: port,
                 frameworkModules: frameworkModules,
+                exceptionHandlers: this.registeredExceptionHandlers,
             });
 
             await this.kernel.boot();

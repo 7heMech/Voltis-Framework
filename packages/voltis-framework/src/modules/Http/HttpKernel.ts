@@ -4,25 +4,30 @@ import { Context } from "@voltis/modules/Http/Context";
 import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
 import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
+import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
+import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
+import { GlobalExceptionResolver } from "@voltis/modules/Http/ExceptionHandling/GlobalExceptionResolver";
+import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
 import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandlerInvoker, RouteResolveResult } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerInvoker";
 import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
-import { log } from "@voltis/modules/Logging/Helpers/log";
 
 export type HttpKernelOptions = {
     readonly router: Router;
     readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     readonly corsRequestProcessor: CorsRequestProcessor | null;
     readonly serviceContainer: ServiceContainer;
+    readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
 };
 
 export class HttpKernel
@@ -35,6 +40,8 @@ export class HttpKernel
     private readonly serviceContainer: ServiceContainer;
     private readonly controllerActionInvoker: ControllerActionInvoker;
     private readonly plainHandlerInvoker: PlainHandlerInvoker;
+    private readonly exceptionHandler: FallbackExceptionHandler;
+    private readonly globalExceptionResolver: GlobalExceptionResolver;
 
     public constructor(options: HttpKernelOptions)
     {
@@ -46,6 +53,11 @@ export class HttpKernel
         this.serviceContainer = options.serviceContainer;
         this.controllerActionInvoker = new ControllerActionInvoker(this.serviceContainer);
         this.plainHandlerInvoker = new PlainHandlerInvoker();
+        this.exceptionHandler = new DefaultExceptionHandler();
+        this.globalExceptionResolver = new GlobalExceptionResolver(
+            this.serviceContainer,
+            options.exceptionHandlers ?? []
+        );
     }
 
     public async handle(context: Context): Promise<Response>
@@ -93,11 +105,60 @@ export class HttpKernel
         }
         catch (error)
         {
-            log().channel("HTTP").error("HTTP kernel failed to handle the request.", { error: error });
+            context.response.reset();
 
-            context.response
-                .reset()
-                .text("Internal Server Error", HttpStatus.INTERNAL_SERVER_ERROR);
+            const errorWasAlreadyReported = error instanceof AlreadyReportedError;
+            const originalError = errorWasAlreadyReported ? error.original : error;
+
+            try
+            {
+                // Layer 2 — userland global exception handlers. Sits between the
+                // per-controller layer (already run inside ControllerActionInvoker)
+                // and the framework default below. If a global handler renders a
+                // response we use it directly; otherwise we update the
+                // already-reported state and fall through.
+                const globalResolution = await this.globalExceptionResolver.resolveAndRun(
+                    originalError,
+                    context,
+                    requestScopedInstanceStore,
+                    errorWasAlreadyReported
+                );
+
+                if (globalResolution.response === null)
+                {
+                    // Layer 3 — framework default. Always runs when no upstream
+                    // layer produced a response. Reports only when reporting has
+                    // not already happened, preserving the single-log-entry rule.
+                    if (!globalResolution.reported)
+                    {
+                        this.exceptionHandler.report(originalError, context);
+                    }
+
+                    this.exceptionHandler.render(originalError, context);
+                }
+            }
+            catch (handlerCrashError)
+            {
+                // A userland handler crashed inside report() or render(). Log it
+                // at ERROR level before falling back to the plain 500 — without
+                // this the failure is completely invisible in production.
+                log().channel("HTTP").error(
+                    "Exception handler crashed — falling back to plain 500.",
+                    {
+                        error: handlerCrashError instanceof Error
+                            ? handlerCrashError.message
+                            : String(handlerCrashError),
+                        stack: handlerCrashError instanceof Error
+                            ? handlerCrashError.stack
+                            : undefined,
+                    }
+                );
+
+                context.response.json(
+                    { code: "internal_server_error", message: "500 Internal Server Error" },
+                    500
+                );
+            }
 
             if (this.corsRequestProcessor !== null)
             {
@@ -120,13 +181,11 @@ export class HttpKernel
         }
         else if (routeResolveResult.status === "not-found")
         {
-            context.response.text("Not Found", HttpStatus.NOT_FOUND);
+            this.exceptionHandler.renderNotFound(context);
         }
         else if (routeResolveResult.status === "method-not-allowed")
         {
-            context.response
-                .setHeader("Allow", routeResolveResult.allowHeader)
-                .text("Method Not Allowed", HttpStatus.METHOD_NOT_ALLOWED);
+            this.exceptionHandler.renderMethodNotAllowed(context, routeResolveResult.allowHeader);
         }
     }
 

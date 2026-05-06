@@ -4,6 +4,7 @@ import type { CompiledDependencyMapArtefacts } from "@voltis/modules/Container/M
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
+import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
@@ -40,6 +41,13 @@ export type KernelOptions = {
      * additional services for a given application.
      */
     readonly frameworkModules?: readonly FrameworkModule[];
+    /**
+     * Userland global exception handler mappings, registered via
+     * `app.exceptionHandlers(...)` in `bootstrap/App.ts`. Threaded down into
+     * the `HttpKernel` so the global resolver layer has them available when
+     * an exception escapes a controller action.
+     */
+    readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
 };
 
 export class Kernel
@@ -55,6 +63,7 @@ export class Kernel
     private readonly hostname: string;
     private readonly port: number;
     private readonly frameworkModules: readonly FrameworkModule[];
+    private readonly exceptionHandlers: readonly ExceptionHandlerMapping[];
     private serverManager!: ServerManager;
     private serviceContainer!: ServiceContainer;
 
@@ -71,6 +80,7 @@ export class Kernel
         this.hostname = options.hostname;
         this.port = options.port;
         this.frameworkModules = options.frameworkModules ?? [];
+        this.exceptionHandlers = options.exceptionHandlers ?? [];
     }
 
     public async boot(): Promise<void>
@@ -134,6 +144,7 @@ export class Kernel
             serviceContainer: this.serviceContainer,
             hostname: this.hostname,
             port: this.port,
+            exceptionHandlers: this.exceptionHandlers,
         });
         this.serverManager.boot();
     }

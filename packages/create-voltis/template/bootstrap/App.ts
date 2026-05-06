@@ -1,5 +1,9 @@
 import { App } from 'voltis/system';
-import { globalBeforeMiddleware, globalAfterMiddleware } from '@bootstrap/Kernel';
+import {
+    exceptionHandlers,
+    globalAfterMiddleware,
+    globalBeforeMiddleware,
+} from '@bootstrap/Kernel';
 
 export function createApplication(basePath: string)
 {
@@ -15,6 +19,11 @@ export function createApplication(basePath: string)
     if (globalAfterMiddleware.length > 0)
     {
         app.afterMiddleware(...globalAfterMiddleware);
+    }
+
+    if (exceptionHandlers.length > 0)
+    {
+        app.exceptionHandlers(...exceptionHandlers);
     }
 
     // Routes are registered by each module in its boot() hook.

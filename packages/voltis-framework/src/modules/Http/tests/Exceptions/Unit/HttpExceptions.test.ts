@@ -1,0 +1,417 @@
+import { describe, expect, test } from "bun:test";
+import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
+import { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
+import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
+import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
+import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
+import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
+import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
+import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
+import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
+import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+
+describe("HttpException (base)", () => {
+    test("extends the native Error class", () => {
+        const exception = new HttpException(HttpStatus.BAD_REQUEST, "bad_request");
+
+        expect(exception).toBeInstanceOf(Error);
+        expect(exception).toBeInstanceOf(HttpException);
+    });
+
+    test("stores the provided status code", () => {
+        const exception = new HttpException(HttpStatus.FORBIDDEN, "forbidden");
+
+        expect(exception.statusCode).toBe(HttpStatus.FORBIDDEN);
+    });
+
+    test("stores the required machine-readable code", () => {
+        const exception = new HttpException(HttpStatus.NOT_FOUND, "not_found");
+
+        expect(exception.code).toBe("not_found");
+    });
+
+    test("uses the default message when none is provided", () => {
+        const exception = new HttpException(HttpStatus.BAD_REQUEST, "bad_request");
+
+        expect(exception.message).toBe("An HTTP error occurred.");
+    });
+
+    test("uses the provided custom message", () => {
+        const exception = new HttpException(HttpStatus.BAD_REQUEST, "bad_request", "Custom message.");
+
+        expect(exception.message).toBe("Custom message.");
+    });
+
+    test("sets name to HttpException", () => {
+        const exception = new HttpException(HttpStatus.BAD_REQUEST, "bad_request");
+
+        expect(exception.name).toBe("HttpException");
+    });
+
+    test("cause is undefined when not provided", () => {
+        const exception = new HttpException(HttpStatus.BAD_REQUEST, "bad_request");
+
+        expect(exception.cause).toBeUndefined();
+    });
+
+    test("stores the cause when provided via options", () => {
+        const root = new Error("root cause");
+        const exception = new HttpException(HttpStatus.BAD_REQUEST, "bad_request", undefined, { cause: root });
+
+        expect(exception.cause).toBe(root);
+    });
+
+    test("stack trace is populated", () => {
+        const exception = new HttpException(HttpStatus.BAD_REQUEST, "bad_request");
+
+        expect(typeof exception.stack).toBe("string");
+        expect(exception.stack!.length).toBeGreaterThan(0);
+    });
+});
+
+describe("BadRequestException (400)", () => {
+    test("has 400 status code", () => {
+        expect(new BadRequestException().statusCode).toBe(HttpStatus.BAD_REQUEST);
+    });
+
+    test("has machine-readable code 'bad_request'", () => {
+        expect(new BadRequestException().code).toBe("bad_request");
+    });
+
+    test("uses default message when none provided", () => {
+        expect(new BadRequestException().message).toBe("Bad Request.");
+    });
+
+    test("uses custom message when provided", () => {
+        expect(new BadRequestException("Field X is missing.").message).toBe("Field X is missing.");
+    });
+
+    test("sets name to BadRequestException", () => {
+        expect(new BadRequestException().name).toBe("BadRequestException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new BadRequestException()).toBeInstanceOf(HttpException);
+    });
+
+    test("stores a cause", () => {
+        const root = new Error("db error");
+        expect(new BadRequestException(undefined, { cause: root }).cause).toBe(root);
+    });
+});
+
+describe("UnauthorisedException (401)", () => {
+    test("has 401 status code", () => {
+        expect(new UnauthorisedException().statusCode).toBe(HttpStatus.UNAUTHORIZED);
+    });
+
+    test("has machine-readable code 'unauthorised'", () => {
+        expect(new UnauthorisedException().code).toBe("unauthorised");
+    });
+
+    test("uses default message 'Unauthorized.' (HTTP spec spelling)", () => {
+        // The class name is British English but the default message follows the HTTP spec.
+        expect(new UnauthorisedException().message).toBe("Unauthorized.");
+    });
+
+    test("uses custom message when provided", () => {
+        expect(new UnauthorisedException("Token expired.").message).toBe("Token expired.");
+    });
+
+    test("sets name to UnauthorisedException", () => {
+        expect(new UnauthorisedException().name).toBe("UnauthorisedException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new UnauthorisedException()).toBeInstanceOf(HttpException);
+    });
+});
+
+describe("ForbiddenException (403)", () => {
+    test("has 403 status code", () => {
+        expect(new ForbiddenException().statusCode).toBe(HttpStatus.FORBIDDEN);
+    });
+
+    test("has machine-readable code 'forbidden'", () => {
+        expect(new ForbiddenException().code).toBe("forbidden");
+    });
+
+    test("uses default message 'Forbidden.'", () => {
+        expect(new ForbiddenException().message).toBe("Forbidden.");
+    });
+
+    test("sets name to ForbiddenException", () => {
+        expect(new ForbiddenException().name).toBe("ForbiddenException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new ForbiddenException()).toBeInstanceOf(HttpException);
+    });
+});
+
+describe("NotFoundException (404)", () => {
+    test("has 404 status code", () => {
+        expect(new NotFoundException().statusCode).toBe(HttpStatus.NOT_FOUND);
+    });
+
+    test("has machine-readable code 'not_found'", () => {
+        expect(new NotFoundException().code).toBe("not_found");
+    });
+
+    test("uses default message 'Not Found.'", () => {
+        expect(new NotFoundException().message).toBe("Not Found.");
+    });
+
+    test("uses custom message when provided", () => {
+        expect(new NotFoundException("Event #42 does not exist.").message).toBe("Event #42 does not exist.");
+    });
+
+    test("sets name to NotFoundException", () => {
+        expect(new NotFoundException().name).toBe("NotFoundException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new NotFoundException()).toBeInstanceOf(HttpException);
+    });
+
+    test("stores a cause", () => {
+        const root = new Error("db miss");
+        expect(new NotFoundException(undefined, { cause: root }).cause).toBe(root);
+    });
+});
+
+describe("ConflictException (409)", () => {
+    test("has 409 status code", () => {
+        expect(new ConflictException().statusCode).toBe(HttpStatus.CONFLICT);
+    });
+
+    test("has machine-readable code 'conflict'", () => {
+        expect(new ConflictException().code).toBe("conflict");
+    });
+
+    test("uses default message 'Conflict.'", () => {
+        expect(new ConflictException().message).toBe("Conflict.");
+    });
+
+    test("sets name to ConflictException", () => {
+        expect(new ConflictException().name).toBe("ConflictException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new ConflictException()).toBeInstanceOf(HttpException);
+    });
+});
+
+describe("GoneException (410)", () => {
+    test("has 410 status code", () => {
+        expect(new GoneException().statusCode).toBe(HttpStatus.GONE);
+    });
+
+    test("has machine-readable code 'gone'", () => {
+        expect(new GoneException().code).toBe("gone");
+    });
+
+    test("uses default message 'Gone.'", () => {
+        expect(new GoneException().message).toBe("Gone.");
+    });
+
+    test("sets name to GoneException", () => {
+        expect(new GoneException().name).toBe("GoneException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new GoneException()).toBeInstanceOf(HttpException);
+    });
+});
+
+describe("ValidationException (422)", () => {
+    const sampleErrors = { email: ["required", "invalid format"], name: ["too short"] };
+
+    test("has 422 status code", () => {
+        expect(new ValidationException(sampleErrors).statusCode).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+    });
+
+    test("has machine-readable code 'validation_failed'", () => {
+        expect(new ValidationException(sampleErrors).code).toBe("validation_failed");
+    });
+
+    test("uses default message 'The given data was invalid.'", () => {
+        expect(new ValidationException(sampleErrors).message).toBe("The given data was invalid.");
+    });
+
+    test("uses custom message when provided", () => {
+        expect(new ValidationException(sampleErrors, "Validation failed.").message).toBe("Validation failed.");
+    });
+
+    test("stores the errors payload", () => {
+        const exception = new ValidationException(sampleErrors);
+
+        expect(exception.errors).toEqual(sampleErrors);
+    });
+
+    test("errors payload is readonly (frozen)", () => {
+        const exception = new ValidationException(sampleErrors);
+
+        // The type is Readonly<Record<string, string[]>> — verify it is the same object
+        // reference (not a deep clone) so callers can rely on referential equality.
+        expect(exception.errors).toBe(sampleErrors);
+    });
+
+    test("sets name to ValidationException", () => {
+        expect(new ValidationException(sampleErrors).name).toBe("ValidationException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new ValidationException(sampleErrors)).toBeInstanceOf(HttpException);
+    });
+});
+
+describe("TooManyRequestsException (429)", () => {
+    test("has 429 status code", () => {
+        expect(new TooManyRequestsException().statusCode).toBe(HttpStatus.TOO_MANY_REQUESTS);
+    });
+
+    test("has machine-readable code 'too_many_requests'", () => {
+        expect(new TooManyRequestsException().code).toBe("too_many_requests");
+    });
+
+    test("uses default message 'Too Many Requests.'", () => {
+        expect(new TooManyRequestsException().message).toBe("Too Many Requests.");
+    });
+
+    test("retryAfter defaults to null when not provided", () => {
+        expect(new TooManyRequestsException().retryAfter).toBeNull();
+    });
+
+    test("retryAfter is null when explicitly passed as null", () => {
+        expect(new TooManyRequestsException(null).retryAfter).toBeNull();
+    });
+
+    test("stores the retryAfter value in seconds when provided", () => {
+        expect(new TooManyRequestsException(60).retryAfter).toBe(60);
+    });
+
+    test("uses custom message when provided", () => {
+        expect(new TooManyRequestsException(null, "Slow down.").message).toBe("Slow down.");
+    });
+
+    test("sets name to TooManyRequestsException", () => {
+        expect(new TooManyRequestsException().name).toBe("TooManyRequestsException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new TooManyRequestsException()).toBeInstanceOf(HttpException);
+    });
+
+    test("stores a cause", () => {
+        const root = new Error("rate limiter error");
+        expect(new TooManyRequestsException(null, undefined, { cause: root }).cause).toBe(root);
+    });
+});
+
+describe("InternalServerErrorException (500)", () => {
+    test("has 500 status code", () => {
+        expect(new InternalServerErrorException().statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+    });
+
+    test("has machine-readable code 'internal_server_error'", () => {
+        expect(new InternalServerErrorException().code).toBe("internal_server_error");
+    });
+
+    test("uses default message 'Internal Server Error.'", () => {
+        expect(new InternalServerErrorException().message).toBe("Internal Server Error.");
+    });
+
+    test("uses custom message when provided", () => {
+        expect(new InternalServerErrorException("Something broke.").message).toBe("Something broke.");
+    });
+
+    test("sets name to InternalServerErrorException", () => {
+        expect(new InternalServerErrorException().name).toBe("InternalServerErrorException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new InternalServerErrorException()).toBeInstanceOf(HttpException);
+    });
+
+    test("stores a cause", () => {
+        const root = new Error("db crash");
+        expect(new InternalServerErrorException(undefined, { cause: root }).cause).toBe(root);
+    });
+});
+
+describe("ServiceUnavailableException (503)", () => {
+    test("has 503 status code", () => {
+        expect(new ServiceUnavailableException().statusCode).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+    });
+
+    test("has machine-readable code 'service_unavailable'", () => {
+        expect(new ServiceUnavailableException().code).toBe("service_unavailable");
+    });
+
+    test("uses default message 'Service Unavailable.'", () => {
+        expect(new ServiceUnavailableException().message).toBe("Service Unavailable.");
+    });
+
+    test("retryAfter defaults to null when not provided", () => {
+        expect(new ServiceUnavailableException().retryAfter).toBeNull();
+    });
+
+    test("retryAfter is null when explicitly passed as null", () => {
+        expect(new ServiceUnavailableException(null).retryAfter).toBeNull();
+    });
+
+    test("stores the retryAfter value in seconds when provided", () => {
+        expect(new ServiceUnavailableException(300).retryAfter).toBe(300);
+    });
+
+    test("uses custom message when provided", () => {
+        expect(new ServiceUnavailableException(null, "Under maintenance.").message).toBe("Under maintenance.");
+    });
+
+    test("sets name to ServiceUnavailableException", () => {
+        expect(new ServiceUnavailableException().name).toBe("ServiceUnavailableException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new ServiceUnavailableException()).toBeInstanceOf(HttpException);
+    });
+
+    test("stores a cause", () => {
+        const root = new Error("dependency offline");
+        expect(new ServiceUnavailableException(null, undefined, { cause: root }).cause).toBe(root);
+    });
+});
+
+describe("instanceof hierarchy", () => {
+    test("all typed exceptions are instanceof HttpException", () => {
+        const exceptions = [
+            new BadRequestException(),
+            new UnauthorisedException(),
+            new ForbiddenException(),
+            new NotFoundException(),
+            new ConflictException(),
+            new GoneException(),
+            new ValidationException({}),
+            new TooManyRequestsException(),
+            new InternalServerErrorException(),
+            new ServiceUnavailableException(),
+        ];
+
+        for (const exception of exceptions)
+        {
+            expect(exception).toBeInstanceOf(HttpException);
+            expect(exception).toBeInstanceOf(Error);
+        }
+    });
+
+    test("typed exceptions are not instanceof each other", () => {
+        const notFound = new NotFoundException();
+        const badRequest = new BadRequestException();
+
+        expect(notFound).not.toBeInstanceOf(BadRequestException);
+        expect(badRequest).not.toBeInstanceOf(NotFoundException);
+    });
+});

@@ -1,5 +1,7 @@
-import type { MiddlewareReference } from 'voltis/http';
+import type { ExceptionHandlerMapping, MiddlewareReference } from 'voltis/http';
+import { ValidationException } from 'voltis/http';
 import { RequestLoggingMiddleware } from 'voltis/logging';
+import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
 
 export const globalBeforeMiddleware: MiddlewareReference[] = [
     // RequestLoggingMiddleware emits one log record per request on the HTTP
@@ -11,4 +13,50 @@ export const globalBeforeMiddleware: MiddlewareReference[] = [
 export const globalAfterMiddleware: MiddlewareReference[] = [
     // TODO: register global after middleware here
     // e.g. ResponseTimeMiddleware
+];
+
+/**
+ * Global userland exception handler mappings.
+ *
+ * Each entry maps one or more exception classes to a handler. Dispatch walks
+ * the thrown exception's prototype chain and runs the **closest registered
+ * ancestor** — so specific classes always beat their base classes
+ * automatically and registration order does not matter. Each exception class
+ * can be mapped to at most one handler; duplicates are rejected at boot.
+ *
+ * The framework's `DefaultExceptionHandler` always runs as the safety floor
+ * for anything no userland handler claims, so registration here is purely
+ * additive.
+ *
+ * Both `report()` and `render()` always run independently when a handler
+ * matches. `report()` fires first and declares the log entry; `render()`
+ * runs next and shapes the response (or returns null to fall through to
+ * the framework default). Two common patterns:
+ *
+ *   1. Render + report — override both methods. `report()` logs the event;
+ *      `render()` returns a custom `HttpResponse` shape. The framework
+ *      default's render is skipped. (e.g. `ValidationExceptionHandler` below)
+ *
+ *   2. Reporting-only — override only `report()`. The default `render()`
+ *      returns null, so the framework default still shapes the response
+ *      while the handler writes a domain-specific log entry. See
+ *      `AuditExceptionHandler` in the same directory for an example —
+ *      register it here when you need that behaviour.
+ */
+export const exceptionHandlers: ExceptionHandlerMapping[] = [
+    {
+        exceptions: [ValidationException],
+        handler: ValidationExceptionHandler,
+    },
+    // Example of registering a reporting-only handler — uncomment to enable.
+    // Order is irrelevant: even if `AuditExceptionHandler` for [HttpException]
+    // is listed before the validation entry above, the prototype-walk dispatch
+    // still routes ValidationException to ValidationExceptionHandler (closer
+    // ancestor wins). The audit handler would only catch HttpException
+    // subclasses that are NOT registered to a more specific handler.
+    //
+    // {
+    //     exceptions: [HttpException],
+    //     handler: AuditExceptionHandler,
+    // },
 ];

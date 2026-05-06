@@ -23,6 +23,8 @@ shared/
   Interface/
     Commands/
       ConsoleCommand.ts ← shared base class for CLI commands
+    Exceptions/         ← global userland exception handlers (optional)
+      <Name>ExceptionHandler.ts
 modules/
   <ModuleName>/       ← self-contained module (see module structure below)
 ```
@@ -39,6 +41,7 @@ modules/Calendar/
     Entities/                    ← AggregateRoot or Entity subclasses, business rules only
     ValueObjects/                ← immutable typed wrappers with validation
     Events/                      ← domain events raised by aggregates
+    Exceptions/                  ← domain exceptions extending DomainException from voltis/exceptions — no voltis/http import
     Services/                    ← pure domain services when logic does not belong on an entity or value object
   Application/
     Commands/<Name>/
@@ -47,6 +50,7 @@ modules/Calendar/
     Queries/<Name>/
       <Name>Query.ts           ← application read/query object
       <Name>Handler.ts
+    Exceptions/                  ← application exceptions extending AppException from voltis/exceptions — no voltis/http import
     Jobs/
       <Name>Job.ts             ← queued/background application work
     DTOs/
@@ -70,6 +74,10 @@ modules/Calendar/
   Interface/
     Commands/                  ← CLI commands for this module
     Controllers/
+      Exceptions/                ← per-controller exception handlers (optional)
+        <Name>ControllerExceptionHandler.ts
+    Exceptions/                  ← module-scoped global exception handlers (optional)
+      <Name>ExceptionHandler.ts
     Middleware/
     Routes/                      ← one or more *.routes.ts files
     Requests/
@@ -209,6 +217,8 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - CLI commands: `SyncCalendarCommand` (`Command` suffix, lives in `Interface/Commands/`)
 - Jobs: `SyncCalendarJob` (`Job` suffix, lives in `Application/Jobs/`)
 - Service providers: `CalendarServiceProvider` (`ServiceProvider` suffix, lives in `Infrastructure/Providers/`)
+- Controller exception handlers: `CalendarControllerExceptionHandler` (`ControllerExceptionHandler` suffix, lives in `Interface/Controllers/Exceptions/`)
+- Global exception handlers: `ValidationExceptionHandler`, `AuditExceptionHandler` (`ExceptionHandler` suffix, no `Controller` infix). Live in `shared/Interface/Exceptions/` for app-wide handlers, or `modules/<Module>/Interface/Exceptions/` for module-scoped ones. Registered on the `exceptionHandlers` const in `bootstrap/Kernel.ts`.
 
 ## Key distinctions
 
@@ -216,6 +226,8 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - **AggregateRoot** — an Entity that acts as the entry point for a cluster of related objects. External code only ever holds a reference to the root, never to its internals directly. Extends `Entity` and holds domain events.
 - **ValueObject** — an immutable, self-validating typed wrapper with no identity (e.g. `EventTitle`, `EventDate`). Two value objects with the same value are considered equal.
 - **Domain Service** — pure domain logic that does not naturally belong on an Entity or ValueObject. Lives in `Domain/Services/` and must not depend on Infrastructure.
+- **Domain exception** — signals a business rule violation. Extends `DomainException` from `voltis/exceptions`. Lives in `Domain/Exceptions/`. **Must not import from `voltis/http`** — no status codes, no framework coupling. Translated to an HTTP response at the interface boundary by a `ControllerExceptionHandler` or `HttpExceptionHandler`. The shared base enables catch-all handler registrations: `{ exceptions: [DomainException], handler: AuditHandler }` matches every subclass automatically via prototype-chain dispatch.
+- **Application exception** — signals an application-layer coordination failure (not a domain rule violation). Extends `AppException` from `voltis/exceptions`. Lives in `Application/Exceptions/`. Same rule: no `voltis/http` import. Mapped to HTTP at the interface boundary. `{ exceptions: [AppException], handler: ... }` catches the whole application exception family.
 - **Model** — flat DB row shape, lives in `Infrastructure/Persistence/Models/`. Has no behaviour.
 - **DTO** — a plain data transfer object used to pass data between layers (e.g. Application to Interface). Has no behaviour, no validation, no domain rules.
 - **Resource** — HTTP/API response transformer, lives in `Interface/Resources/` and is used by controllers to shape response payloads. Resources are not frontend assets and must not contain business logic.
@@ -228,3 +240,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - **`Entity.create()`** — for new instances, fires domain events
 - **`Entity.reconstitute()`** — rehydrates from storage, no domain events fired
 - **Migrations** — live inside the module (`Infrastructure/Persistence/Migrations/`), not in a global folder
+- **ExceptionHandler** (channel-agnostic base) — generic abstract class `ExceptionHandler<ContextType>` from `voltis/exceptions`. The shared root for every userland exception handler across every channel: HTTP today, jobs / queues / CLI commands later. Declares the universal `report(error, context): ExceptionReport` contract — every handler in every channel returns an `ExceptionReport` (or `ExceptionReport.suppress()` as the explicit opt-out), so the single-log-entry rule and reporting semantics are identical across channels. Userland does not extend this base directly for HTTP work — it extends the channel-specific subclass (`HttpExceptionHandler` or `ControllerExceptionHandler`) and gets the right `Context` and render type automatically. Extend the base directly only when introducing a new channel the framework does not yet provide.
+- **ControllerExceptionHandler** — per-controller HTTP class from `voltis/http`. Extends `ExceptionHandler<Context>` and adds an HTTP `render()` returning `Promise<HttpResponse | null>`. Attached to a controller via `protected static override exceptionHandler = MyControllerExceptionHandler;`. Gets first chance at rendering an exception before the global and framework-default layers run. `render()` is non-abstract and defaults to returning `null` (pass-through); `report()` is abstract and must return an `ExceptionReport`. Lives in `Interface/Controllers/Exceptions/`. Can have services injected (resolved through the DI container). Inherited by subclasses automatically via JavaScript static inheritance — declare once on a base controller and all concrete subclasses pick it up.
+- **HttpExceptionHandler** (global, HTTP) — app-wide HTTP class from `voltis/http`. Extends `ExceptionHandler<Context>` and adds the same HTTP `render()` as `ControllerExceptionHandler`, but mounts at the app level rather than per-controller. Registered in `bootstrap/Kernel.ts` via the `exceptionHandlers` const, mapping one or more exception classes to the handler: `{ exceptions: [ValidationException, ...], handler: ValidationExceptionHandler }`. Dispatch walks the thrown exception's prototype chain — the **closest registered ancestor** wins, so specific classes automatically beat their base classes regardless of registration order. Each exception class can be mapped to at most one handler; duplicates are rejected at boot with `DuplicateExceptionMappingError`. Two patterns: **render+report** (override both) and **reporting-only** (override only `report()`, leaving the default no-op `render()` to fall through to the framework default). Lives in `shared/Interface/Exceptions/` (app-wide) or `modules/<Module>/Interface/Exceptions/` (module-scoped). The framework's `DefaultExceptionHandler` always runs as the safety floor for anything no userland handler claims, so this layer is purely additive.
+- **Future channel handlers** — when jobs, queues, or CLI commands land, each gets its own channel-specific subclass of `ExceptionHandler<ContextType>` (e.g. `JobExceptionHandler`, `CommandExceptionHandler`). They are independent of `HttpExceptionHandler`: separate context types, separate render contracts, separate resolvers, registered separately. The only thing they share with HTTP handlers is the `report() → ExceptionReport` contract inherited from the channel-agnostic base, so the userland reporting pattern looks the same regardless of which channel triggered the error.

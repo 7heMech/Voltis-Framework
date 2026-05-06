@@ -1,14 +1,22 @@
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 import type { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import type { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { Router } from "@voltis/modules/Http/Routing/Router";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
+export type TestHttpKernelOverrides = {
+    readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
+    readonly serviceContainer?: ServiceContainer;
+};
+
 export function createTestHttpKernel(
     router: Router,
     middlewareGlobalRegistry: MiddlewareGlobalRegistry,
-    corsRequestProcessor: CorsRequestProcessor | null = null
+    corsRequestProcessor: CorsRequestProcessor | null = null,
+    overrides: TestHttpKernelOverrides = {}
 ): HttpKernel
 {
     // HttpKernel.handle calls log() in its error path. Ensure a default logger
@@ -21,6 +29,7 @@ export function createTestHttpKernel(
         router: router,
         middlewareGlobalRegistry: middlewareGlobalRegistry,
         corsRequestProcessor: corsRequestProcessor,
-        serviceContainer: createTestServiceContainer(),
+        serviceContainer: overrides.serviceContainer ?? createTestServiceContainer(),
+        exceptionHandlers: overrides.exceptionHandlers ?? [],
     });
 }

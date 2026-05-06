@@ -248,7 +248,8 @@ describe("CorsMiddleware integration", () => {
                 await flushTestLogger();
 
                 expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
-                expect(await response.text()).toBe("Internal Server Error");
+                const corsErrorBody = JSON.parse(await response.text());
+                expect(corsErrorBody.code).toBe("internal_server_error");
                 expect(response.headers.get("Access-Control-Allow-Origin")).toBe("http://frontend.voltis.test");
                 expect(response.headers.get("Vary")).toBe("Origin");
             }

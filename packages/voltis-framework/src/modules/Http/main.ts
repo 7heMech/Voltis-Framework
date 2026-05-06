@@ -1,3 +1,25 @@
+// Exception handling — HTTP-specific subclasses live here; the
+// channel-agnostic `ExceptionHandler` base and the `ExceptionReport` value
+// object live in `voltis/exceptions` and are re-exported below for
+// convenience so HTTP userland never has to import from two paths.
+export { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
+export { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+export type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+export { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+
+// HTTP exceptions
+export { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
+export { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
+export { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
+export { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
+export { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
+export { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
+export { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
+export { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+export { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
+export { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
+export { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
+
 // Core classes
 export { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 export { HttpResponse } from "@voltis/modules/Http/HttpResponse";

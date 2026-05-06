@@ -1,0 +1,1014 @@
+# Exception Handling
+
+Voltis has a three-layer exception handling model:
+
+1. **Per-controller handler** — first chance, scoped to a single controller (and its subclasses).
+2. **Global handlers** — registered on `bootstrap/Kernel.ts`, scoped to the whole app, dispatched by walking the thrown exception's prototype chain so the closest registered ancestor wins (registration order is irrelevant).
+3. **Framework default handler** — the unconditional safety floor that runs whenever the userland layers do not produce a response.
+
+For most applications you do not need to implement any of these — the framework default produces sensible JSON responses for all exception types out of the box. Userland handlers are for situations where a module or the whole app needs to shape its error responses differently from the defaults, or attach additional logging.
+
+| Layer | Lives on | Best for |
+|---|---|---|
+| Per-controller | A specific controller class | Domain-specific error shapes for one controller (and its subclasses) |
+| Global | `bootstrap/Kernel.ts` `exceptionHandlers` const | App-wide error shapes (e.g. consistent `ValidationException` shape across every controller) |
+| Framework default | Built into the kernel | Always-on safety floor — never replaced |
+
+> **Looking for app-wide audit logs / Sentry / monitoring?** Jump straight to [Catch-all handlers — when and how](#catch-all-handlers--when-and-how) for the recommended shape and safety considerations.
+
+---
+
+## The exception flow
+
+When an exception escapes a controller action (or any code called from it):
+
+1. **Per-controller handler** — if the controller declares one, the framework calls **both** `handler.report(error, context)` (writing a log entry) and `handler.render(error, context)` (shaping the response). Render and report are independent: report **always runs** when the handler matches, regardless of whether render produces a response. If render returns an `HttpResponse`, that response is used and the flow stops; if it returns `null`, the exception bubbles to the next layer with the already-reported flag set.
+2. **Global handlers** — the framework walks the thrown exception's prototype chain looking for the closest registered ancestor across all mappings. Specific classes automatically beat their base classes; registration order does not matter. The matched handler is resolved through DI; both `report()` (subject to the single-log rule) and `render()` run, in that order. If `render()` returns a response it is used; if it returns `null` the flow falls through to the framework default for rendering.
+3. **Framework default handler** (`DefaultExceptionHandler`) — catches everything no userland handler claimed. Produces a JSON response, logs 5xx errors to the HTTP channel (skipped if already reported by an upstream layer), and sets any required headers (`Retry-After`, `Allow`).
+4. **Safety net** — if any handler itself throws (a bug in your handler code), the kernel catches that too and returns a plain `500 Internal Server Error` JSON response. The request never hangs.
+
+```
+throw NotFoundException("…")
+        │
+        ▼
+ControllerExceptionHandler.report() + render()   ← report always runs; render produces response or null
+        │
+        │ render returned null (or no handler declared)
+        ▼
+HttpExceptionHandler.report() + render()         ← closest registered match; report subject to single-log rule
+        │
+        │ render returned null (or no mapping matched)
+        ▼
+DefaultExceptionHandler.render()                 ← framework default JSON response
+        │
+        │ (if any layer's render() itself throws)
+        ▼
+Safety net                                       ← 500 JSON response
+```
+
+The framework default never goes away — it remains the safety floor regardless of how many userland layers are registered. Userland handlers are purely additive.
+
+### The single-log-entry rule
+
+`report()` always runs **for the matching handler**, but only **one** log entry is written across the layer chain. The framework tracks an `alreadyReported` flag — once any layer's `report()` has fired, every subsequent layer's `report()` is skipped (even if those layers also match). This guarantees:
+
+- Every exception that reaches a userland handler leaves a structured trail
+- No duplicate log entries from per-controller + global + framework default all reporting the same error
+- Handlers can return `ExceptionReport.suppress()` to opt out of writing a log entry while still flipping the flag — useful when an external integration (e.g. Sentry SDK) has already taken responsibility
+
+---
+
+## The default framework handler
+
+You do not need to configure anything. `DefaultExceptionHandler` is built into the kernel and handles all exceptions out of the box.
+
+### JSON response envelope
+
+Every exception becomes a JSON response with a `code` and a `message`. The message is always prefixed with the HTTP status code:
+
+```json
+{ "code": "not_found", "message": "404 Not Found." }
+```
+
+### ValidationException — errors payload
+
+`ValidationException` adds an `errors` key to the envelope:
+
+```json
+{
+    "code": "validation_failed",
+    "message": "422 The given data was invalid.",
+    "errors": {
+        "email": ["required", "must be a valid email address"]
+    }
+}
+```
+
+### Retry-After header
+
+`TooManyRequestsException` and `ServiceUnavailableException` both support a `retryAfter` value. When provided, the handler automatically sets the `Retry-After` header:
+
+```typescript
+throw new TooManyRequestsException(60);  // Retry-After: 60
+throw new ServiceUnavailableException(300);  // Retry-After: 300
+```
+
+### 404 and 405 routing outcomes
+
+Routes that do not match also produce JSON responses through the same handler:
+
+| Outcome | Status | Body |
+|---|---|---|
+| Path not registered | 404 | `{ "code": "not_found", "message": "404 Not Found" }` |
+| Path registered but wrong method | 405 | `{ "code": "method_not_allowed", "message": "405 Method Not Allowed" }` + `Allow` header |
+
+### Logging behaviour
+
+Only **5xx** exceptions are logged. 4xx exceptions are client errors — they are rendered silently without generating a log entry.
+
+When a 5xx exception is logged, the framework writes to the `HTTP` channel at `ERROR` level with full request context:
+
+```
+ERROR  Unhandled exception on POST /api/orders
+  method="POST"
+  url="/api/orders"
+  statusCode=500
+  error="Failed to process payment."
+  stack="InternalServerErrorException: Failed to process payment. ..."
+  cause=Error: payment gateway timeout
+```
+
+The `error` field is the exception's message string. The `cause` field is included when the exception was constructed with `{ cause: originalError }` — see [Error cause chaining](./exceptions.md#error-cause-chaining).
+
+---
+
+## Per-controller exception handlers
+
+> **Throwing from a controller?** You can use `throw new NotFoundException(...)` directly, or the terse controller helper methods — `this.notFound()`, `this.abort()`, `this.badRequest()`, and friends. The helpers are documented in [Exceptions → Controller helper methods](./exceptions.md#controller-helper-methods).
+
+A `ControllerExceptionHandler` gives a single controller (and its subclasses) first chance to render an exception before the framework default runs.
+
+Use one when:
+
+- A module needs a domain-specific error shape different from the default `{ code, message }` envelope.
+- A controller needs to enrich error responses with context only available at the controller level.
+- You want different 404 shapes for different resources.
+
+### Creating a handler
+
+Extend `ControllerExceptionHandler` from `voltis/http`. Both `render()` and `report()` have default implementations — you override whichever suits your handler's role. `render()` defaults to returning `null` (pass-through to the next layer); `report()` defaults to logging at `ERROR` level with the error message and stack. What TypeScript does enforce is the return type of `report()` if you override it: it must return `ExceptionReport`, not `void`.
+
+```typescript
+// modules/Calendar/Interface/Controllers/Exceptions/CalendarControllerExceptionHandler.ts
+
+import {
+    Context,
+    ControllerExceptionHandler,
+    ExceptionReport,
+    HttpResponse,
+    NotFoundException,
+} from "voltis/http";
+
+export class CalendarControllerExceptionHandler extends ControllerExceptionHandler
+{
+    public report(error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.error(
+            error instanceof Error ? error.message : "An unexpected calendar error occurred.",
+            {
+                error: error instanceof Error ? error.message : String(error),
+                stack: error instanceof Error ? error.stack : undefined,
+            }
+        );
+    }
+
+    public async render(error: unknown, context: Context): Promise<HttpResponse | null>
+    {
+        if (error instanceof NotFoundException)
+        {
+            return context.response.json(
+                {
+                    error: "calendar_event_not_found",
+                    message: error.message,
+                    docs: "https://docs.example.com/calendar/errors",
+                },
+                404
+            );
+        }
+
+        // Return null to let the framework default handle everything else.
+        return null;
+    }
+}
+```
+
+**How `render()` and `report()` interact:**
+
+`render()` and `report()` have separate concerns and **both run** when the handler matches. There is no "render means no log" rule — that asymmetry was a foot-gun (handlers that rendered silently lost the audit trail unless they remembered to log inside `render()`). The current contract is:
+
+- **`report()` runs first**, always, when the handler matches. It describes what gets logged. Returning `ExceptionReport.suppress()` is the explicit opt-out — useful for handlers that don't want a log entry (e.g. an expected 4xx) or where an external integration has already reported the error.
+- **`render()` runs next.** If it returns an `HttpResponse`, that response is sent to the client and downstream layers are skipped. If it returns `null`, the exception bubbles to the next layer (with the already-reported flag set).
+
+| Scenario | `report()` call | `render()` call | Log entries written |
+|---|---|---|---|
+| `render()` returns `HttpResponse` | Yes | Yes — response used | One (from this handler's `report()`, unless it returned `suppress()`) |
+| `render()` returns `null` | Yes | Yes — bubbles | One (from this handler; downstream layers skip their `report()`) |
+| Handler doesn't match | No | No | The next matching handler reports, or the framework default reports |
+
+The single-log-entry rule across layers is preserved: only one layer's `report()` ever fires per request. Once it has fired, every downstream layer's `report()` is skipped automatically.
+
+---
+
+## `ExceptionReport`
+
+`report()` must return an `ExceptionReport` — it cannot return `void`. TypeScript enforces this. The value controls what gets logged and at what level.
+
+Four factory methods cover every case:
+
+```typescript
+// Log at ERROR level (default for unexpected failures)
+ExceptionReport.error("Payment gateway timeout.", { orderId: "ord_123" });
+
+// Log at WARN level (degraded but not critical)
+ExceptionReport.warn("Slow external API response.", { duration: 4200 });
+
+// Log at INFO level (informational, expected in some scenarios)
+ExceptionReport.info("User exceeded their quota.");
+
+// Suppress logging entirely — a conscious, visible opt-out
+ExceptionReport.suppress();
+```
+
+All factory methods accept an optional `context` object of structured key-value pairs that appear alongside the log message. The framework automatically includes `method` and `url` from the current request in every entry.
+
+### When to suppress
+
+`ExceptionReport.suppress()` is the explicit opt-out. Use it when the error is genuinely expected, already tracked elsewhere, or not worth logging. Because `suppress()` is harder to write than `error()`, the friction is intentional — it keeps accidental silent failures visible in code review.
+
+### Attaching the handler to a controller
+
+Declare `protected static exceptionHandler` on your controller's definition class:
+
+```typescript
+// modules/Calendar/Interface/Controllers/CalendarController.ts
+
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+import { CalendarControllerExceptionHandler } from "./Exceptions/CalendarControllerExceptionHandler";
+
+export class CalendarControllerDefinition extends Controller
+{
+    protected static override exceptionHandler = CalendarControllerExceptionHandler;
+
+    public async show(context: Context): Promise<HttpResponse>
+    {
+        const event = await this.service.findEvent(context.request.params.id);
+        return context.response.json(event);
+    }
+}
+
+export const CalendarController = bindController(CalendarControllerDefinition);
+```
+
+### Dependency injection
+
+`ControllerExceptionHandler` is resolved through the service container, so it can have dependencies injected the same way controllers can — no extra wiring required:
+
+```typescript
+export class CalendarControllerExceptionHandler extends ControllerExceptionHandler
+{
+    public constructor(
+        private readonly errorReporter: ErrorReporter,
+        private readonly translator: Translator
+    )
+    {
+        super();
+    }
+
+    public report(error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.error(
+            error instanceof Error ? error.message : "An unexpected error occurred.",
+            { error: error instanceof Error ? error.message : String(error) }
+        );
+    }
+
+    public async render(error: unknown, context: Context): Promise<HttpResponse | null>
+    {
+        if (error instanceof NotFoundException)
+        {
+            return context.response.json(
+                { error: "not_found", message: this.translator.translate("errors.not_found") },
+                404
+            );
+        }
+
+        return null;
+    }
+}
+```
+
+Concrete handler classes with no interface ambiguity are auto-resolved — no binding needed in `register()`. If your handler depends on an interface, bind it the same way you would for a controller dependency.
+
+The handler is resolved using the request-scoped instance store for the current request, so any request-scoped services injected into it behave identically to those injected into controllers.
+
+### Handling all exceptions
+
+If you want the handler to catch every exception — not just typed `HttpException` subclasses — inspect the `error` parameter before narrowing:
+
+```typescript
+public override report(error: unknown, _context: Context): ExceptionReport
+{
+    // report() always fires first when the handler matches — before render().
+    // Return suppress() to opt out of logging for specific cases.
+    return ExceptionReport.error(
+        error instanceof Error ? error.message : "An unexpected calendar error occurred.",
+        { error: error instanceof Error ? error.message : String(error) }
+    );
+}
+
+public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
+{
+    if (error instanceof NotFoundException)
+    {
+        return context.response.json({ type: "calendar_not_found" }, 404);
+    }
+
+    if (error instanceof Error)
+    {
+        // Generic runtime error — render a domain-specific 500.
+        // report() has already fired above and written the log entry.
+        await this.notifier.alert(error);
+        return context.response.json({ type: "calendar_error" }, 500);
+    }
+
+    // Anything else passes through to the next layer for rendering.
+    return null;
+}
+```
+
+`report()` always fires first when the handler matches, regardless of what `render()` returns. To opt out of logging for a specific case, return `ExceptionReport.suppress()` from `report()`.
+
+---
+
+## Global exception handlers
+
+Where a per-controller handler is scoped to one controller, a **global handler** is scoped to the whole app. Register one when:
+
+- A particular exception type should produce a consistent shape across every controller (e.g. `ValidationException` should always look the same regardless of which module threw it).
+- You want a domain-wide reporting hook — log every `ExternalServiceException` to a monitoring service, log every uncaught `Error` to an audit trail, etc.
+- A module owns a family of domain exceptions and wants every request to render them the same way, regardless of which controller they bubble out of.
+- You want the framework default response shape, but a custom log entry on top — see [Reporting-only handlers](#reporting-only-handlers) below.
+
+Global HTTP handlers extend the `HttpExceptionHandler` class from `voltis/http`. The contract is identical to `ControllerExceptionHandler` — both define `render()` and `report()` — but global handlers mount at the app level. They can live in **`shared/Interface/Exceptions/`** for cross-cutting concerns or **`modules/<Module>/Interface/Exceptions/`** for handlers tied to one module's domain — see [File layout for global handlers](#file-layout-for-global-handlers) below for guidance on choosing.
+
+> **Channel-agnostic root.** `HttpExceptionHandler` extends a channel-agnostic `ExceptionHandler<ContextType>` base from `voltis/exceptions`. Future channels (jobs, queues, CLI commands) will get their own subclasses of the same base — `JobExceptionHandler`, `CommandExceptionHandler`, etc. — each with a render contract appropriate to that channel. HTTP userland never has to think about the base directly; it extends `HttpExceptionHandler` from `voltis/http` and gets the right context and response types automatically.
+
+### Creating a handler
+
+```typescript
+// shared/Interface/Exceptions/ValidationExceptionHandler.ts
+
+import type { Context, HttpResponse } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler, ValidationException } from 'voltis/http';
+
+export class ValidationExceptionHandler extends HttpExceptionHandler
+{
+    public report(error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.info(
+            error instanceof Error ? error.message : "Validation failed.",
+            { error: error instanceof Error ? error.message : String(error) }
+        );
+    }
+
+    public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
+    {
+        if (error instanceof ValidationException)
+        {
+            return context.response.json(
+                {
+                    code: "validation_failed",
+                    message: error.message,
+                    fields: error.errors,
+                },
+                422
+            );
+        }
+
+        return null;
+    }
+}
+```
+
+### Registering on `bootstrap/Kernel.ts`
+
+```typescript
+// bootstrap/Kernel.ts
+
+import type { ExceptionHandlerMapping, MiddlewareReference } from 'voltis/http';
+import { ValidationException } from 'voltis/http';
+import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
+
+export const globalBeforeMiddleware: MiddlewareReference[] = [/* ... */];
+export const globalAfterMiddleware: MiddlewareReference[] = [/* ... */];
+
+export const exceptionHandlers: ExceptionHandlerMapping[] = [
+    {
+        exceptions: [ValidationException],
+        handler: ValidationExceptionHandler,
+    },
+];
+```
+
+`bootstrap/App.ts` registers the const on the `App` instance, the same way it already does for middleware:
+
+```typescript
+// bootstrap/App.ts
+if (exceptionHandlers.length > 0)
+{
+    app.exceptionHandlers(...exceptionHandlers);
+}
+```
+
+### Multiple exceptions per handler
+
+A single handler can catch any number of exception types — list them all in the `exceptions` array:
+
+```typescript
+{
+    exceptions: [ExternalServiceException, TimeoutException, RateLimitException],
+    handler: ExternalServiceExceptionHandler,
+}
+```
+
+A subclass of any class in the array matches automatically — the framework walks the thrown exception's prototype chain looking for a registered ancestor.
+
+### Dispatch rule: closest registered ancestor wins
+
+At boot, every `exceptions` entry across every mapping is flattened into a single class-keyed index. When an exception is thrown the framework walks its prototype chain and dispatches to the **closest registered ancestor**. This means:
+
+- **Specific always beats general — automatically.** Registration order is irrelevant.
+- **No "register specific before general" foot-gun.** You can list mappings in whatever order makes the file most readable.
+- **Each exception class can be mapped to at most one handler.** Duplicates are rejected at boot with `DuplicateExceptionMappingError` so the misconfiguration surfaces before any request is served.
+
+For example:
+
+```typescript
+export const exceptionHandlers: ExceptionHandlerMapping[] = [
+    // Order doesn't matter — specific still wins.
+    { exceptions: [HttpException],       handler: GenericHttpErrorHandler },
+    { exceptions: [ValidationException], handler: ValidationExceptionHandler },
+];
+```
+
+Throw `ValidationException` (which extends `HttpException`): the prototype walk hits `ValidationException` first and dispatches to `ValidationExceptionHandler`. `GenericHttpErrorHandler` never sees it.
+
+Throw `BadRequestException` (which extends `HttpException` but is not registered directly): the walk skips past `BadRequestException` (not registered), reaches `HttpException`, and dispatches to `GenericHttpErrorHandler`.
+
+### Duplicate registrations are rejected at boot
+
+If the same exception class appears in two different mappings — even if both point at the same handler — the framework throws `DuplicateExceptionMappingError` during `HttpKernel` construction:
+
+```typescript
+export const exceptionHandlers: ExceptionHandlerMapping[] = [
+    { exceptions: [ValidationException], handler: ValidationExceptionHandler },
+    { exceptions: [ValidationException], handler: AuditExceptionHandler },  // ← rejected at boot
+];
+```
+
+The error names the conflicting exception and both handlers, so the fix is unambiguous: pick one handler for that exception class and remove the duplicate entry.
+
+### Reporting-only handlers
+
+A handler that overrides only `report()` (leaving the default no-op `render()`) is a **reporting-only handler**. It logs and falls through to the framework default for the response shape.
+
+```typescript
+// shared/Interface/Exceptions/AuditExceptionHandler.ts
+
+import type { Context } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
+
+export class AuditExceptionHandler extends HttpExceptionHandler
+{
+    public report(error: unknown, context: Context): ExceptionReport
+    {
+        return ExceptionReport.warn(
+            "Audit: unhandled exception passed through application layer.",
+            {
+                error: error instanceof Error ? error.message : String(error),
+                method: context.request.method,
+                path: context.request.pathWithQueryString,
+            }
+        );
+    }
+}
+```
+
+Use this pattern for:
+
+- **Application audit logs** — exceptions that bubble past your specific handlers leave a structured trail without changing the response shape.
+- **Sentry / monitoring integrations** — see the dedicated guidance below.
+- **Metrics counters** — increment a counter on each matched exception class.
+
+#### External error reporting (Sentry, monitoring) — design guidance
+
+The cleanest long-term architecture is to **send errors to external services through a logger transport**, not from `report()` itself:
+
+```typescript
+// Hypothetical (when the logger module supports custom transports):
+log().channel("HTTP").configure({ transports: [..., new SentryTransport()] });
+
+// Handlers stay focused on their domain concern:
+public report(error: unknown, context: Context): ExceptionReport
+{
+    return ExceptionReport.error("Calendar sync failed.", { syncId: 123 });
+}
+```
+
+The transport runs for every record at the configured level, so every error path benefits — handlers, the framework default, and (when they exist) jobs/CLI commands all reach Sentry the same way. Handlers don't need to know Sentry exists. Logging and response shaping stay decoupled.
+
+**Until logger transports support external services**, calling the SDK directly from `report()` is a valid stopgap:
+
+```typescript
+public report(error: unknown, context: Context): ExceptionReport
+{
+    Sentry.captureException(error);            // ← side effect, allowed
+    return ExceptionReport.error("…", { … });  // ← still required
+}
+```
+
+You're allowed to do side-effecting work inside `report()` — the contract only requires you to return an `ExceptionReport`. But two caveats:
+
+- If you want to avoid a duplicate log entry alongside the Sentry call, return `ExceptionReport.suppress()`. This keeps the single-log flag set so downstream layers still skip their own `report()`, but writes nothing to the local log.
+- **Don't call external services from `render()`.** `render()` is purely for response shaping; mixing logging or external transmission in there couples concerns and breaks the symmetry the framework relies on.
+
+**Single-log-entry rule:** reporting-only handlers respect `alreadyReported`. If a per-controller handler already reported the exception, the global reporting-only handler's `report()` is **skipped** to avoid double-logging. This means a global reporting-only handler does not always fire — if you need always-on logging regardless of upstream layers, do it inside the per-controller handler's `report()` (or your own logging middleware).
+
+> Pairing reporting-only with a catch-all exception class (e.g. `[Error]` or `[HttpException]`) is the canonical pattern for app-wide audit logging. See [Catch-all handlers — when and how](#catch-all-handlers--when-and-how) below for the safety considerations and recommended shape.
+
+### Catch-all handlers — when and how
+
+It is possible — and supported — to register a single handler that runs for **every exception** in your app. The dispatch rule (closest registered ancestor wins) means catch-alls coexist safely with specific handlers: any specific handler still preempts the catch-all, and the catch-all only sees what no specific handler claimed.
+
+This section documents the pattern, when to reach for it, and where the sharp edges are.
+
+#### Two ways to write a catch-all
+
+```typescript
+// Option A — register against the JS root error class.
+//          Catches LITERALLY everything thrown via `throw new SomeError(...)`,
+//          including non-HTTP exceptions raised from controllers, services,
+//          middleware, etc.
+{ exceptions: [Error], handler: AuditExceptionHandler }
+
+// Option B — register against HttpException to catch every HTTP error
+//          (less broad, but still effectively universal for HTTP work —
+//          every framework-thrown error type extends HttpException).
+{ exceptions: [HttpException], handler: AuditExceptionHandler }
+```
+
+Pick `[Error]` when you want a single hook for **every** exception including unexpected non-HTTP errors (e.g. a bare `throw new TypeError(...)` from a service). Pick `[HttpException]` when you only care about deliberate HTTP-shaped errors and want non-HTTP exceptions to fall through to the framework default untouched.
+
+#### Default behaviour without a catch-all
+
+Out of the box you do **not** need a catch-all. The framework's `DefaultExceptionHandler` is the unconditional safety floor for everything no userland handler claims:
+
+- Produces a sensible JSON envelope (`{ code, message }`) for every exception type
+- Logs 5xx errors to the HTTP channel automatically
+- Sets `Retry-After`, `Allow`, and similar headers where applicable
+
+A catch-all is for **customising** what happens to exceptions no specific handler claims — it is not a safety net, because the framework already provides one.
+
+#### When a catch-all is appropriate
+
+| Use case | Pattern | Why it fits |
+|---|---|---|
+| App-wide audit log (every exception leaves a trail) | Reporting-only handler on `[Error]` | Adds a domain-specific log entry; framework default still shapes the response. |
+| Sentry / external monitoring | Reporting-only handler on `[Error]` | Forwards to the external service; response shape unchanged. |
+| Domain-wide HTTP envelope override (every HTTP error follows our company's response convention) | Render+report handler on `[HttpException]` | Replaces the framework default's JSON shape across every HTTP error type. |
+| "Wrap all unexpected errors with our own request id" | Render+report handler on `[Error]`, narrowly customising the 500 case | Targeted reshape; specific 4xx handlers still preempt. |
+
+#### When a catch-all is the wrong tool
+
+| Anti-pattern | What goes wrong | Better approach |
+|---|---|---|
+| Catch-all `[Error]` with broad `render()` overrides | Reshapes responses for exception types you've never seen, including framework-thrown types you don't want to touch. | Register specific exception classes you actually want to reshape. Leave the rest to the framework default. |
+| Catch-all relied on for "make sure errors are logged" | Already provided by the framework default for 5xx — adding a catch-all just to get a log entry is redundant. | Trust the framework default. Add a catch-all only when you need to *enrich* the log (extra context, external service, audit format). |
+| Catch-all paired with `render()` that swallows exceptions silently | Hides bugs by always returning a generic response, even for unexpected runtime errors. | Use `instanceof` checks inside `render()` and return `null` for anything not deliberately handled, so unexpected errors still surface via the framework default. |
+| Multiple overlapping catch-alls (`[Error]` and `[HttpException]` registered to two different handlers) | Confusing dispatch — `HttpException`-derived errors hit one, plain `Error` hits another. | Pick one. Combine the concerns into a single catch-all if both are reporting-only. |
+
+#### Best-practice catch-all (reporting-only on `[Error]`)
+
+The safest, most useful shape — covers audit / Sentry / monitoring without the foot-guns of a custom `render()`:
+
+```typescript
+// shared/Interface/Exceptions/AuditExceptionHandler.ts
+
+import type { Context } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
+
+export class AuditExceptionHandler extends HttpExceptionHandler
+{
+    // Reporting-only — no render() override. The framework default still
+    // shapes every response. We only add a domain-specific log entry.
+    public report(error: unknown, context: Context): ExceptionReport
+    {
+        return ExceptionReport.warn(
+            "Audit: exception bubbled past specific handlers.",
+            {
+                error: error instanceof Error ? error.message : String(error),
+                method: context.request.method,
+                path: context.request.pathWithQueryString,
+            }
+        );
+    }
+}
+```
+
+```typescript
+// bootstrap/Kernel.ts
+export const exceptionHandlers: ExceptionHandlerMapping[] = [
+    // Specific handlers first (order doesn't matter for dispatch — listed
+    // first here purely for readability)
+    { exceptions: [ValidationException], handler: ValidationExceptionHandler },
+
+    // Catch-all reporting-only handler — sees only what specific handlers
+    // didn't claim, thanks to the closest-ancestor-wins dispatch rule.
+    { exceptions: [Error],               handler: AuditExceptionHandler },
+];
+```
+
+What this gives you:
+
+- ✅ Every exception leaves an audit log entry (via `AuditExceptionHandler.report()`)
+- ✅ `ValidationException` still gets the custom validation response shape (specific handler wins)
+- ✅ Every other exception still gets the framework default's JSON envelope (no `render()` override on the catch-all)
+- ✅ Single-log-entry rule preserved — if a per-controller handler already reported, the audit handler's `report()` is skipped
+
+#### Mental shortcut
+
+> Catch-all handlers are an opt-in tool, not a default. Reach for them when you need to *enrich* what happens for "everything else" — typically to add a log entry or audit hook. Avoid them for *response-shape* changes unless you're confident your `instanceof` filter is tight. The framework default is always the real safety floor; userland handlers (specific or catch-all) only run on top.
+
+### File layout for global handlers
+
+A global handler can live in **two places**, depending on how broadly its concerns reach. Both are first-class — a `bootstrap/Kernel.ts` mapping can reference handlers from either location, and they compose freely in the same `exceptionHandlers` array.
+
+| Scope | Location | Choose when |
+|---|---|---|
+| App-wide (cross-cutting) | `shared/Interface/Exceptions/<Name>ExceptionHandler.ts` | The handler is not tied to any one module — e.g. `ValidationException` should look the same regardless of which module threw it, or you want a single audit-log handler for the whole app. |
+| Module-scoped | `modules/<Module>/Interface/Exceptions/<Name>ExceptionHandler.ts` | The handler is meaningful only in the context of one module's domain — e.g. a `CalendarSyncException` family that exists inside the Calendar module and only the Calendar module knows how to render. The handler still mounts globally, but its code lives next to the module that owns the exception family. |
+
+```
+shared/
+  Interface/
+    Exceptions/
+      ValidationExceptionHandler.ts        ← app-wide, shared concerns
+      AuditExceptionHandler.ts             ← app-wide, reporting-only
+
+modules/
+  Calendar/
+    Interface/
+      Exceptions/
+        CalendarSyncExceptionHandler.ts    ← module-scoped, Calendar-specific
+```
+
+#### Why module-scoped global handlers exist
+
+A per-controller handler is the right fit when the special behaviour applies to **one controller**. But sometimes a module has a family of exceptions that *every* controller in the module should respond to in the same way — and that domain knowledge belongs inside the module, not in `shared/`. A module-scoped global handler keeps the handler code colocated with the exception classes and module services it understands, while still mounting at the app level so every request benefits from it.
+
+Example — a Calendar module with its own `CalendarSyncException` family:
+
+```typescript
+// modules/Calendar/Interface/Exceptions/CalendarSyncExceptionHandler.ts
+
+import type { Context, HttpResponse } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
+import { CalendarSyncException } from '@modules/Calendar/Domain/Exceptions/CalendarSyncException';
+
+export class CalendarSyncExceptionHandler extends HttpExceptionHandler
+{
+    public report(error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.warn(
+            "Calendar sync failed.",
+            { error: error instanceof Error ? error.message : String(error) }
+        );
+    }
+
+    public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
+    {
+        if (error instanceof CalendarSyncException)
+        {
+            return context.response.json(
+                {
+                    code: "calendar_sync_failed",
+                    message: error.message,
+                    retryAfterSeconds: error.retryAfterSeconds,
+                },
+                503
+            );
+        }
+
+        return null;
+    }
+}
+```
+
+Registered the same way — by importing it into `bootstrap/Kernel.ts` and adding it to the `exceptionHandlers` array:
+
+```typescript
+// bootstrap/Kernel.ts
+
+import { ValidationException } from 'voltis/http';
+import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
+import { CalendarSyncException } from '@modules/Calendar/Domain/Exceptions/CalendarSyncException';
+import { CalendarSyncExceptionHandler } from '@modules/Calendar/Interface/Exceptions/CalendarSyncExceptionHandler';
+
+export const exceptionHandlers: ExceptionHandlerMapping[] = [
+    // App-wide handler from shared/
+    { exceptions: [ValidationException], handler: ValidationExceptionHandler },
+
+    // Module-scoped handler from modules/Calendar/
+    { exceptions: [CalendarSyncException], handler: CalendarSyncExceptionHandler },
+];
+```
+
+Both handlers participate in the same prototype-chain dispatch. The location of the handler file (`shared/` vs `modules/<Module>/`) has no effect on dispatch — only which exception classes you register, and the inheritance relationships between them, determine which handler runs.
+
+#### Naming convention
+
+`<Domain>ExceptionHandler` (no `Global` infix) for both locations. The registration in `exceptionHandlers` conveys the scope. Per-controller handlers retain the `<Controller>ControllerExceptionHandler` convention — the `Controller` qualifier is what distinguishes the two kinds.
+
+#### Discoverability
+
+Files in either location are picked up automatically by the AST scanner at build time, so the DI container can resolve them with constructor-injected dependencies — no manual binding needed for concrete classes.
+
+### Dependency injection
+
+Global handlers are resolved through the service container (request-scoped instance store), so constructor-injected dependencies work the same way as for controllers and per-controller handlers — no manual binding required for concrete classes.
+
+```typescript
+export class ValidationExceptionHandler extends HttpExceptionHandler
+{
+    public constructor(
+        private readonly translator: Translator
+    )
+    {
+        super();
+    }
+
+    // ... uses this.translator inside render() / report()
+}
+```
+
+---
+
+## Static inheritance
+
+`exceptionHandler` is a static property, so it is inherited by subclasses automatically. Declare it once on a shared base controller and every concrete subclass picks it up without redeclaring:
+
+```typescript
+export abstract class AuthenticatedControllerDefinition extends Controller
+{
+    protected static override exceptionHandler = AuthenticatedControllerExceptionHandler;
+}
+
+// Both inherit the handler from AuthenticatedControllerDefinition:
+export class ProfileControllerDefinition extends AuthenticatedControllerDefinition { ... }
+export class SettingsControllerDefinition extends AuthenticatedControllerDefinition { ... }
+```
+
+A concrete subclass can override the handler by declaring its own `exceptionHandler`:
+
+```typescript
+export class AdminControllerDefinition extends AuthenticatedControllerDefinition
+{
+    // Overrides the base handler for admin-specific error shapes.
+    protected static override exceptionHandler = AdminControllerExceptionHandler;
+}
+```
+
+---
+
+## File layout convention
+
+Place exception handler files inside the controller's `Exceptions/` directory:
+
+```
+modules/Calendar/Interface/Controllers/
+  CalendarController.ts
+  Exceptions/
+    CalendarControllerExceptionHandler.ts
+```
+
+The naming convention is `<Name>ControllerExceptionHandler` — matching the controller name and adding the `ControllerExceptionHandler` suffix. This makes the handler easy to find from the controller file name.
+
+Because handler files live inside `modules/`, the AST scanner includes them at build time and they are auto-discoverable by the DI container — no manual registration required.
+
+---
+
+## `render()` is optional and async
+
+`render()` is non-abstract on both `ControllerExceptionHandler` and the global `HttpExceptionHandler`. The default implementation returns `null`, which lets the exception fall through to the next layer.
+
+You only need to override `render()` when you actually want to shape the response. A handler that overrides only `report()` is a [reporting-only handler](#reporting-only-handlers) — it logs and falls through.
+
+**Don't log inside `render()`.** Logging is `report()`'s concern. Keeping `render()` focused on response-shaping makes both methods independently testable and avoids duplicate log entries when handlers stack.
+
+`render()` returns `Promise<HttpResponse | null>` (it is async). This means your handler can perform asynchronous work before responding — database lookups, external API calls, cache reads — without any extra ceremony:
+
+```typescript
+public async render(error: unknown, context: Context): Promise<HttpResponse | null>
+{
+    if (error instanceof NotFoundException)
+    {
+        const suggestion = await this.suggestionService.findAlternative(
+            context.request.params.id
+        );
+
+        return context.response.json(
+            {
+                code: "not_found",
+                message: error.message,
+                suggestion: suggestion ?? null,
+            },
+            404
+        );
+    }
+
+    return null;
+}
+```
+
+---
+
+## `report()` is optional, with a sensible default
+
+`report()` is non-abstract on the channel-agnostic `ExceptionHandler<ContextType>` base, so userland subclasses (`ControllerExceptionHandler`, `HttpExceptionHandler`, future `JobExceptionHandler`, etc.) inherit a working default.
+
+**Default behaviour** — when you don't override `report()`:
+
+- Returns `ExceptionReport.error(error.message, { error, stack })` for any thrown `Error`
+- Returns `ExceptionReport.error(String(value), { error })` for non-`Error` thrown values
+- Writes one log entry to the HTTP channel at `ERROR` level
+
+This means **a handler with only a `render()` override still gets a log entry for free**, and a handler with no overrides at all is a thin "log everything I match at error level" hook. No accidental silent failures.
+
+**Override `report()` when you want to:**
+
+- Log at a different level (`ExceptionReport.warn`, `.info`) — typical for handlers covering 4xx client errors that aren't framework bugs
+- Add structured context fields (`{ orderId, customerId, ... }`)
+- Customise the log message
+- Suppress logging entirely with `ExceptionReport.suppress()`
+
+`report()` always returns an `ExceptionReport` — it cannot return `void`. This is a compile-time guarantee. The framework makes it hard to accidentally swallow exceptions: you must explicitly choose between logging at a specific level or calling `ExceptionReport.suppress()` to declare the silence intentional. A `suppress()` call says "I know this error is not worth logging" — easy to spot and question in code review.
+
+**Summary of the reporting contract:**
+
+| `render()` returns | `report()` called? | Log entry written by |
+|---|---|---|
+| `HttpResponse` | Yes (always for the matching handler) | The framework, using the `ExceptionReport` your `report()` returned |
+| `null` | Yes (always for the matching handler) | Same — and the exception bubbles to the next layer with single-log flag set |
+| Handler doesn't match | No | The next matching handler's `report()`, or the framework default |
+
+**The single-log-entry rule** keeps `report()` from running multiple times across layers. Once it has fired in any layer, every subsequent layer's `report()` is skipped — even when their `render()` runs to produce a response.
+
+### What runs when you override different combinations
+
+`report()` and `render()` are independent and both have sensible defaults. Combine them however you need — but understand what each combination means in practice:
+
+| Userland override | What actually runs | Log written by | Response shape |
+|---|---|---|---|
+| **Both** `report()` and `render()` overridden | Both your overrides (in that order) | Your `report()` | Your `render()` |
+| **Only `report()`** overridden — *reporting-only* | Your `report()` + inherited `render()` returning `null` | Your `report()` | Framework default renders |
+| **Only `render()`** overridden | Inherited default `report()` + your `render()` | Inherited default at `ERROR` level | Your `render()` |
+| **Neither** overridden — *empty handler* | Both inherited defaults — `ERROR` log + `null` render | Inherited default at `ERROR` level | Framework default renders |
+| **Handler not registered** for this exception class | Framework default `report()` + `render()` | Framework default (skips 4xx, logs 5xx at `ERROR`) | Framework default renders |
+
+#### What the framework default does (no userland handler involved)
+
+When no userland handler matches the thrown exception, the framework default takes over:
+
+- **`render()`** — produces the standard JSON envelope `{ code, message }` based on the exception type and status code. Sets `Retry-After` / `Allow` headers where applicable.
+- **`report()`** — applies status-code-aware logging:
+  - **5xx exceptions:** logged to the HTTP channel at `ERROR` level with full request context.
+  - **4xx exceptions:** **not logged.** Client errors are not framework bugs — silent rendering keeps the log clean.
+  - **Non-`HttpException` errors:** treated as 5xx for logging purposes (logged at `ERROR`).
+
+This is more sophisticated than the inherited userland default, which logs everything at `ERROR` regardless of the error's nature.
+
+#### Anti-pattern: never register an empty handler
+
+```typescript
+// ⚠️ Don't do this.
+class MyHandler extends HttpExceptionHandler {}
+
+export const exceptionHandlers: ExceptionHandlerMapping[] = [
+    { exceptions: [HttpException], handler: MyHandler },
+];
+```
+
+An empty handler is **not** a no-op. It short-circuits the framework default's smarter logging (which skips 4xx) by replacing it with the inherited userland default (which logs everything at `ERROR`). The result: every 4xx client error now floods your logs as if it were a server bug.
+
+**If you want the framework default's behaviour, don't register a handler at all.** The framework default is always the safety floor — userland registrations are purely additive and only useful when you're customising something. Register a handler only when you actually intend to:
+
+- Reshape the response (override `render()`)
+- Change the log level or shape (override `report()` — typical for 4xx where you want `info` instead of `error`)
+- Add an external integration (Sentry, audit trail) — usually a reporting-only handler at `[Error]` or `[HttpException]`
+- Route to a domain-specific renderer for a custom exception family
+
+If none of those apply, leave the slot empty.
+
+---
+
+## Full example
+
+```typescript
+// modules/Calendar/Interface/Controllers/Exceptions/CalendarControllerExceptionHandler.ts
+
+import {
+    Context,
+    ControllerExceptionHandler,
+    ExceptionReport,
+    HttpResponse,
+    NotFoundException,
+    ValidationException,
+} from "voltis/http";
+import { CalendarErrorReporter } from "@modules/Calendar/Infrastructure/Services/CalendarErrorReporter";
+
+export class CalendarControllerExceptionHandler extends ControllerExceptionHandler
+{
+    public constructor(
+        private readonly errorReporter: CalendarErrorReporter
+    )
+    {
+        super();
+    }
+
+    // Called only when render() returns null — i.e. the exception is passing through to
+    // DefaultExceptionHandler for rendering. Controls what gets logged before that happens.
+    public report(error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.error(
+            error instanceof Error ? error.message : "An unexpected calendar error occurred.",
+            {
+                error: error instanceof Error ? error.message : String(error),
+                stack: error instanceof Error ? error.stack : undefined,
+            }
+        );
+    }
+
+    public async render(error: unknown, context: Context): Promise<HttpResponse | null>
+    {
+        if (error instanceof NotFoundException)
+        {
+            return context.response.json(
+                {
+                    code: "calendar_event_not_found",
+                    message: error.message,
+                },
+                404
+            );
+        }
+
+        if (error instanceof ValidationException)
+        {
+            return context.response.json(
+                {
+                    code: "calendar_validation_failed",
+                    message: error.message,
+                    fields: error.errors,
+                },
+                422
+            );
+        }
+
+        // Unexpected error — return null so DefaultExceptionHandler renders the 500.
+        // report() above will be called to log it before the default handler runs.
+        return null;
+    }
+}
+```
+
+```typescript
+// modules/Calendar/Interface/Controllers/CalendarController.ts
+
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+import { CalendarControllerExceptionHandler } from "./Exceptions/CalendarControllerExceptionHandler";
+import { CalendarService } from "@modules/Calendar/Application/CalendarService";
+
+export class CalendarControllerDefinition extends Controller
+{
+    protected static override exceptionHandler = CalendarControllerExceptionHandler;
+
+    public constructor(
+        private readonly calendarService: CalendarService
+    )
+    {
+        super();
+    }
+
+    public async show(context: Context): Promise<HttpResponse>
+    {
+        const event = await this.calendarService.findEvent(context.request.params.id);
+        return context.response.json(event);
+    }
+
+    public async store(context: Context): Promise<HttpResponse>
+    {
+        const data = await context.request.json();
+        const event = await this.calendarService.createEvent(data);
+        return context.response.json(event, 201);
+    }
+}
+
+export const CalendarController = bindController(CalendarControllerDefinition);
+```
+
+---
+
+## Related
+
+- [Exceptions](./exceptions.md) — the full list of throwable exception classes and controller helper methods.
+- [Controllers](./controllers.md) — controller actions, DI, and the response contract.
+- [Middleware](./middleware.md) — throwing from middleware.

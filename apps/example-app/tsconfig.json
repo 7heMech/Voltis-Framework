@@ -4,6 +4,7 @@
         "target": "esnext",
         "module": "esnext",
         "moduleResolution": "bundler",
+        "noImplicitOverride": true,
         "types": ["bun"],
         "paths": {
             "@voltis/*": ["./node_modules/voltis/src/*"],

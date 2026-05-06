@@ -1,6 +1,7 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { HttpServer } from "@voltis/modules/Server/HttpServer";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
+import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -12,6 +13,7 @@ export type ServerManagerOptions = {
     readonly serviceContainer: ServiceContainer;
     readonly hostname: string;
     readonly port: number;
+    readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
 };
 
 export class ServerManager
@@ -23,6 +25,7 @@ export class ServerManager
     private readonly serviceContainer: ServiceContainer;
     private readonly hostname: string;
     private readonly port: number;
+    private readonly exceptionHandlers: readonly ExceptionHandlerMapping[];
 
     public constructor(options: ServerManagerOptions)
     {
@@ -32,6 +35,7 @@ export class ServerManager
         this.serviceContainer = options.serviceContainer;
         this.hostname = options.hostname;
         this.port = options.port;
+        this.exceptionHandlers = options.exceptionHandlers ?? [];
     }
 
     public boot(): void
@@ -42,6 +46,7 @@ export class ServerManager
             middlewareGlobalRegistry: this.middlewareGlobalRegistry,
             corsRequestProcessor: this.corsRequestProcessor,
             serviceContainer: this.serviceContainer,
+            exceptionHandlers: this.exceptionHandlers,
         });
     }
 
