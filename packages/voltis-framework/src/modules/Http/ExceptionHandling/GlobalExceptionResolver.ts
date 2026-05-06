@@ -8,6 +8,7 @@ import type {
     HttpExceptionHandlerConstructor,
 } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { ExceptionHandlerIndex } from "@voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { assertHandlerResponseIsContextResponse } from "@voltis/modules/Http/ExceptionHandling/assertHandlerResponseIsContextResponse";
 import { writeExceptionReport } from "@voltis/modules/Http/ExceptionHandling/writeExceptionReport";
 
@@ -102,7 +103,7 @@ export class GlobalExceptionResolver
             assertHandlerResponseIsContextResponse(
                 handlerResponse,
                 context.response,
-                `Global exception handler '${HandlerClass.name}.render()'`
+                `Global exception handler '${readConstructorName(HandlerClass)}.render()'`
             );
         }
 

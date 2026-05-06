@@ -7,6 +7,7 @@ import type { ControllerActionReference } from "@voltis/modules/Http/Controllers
 import type { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
 import type { ControllerExceptionHandlerConstructor } from "@voltis/modules/Http/Controllers/Controller";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { assertHandlerResponseIsContextResponse } from "@voltis/modules/Http/ExceptionHandling/assertHandlerResponseIsContextResponse";
 import { writeExceptionReport } from "@voltis/modules/Http/ExceptionHandling/writeExceptionReport";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
@@ -66,7 +67,7 @@ export class ControllerActionInvoker
         if (typeof controllerMethod !== "function")
         {
             throw new Error(
-                `Controller '${controllerActionReference.controllerClass.name}' does not have a method named '${controllerActionReference.methodName}'.`
+                `Controller '${readConstructorName(controllerActionReference.controllerClass)}' does not have a method named '${controllerActionReference.methodName}'.`
             );
         }
 
@@ -90,7 +91,7 @@ export class ControllerActionInvoker
             if (awaitedResult === undefined)
             {
                 throw new Error(
-                    `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' did not return an HttpResponse. ` +
+                    `Controller action '${readConstructorName(controllerActionReference.controllerClass)}.${controllerActionReference.methodName}' did not return an HttpResponse. ` +
                     "Every action must return `context.response` (e.g. `return context.response.json(...)`); " +
                     "for empty responses use `context.response.empty()` (204 by default) or `context.response.noContent()`. " +
                     "A forgotten `return` is the most likely cause."
@@ -100,7 +101,7 @@ export class ControllerActionInvoker
             if (!(awaitedResult instanceof HttpResponse))
             {
                 throw new Error(
-                    `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' must return \`context.response\` ` +
+                    `Controller action '${readConstructorName(controllerActionReference.controllerClass)}.${controllerActionReference.methodName}' must return \`context.response\` ` +
                     `(e.g. \`return context.response.json(...)\`, or \`return context.response.empty()\` for 204 No Content). ` +
                     `Received '${typeof awaitedResult}' instead.`
                 );
@@ -109,7 +110,7 @@ export class ControllerActionInvoker
             if (awaitedResult !== context.response)
             {
                 throw new Error(
-                    `Controller action '${controllerActionReference.controllerClass.name}.${controllerActionReference.methodName}' returned a different HttpResponse instance than \`context.response\`. ` +
+                    `Controller action '${readConstructorName(controllerActionReference.controllerClass)}.${controllerActionReference.methodName}' returned a different HttpResponse instance than \`context.response\`. ` +
                     "Every request has a single response object (`context.response`) and actions must return it. " +
                     "Constructing a fresh `HttpResponse` and returning it would silently strip framework decorators such as CORS headers — " +
                     "copy your data onto `context.response` instead (e.g. `context.response.setStatus(...).setBody(...)`)."
@@ -152,7 +153,7 @@ export class ControllerActionInvoker
                     assertHandlerResponseIsContextResponse(
                         handlerResponse,
                         context.response,
-                        `Controller exception handler '${HandlerClass.name}.render()'`
+                        `Controller exception handler '${readConstructorName(HandlerClass)}.render()'`
                     );
                     return handlerResponse;
                 }

@@ -1,5 +1,6 @@
 import type { ExceptionConstructor } from "@voltis/modules/ExceptionHandling/Types/ExceptionConstructor";
 import { DuplicateExceptionMappingError } from "@voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 
 /**
  * One entry in an `ExceptionHandlerIndex`. Maps one or more exception
@@ -27,11 +28,19 @@ export type ExceptionHandlerIndexEntry<HandlerConstructor> = {
  * Specific classes automatically beat their base classes regardless of
  * registration order, so userland never has to think about ordering.
  *
- * **Minification safety.** Identity-based throughout: keys are
+ * **Minification safety — dispatch.** Identity-based throughout: keys are
  * constructor references (not names) and the prototype walk uses
  * `Object.getPrototypeOf` against those same references. The same
- * mechanism `instanceof` relies on, which is why this survives
- * minification builds.
+ * mechanism `instanceof` relies on, which is why dispatch survives
+ * minification builds regardless of how class names are mangled.
+ *
+ * **Minification safety — error messages.** `DuplicateExceptionMappingError`
+ * names the conflicting classes and handlers in its message via
+ * `readConstructorName`, which checks `displayName` before `.name`.
+ * In development and test builds `.name` is always readable. In a
+ * minified production bundle, names may be mangled to single letters;
+ * set a static `displayName` property on your handler and exception
+ * classes to preserve readable diagnostics.
  *
  * Used by `GlobalExceptionResolver` for the HTTP layer today and reusable
  * by future channels (jobs, queues, CLI commands) without changes — each
@@ -106,9 +115,9 @@ export class ExceptionHandlerIndex<HandlerConstructor>
                 if (existingHandler !== undefined)
                 {
                     throw new DuplicateExceptionMappingError(
-                        ExceptionClass.name,
-                        readHandlerName(existingHandler),
-                        readHandlerName(entry.handler)
+                        readConstructorName(ExceptionClass),
+                        readConstructorName(existingHandler),
+                        readConstructorName(entry.handler)
                     );
                 }
 
@@ -118,14 +127,4 @@ export class ExceptionHandlerIndex<HandlerConstructor>
 
         return index;
     }
-}
-
-/**
- * Read a constructor's `.name` for diagnostics. Defensive against the
- * `HandlerConstructor` generic being something unexpected — we never
- * trust it to be a real function at compile time, only at usage time.
- */
-function readHandlerName(handler: unknown): string
-{
-    return (handler as { name?: string }).name ?? "<anonymous>";
 }
