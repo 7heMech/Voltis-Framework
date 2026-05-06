@@ -41,7 +41,7 @@ modules/Calendar/
     Entities/                    ← AggregateRoot or Entity subclasses, business rules only
     ValueObjects/                ← immutable typed wrappers with validation
     Events/                      ← domain events raised by aggregates
-    Exceptions/                  ← domain exceptions (business rule violations) — no voltis/http import
+    Exceptions/                  ← domain exceptions extending DomainException from voltis/exceptions — no voltis/http import
     Services/                    ← pure domain services when logic does not belong on an entity or value object
   Application/
     Commands/<Name>/
@@ -50,7 +50,7 @@ modules/Calendar/
     Queries/<Name>/
       <Name>Query.ts           ← application read/query object
       <Name>Handler.ts
-    Exceptions/                  ← application exceptions (coordination failures) — no voltis/http import
+    Exceptions/                  ← application exceptions extending AppException from voltis/exceptions — no voltis/http import
     Jobs/
       <Name>Job.ts             ← queued/background application work
     DTOs/
@@ -226,8 +226,8 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - **AggregateRoot** — an Entity that acts as the entry point for a cluster of related objects. External code only ever holds a reference to the root, never to its internals directly. Extends `Entity` and holds domain events.
 - **ValueObject** — an immutable, self-validating typed wrapper with no identity (e.g. `EventTitle`, `EventDate`). Two value objects with the same value are considered equal.
 - **Domain Service** — pure domain logic that does not naturally belong on an Entity or ValueObject. Lives in `Domain/Services/` and must not depend on Infrastructure.
-- **Domain exception** — signals a business rule violation. Extends native `Error` directly. Lives in `Domain/Exceptions/`. **Must not import from `voltis/http`** — no status codes, no framework coupling. Translated to an HTTP response at the interface boundary by a `ControllerExceptionHandler` or `HttpExceptionHandler`.
-- **Application exception** — signals an application-layer coordination failure (not a domain rule violation). Extends native `Error` directly. Lives in `Application/Exceptions/`. Same rule: no `voltis/http` import. Mapped to HTTP at the interface boundary.
+- **Domain exception** — signals a business rule violation. Extends `DomainException` from `voltis/exceptions`. Lives in `Domain/Exceptions/`. **Must not import from `voltis/http`** — no status codes, no framework coupling. Translated to an HTTP response at the interface boundary by a `ControllerExceptionHandler` or `HttpExceptionHandler`. The shared base enables catch-all handler registrations: `{ exceptions: [DomainException], handler: AuditHandler }` matches every subclass automatically via prototype-chain dispatch.
+- **Application exception** — signals an application-layer coordination failure (not a domain rule violation). Extends `AppException` from `voltis/exceptions`. Lives in `Application/Exceptions/`. Same rule: no `voltis/http` import. Mapped to HTTP at the interface boundary. `{ exceptions: [AppException], handler: ... }` catches the whole application exception family.
 - **Model** — flat DB row shape, lives in `Infrastructure/Persistence/Models/`. Has no behaviour.
 - **DTO** — a plain data transfer object used to pass data between layers (e.g. Application to Interface). Has no behaviour, no validation, no domain rules.
 - **Resource** — HTTP/API response transformer, lives in `Interface/Resources/` and is used by controllers to shape response payloads. Resources are not frontend assets and must not contain business logic.

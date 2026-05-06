@@ -9,3 +9,5 @@
 
 export { ExceptionHandler } from "@voltis/modules/ExceptionHandling/ExceptionHandler";
 export { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+export { DomainException } from "@voltis/modules/ExceptionHandling/DomainException";
+export { AppException } from "@voltis/modules/ExceptionHandling/AppException";
