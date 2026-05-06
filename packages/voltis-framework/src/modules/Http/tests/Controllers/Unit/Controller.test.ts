@@ -12,7 +12,7 @@ import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooMan
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
 import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
-import { ExceptionReport } from "@voltis/modules/Http/ExceptionHandling/ExceptionReport";
+import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import type { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 

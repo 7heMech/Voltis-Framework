@@ -4,8 +4,8 @@ import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
-import { ExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandler";
-import { ExceptionReport } from "@voltis/modules/Http/ExceptionHandling/ExceptionReport";
+import { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
@@ -24,7 +24,7 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 // Test handlers
 // ---------------------------------------------------------------------------
 
-class ValidationGlobalHandler extends ExceptionHandler
+class ValidationGlobalHandler extends HttpExceptionHandler
 {
     public report(_error: unknown, _context: Context): ExceptionReport
     {
@@ -45,7 +45,7 @@ class ValidationGlobalHandler extends ExceptionHandler
     }
 }
 
-class CatchAllAuditHandler extends ExceptionHandler
+class CatchAllAuditHandler extends HttpExceptionHandler
 {
     public report(error: unknown, _context: Context): ExceptionReport
     {
@@ -56,7 +56,7 @@ class CatchAllAuditHandler extends ExceptionHandler
     }
 }
 
-class ThrowingHandler extends ExceptionHandler
+class ThrowingHandler extends HttpExceptionHandler
 {
     public report(_error: unknown, _context: Context): ExceptionReport
     {

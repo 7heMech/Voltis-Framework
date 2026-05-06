@@ -6,7 +6,7 @@ import type { Context } from "@voltis/modules/Http/Context";
 import type { ControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import type { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
 import type { ControllerExceptionHandlerConstructor } from "@voltis/modules/Http/Controllers/Controller";
-import { AlreadyReportedError } from "@voltis/modules/Http/ExceptionHandling/AlreadyReportedError";
+import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { writeExceptionReport } from "@voltis/modules/Http/ExceptionHandling/writeExceptionReport";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 

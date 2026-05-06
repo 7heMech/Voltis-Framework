@@ -1,5 +1,5 @@
 import type { Context } from "@voltis/modules/Http/Context";
-import type { ExceptionReport } from "@voltis/modules/Http/ExceptionHandling/ExceptionReport";
+import type { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
 /**

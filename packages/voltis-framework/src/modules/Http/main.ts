@@ -1,8 +1,11 @@
-// Exception handling
+// Exception handling — HTTP-specific subclasses live here; the
+// channel-agnostic `ExceptionHandler` base and the `ExceptionReport` value
+// object live in `voltis/exceptions` and are re-exported below for
+// convenience so HTTP userland never has to import from two paths.
 export { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
-export { ExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandler";
+export { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
 export type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
-export { ExceptionReport } from "@voltis/modules/Http/ExceptionHandling/ExceptionReport";
+export { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 
 // HTTP exceptions
 export { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";

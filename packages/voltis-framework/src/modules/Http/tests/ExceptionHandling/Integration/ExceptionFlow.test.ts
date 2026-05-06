@@ -23,7 +23,7 @@ import {
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { log } from "@voltis/modules/Logging/Helpers/log";
-import { AlreadyReportedError } from "@voltis/modules/Http/ExceptionHandling/AlreadyReportedError";
+import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
 
 async function readJson(response: Response): Promise<Record<string, unknown>>

@@ -1,9 +1,10 @@
 import type { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { ExceptionReport } from "@voltis/modules/Http/ExceptionHandling/ExceptionReport";
+import { ExceptionHandler } from "@voltis/modules/ExceptionHandling/ExceptionHandler";
 
 /**
- * Userland-facing abstract base for per-controller exception handlers.
+ * Userland-facing abstract base for **per-controller** HTTP exception
+ * handlers.
  *
  * Attach a concrete subclass to a controller via the static
  * `exceptionHandler` property:
@@ -13,26 +14,25 @@ import type { ExceptionReport } from "@voltis/modules/Http/ExceptionHandling/Exc
  *       protected static override exceptionHandler = MyControllerExceptionHandler;
  *   }
  *
+ * Inherits the channel-agnostic `report()` contract from `ExceptionHandler`
+ * and adds an HTTP-specific `render()` whose return type is
+ * `Promise<HttpResponse | null>` — same render contract as the global
+ * `HttpExceptionHandler`, but scoped to one controller (and its
+ * subclasses) rather than to the whole app.
+ *
  * Two modes:
  *
  * 1. Render + report — override both methods. `render()` returns an
- *    `HttpResponse` to fully handle the exception; `report()` is not called
- *    in that branch. Log explicitly inside `render()` if you need a record.
+ *    `HttpResponse` to fully handle the exception; `report()` is not
+ *    called in that branch. Log explicitly inside `render()` if you need
+ *    a record.
  *
  * 2. Reporting-only — override only `report()`. The default `render()`
  *    returns `null`, so the framework default renders the response while
  *    your `report()` writes an enriched log entry for this controller.
  */
-export abstract class ControllerExceptionHandler
+export abstract class ControllerExceptionHandler extends ExceptionHandler<Context>
 {
-    /**
-     * Declare the log behaviour for this exception. Called only when
-     * `render()` returns `null`. Returning `ExceptionReport.suppress()` is
-     * an explicit, visible opt-out — required by the signature so a missing
-     * log entry never happens by accident.
-     */
-    public abstract report(error: unknown, context: Context): ExceptionReport;
-
     /**
      * Override to render a custom response. The default no-op returns null,
      * making the handler reporting-only — it logs via `report()` and falls

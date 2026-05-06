@@ -14,8 +14,8 @@ import {
 import type { ControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import { Controller } from "@voltis/modules/Http/Controllers/Controller";
 import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
-import { AlreadyReportedError } from "@voltis/modules/Http/ExceptionHandling/AlreadyReportedError";
-import { ExceptionReport } from "@voltis/modules/Http/ExceptionHandling/ExceptionReport";
+import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import {
     installCapturingLogger,

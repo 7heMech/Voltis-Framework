@@ -1,5 +1,5 @@
 import type { Context, HttpResponse } from 'voltis/http';
-import { ExceptionHandler, ExceptionReport, ValidationException } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler, ValidationException } from 'voltis/http';
 
 /**
  * Global exception handler for `ValidationException` — produces a custom
@@ -13,7 +13,7 @@ import { ExceptionHandler, ExceptionReport, ValidationException } from 'voltis/h
  *
  * Registered on `bootstrap/Kernel.ts` via the `exceptionHandlers` mapping.
  */
-export class ValidationExceptionHandler extends ExceptionHandler
+export class ValidationExceptionHandler extends HttpExceptionHandler
 {
     public report(error: unknown, _context: Context): ExceptionReport
     {

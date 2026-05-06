@@ -2,13 +2,12 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import type { ExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandler";
+import type { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
 import type {
-    ExceptionConstructor,
-    ExceptionHandlerConstructor,
     ExceptionHandlerMapping,
+    HttpExceptionHandlerConstructor,
 } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
-import { DuplicateExceptionMappingError } from "@voltis/modules/Http/ExceptionHandling/DuplicateExceptionMappingError";
+import { ExceptionHandlerIndex } from "@voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
 import { writeExceptionReport } from "@voltis/modules/Http/ExceptionHandling/writeExceptionReport";
 
 /**
@@ -33,43 +32,31 @@ export type GlobalExceptionResolution = {
 };
 
 /**
- * Resolves and runs the global userland exception handler layer.
+ * Resolves and runs the global userland exception handler layer for HTTP.
  *
- * Sits between the per-controller handler (`ControllerActionInvoker`) and the
- * framework default (`DefaultExceptionHandler`). Owns the workflow of
+ * Sits between the per-controller handler (`ControllerActionInvoker`) and
+ * the framework default (`DefaultExceptionHandler`). Owns the workflow of
  * matching the thrown exception against the registered mappings, resolving
- * the matched handler through DI, and calling `render()` / `report()` in the
- * correct order with the correct single-log semantics.
+ * the matched handler through DI, and calling `render()` / `report()` in
+ * the correct order with the correct single-log semantics.
  *
- * **Dispatch rule — closest ancestor wins.** At construction, every mapping
- * is flattened into a single `Map<ExceptionConstructor, HandlerConstructor>`.
- * On each thrown exception, the resolver walks the exception's prototype
- * chain (starting at its constructor) and returns the first registered
- * ancestor it finds. This means more specific classes automatically win over
- * their base classes regardless of registration order — userland never has
- * to think about ordering.
- *
- * **Duplicate detection.** Each exception class can be mapped to at most one
- * handler. If a duplicate is detected while building the index, the
- * constructor throws `DuplicateExceptionMappingError` so the misconfiguration
- * surfaces at boot rather than at request time.
+ * **Dispatch.** Delegates to a generic `ExceptionHandlerIndex` for
+ * matching: closest registered ancestor wins, registration order is
+ * irrelevant, duplicate registrations are rejected at construction. The
+ * resolver itself focuses on the HTTP-specific orchestration around that
+ * dispatch — DI resolution, render → report sequencing, and the
+ * `alreadyReported` propagation.
  */
 export class GlobalExceptionResolver
 {
-    /**
-     * Flattened lookup index built once at construction. Keys are exception
-     * class references (not names) and values are handler class references —
-     * everything is identity-based, so the index survives minification the
-     * same way `instanceof` does.
-     */
-    private readonly handlerByExceptionClass: ReadonlyMap<ExceptionConstructor, ExceptionHandlerConstructor>;
+    private readonly handlerIndex: ExceptionHandlerIndex<HttpExceptionHandlerConstructor>;
 
     public constructor(
         private readonly serviceContainer: ServiceContainer,
         mappings: readonly ExceptionHandlerMapping[]
     )
     {
-        this.handlerByExceptionClass = this.buildHandlerIndex(mappings);
+        this.handlerIndex = new ExceptionHandlerIndex(mappings);
     }
 
     public async resolveAndRun(
@@ -79,7 +66,7 @@ export class GlobalExceptionResolver
         alreadyReported: boolean
     ): Promise<GlobalExceptionResolution>
     {
-        const HandlerClass = this.findHandlerForException(error);
+        const HandlerClass = this.handlerIndex.findHandlerFor(error);
 
         if (HandlerClass === null)
         {
@@ -110,73 +97,10 @@ export class GlobalExceptionResolver
         return { response: null, reported: true };
     }
 
-    /**
-     * Flatten all mappings into a single class-keyed index. Same exception
-     * class declared on two different mappings — even pointing at the same
-     * handler — is rejected loudly so the user fixes the redundancy at boot.
-     */
-    private buildHandlerIndex(
-        mappings: readonly ExceptionHandlerMapping[]
-    ): ReadonlyMap<ExceptionConstructor, ExceptionHandlerConstructor>
-    {
-        const index = new Map<ExceptionConstructor, ExceptionHandlerConstructor>();
-
-        for (const mapping of mappings)
-        {
-            for (const ExceptionClass of mapping.exceptions)
-            {
-                const existingHandler = index.get(ExceptionClass);
-
-                if (existingHandler !== undefined)
-                {
-                    throw new DuplicateExceptionMappingError(
-                        ExceptionClass.name,
-                        existingHandler.name,
-                        mapping.handler.name
-                    );
-                }
-
-                index.set(ExceptionClass, mapping.handler);
-            }
-        }
-
-        return index;
-    }
-
-    /**
-     * Walk the thrown exception's prototype chain looking for the closest
-     * registered ancestor. Returns the matching handler class, or null if no
-     * ancestor is registered. Identity-based — relies on the same prototype
-     * chain that `instanceof` uses, which is why it survives minification.
-     */
-    private findHandlerForException(error: unknown): ExceptionHandlerConstructor | null
-    {
-        if (error === null || typeof error !== "object")
-        {
-            return null;
-        }
-
-        let currentClass: unknown = (error as { constructor?: unknown }).constructor;
-
-        while (currentClass !== null && currentClass !== undefined)
-        {
-            const handler = this.handlerByExceptionClass.get(currentClass as ExceptionConstructor);
-
-            if (handler !== undefined)
-            {
-                return handler;
-            }
-
-            currentClass = Object.getPrototypeOf(currentClass as object);
-        }
-
-        return null;
-    }
-
     private async resolveHandler(
-        HandlerClass: ExceptionHandlerConstructor,
+        HandlerClass: HttpExceptionHandlerConstructor,
         requestScopedInstanceStore: RequestScopedInstanceStore
-    ): Promise<ExceptionHandler>
+    ): Promise<HttpExceptionHandler>
     {
         return await this.serviceContainer.resolve(
             HandlerClass,

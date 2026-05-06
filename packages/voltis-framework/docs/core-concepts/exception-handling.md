@@ -33,7 +33,7 @@ ControllerExceptionHandler.render()      ← returns HttpResponse  → response 
         │
         │ returns null (or no handler declared)
         ▼
-ExceptionHandler (closest registered)    ← returns HttpResponse  → response sent
+HttpExceptionHandler (closest registered) ← returns HttpResponse → response sent
         │
         │ returns null (or no mapping matched)
         ▼
@@ -319,7 +319,9 @@ Where a per-controller handler is scoped to one controller, a **global handler**
 - A module owns a family of domain exceptions and wants every request to render them the same way, regardless of which controller they bubble out of.
 - You want the framework default response shape, but a custom log entry on top — see [Reporting-only handlers](#reporting-only-handlers) below.
 
-Global handlers extend the userland `ExceptionHandler` class from `voltis/http`. The contract is identical to `ControllerExceptionHandler` — both define `render()` and `report()` — but they mount at the app level. They can live in **`shared/Interface/Exceptions/`** for cross-cutting concerns or **`modules/<Module>/Interface/Exceptions/`** for handlers tied to one module's domain — see [File layout for global handlers](#file-layout-for-global-handlers) below for guidance on choosing.
+Global HTTP handlers extend the `HttpExceptionHandler` class from `voltis/http`. The contract is identical to `ControllerExceptionHandler` — both define `render()` and `report()` — but global handlers mount at the app level. They can live in **`shared/Interface/Exceptions/`** for cross-cutting concerns or **`modules/<Module>/Interface/Exceptions/`** for handlers tied to one module's domain — see [File layout for global handlers](#file-layout-for-global-handlers) below for guidance on choosing.
+
+> **Channel-agnostic root.** `HttpExceptionHandler` extends a channel-agnostic `ExceptionHandler<ContextType>` base from `voltis/exceptions`. Future channels (jobs, queues, CLI commands) will get their own subclasses of the same base — `JobExceptionHandler`, `CommandExceptionHandler`, etc. — each with a render contract appropriate to that channel. HTTP userland never has to think about the base directly; it extends `HttpExceptionHandler` from `voltis/http` and gets the right context and response types automatically.
 
 ### Creating a handler
 
@@ -327,9 +329,9 @@ Global handlers extend the userland `ExceptionHandler` class from `voltis/http`.
 // shared/Interface/Exceptions/ValidationExceptionHandler.ts
 
 import type { Context, HttpResponse } from 'voltis/http';
-import { ExceptionHandler, ExceptionReport, ValidationException } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler, ValidationException } from 'voltis/http';
 
-export class ValidationExceptionHandler extends ExceptionHandler
+export class ValidationExceptionHandler extends HttpExceptionHandler
 {
     public report(error: unknown, _context: Context): ExceptionReport
     {
@@ -414,14 +416,14 @@ For example:
 ```typescript
 export const exceptionHandlers: ExceptionHandlerMapping[] = [
     // Order doesn't matter — specific still wins.
-    { exceptions: [HttpException],       handler: HttpExceptionHandler },
+    { exceptions: [HttpException],       handler: GenericHttpErrorHandler },
     { exceptions: [ValidationException], handler: ValidationExceptionHandler },
 ];
 ```
 
-Throw `ValidationException` (which extends `HttpException`): the prototype walk hits `ValidationException` first and dispatches to `ValidationExceptionHandler`. `HttpExceptionHandler` never sees it.
+Throw `ValidationException` (which extends `HttpException`): the prototype walk hits `ValidationException` first and dispatches to `ValidationExceptionHandler`. `GenericHttpErrorHandler` never sees it.
 
-Throw `BadRequestException` (which extends `HttpException` but is not registered directly): the walk skips past `BadRequestException` (not registered), reaches `HttpException`, and dispatches to `HttpExceptionHandler`.
+Throw `BadRequestException` (which extends `HttpException` but is not registered directly): the walk skips past `BadRequestException` (not registered), reaches `HttpException`, and dispatches to `GenericHttpErrorHandler`.
 
 ### Duplicate registrations are rejected at boot
 
@@ -444,9 +446,9 @@ A handler that overrides only `report()` (leaving the default no-op `render()`) 
 // shared/Interface/Exceptions/AuditExceptionHandler.ts
 
 import type { Context } from 'voltis/http';
-import { ExceptionHandler, ExceptionReport } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
 
-export class AuditExceptionHandler extends ExceptionHandler
+export class AuditExceptionHandler extends HttpExceptionHandler
 {
     public report(error: unknown, context: Context): ExceptionReport
     {
@@ -503,10 +505,10 @@ Example — a Calendar module with its own `CalendarSyncException` family:
 // modules/Calendar/Interface/Exceptions/CalendarSyncExceptionHandler.ts
 
 import type { Context, HttpResponse } from 'voltis/http';
-import { ExceptionHandler, ExceptionReport } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
 import { CalendarSyncException } from '@modules/Calendar/Domain/Exceptions/CalendarSyncException';
 
-export class CalendarSyncExceptionHandler extends ExceptionHandler
+export class CalendarSyncExceptionHandler extends HttpExceptionHandler
 {
     public report(error: unknown, _context: Context): ExceptionReport
     {
@@ -569,7 +571,7 @@ Files in either location are picked up automatically by the AST scanner at build
 Global handlers are resolved through the service container (request-scoped instance store), so constructor-injected dependencies work the same way as for controllers and per-controller handlers — no manual binding required for concrete classes.
 
 ```typescript
-export class ValidationExceptionHandler extends ExceptionHandler
+export class ValidationExceptionHandler extends HttpExceptionHandler
 {
     public constructor(
         private readonly translator: Translator

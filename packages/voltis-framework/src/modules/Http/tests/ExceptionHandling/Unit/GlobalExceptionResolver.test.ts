@@ -4,11 +4,11 @@ import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
-import { ExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandler";
-import { ExceptionReport } from "@voltis/modules/Http/ExceptionHandling/ExceptionReport";
+import { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
+import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { GlobalExceptionResolver } from "@voltis/modules/Http/ExceptionHandling/GlobalExceptionResolver";
-import { DuplicateExceptionMappingError } from "@voltis/modules/Http/ExceptionHandling/DuplicateExceptionMappingError";
+import { DuplicateExceptionMappingError } from "@voltis/modules/ExceptionHandling/DuplicateExceptionMappingError";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
@@ -27,7 +27,7 @@ ensureTestLoggerBootstrapped();
 // Test handlers
 // ---------------------------------------------------------------------------
 
-class ValidationGlobalHandler extends ExceptionHandler
+class ValidationGlobalHandler extends HttpExceptionHandler
 {
     public report(_error: unknown, _context: Context): ExceptionReport
     {
@@ -48,7 +48,7 @@ class ValidationGlobalHandler extends ExceptionHandler
     }
 }
 
-class HttpExceptionGlobalHandler extends ExceptionHandler
+class HttpExceptionGlobalHandler extends HttpExceptionHandler
 {
     public report(_error: unknown, _context: Context): ExceptionReport
     {
@@ -66,7 +66,7 @@ class HttpExceptionGlobalHandler extends ExceptionHandler
     }
 }
 
-class NotFoundGlobalHandler extends ExceptionHandler
+class NotFoundGlobalHandler extends HttpExceptionHandler
 {
     public report(_error: unknown, _context: Context): ExceptionReport
     {
@@ -87,7 +87,7 @@ class NotFoundGlobalHandler extends ExceptionHandler
 /**
  * Reporting-only — overrides only `report()`. Default `render()` returns null.
  */
-class AuditOnlyHandler extends ExceptionHandler
+class AuditOnlyHandler extends HttpExceptionHandler
 {
     public report(error: unknown, _context: Context): ExceptionReport
     {
@@ -98,7 +98,7 @@ class AuditOnlyHandler extends ExceptionHandler
     }
 }
 
-class SuppressingHandler extends ExceptionHandler
+class SuppressingHandler extends HttpExceptionHandler
 {
     public report(_error: unknown, _context: Context): ExceptionReport
     {
@@ -111,7 +111,7 @@ class SuppressingHandler extends ExceptionHandler
  * actually instantiated and ran the handler when its message appears in the
  * captured log.
  */
-class DiProbeHandler extends ExceptionHandler
+class DiProbeHandler extends HttpExceptionHandler
 {
     public report(_error: unknown, _context: Context): ExceptionReport
     {
