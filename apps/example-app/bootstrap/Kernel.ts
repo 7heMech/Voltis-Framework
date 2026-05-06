@@ -28,14 +28,18 @@ export const globalAfterMiddleware: MiddlewareReference[] = [
  * for anything no userland handler claims, so registration here is purely
  * additive.
  *
- * Two patterns are supported:
+ * Both `report()` and `render()` always run independently when a handler
+ * matches. `report()` fires first and declares the log entry; `render()`
+ * runs next and shapes the response (or returns null to fall through to
+ * the framework default). Two common patterns:
  *
- *   1. Render + report — the handler overrides both methods. `render()`
- *      returns an `HttpResponse` (e.g. `ValidationExceptionHandler` below).
+ *   1. Render + report — override both methods. `report()` logs the event;
+ *      `render()` returns a custom `HttpResponse` shape. The framework
+ *      default's render is skipped. (e.g. `ValidationExceptionHandler` below)
  *
- *   2. Reporting-only — the handler overrides only `report()`. The default
- *      `render()` returns null, so the framework default still shapes the
- *      response while the handler writes a domain-specific log entry. See
+ *   2. Reporting-only — override only `report()`. The default `render()`
+ *      returns null, so the framework default still shapes the response
+ *      while the handler writes a domain-specific log entry. See
  *      `AuditExceptionHandler` in the same directory for an example —
  *      register it here when you need that behaviour.
  */

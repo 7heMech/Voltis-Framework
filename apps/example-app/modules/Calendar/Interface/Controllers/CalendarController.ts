@@ -29,9 +29,9 @@ export class CalendarControllerDefinition extends Controller
     {
         const id = context.request.params.id;
 
-        // Demonstrates this.notFound() — the CalendarControllerExceptionHandler renders
-        // a calendar-specific JSON shape for NotFoundException before it reaches the
-        // framework's DefaultExceptionHandler.
+        // Demonstrates this.notFound() — when the handler matches, report() fires first
+        // (logging the error) then render() produces a calendar-specific JSON 404 shape.
+        // The framework default's render is skipped because render() returns a response.
         if (id === 'missing')
         {
             this.notFound(`Calendar event '${id}' does not exist.`);
@@ -45,9 +45,9 @@ export class CalendarControllerDefinition extends Controller
 
     public async store(context: Context): Promise<HttpResponse>
     {
-        // Demonstrates this.abort() with a dynamic status code. For unknown errors the
-        // CalendarControllerExceptionHandler returns null, so the framework's
-        // DefaultExceptionHandler renders a plain JSON 403.
+        // Demonstrates this.abort() with a dynamic status code. report() always fires
+        // first (logging the error). CalendarControllerExceptionHandler.render() returns
+        // null for ForbiddenException, so the framework default renders the plain JSON 403.
         const body = await context.request.json<{ adminOnly?: boolean }>();
 
         if (body.adminOnly === true)

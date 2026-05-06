@@ -15,10 +15,11 @@ export const globalAfterMiddleware: MiddlewareReference[] = [
 /**
  * Global userland exception handler mappings.
  *
- * Each entry maps one or more exception classes to a handler that gets a
- * first chance to render and/or report the exception. The framework
- * default always runs as the safety floor for anything no userland handler
- * claims.
+ * Each entry maps one or more exception classes to a handler. When a
+ * handler matches, `report()` always fires first (logging) and `render()`
+ * runs independently (response shaping). Override either or both. The
+ * framework default always runs as the safety floor for anything no
+ * userland handler claims.
  *
  * Dispatch walks the thrown exception's prototype chain and runs the
  * closest registered ancestor — specific classes beat their base classes

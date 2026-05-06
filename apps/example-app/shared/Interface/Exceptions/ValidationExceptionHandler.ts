@@ -6,10 +6,11 @@ import { ExceptionReport, HttpExceptionHandler, ValidationException } from 'volt
  * response shape that's consistent across every controller in the app.
  *
  * Demonstrates the **render + report** pattern: both methods are
- * implemented. `render()` produces the response when the matched exception
- * fires; `report()` is only consulted when `render()` returns `null` (it
- * does not in this handler), so in practice the framework default never
- * gets a chance to log this kind of error.
+ * overridden. When a `ValidationException` is matched, `report()` fires
+ * first (logging at info level) and `render()` runs independently to
+ * produce the custom 422 response. Both always run — they are independent
+ * concerns. The framework default's render is skipped because `render()`
+ * here returns a response.
  *
  * Registered on `bootstrap/Kernel.ts` via the `exceptionHandlers` mapping.
  */
