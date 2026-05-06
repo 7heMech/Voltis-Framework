@@ -124,6 +124,8 @@ The `error` field is the exception's message string. The `cause` field is includ
 
 ## Per-controller exception handlers
 
+> **Throwing from a controller?** You can use `throw new NotFoundException(...)` directly, or the terse controller helper methods — `this.notFound()`, `this.abort()`, `this.badRequest()`, and friends. The helpers are documented in [Exceptions → Controller helper methods](./exceptions.md#controller-helper-methods).
+
 A `ControllerExceptionHandler` gives a single controller (and its subclasses) first chance to render an exception before the framework default runs.
 
 Use one when:
