@@ -139,7 +139,7 @@ export class HttpKernel
             catch
             {
                 context.response.json(
-                    { message: "Internal Server Error" },
+                    { code: "internal_server_error", message: "500 Internal Server Error" },
                     500
                 );
             }

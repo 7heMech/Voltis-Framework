@@ -294,10 +294,11 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             const response = await httpKernel.handle(createRequestContext("/admin"));
             const body = await readJson(response);
 
-            // Existing safety net behaviour preserved — request never hangs and the
-            // response is a plain 500.
+            // Safety net behaviour preserved — request never hangs and the
+            // response is a 500 with the standard { code, message } envelope.
             expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
-            expect(body.message).toBe("Internal Server Error");
+            expect(body.code).toBe("internal_server_error");
+            expect(body.message).toBe("500 Internal Server Error");
         });
     });
 });
