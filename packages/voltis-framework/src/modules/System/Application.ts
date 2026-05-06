@@ -203,11 +203,13 @@ export class Application
      * first chance to render or report the exception before the framework
      * default runs.
      *
-     * Mappings are evaluated in registration order; the first mapping whose
-     * `exceptions` array `instanceof`-matches the thrown error wins. The
-     * framework's `DefaultExceptionHandler` always runs as the safety floor
-     * for anything no userland handler claims, preserving the single-log
-     * rule via the existing `AlreadyReportedError` machinery.
+     * Dispatch walks the thrown exception's prototype chain and runs the
+     * handler mapped to the closest registered ancestor — specific classes
+     * automatically beat their base classes regardless of registration
+     * order. Each exception class can appear in at most one mapping;
+     * duplicates are rejected at boot with `DuplicateExceptionMappingError`.
+     * The framework's `DefaultExceptionHandler` always runs as the safety
+     * floor for anything no userland handler claims.
      */
     public exceptionHandlers(...mappings: ExceptionHandlerMapping[]): this
     {
