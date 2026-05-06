@@ -25,11 +25,6 @@ function createContext(path: string, method: string = "GET"): Context
     return Context.create(new Request(`https://voltis.test${path}`, { method }));
 }
 
-function parseJsonResponse(context: Context): Record<string, unknown>
-{
-    return JSON.parse(context.response.toBunResponse().headers.get("X-Body") ?? "{}");
-}
-
 async function readResponseBody(context: Context): Promise<Record<string, unknown>>
 {
     const bunResponse = context.response.toBunResponse();
