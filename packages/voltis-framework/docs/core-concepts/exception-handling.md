@@ -136,7 +136,7 @@ Use one when:
 
 ### Creating a handler
 
-Extend `ControllerExceptionHandler` from `voltis/http` and implement both `render()` and `report()`. The `report()` method tells the framework what to log when `render()` passes an exception through. Both methods are required — TypeScript enforces this at compile time.
+Extend `ControllerExceptionHandler` from `voltis/http`. Both `render()` and `report()` have default implementations — you override whichever suits your handler's role. `render()` defaults to returning `null` (pass-through to the next layer); `report()` defaults to logging at `ERROR` level with the error message and stack. What TypeScript does enforce is the return type of `report()` if you override it: it must return `ExceptionReport`, not `void`.
 
 ```typescript
 // modules/Calendar/Interface/Controllers/Exceptions/CalendarControllerExceptionHandler.ts
