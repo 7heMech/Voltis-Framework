@@ -74,27 +74,26 @@ export class GlobalExceptionResolver
         }
 
         const handler = await this.resolveHandler(HandlerClass, requestScopedInstanceStore);
-        const handlerResponse = await handler.render(error, context);
 
-        if (handlerResponse !== null)
-        {
-            // Handler chose to render. report() is not called here — consistent
-            // with the per-controller pattern. If the handler wants a log entry
-            // it must emit one explicitly inside render().
-            return { response: handlerResponse, reported: alreadyReported };
-        }
-
-        // Render returned null — the handler is either reporting-only, or it
-        // looked at the error and decided not to render this time. Either way,
-        // its report() runs (subject to the single-log rule) and the response
-        // falls through to the framework default.
+        // Render and report are independent. report() always runs first
+        // when the handler matches — its concern is logging, not response
+        // shaping. The single-log-entry rule is preserved by the
+        // `alreadyReported` flag: if an upstream layer (per-controller)
+        // already reported this exception, this layer's report() is
+        // skipped to avoid double-logging.
         if (!alreadyReported)
         {
             const report = handler.report(error, context);
             writeExceptionReport(report, context);
         }
 
-        return { response: null, reported: true };
+        const handlerResponse = await handler.render(error, context);
+
+        // Whether render produced a response or returned null, this
+        // handler has now reported (or chosen suppress()), so downstream
+        // layers must skip their report() — even when the response falls
+        // through to the framework default. That's the single-log rule.
+        return { response: handlerResponse, reported: true };
     }
 
     private async resolveHandler(

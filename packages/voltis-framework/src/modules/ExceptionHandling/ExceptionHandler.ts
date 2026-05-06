@@ -1,4 +1,4 @@
-import type { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 
 /**
  * Channel-agnostic abstract base for userland exception handlers.
@@ -21,6 +21,19 @@ import type { ExceptionReport } from "@voltis/modules/ExceptionHandling/Exceptio
  * channel uses the same `ExceptionReport` value object, the same
  * single-log-entry rule, and the same `ExceptionReport.suppress()` opt-out.
  * Only render varies between channels.
+ *
+ * **Render and report are independent.** Whenever a handler matches an
+ * exception, the framework calls **both** `report()` and `render()`. They
+ * have separate concerns:
+ *
+ *   - `report()` describes what (if anything) to log.
+ *   - `render()` describes what response shape to produce (or `null` to
+ *      let the next layer decide).
+ *
+ * Logging is never skipped because a handler "claimed" the response —
+ * the original asymmetry of "render means no log" is gone. If you need a
+ * matching handler to deliberately *not* log, return
+ * `ExceptionReport.suppress()` from `report()`.
  */
 export abstract class ExceptionHandler<ContextType>
 {
@@ -28,8 +41,24 @@ export abstract class ExceptionHandler<ContextType>
      * Declare the log behaviour for this exception. Returning
      * `ExceptionReport.error/warn/info(...)` writes a log entry; returning
      * `ExceptionReport.suppress()` is an explicit, visible opt-out.
-     * Returning a value is required — the type signature exists so the
-     * framework can guarantee a missing log entry never happens by accident.
+     *
+     * **Optional.** The default implementation returns an
+     * `ExceptionReport.error(...)` derived from the thrown error so
+     * uncaught exceptions always leave a structured trail. Override to
+     * customise the level, message, or contextual fields — or to return
+     * `ExceptionReport.suppress()` when this exception type is genuinely
+     * not worth logging (e.g. expected 4xx client errors).
      */
-    public abstract report(error: unknown, context: ContextType): ExceptionReport;
+    public report(error: unknown, _context: ContextType): ExceptionReport
+    {
+        const message = error instanceof Error ? error.message : String(error);
+        const reportContext: Record<string, unknown> = { error: message };
+
+        if (error instanceof Error && error.stack !== undefined)
+        {
+            reportContext.stack = error.stack;
+        }
+
+        return ExceptionReport.error(message, reportContext);
+    }
 }

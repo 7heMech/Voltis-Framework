@@ -26,7 +26,7 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 
 class ValidationGlobalHandler extends HttpExceptionHandler
 {
-    public report(_error: unknown, _context: Context): ExceptionReport
+    public override report(_error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.info("Validation failed at global layer.");
     }
@@ -47,7 +47,7 @@ class ValidationGlobalHandler extends HttpExceptionHandler
 
 class CatchAllAuditHandler extends HttpExceptionHandler
 {
-    public report(error: unknown, _context: Context): ExceptionReport
+    public override report(error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.warn(
             "Audit: caught at global reporting layer.",
@@ -58,7 +58,7 @@ class CatchAllAuditHandler extends HttpExceptionHandler
 
 class ThrowingHandler extends HttpExceptionHandler
 {
-    public report(_error: unknown, _context: Context): ExceptionReport
+    public override report(_error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.error("Should not be reached.");
     }
@@ -200,9 +200,17 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 expect(body.code).toBe("global_validation_failed");
 
                 await flushTestLogger();
-                // ValidationGlobalHandler returned a response, so its report() did not
-                // fire either. CatchAllAuditHandler never ran. No log entries.
-                expect(installed.transport.records()).toHaveLength(0);
+                // ValidationGlobalHandler matched: under the new
+                // render+report symmetry, its report() runs even though
+                // render produced a response — exactly one log entry,
+                // from ValidationGlobalHandler's report().
+                // CatchAllAuditHandler never ran (specific won the
+                // dispatch), so no audit entry is emitted.
+                const records = installed.transport.records();
+                expect(records).toHaveLength(1);
+                expect(records[0]?.message).toBe("Validation failed at global layer.");
+                // Sanity: no audit entry from the catch-all handler.
+                expect(records.some((r) => r.message === "Audit: caught at global reporting layer.")).toBe(false);
             }
             finally
             {

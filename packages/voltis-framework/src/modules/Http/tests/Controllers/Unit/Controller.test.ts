@@ -366,7 +366,7 @@ describe("Controller", () => {
         test("can be declared as a static override on a concrete controller", () => {
             class MyExceptionHandler extends ControllerExceptionHandler
             {
-                public report(_error: unknown, _context: Context): ExceptionReport
+                public override report(_error: unknown, _context: Context): ExceptionReport
                 {
                     return ExceptionReport.error("test_error");
                 }
@@ -388,7 +388,7 @@ describe("Controller", () => {
         test("is inherited by subclasses that do not redeclare it", () => {
             class SharedExceptionHandler extends ControllerExceptionHandler
             {
-                public report(_error: unknown, _context: Context): ExceptionReport
+                public override report(_error: unknown, _context: Context): ExceptionReport
                 {
                     return ExceptionReport.error("test_error");
                 }

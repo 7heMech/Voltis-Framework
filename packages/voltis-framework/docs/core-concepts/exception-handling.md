@@ -22,8 +22,8 @@ For most applications you do not need to implement any of these — the framewor
 
 When an exception escapes a controller action (or any code called from it):
 
-1. **Per-controller handler** — if the controller declares one, `handler.render(error, context)` is called first. If it returns a response, that response is used and the flow stops. If it returns `null`, `handler.report(error, context)` runs (writing a log entry) and the exception is marked as already-reported as it bubbles to the next layer.
-2. **Global handlers** — the framework walks the thrown exception's prototype chain looking for the closest registered ancestor across all mappings. Specific classes automatically beat their base classes; registration order does not matter. The matched handler is resolved through DI and given a chance to render. If `render()` returns a response, that response is used. If it returns `null`, `report()` runs (subject to the single-log rule) and the flow falls through.
+1. **Per-controller handler** — if the controller declares one, the framework calls **both** `handler.report(error, context)` (writing a log entry) and `handler.render(error, context)` (shaping the response). Render and report are independent: report **always runs** when the handler matches, regardless of whether render produces a response. If render returns an `HttpResponse`, that response is used and the flow stops; if it returns `null`, the exception bubbles to the next layer with the already-reported flag set.
+2. **Global handlers** — the framework walks the thrown exception's prototype chain looking for the closest registered ancestor across all mappings. Specific classes automatically beat their base classes; registration order does not matter. The matched handler is resolved through DI; both `report()` (subject to the single-log rule) and `render()` run, in that order. If `render()` returns a response it is used; if it returns `null` the flow falls through to the framework default for rendering.
 3. **Framework default handler** (`DefaultExceptionHandler`) — catches everything no userland handler claimed. Produces a JSON response, logs 5xx errors to the HTTP channel (skipped if already reported by an upstream layer), and sets any required headers (`Retry-After`, `Allow`).
 4. **Safety net** — if any handler itself throws (a bug in your handler code), the kernel catches that too and returns a plain `500 Internal Server Error` JSON response. The request never hangs.
 
@@ -31,22 +31,30 @@ When an exception escapes a controller action (or any code called from it):
 throw NotFoundException("…")
         │
         ▼
-ControllerExceptionHandler.render()      ← returns HttpResponse  → response sent
+ControllerExceptionHandler.report() + render()   ← report always runs; render produces response or null
         │
-        │ returns null (or no handler declared)
+        │ render returned null (or no handler declared)
         ▼
-HttpExceptionHandler (closest registered) ← returns HttpResponse → response sent
+HttpExceptionHandler.report() + render()         ← closest registered match; report subject to single-log rule
         │
-        │ returns null (or no mapping matched)
+        │ render returned null (or no mapping matched)
         ▼
-DefaultExceptionHandler.render()         ← produces JSON response → response sent
+DefaultExceptionHandler.render()                 ← framework default JSON response
         │
         │ (if any layer's render() itself throws)
         ▼
-Safety net                               ← 500 JSON response
+Safety net                                       ← 500 JSON response
 ```
 
 The framework default never goes away — it remains the safety floor regardless of how many userland layers are registered. Userland handlers are purely additive.
+
+### The single-log-entry rule
+
+`report()` always runs **for the matching handler**, but only **one** log entry is written across the layer chain. The framework tracks an `alreadyReported` flag — once any layer's `report()` has fired, every subsequent layer's `report()` is skipped (even if those layers also match). This guarantees:
+
+- Every exception that reaches a userland handler leaves a structured trail
+- No duplicate log entries from per-controller + global + framework default all reporting the same error
+- Handlers can return `ExceptionReport.suppress()` to opt out of writing a log entry while still flipping the flag — useful when an external integration (e.g. Sentry SDK) has already taken responsibility
 
 ---
 
@@ -174,10 +182,18 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
 
 **How `render()` and `report()` interact:**
 
-- **`render()` returns `HttpResponse`** — exception is handled, this response is sent to the client. `report()` is **not** called. The framework default handler does not run — including its logger. If you intercept a 5xx exception and return a response, no automatic log entry is written. Log it yourself inside `render()` if you need it.
-- **`render()` returns `null`** — exception is not handled here. The framework calls `report()`, writes the log entry, then passes the exception to `DefaultExceptionHandler` for rendering. The `DefaultExceptionHandler.report()` is **not** called a second time — there is exactly one log entry.
+`render()` and `report()` have separate concerns and **both run** when the handler matches. There is no "render means no log" rule — that asymmetry was a foot-gun (handlers that rendered silently lost the audit trail unless they remembered to log inside `render()`). The current contract is:
 
-The example above only intercepts `NotFoundException` (a 4xx), which the framework default does not log anyway. For everything else it returns `null`, so `report()` runs first (writing your log entry) and the default handler renders the JSON 500 response.
+- **`report()` runs first**, always, when the handler matches. It describes what gets logged. Returning `ExceptionReport.suppress()` is the explicit opt-out — useful for handlers that don't want a log entry (e.g. an expected 4xx) or where an external integration has already reported the error.
+- **`render()` runs next.** If it returns an `HttpResponse`, that response is sent to the client and downstream layers are skipped. If it returns `null`, the exception bubbles to the next layer (with the already-reported flag set).
+
+| Scenario | `report()` call | `render()` call | Log entries written |
+|---|---|---|---|
+| `render()` returns `HttpResponse` | Yes | Yes — response used | One (from this handler's `report()`, unless it returned `suppress()`) |
+| `render()` returns `null` | Yes | Yes — bubbles | One (from this handler; downstream layers skip their `report()`) |
+| Handler doesn't match | No | No | The next matching handler reports, or the framework default reports |
+
+The single-log-entry rule across layers is preserved: only one layer's `report()` ever fires per request. Once it has fired, every downstream layer's `report()` is skipped automatically.
 
 ---
 
@@ -469,8 +485,40 @@ export class AuditExceptionHandler extends HttpExceptionHandler
 Use this pattern for:
 
 - **Application audit logs** — exceptions that bubble past your specific handlers leave a structured trail without changing the response shape.
-- **Sentry / monitoring integrations** — forward errors to an external service while letting the framework default render the JSON envelope. (Long-term, prefer a logger transport for this; calling the SDK directly from `report()` is a valid stopgap until logger transports support it.)
+- **Sentry / monitoring integrations** — see the dedicated guidance below.
 - **Metrics counters** — increment a counter on each matched exception class.
+
+#### External error reporting (Sentry, monitoring) — design guidance
+
+The cleanest long-term architecture is to **send errors to external services through a logger transport**, not from `report()` itself:
+
+```typescript
+// Hypothetical (when the logger module supports custom transports):
+log().channel("HTTP").configure({ transports: [..., new SentryTransport()] });
+
+// Handlers stay focused on their domain concern:
+public report(error: unknown, context: Context): ExceptionReport
+{
+    return ExceptionReport.error("Calendar sync failed.", { syncId: 123 });
+}
+```
+
+The transport runs for every record at the configured level, so every error path benefits — handlers, the framework default, and (when they exist) jobs/CLI commands all reach Sentry the same way. Handlers don't need to know Sentry exists. Logging and response shaping stay decoupled.
+
+**Until logger transports support external services**, calling the SDK directly from `report()` is a valid stopgap:
+
+```typescript
+public report(error: unknown, context: Context): ExceptionReport
+{
+    Sentry.captureException(error);            // ← side effect, allowed
+    return ExceptionReport.error("…", { … });  // ← still required
+}
+```
+
+You're allowed to do side-effecting work inside `report()` — the contract only requires you to return an `ExceptionReport`. But two caveats:
+
+- If you want to avoid a duplicate log entry alongside the Sentry call, return `ExceptionReport.suppress()`. This keeps the single-log flag set so downstream layers still skip their own `report()`, but writes nothing to the local log.
+- **Don't call external services from `render()`.** `render()` is purely for response shaping; mixing logging or external transmission in there couples concerns and breaks the symmetry the framework relies on.
 
 **Single-log-entry rule:** reporting-only handlers respect `alreadyReported`. If a per-controller handler already reported the exception, the global reporting-only handler's `report()` is **skipped** to avoid double-logging. This means a global reporting-only handler does not always fire — if you need always-on logging regardless of upstream layers, do it inside the per-controller handler's `report()` (or your own logging middleware).
 
@@ -739,9 +787,11 @@ Because handler files live inside `modules/`, the AST scanner includes them at b
 
 ## `render()` is optional and async
 
-`render()` is non-abstract on both `ControllerExceptionHandler` and the global `ExceptionHandler` base. The default implementation returns `null`, which lets the exception fall through to the next layer.
+`render()` is non-abstract on both `ControllerExceptionHandler` and the global `HttpExceptionHandler`. The default implementation returns `null`, which lets the exception fall through to the next layer.
 
 You only need to override `render()` when you actually want to shape the response. A handler that overrides only `report()` is a [reporting-only handler](#reporting-only-handlers) — it logs and falls through.
+
+**Don't log inside `render()`.** Logging is `report()`'s concern. Keeping `render()` focused on response-shaping makes both methods independently testable and avoids duplicate log entries when handlers stack.
 
 `render()` returns `Promise<HttpResponse | null>` (it is async). This means your handler can perform asynchronous work before responding — database lookups, external API calls, cache reads — without any extra ceremony:
 
@@ -770,18 +820,36 @@ public async render(error: unknown, context: Context): Promise<HttpResponse | nu
 
 ---
 
-## `report()` is enforced by design
+## `report()` is optional, with a sensible default
 
-`report()` returns `ExceptionReport` — it cannot return `void`. This is a compile-time guarantee, not a runtime check. The framework makes it hard to accidentally swallow exceptions without a log entry: you must explicitly choose between logging at a specific level or calling `ExceptionReport.suppress()` to declare the silence intentional.
+`report()` is non-abstract on the channel-agnostic `ExceptionHandler<ContextType>` base, so userland subclasses (`ControllerExceptionHandler`, `HttpExceptionHandler`, future `JobExceptionHandler`, etc.) inherit a working default.
 
-This design makes the contract visible. A `suppress()` call in `report()` says "I know this error is not worth logging" — which is easy to spot and question in code review. A missing log entry due to forgetting to instrument is much harder to diagnose in production.
+**Default behaviour** — when you don't override `report()`:
+
+- Returns `ExceptionReport.error(error.message, { error, stack })` for any thrown `Error`
+- Returns `ExceptionReport.error(String(value), { error })` for non-`Error` thrown values
+- Writes one log entry to the HTTP channel at `ERROR` level
+
+This means **a handler with only a `render()` override still gets a log entry for free**, and a handler with no overrides at all is a thin "log everything I match at error level" hook. No accidental silent failures.
+
+**Override `report()` when you want to:**
+
+- Log at a different level (`ExceptionReport.warn`, `.info`) — typical for handlers covering 4xx client errors that aren't framework bugs
+- Add structured context fields (`{ orderId, customerId, ... }`)
+- Customise the log message
+- Suppress logging entirely with `ExceptionReport.suppress()`
+
+`report()` always returns an `ExceptionReport` — it cannot return `void`. This is a compile-time guarantee. The framework makes it hard to accidentally swallow exceptions: you must explicitly choose between logging at a specific level or calling `ExceptionReport.suppress()` to declare the silence intentional. A `suppress()` call says "I know this error is not worth logging" — easy to spot and question in code review.
 
 **Summary of the reporting contract:**
 
 | `render()` returns | `report()` called? | Log entry written by |
 |---|---|---|
-| `HttpResponse` | No | You (if you want one) — do it inside `render()` |
-| `null` | Yes | Framework, using the `ExceptionReport` you return |
+| `HttpResponse` | Yes (always for the matching handler) | The framework, using the `ExceptionReport` your `report()` returned |
+| `null` | Yes (always for the matching handler) | Same — and the exception bubbles to the next layer with single-log flag set |
+| Handler doesn't match | No | The next matching handler's `report()`, or the framework default |
+
+**The single-log-entry rule** keeps `report()` from running multiple times across layers. Once it has fired in any layer, every subsequent layer's `report()` is skipped — even when their `render()` runs to produce a response.
 
 ---
 

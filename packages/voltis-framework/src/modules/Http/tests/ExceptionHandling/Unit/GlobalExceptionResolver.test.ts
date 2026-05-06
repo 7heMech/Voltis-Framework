@@ -29,7 +29,7 @@ ensureTestLoggerBootstrapped();
 
 class ValidationGlobalHandler extends HttpExceptionHandler
 {
-    public report(_error: unknown, _context: Context): ExceptionReport
+    public override report(_error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.info("Validation failed.");
     }
@@ -50,7 +50,7 @@ class ValidationGlobalHandler extends HttpExceptionHandler
 
 class HttpExceptionGlobalHandler extends HttpExceptionHandler
 {
-    public report(_error: unknown, _context: Context): ExceptionReport
+    public override report(_error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.warn("Http exception caught at global layer.");
     }
@@ -68,7 +68,7 @@ class HttpExceptionGlobalHandler extends HttpExceptionHandler
 
 class NotFoundGlobalHandler extends HttpExceptionHandler
 {
-    public report(_error: unknown, _context: Context): ExceptionReport
+    public override report(_error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.info("Not-found caught at global layer.");
     }
@@ -89,7 +89,7 @@ class NotFoundGlobalHandler extends HttpExceptionHandler
  */
 class AuditOnlyHandler extends HttpExceptionHandler
 {
-    public report(error: unknown, _context: Context): ExceptionReport
+    public override report(error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.warn(
             "Audit log entry.",
@@ -100,7 +100,7 @@ class AuditOnlyHandler extends HttpExceptionHandler
 
 class SuppressingHandler extends HttpExceptionHandler
 {
-    public report(_error: unknown, _context: Context): ExceptionReport
+    public override report(_error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.suppress();
     }
@@ -113,7 +113,7 @@ class SuppressingHandler extends HttpExceptionHandler
  */
 class DiProbeHandler extends HttpExceptionHandler
 {
-    public report(_error: unknown, _context: Context): ExceptionReport
+    public override report(_error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.error("DI probe handler ran.");
     }
@@ -433,8 +433,12 @@ describe("GlobalExceptionResolver", () => {
         });
     });
 
-    describe("render() outcomes", () => {
-        test("when render() returns a response, report() is NOT called", async () => {
+    describe("render() and report() are independent — both run when handler matches", () => {
+        test("when render() returns a response, report() ALSO runs and writes a log entry", async () => {
+            // Symmetry rule: render and report are decoupled. Even when a
+            // handler successfully renders a response, its report() still
+            // fires so the exception leaves a structured trail. Userland
+            // can return ExceptionReport.suppress() to opt out explicitly.
             const installed = installCapturingLogger();
 
             try
@@ -452,12 +456,18 @@ describe("GlobalExceptionResolver", () => {
                     false
                 );
 
+                // The handler rendered a 422 — and reported.
                 expect(result.response).not.toBeNull();
-                // reported is whatever was passed in (false), unchanged — the handler
-                // chose to render so the framework treats reporting as the user's
-                // responsibility (consistent with per-controller behaviour).
-                expect(result.reported).toBe(false);
-                expect(installed.transport.records()).toHaveLength(0);
+                expect(result.response?.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+                // reported flips to true so downstream layers (framework
+                // default) skip their own report() — single-log rule.
+                expect(result.reported).toBe(true);
+
+                await flushTestLogger();
+                const records = installed.transport.records();
+                expect(records).toHaveLength(1);
+                expect(records[0]?.level).toBe(LogLevel.INFO);
+                expect(records[0]?.message).toBe("Validation failed.");
             }
             finally
             {
@@ -465,7 +475,7 @@ describe("GlobalExceptionResolver", () => {
             }
         });
 
-        test("when render() returns null, report() IS called and a log entry is written", async () => {
+        test("when render() returns null, report() runs and a log entry is written", async () => {
             const installed = installCapturingLogger();
 
             try
@@ -551,6 +561,83 @@ describe("GlobalExceptionResolver", () => {
                 // suppress() is the explicit opt-out — nothing logged even though
                 // reporting "happened" from the caller's perspective.
                 expect(installed.transport.records()).toHaveLength(0);
+            }
+            finally
+            {
+                installed.restore();
+            }
+        });
+    });
+
+    describe("default report() — handler with no overrides", () => {
+        test("a handler that overrides nothing inherits the channel-agnostic default report() and logs at error level", async () => {
+            // The base ExceptionHandler<ContextType> ships with a
+            // non-abstract default report() that returns
+            // ExceptionReport.error(error.message). This test proves that
+            // a handler using the default still produces a log entry —
+            // even though the handler did not override report() itself.
+            class MinimalHandler extends HttpExceptionHandler {}
+
+            const installed = installCapturingLogger();
+
+            try
+            {
+                const container = buildContainer([MinimalHandler]);
+                const mappings: ExceptionHandlerMapping[] = [
+                    { exceptions: [Error], handler: MinimalHandler },
+                ];
+
+                const resolver = new GlobalExceptionResolver(container, mappings);
+                const result = await resolver.resolveAndRun(
+                    new Error("default-report should log this"),
+                    makeContext("/x"),
+                    container.createRequestScopedInstanceStore(),
+                    false
+                );
+
+                // No render override either — falls through to framework default.
+                expect(result.response).toBeNull();
+                expect(result.reported).toBe(true);
+
+                await flushTestLogger();
+                const records = installed.transport.records();
+                expect(records).toHaveLength(1);
+                expect(records[0]?.level).toBe(LogLevel.ERROR);
+                expect(records[0]?.message).toBe("default-report should log this");
+            }
+            finally
+            {
+                installed.restore();
+            }
+        });
+
+        test("default report() includes error message and stack in log context", async () => {
+            class MinimalHandler extends HttpExceptionHandler {}
+
+            const installed = installCapturingLogger();
+
+            try
+            {
+                const container = buildContainer([MinimalHandler]);
+                const mappings: ExceptionHandlerMapping[] = [
+                    { exceptions: [Error], handler: MinimalHandler },
+                ];
+
+                const resolver = new GlobalExceptionResolver(container, mappings);
+                await resolver.resolveAndRun(
+                    new Error("with-stack"),
+                    makeContext(),
+                    container.createRequestScopedInstanceStore(),
+                    false
+                );
+
+                await flushTestLogger();
+                const record = installed.transport.records()[0];
+                expect(record?.context).toMatchObject({
+                    error: "with-stack",
+                });
+                // Stack is best-effort — present on real Error instances.
+                expect(typeof record?.context.stack).toBe("string");
             }
             finally
             {

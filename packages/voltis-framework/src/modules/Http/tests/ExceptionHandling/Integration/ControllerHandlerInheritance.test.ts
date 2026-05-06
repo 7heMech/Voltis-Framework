@@ -26,7 +26,7 @@ import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/L
 
 class DomainNotFoundHandler extends ControllerExceptionHandler
 {
-    public report(error: unknown, _context: Context): ExceptionReport
+    public override report(error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.error(
             error instanceof Error ? error.message : "An unexpected error occurred."
@@ -49,7 +49,7 @@ class DomainNotFoundHandler extends ControllerExceptionHandler
 
 class AdminExceptionHandler extends ControllerExceptionHandler
 {
-    public report(error: unknown, _context: Context): ExceptionReport
+    public override report(error: unknown, _context: Context): ExceptionReport
     {
         return ExceptionReport.error(
             error instanceof Error ? error.message : "An unexpected error occurred."
@@ -343,7 +343,7 @@ describe("ControllerExceptionHandler static inheritance (integration)", () => {
 
             class TrackingExceptionHandler extends ControllerExceptionHandler
             {
-                public report(error: unknown, _context: Context): ExceptionReport
+                public override report(error: unknown, _context: Context): ExceptionReport
                 {
                     return ExceptionReport.error(
                         error instanceof Error ? error.message : "Unknown error."

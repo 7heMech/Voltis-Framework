@@ -603,7 +603,7 @@ describe("ControllerActionInvoker integration", () => {
         // A handler that intercepts NotFoundException and renders a domain-specific JSON body.
         class DomainExceptionHandler extends ControllerExceptionHandler
         {
-            public report(error: unknown, _context: Context): ExceptionReport
+            public override report(error: unknown, _context: Context): ExceptionReport
             {
                 return ExceptionReport.error(
                     error instanceof Error ? error.message : "Unknown error."
@@ -627,7 +627,7 @@ describe("ControllerActionInvoker integration", () => {
         // A handler that always returns null (pass-through) for every error.
         class PassThroughExceptionHandler extends ControllerExceptionHandler
         {
-            public report(error: unknown, _context: Context): ExceptionReport
+            public override report(error: unknown, _context: Context): ExceptionReport
             {
                 return ExceptionReport.error(
                     error instanceof Error ? error.message : "Unknown error."
@@ -776,7 +776,7 @@ describe("ControllerActionInvoker integration", () => {
         test("exception handler only intercepts errors it recognises — unrecognised errors are wrapped in AlreadyReportedError", async () => {
             class PartialHandler extends ControllerExceptionHandler
             {
-                public report(error: unknown, _context: Context): ExceptionReport
+                public override report(error: unknown, _context: Context): ExceptionReport
                 {
                     return ExceptionReport.error(
                         error instanceof Error ? error.message : "Unknown error."
@@ -853,7 +853,7 @@ describe("ControllerActionInvoker integration", () => {
         test("report() is called with the thrown error and a log entry is written when render() returns null", async () => {
             class ErrorReportingHandler extends ControllerExceptionHandler
             {
-                public report(error: unknown, _context: Context): ExceptionReport
+                public override report(error: unknown, _context: Context): ExceptionReport
                 {
                     return ExceptionReport.error(
                         "calendar_module_error",
@@ -908,15 +908,22 @@ describe("ControllerActionInvoker integration", () => {
             expect(record?.context.detail).toBe("Something went wrong.");
         });
 
-        test("report() is NOT called when render() handles the exception — handler returned a response", async () => {
+        test("report() ALSO runs when render() handles the exception — render and report are independent", async () => {
+            // Symmetry rule: a handler's report() always runs when the
+            // handler matches, regardless of whether render() produced a
+            // response. The previous "render-means-no-log" rule was a
+            // foot-gun — handlers that rendered silently lost the audit
+            // trail unless they remembered to log inside render(). Now
+            // both methods are independent: report describes the log,
+            // render describes the response, both run.
             let reportCallCount = 0;
 
             class InterceptingHandler extends ControllerExceptionHandler
             {
-                public report(_error: unknown, _context: Context): ExceptionReport
+                public override report(_error: unknown, _context: Context): ExceptionReport
                 {
                     reportCallCount++;
-                    return ExceptionReport.error("should_not_be_called");
+                    return ExceptionReport.error("intercepted_and_reported");
                 }
 
                 public override async render(_error: unknown, context: Context): Promise<HttpResponse | null>
@@ -938,19 +945,22 @@ describe("ControllerActionInvoker integration", () => {
             const container = buildSimpleContainer(InterceptedController, InterceptingHandler);
             const invoker = new ControllerActionInvoker(container);
 
-            await invoker.invoke(
+            const response = await invoker.invoke(
                 createActionReference(InterceptedController, "index"),
                 createRequestContext("/intercepted/1"),
                 container.createRequestScopedInstanceStore()
             );
 
-            expect(reportCallCount).toBe(0);
+            // render produced the 200 response.
+            expect(response.status).toBe(200);
+            // AND report() ran exactly once — the audit trail is preserved.
+            expect(reportCallCount).toBe(1);
         });
 
         test("ExceptionReport.suppress() prevents any log entry from being written", async () => {
             class SuppressingHandler extends ControllerExceptionHandler
             {
-                public report(_error: unknown, _context: Context): ExceptionReport
+                public override report(_error: unknown, _context: Context): ExceptionReport
                 {
                     return ExceptionReport.suppress();
                 }
@@ -1000,7 +1010,7 @@ describe("ControllerActionInvoker integration", () => {
         test("ExceptionReport.warn() writes a warn-level log entry", async () => {
             class WarnReportingHandler extends ControllerExceptionHandler
             {
-                public report(_error: unknown, _context: Context): ExceptionReport
+                public override report(_error: unknown, _context: Context): ExceptionReport
                 {
                     return ExceptionReport.warn("degraded_mode_activated", { reason: "external_service_timeout" });
                 }

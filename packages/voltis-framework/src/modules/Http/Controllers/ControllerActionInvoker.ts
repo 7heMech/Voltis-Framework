@@ -129,6 +129,15 @@ export class ControllerActionInvoker
                     requestScopedInstanceStore
                 );
 
+                // Render and report are independent. report() always runs
+                // first when the handler matches — it describes what to log
+                // and is decoupled from whether render() produces a
+                // response. The single-log-entry rule across layers is
+                // preserved by AlreadyReportedError, which signals to the
+                // kernel that downstream layers must skip their report.
+                const report = handler.report(error, context);
+                writeExceptionReport(report, context);
+
                 const handlerResponse = await handler.render(error, context);
 
                 if (handlerResponse !== null)
@@ -136,8 +145,6 @@ export class ControllerActionInvoker
                     return handlerResponse;
                 }
 
-                const report = handler.report(error, context);
-                writeExceptionReport(report, context);
                 throw new AlreadyReportedError(error);
             }
 
