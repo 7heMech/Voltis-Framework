@@ -1,8 +1,18 @@
 # Exception Handling
 
-Voltis has a two-layer exception handling model: a **per-controller handler** that gets first chance to respond to an exception, and a **framework-level default handler** that runs if the controller handler does not intercept it.
+Voltis has a three-layer exception handling model:
 
-For most applications you do not need to implement either — the framework default produces sensible JSON responses for all exception types out of the box. Per-controller handlers are for situations where a domain module needs to shape its error responses differently from the defaults.
+1. **Per-controller handler** — first chance, scoped to a single controller (and its subclasses).
+2. **Global handlers** — registered on `bootstrap/Kernel.ts`, scoped to the whole app, dispatched by walking the thrown exception's prototype chain so the closest registered ancestor wins (registration order is irrelevant).
+3. **Framework default handler** — the unconditional safety floor that runs whenever the userland layers do not produce a response.
+
+For most applications you do not need to implement any of these — the framework default produces sensible JSON responses for all exception types out of the box. Userland handlers are for situations where a module or the whole app needs to shape its error responses differently from the defaults, or attach additional logging.
+
+| Layer | Lives on | Best for |
+|---|---|---|
+| Per-controller | A specific controller class | Domain-specific error shapes for one controller (and its subclasses) |
+| Global | `bootstrap/Kernel.ts` `exceptionHandlers` const | App-wide error shapes (e.g. consistent `ValidationException` shape across every controller) |
+| Framework default | Built into the kernel | Always-on safety floor — never replaced |
 
 ---
 
@@ -10,24 +20,31 @@ For most applications you do not need to implement either — the framework defa
 
 When an exception escapes a controller action (or any code called from it):
 
-1. **Per-controller handler** — if the controller declares one, `handler.render(error, context)` is called first. If it returns a response, that response is used and the flow stops. If it returns `null`, the exception bubbles to the next layer.
-2. **Framework default handler** (`DefaultExceptionHandler`) — catches everything that was not handled by the controller layer. Produces a JSON response, logs 5xx errors to the HTTP channel, and sets any required headers (`Retry-After`, `Allow`).
-3. **Safety net** — if the handler itself throws (a bug in your handler code), the kernel catches that too and returns a plain `500 Internal Server Error` JSON response. The request never hangs.
+1. **Per-controller handler** — if the controller declares one, `handler.render(error, context)` is called first. If it returns a response, that response is used and the flow stops. If it returns `null`, `handler.report(error, context)` runs (writing a log entry) and the exception is marked as already-reported as it bubbles to the next layer.
+2. **Global handlers** — the framework walks the thrown exception's prototype chain looking for the closest registered ancestor across all mappings. Specific classes automatically beat their base classes; registration order does not matter. The matched handler is resolved through DI and given a chance to render. If `render()` returns a response, that response is used. If it returns `null`, `report()` runs (subject to the single-log rule) and the flow falls through.
+3. **Framework default handler** (`DefaultExceptionHandler`) — catches everything no userland handler claimed. Produces a JSON response, logs 5xx errors to the HTTP channel (skipped if already reported by an upstream layer), and sets any required headers (`Retry-After`, `Allow`).
+4. **Safety net** — if any handler itself throws (a bug in your handler code), the kernel catches that too and returns a plain `500 Internal Server Error` JSON response. The request never hangs.
 
 ```
 throw NotFoundException("…")
         │
         ▼
-ControllerExceptionHandler.render()  ← returns HttpResponse  → response sent
+ControllerExceptionHandler.render()      ← returns HttpResponse  → response sent
         │
         │ returns null (or no handler declared)
         ▼
-DefaultExceptionHandler.render()     ← produces JSON response → response sent
+ExceptionHandler (closest registered)    ← returns HttpResponse  → response sent
         │
-        │ (if render() itself throws)
+        │ returns null (or no mapping matched)
         ▼
-Safety net                           ← 500 JSON response
+DefaultExceptionHandler.render()         ← produces JSON response → response sent
+        │
+        │ (if any layer's render() itself throws)
+        ▼
+Safety net                               ← 500 JSON response
 ```
+
+The framework default never goes away — it remains the safety floor regardless of how many userland layers are registered. Userland handlers are purely additive.
 
 ---
 
@@ -293,6 +310,280 @@ When `render()` returns a response (even for a 5xx), `report()` is never called 
 
 ---
 
+## Global exception handlers
+
+Where a per-controller handler is scoped to one controller, a **global handler** is scoped to the whole app. Register one when:
+
+- A particular exception type should produce a consistent shape across every controller (e.g. `ValidationException` should always look the same regardless of which module threw it).
+- You want a domain-wide reporting hook — log every `ExternalServiceException` to a monitoring service, log every uncaught `Error` to an audit trail, etc.
+- A module owns a family of domain exceptions and wants every request to render them the same way, regardless of which controller they bubble out of.
+- You want the framework default response shape, but a custom log entry on top — see [Reporting-only handlers](#reporting-only-handlers) below.
+
+Global handlers extend the userland `ExceptionHandler` class from `voltis/http`. The contract is identical to `ControllerExceptionHandler` — both define `render()` and `report()` — but they mount at the app level. They can live in **`shared/Interface/Exceptions/`** for cross-cutting concerns or **`modules/<Module>/Interface/Exceptions/`** for handlers tied to one module's domain — see [File layout for global handlers](#file-layout-for-global-handlers) below for guidance on choosing.
+
+### Creating a handler
+
+```typescript
+// shared/Interface/Exceptions/ValidationExceptionHandler.ts
+
+import type { Context, HttpResponse } from 'voltis/http';
+import { ExceptionHandler, ExceptionReport, ValidationException } from 'voltis/http';
+
+export class ValidationExceptionHandler extends ExceptionHandler
+{
+    public report(error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.info(
+            error instanceof Error ? error.message : "Validation failed.",
+            { error: error instanceof Error ? error.message : String(error) }
+        );
+    }
+
+    public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
+    {
+        if (error instanceof ValidationException)
+        {
+            return context.response.json(
+                {
+                    code: "validation_failed",
+                    message: error.message,
+                    fields: error.errors,
+                },
+                422
+            );
+        }
+
+        return null;
+    }
+}
+```
+
+### Registering on `bootstrap/Kernel.ts`
+
+```typescript
+// bootstrap/Kernel.ts
+
+import type { ExceptionHandlerMapping, MiddlewareReference } from 'voltis/http';
+import { ValidationException } from 'voltis/http';
+import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
+
+export const globalBeforeMiddleware: MiddlewareReference[] = [/* ... */];
+export const globalAfterMiddleware: MiddlewareReference[] = [/* ... */];
+
+export const exceptionHandlers: ExceptionHandlerMapping[] = [
+    {
+        exceptions: [ValidationException],
+        handler: ValidationExceptionHandler,
+    },
+];
+```
+
+`bootstrap/App.ts` registers the const on the `App` instance, the same way it already does for middleware:
+
+```typescript
+// bootstrap/App.ts
+if (exceptionHandlers.length > 0)
+{
+    app.exceptionHandlers(...exceptionHandlers);
+}
+```
+
+### Multiple exceptions per handler
+
+A single handler can catch any number of exception types — list them all in the `exceptions` array:
+
+```typescript
+{
+    exceptions: [ExternalServiceException, TimeoutException, RateLimitException],
+    handler: ExternalServiceExceptionHandler,
+}
+```
+
+A subclass of any class in the array matches automatically — the framework walks the thrown exception's prototype chain looking for a registered ancestor.
+
+### Dispatch rule: closest registered ancestor wins
+
+At boot, every `exceptions` entry across every mapping is flattened into a single class-keyed index. When an exception is thrown the framework walks its prototype chain and dispatches to the **closest registered ancestor**. This means:
+
+- **Specific always beats general — automatically.** Registration order is irrelevant.
+- **No "register specific before general" foot-gun.** You can list mappings in whatever order makes the file most readable.
+- **Each exception class can be mapped to at most one handler.** Duplicates are rejected at boot with `DuplicateExceptionMappingError` so the misconfiguration surfaces before any request is served.
+
+For example:
+
+```typescript
+export const exceptionHandlers: ExceptionHandlerMapping[] = [
+    // Order doesn't matter — specific still wins.
+    { exceptions: [HttpException],       handler: HttpExceptionHandler },
+    { exceptions: [ValidationException], handler: ValidationExceptionHandler },
+];
+```
+
+Throw `ValidationException` (which extends `HttpException`): the prototype walk hits `ValidationException` first and dispatches to `ValidationExceptionHandler`. `HttpExceptionHandler` never sees it.
+
+Throw `BadRequestException` (which extends `HttpException` but is not registered directly): the walk skips past `BadRequestException` (not registered), reaches `HttpException`, and dispatches to `HttpExceptionHandler`.
+
+### Duplicate registrations are rejected at boot
+
+If the same exception class appears in two different mappings — even if both point at the same handler — the framework throws `DuplicateExceptionMappingError` during `HttpKernel` construction:
+
+```typescript
+export const exceptionHandlers: ExceptionHandlerMapping[] = [
+    { exceptions: [ValidationException], handler: ValidationExceptionHandler },
+    { exceptions: [ValidationException], handler: AuditExceptionHandler },  // ← rejected at boot
+];
+```
+
+The error names the conflicting exception and both handlers, so the fix is unambiguous: pick one handler for that exception class and remove the duplicate entry.
+
+### Reporting-only handlers
+
+A handler that overrides only `report()` (leaving the default no-op `render()`) is a **reporting-only handler**. It logs and falls through to the framework default for the response shape.
+
+```typescript
+// shared/Interface/Exceptions/AuditExceptionHandler.ts
+
+import type { Context } from 'voltis/http';
+import { ExceptionHandler, ExceptionReport } from 'voltis/http';
+
+export class AuditExceptionHandler extends ExceptionHandler
+{
+    public report(error: unknown, context: Context): ExceptionReport
+    {
+        return ExceptionReport.warn(
+            "Audit: unhandled exception passed through application layer.",
+            {
+                error: error instanceof Error ? error.message : String(error),
+                method: context.request.method,
+                path: context.request.pathWithQueryString,
+            }
+        );
+    }
+}
+```
+
+Use this pattern for:
+
+- **Application audit logs** — every uncaught exception leaves a structured trail without changing the response shape.
+- **Sentry / monitoring integrations** — forward errors to an external service while letting the framework default render the JSON envelope.
+- **Metrics counters** — increment a counter on each matched exception class.
+
+**Single-log-entry rule:** reporting-only handlers respect `alreadyReported`. If a per-controller handler already reported the exception, the global reporting-only handler's `report()` is **skipped** to avoid double-logging. This means a global reporting-only handler does not always fire — if you need always-on logging regardless of upstream layers, do it inside the per-controller handler's `report()` (or your own logging middleware).
+
+### File layout for global handlers
+
+A global handler can live in **two places**, depending on how broadly its concerns reach. Both are first-class — a `bootstrap/Kernel.ts` mapping can reference handlers from either location, and they compose freely in the same `exceptionHandlers` array.
+
+| Scope | Location | Choose when |
+|---|---|---|
+| App-wide (cross-cutting) | `shared/Interface/Exceptions/<Name>ExceptionHandler.ts` | The handler is not tied to any one module — e.g. `ValidationException` should look the same regardless of which module threw it, or you want a single audit-log handler for the whole app. |
+| Module-scoped | `modules/<Module>/Interface/Exceptions/<Name>ExceptionHandler.ts` | The handler is meaningful only in the context of one module's domain — e.g. a `CalendarSyncException` family that exists inside the Calendar module and only the Calendar module knows how to render. The handler still mounts globally, but its code lives next to the module that owns the exception family. |
+
+```
+shared/
+  Interface/
+    Exceptions/
+      ValidationExceptionHandler.ts        ← app-wide, shared concerns
+      AuditExceptionHandler.ts             ← app-wide, reporting-only
+
+modules/
+  Calendar/
+    Interface/
+      Exceptions/
+        CalendarSyncExceptionHandler.ts    ← module-scoped, Calendar-specific
+```
+
+#### Why module-scoped global handlers exist
+
+A per-controller handler is the right fit when the special behaviour applies to **one controller**. But sometimes a module has a family of exceptions that *every* controller in the module should respond to in the same way — and that domain knowledge belongs inside the module, not in `shared/`. A module-scoped global handler keeps the handler code colocated with the exception classes and module services it understands, while still mounting at the app level so every request benefits from it.
+
+Example — a Calendar module with its own `CalendarSyncException` family:
+
+```typescript
+// modules/Calendar/Interface/Exceptions/CalendarSyncExceptionHandler.ts
+
+import type { Context, HttpResponse } from 'voltis/http';
+import { ExceptionHandler, ExceptionReport } from 'voltis/http';
+import { CalendarSyncException } from '@modules/Calendar/Domain/Exceptions/CalendarSyncException';
+
+export class CalendarSyncExceptionHandler extends ExceptionHandler
+{
+    public report(error: unknown, _context: Context): ExceptionReport
+    {
+        return ExceptionReport.warn(
+            "Calendar sync failed.",
+            { error: error instanceof Error ? error.message : String(error) }
+        );
+    }
+
+    public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
+    {
+        if (error instanceof CalendarSyncException)
+        {
+            return context.response.json(
+                {
+                    code: "calendar_sync_failed",
+                    message: error.message,
+                    retryAfterSeconds: error.retryAfterSeconds,
+                },
+                503
+            );
+        }
+
+        return null;
+    }
+}
+```
+
+Registered the same way — by importing it into `bootstrap/Kernel.ts` and adding it to the `exceptionHandlers` array:
+
+```typescript
+// bootstrap/Kernel.ts
+
+import { ValidationException } from 'voltis/http';
+import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
+import { CalendarSyncException } from '@modules/Calendar/Domain/Exceptions/CalendarSyncException';
+import { CalendarSyncExceptionHandler } from '@modules/Calendar/Interface/Exceptions/CalendarSyncExceptionHandler';
+
+export const exceptionHandlers: ExceptionHandlerMapping[] = [
+    // App-wide handler from shared/
+    { exceptions: [ValidationException], handler: ValidationExceptionHandler },
+
+    // Module-scoped handler from modules/Calendar/
+    { exceptions: [CalendarSyncException], handler: CalendarSyncExceptionHandler },
+];
+```
+
+Both handlers participate in the same prototype-chain dispatch. The location of the handler file (`shared/` vs `modules/<Module>/`) has no effect on dispatch — only which exception classes you register, and the inheritance relationships between them, determine which handler runs.
+
+#### Naming convention
+
+`<Domain>ExceptionHandler` (no `Global` infix) for both locations. The registration in `exceptionHandlers` conveys the scope. Per-controller handlers retain the `<Controller>ControllerExceptionHandler` convention — the `Controller` qualifier is what distinguishes the two kinds.
+
+#### Discoverability
+
+Files in either location are picked up automatically by the AST scanner at build time, so the DI container can resolve them with constructor-injected dependencies — no manual binding needed for concrete classes.
+
+### Dependency injection
+
+Global handlers are resolved through the service container (request-scoped instance store), so constructor-injected dependencies work the same way as for controllers and per-controller handlers — no manual binding required for concrete classes.
+
+```typescript
+export class ValidationExceptionHandler extends ExceptionHandler
+{
+    public constructor(
+        private readonly translator: Translator
+    )
+    {
+        super();
+    }
+
+    // ... uses this.translator inside render() / report()
+}
+```
+
+---
+
 ## Static inheritance
 
 `exceptionHandler` is a static property, so it is inherited by subclasses automatically. Declare it once on a shared base controller and every concrete subclass picks it up without redeclaring:
@@ -337,9 +628,13 @@ Because handler files live inside `modules/`, the AST scanner includes them at b
 
 ---
 
-## `render()` is async
+## `render()` is optional and async
 
-`render()` returns `Promise<HttpResponse | null>`. This means your handler can perform asynchronous work before responding — database lookups, external API calls, cache reads — without any extra ceremony:
+`render()` is non-abstract on both `ControllerExceptionHandler` and the global `ExceptionHandler` base. The default implementation returns `null`, which lets the exception fall through to the next layer.
+
+You only need to override `render()` when you actually want to shape the response. A handler that overrides only `report()` is a [reporting-only handler](#reporting-only-handlers) — it logs and falls through.
+
+`render()` returns `Promise<HttpResponse | null>` (it is async). This means your handler can perform asynchronous work before responding — database lookups, external API calls, cache reads — without any extra ceremony:
 
 ```typescript
 public async render(error: unknown, context: Context): Promise<HttpResponse | null>

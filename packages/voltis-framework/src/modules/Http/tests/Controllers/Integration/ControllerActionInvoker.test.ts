@@ -610,7 +610,7 @@ describe("ControllerActionInvoker integration", () => {
                 );
             }
 
-            public async render(error: unknown, context: Context): Promise<HttpResponse | null>
+            public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
             {
                 if (error instanceof NotFoundException)
                 {
@@ -634,7 +634,7 @@ describe("ControllerActionInvoker integration", () => {
                 );
             }
 
-            public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+            public override async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
             {
                 return null;
             }
@@ -783,7 +783,7 @@ describe("ControllerActionInvoker integration", () => {
                     );
                 }
 
-                public async render(error: unknown, _context: Context): Promise<HttpResponse | null>
+                public override async render(error: unknown, _context: Context): Promise<HttpResponse | null>
                 {
                     // Only handles NotFoundException, passes everything else through.
                     if (error instanceof NotFoundException)
@@ -861,7 +861,7 @@ describe("ControllerActionInvoker integration", () => {
                     );
                 }
 
-                public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                public override async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
                 {
                     return null;
                 }
@@ -919,7 +919,7 @@ describe("ControllerActionInvoker integration", () => {
                     return ExceptionReport.error("should_not_be_called");
                 }
 
-                public async render(_error: unknown, context: Context): Promise<HttpResponse | null>
+                public override async render(_error: unknown, context: Context): Promise<HttpResponse | null>
                 {
                     return context.response.json({ handled: true }, 200);
                 }
@@ -955,7 +955,7 @@ describe("ControllerActionInvoker integration", () => {
                     return ExceptionReport.suppress();
                 }
 
-                public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                public override async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
                 {
                     return null;
                 }
@@ -1005,7 +1005,7 @@ describe("ControllerActionInvoker integration", () => {
                     return ExceptionReport.warn("degraded_mode_activated", { reason: "external_service_timeout" });
                 }
 
-                public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                public override async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
                 {
                     return null;
                 }

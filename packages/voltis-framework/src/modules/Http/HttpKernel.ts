@@ -5,7 +5,9 @@ import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/Contro
 import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
-import { ExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandler";
+import { FrameworkExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FrameworkExceptionHandler";
+import { GlobalExceptionResolver } from "@voltis/modules/Http/ExceptionHandling/GlobalExceptionResolver";
+import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
@@ -24,6 +26,7 @@ export type HttpKernelOptions = {
     readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     readonly corsRequestProcessor: CorsRequestProcessor | null;
     readonly serviceContainer: ServiceContainer;
+    readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
 };
 
 export class HttpKernel
@@ -36,7 +39,8 @@ export class HttpKernel
     private readonly serviceContainer: ServiceContainer;
     private readonly controllerActionInvoker: ControllerActionInvoker;
     private readonly plainHandlerInvoker: PlainHandlerInvoker;
-    private readonly exceptionHandler: ExceptionHandler;
+    private readonly exceptionHandler: FrameworkExceptionHandler;
+    private readonly globalExceptionResolver: GlobalExceptionResolver;
 
     public constructor(options: HttpKernelOptions)
     {
@@ -49,6 +53,10 @@ export class HttpKernel
         this.controllerActionInvoker = new ControllerActionInvoker(this.serviceContainer);
         this.plainHandlerInvoker = new PlainHandlerInvoker();
         this.exceptionHandler = new DefaultExceptionHandler();
+        this.globalExceptionResolver = new GlobalExceptionResolver(
+            this.serviceContainer,
+            options.exceptionHandlers ?? []
+        );
     }
 
     public async handle(context: Context): Promise<Response>
@@ -98,17 +106,35 @@ export class HttpKernel
         {
             context.response.reset();
 
-            const alreadyReported = error instanceof AlreadyReportedError;
-            const originalError = alreadyReported ? error.original : error;
+            const errorWasAlreadyReported = error instanceof AlreadyReportedError;
+            const originalError = errorWasAlreadyReported ? error.original : error;
 
             try
             {
-                if (!alreadyReported)
-                {
-                    this.exceptionHandler.report(originalError, context);
-                }
+                // Layer 2 — userland global exception handlers. Sits between the
+                // per-controller layer (already run inside ControllerActionInvoker)
+                // and the framework default below. If a global handler renders a
+                // response we use it directly; otherwise we update the
+                // already-reported state and fall through.
+                const globalResolution = await this.globalExceptionResolver.resolveAndRun(
+                    originalError,
+                    context,
+                    requestScopedInstanceStore,
+                    errorWasAlreadyReported
+                );
 
-                this.exceptionHandler.render(originalError, context);
+                if (globalResolution.response === null)
+                {
+                    // Layer 3 — framework default. Always runs when no upstream
+                    // layer produced a response. Reports only when reporting has
+                    // not already happened, preserving the single-log-entry rule.
+                    if (!globalResolution.reported)
+                    {
+                        this.exceptionHandler.report(originalError, context);
+                    }
+
+                    this.exceptionHandler.render(originalError, context);
+                }
             }
             catch
             {

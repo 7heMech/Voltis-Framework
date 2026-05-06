@@ -371,7 +371,7 @@ describe("Controller", () => {
                     return ExceptionReport.error("test_error");
                 }
 
-                public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                public override async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
                 {
                     return null;
                 }
@@ -393,7 +393,7 @@ describe("Controller", () => {
                     return ExceptionReport.error("test_error");
                 }
 
-                public async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                public override async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
                 {
                     return null;
                 }

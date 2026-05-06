@@ -33,7 +33,7 @@ class DomainNotFoundHandler extends ControllerExceptionHandler
         );
     }
 
-    public async render(error: unknown, context: Context): Promise<HttpResponse | null>
+    public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
     {
         if (error instanceof NotFoundException)
         {
@@ -56,7 +56,7 @@ class AdminExceptionHandler extends ControllerExceptionHandler
         );
     }
 
-    public async render(error: unknown, context: Context): Promise<HttpResponse | null>
+    public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
     {
         if (error instanceof ForbiddenException)
         {
@@ -75,8 +75,8 @@ class AdminExceptionHandler extends ControllerExceptionHandler
 // ---------------------------------------------------------------------------
 
 function buildContainer(
-    controllerClass: ServiceConstructor,
-    handlerClasses: ServiceConstructor[] = []
+    controllerClass: ServiceConstructor<object>,
+    handlerClasses: ServiceConstructor<object>[] = []
 ): ServiceContainer
 {
     const methodParameters = new Map([
@@ -350,7 +350,7 @@ describe("ControllerExceptionHandler static inheritance (integration)", () => {
                     );
                 }
 
-                public async render(error: unknown, context: Context): Promise<HttpResponse | null>
+                public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
                 {
                     if (error instanceof HttpException)
                     {

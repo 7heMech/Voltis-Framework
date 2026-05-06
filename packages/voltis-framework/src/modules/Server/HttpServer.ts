@@ -1,6 +1,7 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
+import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { Context } from "@voltis/modules/Http/Context";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
@@ -11,6 +12,7 @@ export type HttpServerOptions = {
     readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     readonly corsRequestProcessor: CorsRequestProcessor | null;
     readonly serviceContainer: ServiceContainer;
+    readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
 };
 
 export class HttpServer
@@ -25,6 +27,7 @@ export class HttpServer
             middlewareGlobalRegistry: options.middlewareGlobalRegistry,
             corsRequestProcessor: options.corsRequestProcessor,
             serviceContainer: options.serviceContainer,
+            exceptionHandlers: options.exceptionHandlers ?? [],
         });
     }
 

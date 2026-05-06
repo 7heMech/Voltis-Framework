@@ -23,6 +23,8 @@ shared/
   Interface/
     Commands/
       ConsoleCommand.ts ← shared base class for CLI commands
+    Exceptions/         ← global userland exception handlers (optional)
+      <Name>ExceptionHandler.ts
 modules/
   <ModuleName>/       ← self-contained module (see module structure below)
 ```
@@ -72,6 +74,8 @@ modules/Calendar/
     Controllers/
       Exceptions/                ← per-controller exception handlers (optional)
         <Name>ControllerExceptionHandler.ts
+    Exceptions/                  ← module-scoped global exception handlers (optional)
+      <Name>ExceptionHandler.ts
     Middleware/
     Routes/                      ← one or more *.routes.ts files
     Requests/
@@ -212,6 +216,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - Jobs: `SyncCalendarJob` (`Job` suffix, lives in `Application/Jobs/`)
 - Service providers: `CalendarServiceProvider` (`ServiceProvider` suffix, lives in `Infrastructure/Providers/`)
 - Controller exception handlers: `CalendarControllerExceptionHandler` (`ControllerExceptionHandler` suffix, lives in `Interface/Controllers/Exceptions/`)
+- Global exception handlers: `ValidationExceptionHandler`, `AuditExceptionHandler` (`ExceptionHandler` suffix, no `Controller` infix). Live in `shared/Interface/Exceptions/` for app-wide handlers, or `modules/<Module>/Interface/Exceptions/` for module-scoped ones. Registered on the `exceptionHandlers` const in `bootstrap/Kernel.ts`.
 
 ## Key distinctions
 
@@ -231,4 +236,5 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - **`Entity.create()`** — for new instances, fires domain events
 - **`Entity.reconstitute()`** — rehydrates from storage, no domain events fired
 - **Migrations** — live inside the module (`Infrastructure/Persistence/Migrations/`), not in a global folder
-- **ControllerExceptionHandler** — per-controller class that extends `ControllerExceptionHandler` from `voltis/http`. Attached to a controller via `protected static override exceptionHandler = MyControllerExceptionHandler;`. Gets first chance at rendering an exception before the framework's global handler runs. `render()` returns `HttpResponse | null` — return `null` to pass through to the framework. Lives in `Interface/Controllers/Exceptions/`. Can have services injected (resolved through the DI container). Inherited by subclasses automatically via JavaScript static inheritance — declare once on a base controller and all concrete subclasses pick it up.
+- **ControllerExceptionHandler** — per-controller class that extends `ControllerExceptionHandler` from `voltis/http`. Attached to a controller via `protected static override exceptionHandler = MyControllerExceptionHandler;`. Gets first chance at rendering an exception before the global and framework-default layers run. `render()` is non-abstract and defaults to returning `null` (pass-through); `report()` is abstract and must return an `ExceptionReport`. Lives in `Interface/Controllers/Exceptions/`. Can have services injected (resolved through the DI container). Inherited by subclasses automatically via JavaScript static inheritance — declare once on a base controller and all concrete subclasses pick it up.
+- **ExceptionHandler** (global) — app-wide class that extends `ExceptionHandler` from `voltis/http`. Registered in `bootstrap/Kernel.ts` via the `exceptionHandlers` const, mapping one or more exception classes to the handler: `{ exceptions: [ValidationException, ...], handler: ValidationExceptionHandler }`. Dispatch walks the thrown exception's prototype chain — the **closest registered ancestor** wins, so specific classes automatically beat their base classes regardless of registration order. Each exception class can be mapped to at most one handler; duplicates are rejected at boot with `DuplicateExceptionMappingError`. Same render/report contract as `ControllerExceptionHandler`. Two patterns: **render+report** (override both) and **reporting-only** (override only `report()`, leaving the default no-op `render()` to fall through to the framework default). Lives in `shared/Interface/Exceptions/` (app-wide) or `modules/<Module>/Interface/Exceptions/` (module-scoped). The framework's `DefaultExceptionHandler` always runs as the safety floor for anything no userland handler claims, so this layer is purely additive.

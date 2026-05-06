@@ -14,7 +14,7 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
         );
     }
 
-    public async render(error: unknown, context: Context): Promise<HttpResponse | null>
+    public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
     {
         if (error instanceof NotFoundException)
         {

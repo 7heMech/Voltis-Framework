@@ -492,4 +492,30 @@ describe("Exception flow through HttpKernel (integration)", () => {
             }
         });
     });
+
+    describe("regression guard: no global handlers registered → existing behaviour unchanged", () => {
+        test("HttpException flow with empty exceptionHandlers list matches the no-options behaviour", async () => {
+            const router = new Router();
+            // Explicitly pass an empty array — should be indistinguishable from
+            // omitting the option entirely.
+            const httpKernel = createTestHttpKernel(
+                router,
+                new MiddlewareGlobalRegistry(),
+                null,
+                { exceptionHandlers: [] }
+            );
+
+            router.get("/no-globals", () => { throw new BadRequestException("Plain old 400."); });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/no-globals"));
+            const body = await readJson(response);
+
+            // Framework default still produces the standard envelope. No userland
+            // layer interfered.
+            expect(response.status).toBe(HttpStatus.BAD_REQUEST);
+            expect(body.code).toBe("bad_request");
+            expect(body.message).toBe("400 Plain old 400.");
+        });
+    });
 });
