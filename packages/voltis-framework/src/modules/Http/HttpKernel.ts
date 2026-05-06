@@ -5,7 +5,7 @@ import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/Contro
 import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
-import { FrameworkExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FrameworkExceptionHandler";
+import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
 import { GlobalExceptionResolver } from "@voltis/modules/Http/ExceptionHandling/GlobalExceptionResolver";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
@@ -39,7 +39,7 @@ export class HttpKernel
     private readonly serviceContainer: ServiceContainer;
     private readonly controllerActionInvoker: ControllerActionInvoker;
     private readonly plainHandlerInvoker: PlainHandlerInvoker;
-    private readonly exceptionHandler: FrameworkExceptionHandler;
+    private readonly exceptionHandler: FallbackExceptionHandler;
     private readonly globalExceptionResolver: GlobalExceptionResolver;
 
     public constructor(options: HttpKernelOptions)

@@ -1,5 +1,5 @@
 import type { Context } from "@voltis/modules/Http/Context";
-import { FrameworkExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FrameworkExceptionHandler";
+import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
@@ -7,7 +7,7 @@ import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/Ser
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
-export class DefaultExceptionHandler extends FrameworkExceptionHandler
+export class DefaultExceptionHandler extends FallbackExceptionHandler
 {
     public report(error: unknown, context: Context): void
     {
