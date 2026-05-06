@@ -1,19 +1,29 @@
 # Domain and Application Exceptions
 
-Not every exception your application throws is an HTTP error. The HTTP exception classes (`NotFoundException`, `ValidationException`, etc.) express the HTTP *response* contract — they belong at the interface layer. Domain and application exceptions express that something went wrong in your *business logic*. They belong deeper in the stack, where no HTTP knowledge should exist.
+Not every exception your application throws is an HTTP error. The HTTP exception classes (`NotFoundException`, `ValidationException`, etc.) express the HTTP *response* contract — they belong at the interface layer. Domain and application exceptions express that something went wrong in your *business logic*. They belong deeper in the stack, and they know nothing about HTTP.
 
 Voltis provides two base classes in `voltis/exceptions` for this purpose:
 
 | Class | Layer | Use for |
 |---|---|---|
 | `DomainException` | `Domain/Exceptions/` | Business rule violations, invariant failures, aggregate state guards |
-| `AppException` | `Application/Exceptions/` | Coordination failures, command dispatch errors, application pre-condition violations |
+| `AppException` | `Application/Exceptions/` | Coordination failures, command dispatch errors, use-case pre-condition violations |
+
+---
+
+## The core principle: no HTTP knowledge in the domain or application layer
+
+> **`Domain/` and `Application/` must never import from `voltis/http`.** No status codes. No `NotFoundException`. No `ValidationException`. Nothing HTTP.
+
+Domain and application exceptions are plain TypeScript classes that extend `DomainException` or `AppException`. They describe *what went wrong in business terms* — not how to express it over HTTP. The decision of which HTTP status code to use, what JSON shape to return, and how to log the error all happen at the `Interface/` layer, written by you in a `ControllerExceptionHandler` or `HttpExceptionHandler`.
+
+This keeps your domain logic portable, testable, and free of framework coupling. A domain service that throws `InsufficientStockException` is just as valid in a CLI command, a background job, or an HTTP controller — it never needs to know which channel it's running in.
 
 ---
 
 ## Domain exceptions
 
-A domain exception signals a business rule violation. Extend `DomainException` from `voltis/exceptions` — it sets a readable `name`, accepts the standard `{ cause }` option, and makes the whole exception family matchable by a single `instanceof DomainException` check.
+A domain exception signals a business rule violation. Extend `DomainException` from `voltis/exceptions`:
 
 ```
 modules/Shop/
@@ -52,7 +62,7 @@ export class InsufficientStockException extends DomainException
 }
 ```
 
-Throw it from your domain logic — no `voltis/http` import anywhere:
+Throw it from your domain logic. No `voltis/http` import anywhere in the domain layer:
 
 ```typescript
 // modules/Shop/Domain/Services/StockAllocationService.ts
@@ -70,9 +80,11 @@ public allocate(productId: string, quantity: number): void
 }
 ```
 
+The domain service has no idea this exception will eventually become a `422 Unprocessable Entity`. That mapping is someone else's job — the interface layer.
+
 ### Wrapping infrastructure errors with cause
 
-When a domain service catches a low-level infrastructure failure (a database error, a network timeout) and needs to re-throw as a domain exception, use the `{ cause }` option so the original error is never silently lost:
+When a domain service catches a low-level infrastructure failure and needs to re-throw as a domain exception, use the standard `{ cause }` option so the original error is never silently lost:
 
 ```typescript
 public async allocate(productId: string, quantity: number): Promise<void>
@@ -97,13 +109,13 @@ public async allocate(productId: string, quantity: number): Promise<void>
 }
 ```
 
-The `cause` is preserved on the exception chain and appears in the log output when the exception is reported. See [Error cause chaining](./exceptions.md#error-cause-chaining) for the full logging behaviour.
+See [Error cause chaining](./exceptions.md#error-cause-chaining) for how `cause` appears in log output.
 
 ---
 
 ## Application exceptions
 
-Application exceptions signal coordination failures — something the application layer cannot resolve. Extend `AppException` from `voltis/exceptions`:
+Application exceptions signal coordination failures at the application layer. Extend `AppException` from `voltis/exceptions`:
 
 ```
 modules/Shop/
@@ -132,13 +144,15 @@ export class OrderAlreadyProcessedException extends AppException
 
 ---
 
-## Mapping to HTTP responses
+## Translating to HTTP — the handler's job
 
-When a domain or application exception escapes to the HTTP layer, a handler translates it into an HTTP response. Two options:
+Domain and application exceptions do not produce HTTP responses on their own. **The handler is the translation layer.** It lives in `Interface/` and is the only place that knows about HTTP.
+
+Two choices:
 
 ### Per-controller handler
 
-Use a `ControllerExceptionHandler` on the controller responsible for that domain:
+A `ControllerExceptionHandler` intercepts exceptions for a specific controller. Specific exception types are matched with `instanceof`, and the handler decides the HTTP status, response shape, and log level:
 
 ```typescript
 // modules/Shop/Interface/Controllers/Exceptions/ShopControllerExceptionHandler.ts
@@ -185,6 +199,7 @@ export class ShopControllerExceptionHandler extends ControllerExceptionHandler
             );
         }
 
+        // Not our exception — let it fall through to the next layer.
         return null;
     }
 }
@@ -193,8 +208,6 @@ export class ShopControllerExceptionHandler extends ControllerExceptionHandler
 Attach it to the controller:
 
 ```typescript
-// modules/Shop/Interface/Controllers/ShopController.ts
-
 export class ShopControllerDefinition extends Controller
 {
     protected static override exceptionHandler = ShopControllerExceptionHandler;
@@ -205,11 +218,9 @@ export class ShopControllerDefinition extends Controller
 
 ### Global handler
 
-Register an `HttpExceptionHandler` on `bootstrap/Kernel.ts` for mappings needed across multiple controllers:
+Register an `HttpExceptionHandler` on `bootstrap/Kernel.ts` for mappings that apply across multiple controllers:
 
 ```typescript
-// bootstrap/Kernel.ts
-
 import type { ExceptionHandlerMapping } from 'voltis/http';
 import { InsufficientStockException } from '@modules/Shop/Domain/Exceptions/InsufficientStockException';
 import { ShopDomainExceptionHandler } from '@modules/Shop/Interface/Exceptions/ShopDomainExceptionHandler';
@@ -219,9 +230,17 @@ export const exceptionHandlers: ExceptionHandlerMapping[] = [
 ];
 ```
 
-### Catch-all for an entire exception family
+---
 
-Because all domain exceptions share the `DomainException` base (and all application exceptions share `AppException`), you can register a single catch-all handler for an entire family using the prototype-chain dispatch:
+## Catch-all handlers — covering the whole family
+
+Because all domain exceptions extend `DomainException` (and all application exceptions extend `AppException`), you can register a single catch-all handler that covers every subclass in the family — today's and any you add in the future.
+
+This works because the dispatcher walks the thrown exception's prototype chain looking for the closest registered ancestor. If `InsufficientStockException` has its own specific handler, that wins. Everything else that extends `DomainException` but has no specific handler flows to the catch-all.
+
+### Reporting-only catch-all (the most common shape)
+
+The typical use case is an audit trail — log every unhandled domain exception, but let the framework default render the 500 response shape. Override only `report()`, leave `render()` as the default no-op:
 
 ```typescript
 // shared/Interface/Exceptions/DomainExceptionAuditHandler.ts
@@ -232,8 +251,6 @@ import { DomainException } from 'voltis/exceptions';
 
 export class DomainExceptionAuditHandler extends HttpExceptionHandler
 {
-    // Reporting-only — logs every unhandled domain exception at warn level
-    // and lets the framework default render the JSON 500 response.
     public override report(error: unknown, _context: Context): ExceptionReport
     {
         if (error instanceof DomainException)
@@ -248,45 +265,49 @@ export class DomainExceptionAuditHandler extends HttpExceptionHandler
             error instanceof Error ? error.message : String(error)
         );
     }
+
+    // No render() override — falls through to the framework default (500).
 }
 ```
+
+### How specific handlers and the catch-all compose
+
+Specific handlers and the catch-all work together cleanly. The closest registered ancestor always wins, so specific entries preempt the catch-all automatically regardless of registration order:
 
 ```typescript
 // bootstrap/Kernel.ts
 
-import { DomainException } from 'voltis/exceptions';
-import { DomainExceptionAuditHandler } from '@shared/Interface/Exceptions/DomainExceptionAuditHandler';
-
 export const exceptionHandlers: ExceptionHandlerMapping[] = [
-    // Specific handlers first
+    // Specific — shapes the response for a known exception.
+    // Wins over the DomainException catch-all below when
+    // InsufficientStockException is thrown.
     { exceptions: [InsufficientStockException], handler: ShopDomainExceptionHandler },
 
-    // Catch-all for any DomainException not claimed by a specific handler above.
-    // Because dispatch walks the prototype chain, this matches every subclass
-    // of DomainException automatically — including ones added in future modules.
+    // Catch-all — sees every DomainException that no specific handler claimed.
+    // New domain exceptions added in future modules flow here automatically.
     { exceptions: [DomainException], handler: DomainExceptionAuditHandler },
+
+    // Application-layer catch-all — same pattern for AppException.
+    { exceptions: [AppException], handler: AppExceptionAuditHandler },
 ];
 ```
 
-The same pattern works for `AppException`:
+What happens for each exception type:
 
-```typescript
-{ exceptions: [AppException], handler: AppExceptionAuditHandler }
-```
+| Thrown exception | Extends | Handler used | Why |
+|---|---|---|---|
+| `InsufficientStockException` | `DomainException` | `ShopDomainExceptionHandler` | Specific match wins — closer ancestor |
+| `OrderAlreadyProcessedException` | `AppException` | `AppExceptionAuditHandler` | No specific handler; walks chain to `AppException` catch-all |
+| `SomeNewDomainException` | `DomainException` | `DomainExceptionAuditHandler` | No specific handler; walks chain to `DomainException` catch-all |
+| Unregistered plain `Error` | `Error` | Framework default (500) | No userland handler matches |
+
+The catch-all is a safety net for your domain layer, not a substitute for specific handlers. Add specific handlers when you want a precise HTTP response shape. Use the catch-all to ensure nothing from your domain layer silently falls through to a generic 500 without a log entry.
 
 ---
 
 ## If nothing handles a domain exception
 
 If a domain or application exception escapes without being claimed by any userland handler, the framework default renders a `500 Internal Server Error` and logs it at `ERROR` level. This is intentional — an unhandled domain exception is a programming mistake (a missing mapping), not a normal client error.
-
----
-
-## The key design rule
-
-> **Domain and application layers must not import from `voltis/http`.** HTTP status codes, `NotFoundException`, `ValidationException` — none of these belong in your domain. `DomainException` and `AppException` are from `voltis/exceptions`, which has no HTTP coupling. Keep `Domain/` and `Application/` clean. Only `Interface/` (controllers, exception handlers) knows about HTTP.
-
-If you find yourself importing `NotFoundException` from `voltis/http` inside a domain service, replace it with a `DomainException` subclass and map it to the appropriate HTTP response in a `ControllerExceptionHandler` or `HttpExceptionHandler` instead.
 
 ---
 
