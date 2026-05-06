@@ -776,4 +776,66 @@ describe("GlobalExceptionResolver", () => {
             expect(result.response?.status).toBe(HttpStatus.OK);
         });
     });
+
+    describe("failure modes — report() or render() throwing", () => {
+        test("rejects when report() itself throws — the error is not silently swallowed", async () => {
+            // If a handler's report() throws, the error should propagate out of
+            // resolveAndRun. The caller (HttpKernel's inner safety-net try/catch)
+            // is responsible for catching it and falling back to a plain 500.
+            class ThrowingReportHandler extends HttpExceptionHandler
+            {
+                public override report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    throw new Error("report() crashed.");
+                }
+            }
+
+            const container = buildContainer([ThrowingReportHandler]);
+            const mappings: ExceptionHandlerMapping[] = [
+                { exceptions: [Error], handler: ThrowingReportHandler },
+            ];
+
+            const resolver = new GlobalExceptionResolver(container, mappings);
+
+            await expect(
+                resolver.resolveAndRun(
+                    new Error("original error"),
+                    makeContext("/test"),
+                    container.createRequestScopedInstanceStore(),
+                    false
+                )
+            ).rejects.toThrow("report() crashed.");
+        });
+
+        test("rejects when render() throws via an awaited async rejection", async () => {
+            // An awaited promise rejection inside render() is semantically
+            // identical to a synchronous throw. Verifies the async path is
+            // handled correctly.
+            class AsyncThrowingRenderHandler extends HttpExceptionHandler
+            {
+                public override async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                {
+                    await Promise.reject(new Error("Async operation inside render() failed."));
+                    // Unreachable — just satisfies the return type.
+                    return null;
+                }
+            }
+
+            const container = buildContainer([AsyncThrowingRenderHandler]);
+            const mappings: ExceptionHandlerMapping[] = [
+                { exceptions: [Error], handler: AsyncThrowingRenderHandler },
+            ];
+
+            const resolver = new GlobalExceptionResolver(container, mappings);
+
+            await expect(
+                resolver.resolveAndRun(
+                    new Error("original error"),
+                    makeContext("/test"),
+                    container.createRequestScopedInstanceStore(),
+                    false
+                )
+            ).rejects.toThrow("Async operation inside render() failed.");
+        });
+    });
 });

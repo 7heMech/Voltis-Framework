@@ -300,5 +300,81 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             expect(body.code).toBe("internal_server_error");
             expect(body.message).toBe("500 Internal Server Error");
         });
+
+        test("safety net catches render() failure via an awaited async rejection", async () => {
+            // The existing ThrowingHandler throws synchronously. This test
+            // explicitly verifies the async path — an awaited promise rejection
+            // inside render() is semantically equivalent and must also be caught
+            // by the safety net without hanging the request.
+            class AsyncThrowingHandler extends HttpExceptionHandler
+            {
+                public override async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                {
+                    await Promise.reject(new Error("Async render step failed."));
+                    return null;
+                }
+            }
+
+            const router = new Router();
+            const mappings: ExceptionHandlerMapping[] = [
+                { exceptions: [ForbiddenException], handler: AsyncThrowingHandler },
+            ];
+            const httpKernel = createTestHttpKernel(
+                router,
+                new MiddlewareGlobalRegistry(),
+                null,
+                {
+                    exceptionHandlers: mappings,
+                    serviceContainer: buildContainerWithHandlers([AsyncThrowingHandler]),
+                }
+            );
+
+            router.get("/async-crash", () => { throw new ForbiddenException(); });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/async-crash"));
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+            expect(body.code).toBe("internal_server_error");
+            expect(body.message).toBe("500 Internal Server Error");
+        });
+
+        test("safety net catches report() crashing mid-handler", async () => {
+            // If a handler's report() itself throws before render() is reached,
+            // the safety net must still produce a clean 500. The request must
+            // never hang, even when the logging step fails.
+            class CrashingReportHandler extends HttpExceptionHandler
+            {
+                public override report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    throw new Error("report() itself crashed.");
+                }
+            }
+
+            const router = new Router();
+            const mappings: ExceptionHandlerMapping[] = [
+                { exceptions: [ForbiddenException], handler: CrashingReportHandler },
+            ];
+            const httpKernel = createTestHttpKernel(
+                router,
+                new MiddlewareGlobalRegistry(),
+                null,
+                {
+                    exceptionHandlers: mappings,
+                    serviceContainer: buildContainerWithHandlers([CrashingReportHandler]),
+                }
+            );
+
+            router.get("/report-crash", () => { throw new ForbiddenException(); });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/report-crash"));
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+            expect(body.code).toBe("internal_server_error");
+            expect(body.message).toBe("500 Internal Server Error");
+        });
     });
 });

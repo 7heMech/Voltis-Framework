@@ -22,6 +22,11 @@
  */
 export function readConstructorName(constructor: unknown): string
 {
+    if (constructor === null || constructor === undefined)
+    {
+        return "<anonymous>";
+    }
+
     const obj = constructor as { displayName?: string; name?: string };
     return obj.displayName ?? obj.name ?? "<anonymous>";
 }
