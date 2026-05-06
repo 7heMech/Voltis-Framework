@@ -8,6 +8,7 @@ import type {
     HttpExceptionHandlerConstructor,
 } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { ExceptionHandlerIndex } from "@voltis/modules/ExceptionHandling/ExceptionHandlerIndex";
+import { assertHandlerResponseIsContextResponse } from "@voltis/modules/Http/ExceptionHandling/assertHandlerResponseIsContextResponse";
 import { writeExceptionReport } from "@voltis/modules/Http/ExceptionHandling/writeExceptionReport";
 
 /**
@@ -88,6 +89,22 @@ export class GlobalExceptionResolver
         }
 
         const handlerResponse = await handler.render(error, context);
+
+        if (handlerResponse !== null)
+        {
+            // The kernel reads `globalResolution.response` only as a flag
+            // (null vs non-null) to decide whether to skip the framework
+            // default — the actual response value flows through
+            // `context.response`. A fresh HttpResponse here would be
+            // silently dropped, leaving the client with the empty
+            // `context.response` after `.reset()`. Fail loudly so the
+            // misbehaving handler is easy to find.
+            assertHandlerResponseIsContextResponse(
+                handlerResponse,
+                context.response,
+                `Global exception handler '${HandlerClass.name}.render()'`
+            );
+        }
 
         // Whether render produced a response or returned null, this
         // handler has now reported (or chosen suppress()), so downstream

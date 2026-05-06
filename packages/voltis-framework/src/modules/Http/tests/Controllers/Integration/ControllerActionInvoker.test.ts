@@ -1062,4 +1062,107 @@ describe("ControllerActionInvoker integration", () => {
             expect(record?.context.reason).toBe("external_service_timeout");
         });
     });
+
+    describe("exception handler return contract (strict context.response)", () => {
+        // Regression: exception handlers must mutate context.response and
+        // return it — never construct a fresh HttpResponse. A fresh response
+        // would silently bypass framework decorators (CORS, response
+        // middleware) on the per-controller path and would be dropped
+        // outright on the global path. The success-path guard above
+        // enforces the same invariant for controller actions; these tests
+        // verify the catch-path guard.
+
+        function buildSimpleContainer(
+            controllerClass: ServiceConstructor<object>,
+            handlerClass: ServiceConstructor<object>
+        ): ServiceContainer
+        {
+            const methodParameters = new Map([
+                ["index", [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })]],
+            ]);
+            const container = buildContainerWithControllerMetadata(controllerClass, methodParameters);
+            container.registerFrameworkSingleton(controllerClass, new (controllerClass as new () => object)() as object);
+            container.registerFrameworkSingleton(handlerClass, new (handlerClass as new () => object)() as object);
+            return container;
+        }
+
+        test("rejects with a clear diagnostic when render() returns a fresh HttpResponse instead of context.response", async () => {
+            class FreshResponseHandler extends ControllerExceptionHandler
+            {
+                public override report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    return ExceptionReport.suppress();
+                }
+
+                public override async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                {
+                    // Construct a fresh HttpResponse — wrong. The handler is
+                    // expected to mutate context.response and return it.
+                    return new HttpResponse();
+                }
+            }
+
+            class FreshResponseController extends Controller
+            {
+                protected static override exceptionHandler = FreshResponseHandler;
+
+                public async index(_context: Context): Promise<HttpResponse>
+                {
+                    throw new Error("triggers the bad handler");
+                }
+            }
+
+            const container = buildSimpleContainer(FreshResponseController, FreshResponseHandler);
+            const invoker = new ControllerActionInvoker(container);
+
+            await expect(
+                invoker.invoke(
+                    createActionReference(FreshResponseController, "index"),
+                    createRequestContext("/contract/1"),
+                    container.createRequestScopedInstanceStore()
+                )
+            ).rejects.toThrow(
+                /Controller exception handler 'FreshResponseHandler\.render\(\)' returned a different HttpResponse instance than `context\.response`/
+            );
+        });
+
+        test("accepts context.response.* return value (the supported contract)", async () => {
+            // Sanity: the same shape the docs recommend must continue to
+            // work. Mutating context.response and returning it is the only
+            // supported pattern.
+            class ContextResponseHandler extends ControllerExceptionHandler
+            {
+                public override report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    return ExceptionReport.suppress();
+                }
+
+                public override async render(_error: unknown, context: Context): Promise<HttpResponse | null>
+                {
+                    return context.response.json({ handled: true }, 200);
+                }
+            }
+
+            class GoodController extends Controller
+            {
+                protected static override exceptionHandler = ContextResponseHandler;
+
+                public async index(_context: Context): Promise<HttpResponse>
+                {
+                    throw new Error("handler will catch");
+                }
+            }
+
+            const container = buildSimpleContainer(GoodController, ContextResponseHandler);
+            const invoker = new ControllerActionInvoker(container);
+
+            const response = await invoker.invoke(
+                createActionReference(GoodController, "index"),
+                createRequestContext("/contract/2"),
+                container.createRequestScopedInstanceStore()
+            );
+
+            expect(response.status).toBe(200);
+        });
+    });
 });

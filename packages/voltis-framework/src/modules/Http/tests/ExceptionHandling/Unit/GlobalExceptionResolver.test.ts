@@ -704,4 +704,76 @@ describe("GlobalExceptionResolver", () => {
             expect(result.reported).toBe(true);
         });
     });
+
+    describe("handler return contract (strict context.response)", () => {
+        // Regression: a global handler must mutate context.response and
+        // return it — never construct a fresh HttpResponse. The kernel
+        // reads the resolution's `response` field only as a flag (null vs
+        // non-null); the actual response value flows through
+        // `context.response`. A fresh response would be silently dropped,
+        // leaving the client with the empty `context.response` after the
+        // kernel's `.reset()`. Fail loudly so the misbehaving handler is
+        // easy to find.
+
+        test("rejects with a clear diagnostic when render() returns a fresh HttpResponse instead of context.response", async () => {
+            class FreshResponseGlobalHandler extends HttpExceptionHandler
+            {
+                public override async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                {
+                    // Construct a fresh HttpResponse — wrong. The handler is
+                    // expected to mutate context.response and return it.
+                    return new HttpResponse();
+                }
+            }
+
+            const container = buildContainer([FreshResponseGlobalHandler]);
+            const mappings: ExceptionHandlerMapping[] = [
+                { exceptions: [Error], handler: FreshResponseGlobalHandler },
+            ];
+
+            const resolver = new GlobalExceptionResolver(container, mappings);
+
+            await expect(
+                resolver.resolveAndRun(
+                    new Error("triggers the bad handler"),
+                    makeContext("/contract/1"),
+                    container.createRequestScopedInstanceStore(),
+                    false
+                )
+            ).rejects.toThrow(
+                /Global exception handler 'FreshResponseGlobalHandler\.render\(\)' returned a different HttpResponse instance than `context\.response`/
+            );
+        });
+
+        test("accepts context.response.* return value (the supported contract)", async () => {
+            // Sanity: mutating context.response and returning it is the
+            // only supported pattern, and must continue to work.
+            class ContextResponseGlobalHandler extends HttpExceptionHandler
+            {
+                public override async render(_error: unknown, context: Context): Promise<HttpResponse | null>
+                {
+                    return context.response.json({ handled: true }, HttpStatus.OK);
+                }
+            }
+
+            const container = buildContainer([ContextResponseGlobalHandler]);
+            const mappings: ExceptionHandlerMapping[] = [
+                { exceptions: [Error], handler: ContextResponseGlobalHandler },
+            ];
+
+            const resolver = new GlobalExceptionResolver(container, mappings);
+            const context = makeContext("/contract/2");
+
+            const result = await resolver.resolveAndRun(
+                new Error("handler will catch"),
+                context,
+                container.createRequestScopedInstanceStore(),
+                false
+            );
+
+            // Returned response IS context.response (identity check holds).
+            expect(result.response).toBe(context.response);
+            expect(result.response?.status).toBe(HttpStatus.OK);
+        });
+    });
 });

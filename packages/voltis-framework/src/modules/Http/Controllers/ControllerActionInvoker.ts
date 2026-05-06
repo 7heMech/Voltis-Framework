@@ -7,6 +7,7 @@ import type { ControllerActionReference } from "@voltis/modules/Http/Controllers
 import type { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
 import type { ControllerExceptionHandlerConstructor } from "@voltis/modules/Http/Controllers/Controller";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { assertHandlerResponseIsContextResponse } from "@voltis/modules/Http/ExceptionHandling/assertHandlerResponseIsContextResponse";
 import { writeExceptionReport } from "@voltis/modules/Http/ExceptionHandling/writeExceptionReport";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 
@@ -142,6 +143,17 @@ export class ControllerActionInvoker
 
                 if (handlerResponse !== null)
                 {
+                    // Mirrors the success-path guard above on the controller
+                    // action's return value: a fresh HttpResponse silently
+                    // bypasses framework decorators (CORS, response middleware)
+                    // and — in the global handler path — would be dropped
+                    // entirely by the kernel. Fail loudly here so the
+                    // misbehaving handler is easy to find.
+                    assertHandlerResponseIsContextResponse(
+                        handlerResponse,
+                        context.response,
+                        `Controller exception handler '${HandlerClass.name}.render()'`
+                    );
                     return handlerResponse;
                 }
 
