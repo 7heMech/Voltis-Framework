@@ -25,10 +25,16 @@ export class InsufficientStockException extends Error
     public readonly requested: number;
     public readonly available: number;
 
-    public constructor(productId: string, requested: number, available: number)
+    public constructor(
+        productId: string,
+        requested: number,
+        available: number,
+        options?: { cause?: unknown }
+    )
     {
         super(
-            `Product '${productId}' has only ${available} unit(s) in stock; ${requested} requested.`
+            `Product '${productId}' has only ${available} unit(s) in stock; ${requested} requested.`,
+            options
         );
         this.name = "InsufficientStockException";
         this.productId = productId;
@@ -57,6 +63,37 @@ public allocate(productId: string, quantity: number): void
 ```
 
 The domain layer never imports from `voltis/http`. It throws a plain `Error` subclass. HTTP mapping happens at the interface boundary.
+
+### Wrapping infrastructure errors with cause
+
+When a domain service catches a low-level infrastructure failure (a database error, a network timeout) and needs to re-throw as a domain exception, use the standard `{ cause }` option so the original error is never silently lost:
+
+```typescript
+// modules/Shop/Domain/Services/StockAllocationService.ts
+
+public async allocate(productId: string, quantity: number): Promise<void>
+{
+    let stock;
+
+    try
+    {
+        stock = await this.stockRepository.findByProductId(productId);
+    }
+    catch (repositoryError)
+    {
+        throw new InsufficientStockException(productId, quantity, 0, { cause: repositoryError });
+    }
+
+    if (stock.available < quantity)
+    {
+        throw new InsufficientStockException(productId, quantity, stock.available);
+    }
+
+    stock.reserve(quantity);
+}
+```
+
+The `cause` is preserved on the exception chain. When the exception is later reported via `ExceptionReport`, the original infrastructure error (including its stack trace) is accessible at `exception.cause` and will appear in the log output — see [Error cause chaining](./exceptions.md#error-cause-chaining) for the full logging behaviour.
 
 ---
 
