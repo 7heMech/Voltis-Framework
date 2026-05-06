@@ -296,17 +296,17 @@ The handler is resolved using the request-scoped instance store for the current 
 If you want the handler to catch every exception — not just typed `HttpException` subclasses — inspect the `error` parameter before narrowing:
 
 ```typescript
-public report(error: unknown, _context: Context): ExceptionReport
+public override report(error: unknown, _context: Context): ExceptionReport
 {
-    // report() is only called when render() returns null.
-    // Here we use it to log unexpected errors from this module.
+    // report() always fires first when the handler matches — before render().
+    // Return suppress() to opt out of logging for specific cases.
     return ExceptionReport.error(
         error instanceof Error ? error.message : "An unexpected calendar error occurred.",
         { error: error instanceof Error ? error.message : String(error) }
     );
 }
 
-public async render(error: unknown, context: Context): Promise<HttpResponse | null>
+public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
 {
     if (error instanceof NotFoundException)
     {
@@ -315,18 +315,18 @@ public async render(error: unknown, context: Context): Promise<HttpResponse | nu
 
     if (error instanceof Error)
     {
-        // Generic runtime error from this controller — render a domain-specific 500.
-        // Because we return a response here, report() is NOT called. Log it explicitly.
+        // Generic runtime error — render a domain-specific 500.
+        // report() has already fired above and written the log entry.
         await this.notifier.alert(error);
         return context.response.json({ type: "calendar_error" }, 500);
     }
 
-    // Anything else passes through to DefaultExceptionHandler — report() will be called.
+    // Anything else passes through to the next layer for rendering.
     return null;
 }
 ```
 
-When `render()` returns a response (even for a 5xx), `report()` is never called and the framework default's logger does not run. Log it yourself inside `render()` if you need a record of it.
+`report()` always fires first when the handler matches, regardless of what `render()` returns. To opt out of logging for a specific case, return `ExceptionReport.suppress()` from `report()`.
 
 ---
 
