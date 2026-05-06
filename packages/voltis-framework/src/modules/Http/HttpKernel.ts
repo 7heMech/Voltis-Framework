@@ -15,6 +15,7 @@ import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunn
 import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandlerInvoker, RouteResolveResult } from "@voltis/modules/Http/Routing/Router";
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
@@ -136,8 +137,23 @@ export class HttpKernel
                     this.exceptionHandler.render(originalError, context);
                 }
             }
-            catch
+            catch (handlerCrashError)
             {
+                // A userland handler crashed inside report() or render(). Log it
+                // at ERROR level before falling back to the plain 500 — without
+                // this the failure is completely invisible in production.
+                log().channel("HTTP").error(
+                    "Exception handler crashed — falling back to plain 500.",
+                    {
+                        error: handlerCrashError instanceof Error
+                            ? handlerCrashError.message
+                            : String(handlerCrashError),
+                        stack: handlerCrashError instanceof Error
+                            ? handlerCrashError.stack
+                            : undefined,
+                    }
+                );
+
                 context.response.json(
                     { code: "internal_server_error", message: "500 Internal Server Error" },
                     500

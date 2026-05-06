@@ -272,6 +272,55 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
         });
     });
 
+    describe("safety net: handler crash is logged", () => {
+        test("a handler crash is logged at ERROR level before the plain 500 is returned — not silently swallowed", async () => {
+            // Regression: the inner safety-net catch used to produce a 500
+            // response but write nothing to the log, making the failure
+            // invisible in production. This test proves the crash is now
+            // always emitted to the HTTP channel so operators can diagnose it.
+            const installed = installCapturingLogger();
+
+            try
+            {
+                const router = new Router();
+                const mappings: ExceptionHandlerMapping[] = [
+                    { exceptions: [ForbiddenException], handler: ThrowingHandler },
+                ];
+                const httpKernel = createTestHttpKernel(
+                    router,
+                    new MiddlewareGlobalRegistry(),
+                    null,
+                    {
+                        exceptionHandlers: mappings,
+                        serviceContainer: buildContainerWithHandlers([ThrowingHandler]),
+                    }
+                );
+
+                router.get("/crash-log", () => { throw new ForbiddenException(); });
+                router.compile();
+
+                const response = await httpKernel.handle(createRequestContext("/crash-log"));
+                const body = await readJson(response);
+
+                // Request completes with a 500 — no hang.
+                expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(body.code).toBe("internal_server_error");
+
+                // And the handler crash is visible in the log.
+                await flushTestLogger();
+                const crashRecords = installed.transport.records().filter(
+                    (r) => r.message === "Exception handler crashed — falling back to plain 500."
+                );
+                expect(crashRecords).toHaveLength(1);
+                expect(crashRecords[0]?.level).toBe(LogLevel.ERROR);
+            }
+            finally
+            {
+                installed.restore();
+            }
+        });
+    });
+
     describe("safety net: handler render() throws", () => {
         test("framework falls back to a generic 500 when a global handler crashes mid-render", async () => {
             const router = new Router();
