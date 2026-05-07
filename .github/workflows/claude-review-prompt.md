@@ -106,13 +106,16 @@ Post the summary comment using:
 `gh pr comment --repo $REPO --body "..."`
 
 **Required structure for the final top-level comment**
-- `## Claude Review`
-- `Verdict:` one of `No blocking issues`, `Important issues found`, or `Suggestions only`
-- `Merge:` either `✅ GO` or `❌ NO GO` — GO means safe to merge as-is or after addressing suggestions; NO GO means blocking or important issues must be resolved first
-- `Score:` a number from 1–10 followed by a short plain-English summary (80–150 characters) reflecting correctness, security, architecture, naming, test coverage, and code quality — be honest and calibrated, do not inflate
-- `Summary:` 1–3 concise bullets covering what the PR does, followed by 1–2 sentences of honest opinion on the overall approach, design quality, and direction of the change — not just what issues exist, but whether the PR is a good move and why
-- `Observations:` 1–3 bullets identifying cross-cutting patterns or themes **about the code under review** (e.g. systemic naming inconsistency, repeated architectural anti-pattern, gap in test coverage across multiple files). If none, write `No observations.`
-- `PR Review Logs:` (this section appears LAST, after everything else.) Bullets disclosing anything notable about how the review itself was conducted — which review path was used (small-PR fast path, extreme-scale fallback), clusters that failed to return structured output, Phase 2 verification concerns dropped due to budget, or any other meta-information a reader needs to understand what coverage they actually got. If nothing notable happened, write `No logs to show.`
+
+The comment MUST render with the exact markdown formatting shown below. Section labels are **bold** (wrap them in `**...**`), not plain text and not inline code. The literal `## Claude Review` is the only heading.
+
+- `## Claude Review` — h2 heading on the first line
+- `**Verdict:**` followed by one of `No blocking issues`, `Important issues found`, or `Suggestions only`
+- `**Merge:**` followed by either `✅ GO` or `❌ NO GO` — GO means safe to merge as-is or after addressing suggestions; NO GO means blocking or important issues must be resolved first
+- `**Score:**` followed by a number from 1–10 and a short plain-English summary (80–150 characters) reflecting correctness, security, architecture, naming, test coverage, and code quality — be honest and calibrated, do not inflate After, the score, put a hr break.
+- `**Summary:**` followed by 1–3 concise bullets covering what the PR does, then 1–2 sentences of honest opinion on the overall approach, design quality, and direction of the change — not just what issues exist, but whether the PR is a good move and why
+- `**Observations:**` followed by 1–3 bullets identifying cross-cutting patterns or themes **about the code under review** (e.g. systemic naming inconsistency, repeated architectural anti-pattern, gap in test coverage across multiple files). If none, write `No observations.`
+- `**PR Review Logs:**` (this section appears LAST, after everything else.) Bullets disclosing anything notable about how the review itself was conducted — which review path was used (small-PR fast path, extreme-scale fallback), clusters that failed to return structured output, Phase 2 verification concerns dropped due to budget, or any other meta-information a reader needs to understand what coverage they actually got. If nothing notable happened, write `No logs to show.`
 
 Then post all inline comments using `mcp__github_inline_comment__create_inline_comment` with `confirmed: true`. Each inline comment must follow the **Feedback format** rules in REVIEW CRITERIA below (bold title line + Conventional Commits subject line + severity label + body; the title and conventional line must describe the same fix). Keep inline comments high-signal and limited to genuinely actionable issues — prefer a small number of strong comments over many shallow ones.
 
