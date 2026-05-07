@@ -12,19 +12,23 @@ It does three things:
 
 ## Registration
 
-The middleware is exported from `voltis/logging`. Register it in `bootstrap/Kernel.ts:globalBeforeMiddleware`:
+The middleware is exported from `voltis/logging`. Register it on `bootstrap/HttpKernel.ts:globalBeforeMiddleware`:
 
 ```typescript
-// bootstrap/Kernel.ts
+// bootstrap/HttpKernel.ts
 import type { MiddlewareReference } from 'voltis/http';
+import { HttpKernelDefinition } from 'voltis/http';
 import { RequestLoggingMiddleware } from 'voltis/logging';
 
-export const globalBeforeMiddleware: MiddlewareReference[] = [
-    RequestLoggingMiddleware,
-];
-
-export const globalAfterMiddleware: MiddlewareReference[] = [];
+export class HttpKernel extends HttpKernelDefinition
+{
+    protected override readonly globalBeforeMiddleware: readonly MiddlewareReference[] = [
+        RequestLoggingMiddleware,
+    ];
+}
 ```
+
+See [Kernels](../system/kernels.md) for the wider story behind userland kernel definitions.
 
 Order matters slightly — `RequestLoggingMiddleware` should be **before** anything that might short-circuit a response without entering the request-id frame, and the framework's CORS middleware (which is registered automatically before any global middleware) already runs first so request logs are emitted regardless of CORS verdict.
 
@@ -156,7 +160,7 @@ If the `requestId` processor is disabled in `config/logging.ts`, the callback ex
 
 ## Removing or replacing the middleware
 
-`RequestLoggingMiddleware` is a normal middleware class. Drop it from `globalBeforeMiddleware` and the request log goes away entirely.
+`RequestLoggingMiddleware` is a normal middleware class. Drop it from `HttpKernel.globalBeforeMiddleware` and the request log goes away entirely.
 
 To customise the behaviour — different log fields, different level rules, reading an inbound `X-Request-Id` header from a trusted proxy — extend the class and override the methods you want to change:
 
@@ -175,14 +179,17 @@ export class CustomRequestLoggingMiddleware extends RequestLoggingMiddleware
 }
 ```
 
-Then swap the registration in `bootstrap/Kernel.ts`:
+Then swap the registration on `bootstrap/HttpKernel.ts`:
 
 ```typescript
 import { CustomRequestLoggingMiddleware } from '@app/Http/Middleware/CustomRequestLoggingMiddleware';
 
-export const globalBeforeMiddleware: MiddlewareReference[] = [
-    CustomRequestLoggingMiddleware,
-];
+export class HttpKernel extends HttpKernelDefinition
+{
+    protected override readonly globalBeforeMiddleware: readonly MiddlewareReference[] = [
+        CustomRequestLoggingMiddleware,
+    ];
+}
 ```
 
 If the change you need cannot be achieved through extension, remove the middleware entirely and register your own class that extends `Middleware` directly.

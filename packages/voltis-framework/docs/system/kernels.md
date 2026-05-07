@@ -1,0 +1,149 @@
+# Kernels
+
+Voltis distinguishes between two kinds of "kernels":
+
+- **Runtime kernels** live inside the framework and own each channel's runtime — booting modules, dispatching HTTP requests, processing queued jobs, and so on. You don't subclass them; you don't import them from userland for everyday work.
+- **Kernel definitions** live in your app's `bootstrap/` directory. They are declarative configuration that the runtime kernels read at boot — global middleware lists, exception handler mappings, and any future per-channel concerns.
+
+Userland writes one class per channel — `HttpKernel`, `JobKernel`, `ConsoleKernel` — each extending the matching framework abstract. The framework reads what you've declared and wires it into the application.
+
+## Bootstrap layout
+
+A freshly scaffolded Voltis app has this shape under `bootstrap/`:
+
+```
+bootstrap/
+  App.ts            ← creates the App and registers the kernels
+  HttpKernel.ts     ← HTTP channel definition
+  JobKernel.ts      ← Job channel definition (placeholder until the Job runtime lands)
+  ConsoleKernel.ts  ← Console channel definition (placeholder until the Console runtime lands)
+```
+
+Each kernel definition file holds one class with the same name as the file. The class extends a channel-specific framework abstract that owns the wiring — userland only declares fields.
+
+## `HttpKernel`
+
+The HTTP kernel definition declares three things:
+
+- `globalBeforeMiddleware` — middleware that runs before every request handler.
+- `globalAfterMiddleware` — middleware that runs after every request handler.
+- `exceptionHandlers` — mappings of exception classes to handlers (see [Exception handling](../core-concepts/exception-handling.md)).
+
+```typescript
+// bootstrap/HttpKernel.ts
+
+import type { ExceptionHandlerMapping, MiddlewareReference } from 'voltis/http';
+import { HttpKernelDefinition, ValidationException } from 'voltis/http';
+import { RequestLoggingMiddleware } from 'voltis/logging';
+import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
+
+export class HttpKernel extends HttpKernelDefinition
+{
+    protected override readonly globalBeforeMiddleware: readonly MiddlewareReference[] = [
+        RequestLoggingMiddleware,
+    ];
+
+    protected override readonly globalAfterMiddleware: readonly MiddlewareReference[] = [
+        // ResponseTimeMiddleware, etc.
+    ];
+
+    protected override readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [
+        {
+            exceptions: [ValidationException],
+            handler: ValidationExceptionHandler,
+        },
+    ];
+}
+```
+
+Three things to notice:
+
+1. Each field uses the `protected override readonly` modifier. The base class declares the fields with empty defaults — your subclass overrides only the ones you need to populate.
+2. You never write a `register()` method. The framework abstract owns it: it iterates each declared field and calls the matching fluent method on `Application`. When the framework adds a new HTTP-channel concern in a future version, the abstract picks it up — every existing app gets the new behaviour for free.
+3. The class name is `HttpKernel`. The framework also has a class called `HttpKernel` (its real HTTP runtime kernel). They live in separate namespaces and never collide at the import site — userland imports `HttpKernelDefinition` here; the framework's runtime `HttpKernel` is internal plumbing you don't touch.
+
+## `JobKernel` and `ConsoleKernel`
+
+Both are placeholders today. They give you a stable bootstrap shape so you don't have to restructure your app when the Job and Console runtimes land in future versions.
+
+```typescript
+// bootstrap/JobKernel.ts
+import { JobKernelDefinition } from 'voltis/job';
+
+export class JobKernel extends JobKernelDefinition
+{
+    // Job-channel exception handlers and other concerns will live here once
+    // the Job runtime module lands.
+}
+```
+
+```typescript
+// bootstrap/ConsoleKernel.ts
+import { ConsoleKernelDefinition } from 'voltis/console';
+
+export class ConsoleKernel extends ConsoleKernelDefinition
+{
+    // Console-channel exception handlers, command registrations, and other
+    // concerns will live here once the Console runtime module is built.
+}
+```
+
+Until those runtimes are real, both classes are empty subclasses with no fields. They cost you nothing and you won't have to rewrite anything when the runtimes ship.
+
+## Wiring it up — `App.ts`
+
+`bootstrap/App.ts` is a single declarative `App` construction. Kernels are passed via the typed `kernels` constructor option, which has named slots for each channel:
+
+```typescript
+// bootstrap/App.ts
+
+import { App } from 'voltis/system';
+import { ConsoleKernel } from '@bootstrap/ConsoleKernel';
+import { HttpKernel } from '@bootstrap/HttpKernel';
+import { JobKernel } from '@bootstrap/JobKernel';
+
+export function createApplication(basePath: string)
+{
+    return new App({
+        basePath: basePath,
+        kernels: {
+            http: new HttpKernel(),
+            job: new JobKernel(),
+            console: new ConsoleKernel(),
+        },
+    });
+}
+```
+
+The shape is fully type-checked. TypeScript will reject `kernels: { http: new JobKernel() }` at compile time — a `JobKernel` cannot land in the `http` slot, and so on. Each slot is optional, so you can omit channels you aren't yet using.
+
+When `Application` is constructed, it walks each registered slot in order (`http`, `job`, `console`) and calls `kernel.register(this)` on each one. The HTTP kernel definition's `register()` then funnels its declared middleware and exception handler arrays into the existing fluent methods on `Application` — `app.middleware(...)`, `app.afterMiddleware(...)`, `app.exceptionHandlers(...)` — so the runtime sees a fully wired application by the time `app.boot()` is called.
+
+## The `boot()` lifecycle hook
+
+Every `KernelDefinition` subclass has an optional `boot()` method that runs after configuration is loaded but before the system kernel takes over module discovery and registration. The default is a no-op; override it when you need to do channel-specific work that depends on configuration:
+
+```typescript
+export class HttpKernel extends HttpKernelDefinition
+{
+    public override async boot(): Promise<void>
+    {
+        // e.g. precompute something derived from config('http.*')
+    }
+}
+```
+
+Most apps never override this. Default to leaving it alone unless you have a specific reason.
+
+## Why this shape
+
+- **Framework-owned wiring.** Userland doesn't know which fluent method on `Application` corresponds to which declared field. Adding a new HTTP-channel concern in a framework version bump means updating one abstract — every existing userland kernel picks it up automatically.
+- **Per-channel separation.** HTTP middleware lives only on the HTTP kernel definition. Future Job exception handlers will live only on `JobKernel`. The shared base (`KernelDefinition`) has no channel-specific surface, so the channels never bleed into each other.
+- **Typed slots.** Naming the slots `http`, `job`, `console` makes intent explicit and prevents the kind of mistake an unordered array would allow ("did I put the right kernel in the right place?"). The compiler answers that question for you.
+- **Stable shape ahead of runtime.** The Job and Console runtimes don't ship in this pass, but the bootstrap structure does. Apps written today will compose with those runtimes without restructuring.
+
+## Related reading
+
+- [Middleware](../core-concepts/middleware.md) — how middleware references registered on `HttpKernel.globalBeforeMiddleware` and `globalAfterMiddleware` are resolved.
+- [Exception handling](../core-concepts/exception-handling.md) — the handler types you can register on `HttpKernel.exceptionHandlers`.
+- [Request logging](../logging/request-logging.md) — where `RequestLoggingMiddleware` typically lives in a real app.

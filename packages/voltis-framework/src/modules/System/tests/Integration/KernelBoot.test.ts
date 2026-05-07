@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { Application } from "@voltis/modules/System/Application";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
-import { Kernel } from "@voltis/modules/System/Kernel";
+import { SystemKernel } from "@voltis/modules/System/SystemKernel";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
@@ -25,12 +25,12 @@ const systemFixtureAppBasePath = fileURLToPath(
 function createKernel(
     basePath = systemFixtureAppBasePath,
     options?: { readonly frameworkModules?: readonly FrameworkModule[] }
-): Kernel
+): SystemKernel
 {
     const application = new Application({ basePath: basePath });
     const configRepository = new ConfigRepository();
 
-    return new Kernel({
+    return new SystemKernel({
         basePath: basePath,
         application: application,
         configRepository: configRepository,
@@ -45,7 +45,7 @@ function createKernel(
     });
 }
 
-describe("Kernel boot integration", () => {
+describe("SystemKernel boot integration", () => {
     afterEach(async () => {
         await rm(resolvePath(systemFixtureAppBasePath, "storage"), { recursive: true, force: true });
         resetCompiledArtefactsForTesting();
@@ -56,7 +56,7 @@ describe("Kernel boot integration", () => {
             const kernel = createKernel();
 
             expect(() => kernel.container).toThrow(
-                "Cannot access the service container before the kernel has booted."
+                "Cannot access the service container before the system kernel has booted."
             );
         });
 
@@ -116,7 +116,7 @@ describe("Kernel boot integration", () => {
     });
 
     describe("boot with pre-installed compiled artefacts (production path)", () => {
-        // These tests verify the Kernel short-circuit path: when setCompiledArtefacts()
+        // These tests verify the SystemKernel short-circuit path: when setCompiledArtefacts()
         // is called before boot(), the kernel must use the embedded dependency-map
         // payload and the compiled class registry instead of running the AST scan
         // or Bun.Glob discovery.
@@ -146,7 +146,7 @@ describe("Kernel boot integration", () => {
             };
         }
 
-        test("Kernel uses the pre-installed artefacts — module binding registered during boot", async () => {
+        test("System kernel uses the pre-installed artefacts — module binding registered during boot", async () => {
             class ProdTestModule extends Module
             {
                 public register(container: ServiceContainer): void
@@ -168,7 +168,7 @@ describe("Kernel boot integration", () => {
             expect(kernel.container.has("ProdTestMarker")).toBe(true);
         });
 
-        test("Kernel builds the dependency map from the embedded payload, not from AST scan", async () => {
+        test("System kernel builds the dependency map from the embedded payload, not from AST scan", async () => {
             // We install artefacts with a non-empty dependency-map payload and no
             // actual module. The container should have the class from the payload
             // even though no source file exists on disk.
@@ -224,7 +224,7 @@ describe("Kernel boot integration", () => {
             expect(kernel.container.getClassMetadata(classKey)?.className).toBe("InvoiceService");
         });
 
-        test("Kernel installs the compiled class registry in the ServiceContainer", async () => {
+        test("System kernel installs the compiled class registry in the ServiceContainer", async () => {
             class ProdRegistryModule extends Module
             {
                 public register(): void {}

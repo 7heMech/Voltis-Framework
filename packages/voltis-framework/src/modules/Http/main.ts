@@ -25,6 +25,7 @@ export { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 export { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 export { Context } from "@voltis/modules/Http/Context";
 export { HttpKernel } from "@voltis/modules/Http/HttpKernel";
+export { HttpKernelDefinition } from "@voltis/modules/Http/HttpKernelDefinition";
 export { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 export { Router } from "@voltis/modules/Http/Routing/Router";
 export { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";

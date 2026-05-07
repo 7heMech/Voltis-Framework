@@ -218,16 +218,20 @@ export class ShopControllerDefinition extends Controller
 
 ### Global handler
 
-Register an `HttpExceptionHandler` on `bootstrap/Kernel.ts` for mappings that apply across multiple controllers:
+Declare an `HttpExceptionHandler` on `bootstrap/HttpKernel.ts` for mappings that apply across multiple controllers:
 
 ```typescript
 import type { ExceptionHandlerMapping } from 'voltis/http';
+import { HttpKernelDefinition } from 'voltis/http';
 import { InsufficientStockException } from '@modules/Shop/Domain/Exceptions/InsufficientStockException';
 import { ShopDomainExceptionHandler } from '@modules/Shop/Interface/Exceptions/ShopDomainExceptionHandler';
 
-export const exceptionHandlers: ExceptionHandlerMapping[] = [
-    { exceptions: [InsufficientStockException], handler: ShopDomainExceptionHandler },
-];
+export class HttpKernel extends HttpKernelDefinition
+{
+    protected override readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [
+        { exceptions: [InsufficientStockException], handler: ShopDomainExceptionHandler },
+    ];
+}
 ```
 
 ---
@@ -275,21 +279,24 @@ export class DomainExceptionAuditHandler extends HttpExceptionHandler
 Specific handlers and the catch-all work together cleanly. The closest registered ancestor always wins, so specific entries preempt the catch-all automatically regardless of registration order:
 
 ```typescript
-// bootstrap/Kernel.ts
+// bootstrap/HttpKernel.ts
 
-export const exceptionHandlers: ExceptionHandlerMapping[] = [
-    // Specific — shapes the response for a known exception.
-    // Wins over the DomainException catch-all below when
-    // InsufficientStockException is thrown.
-    { exceptions: [InsufficientStockException], handler: ShopDomainExceptionHandler },
+export class HttpKernel extends HttpKernelDefinition
+{
+    protected override readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [
+        // Specific — shapes the response for a known exception.
+        // Wins over the DomainException catch-all below when
+        // InsufficientStockException is thrown.
+        { exceptions: [InsufficientStockException], handler: ShopDomainExceptionHandler },
 
-    // Catch-all — sees every DomainException that no specific handler claimed.
-    // New domain exceptions added in future modules flow here automatically.
-    { exceptions: [DomainException], handler: DomainExceptionAuditHandler },
+        // Catch-all — sees every DomainException that no specific handler claimed.
+        // New domain exceptions added in future modules flow here automatically.
+        { exceptions: [DomainException], handler: DomainExceptionAuditHandler },
 
-    // Application-layer catch-all — same pattern for AppException.
-    { exceptions: [AppException], handler: AppExceptionAuditHandler },
-];
+        // Application-layer catch-all — same pattern for AppException.
+        { exceptions: [AppException], handler: AppExceptionAuditHandler },
+    ];
+}
 ```
 
 What happens for each exception type:

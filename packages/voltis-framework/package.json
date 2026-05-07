@@ -35,6 +35,7 @@
     "./database": "./src/modules/Database/main.ts",
     "./exceptions": "./src/modules/ExceptionHandling/main.ts",
     "./http": "./src/modules/Http/main.ts",
+    "./job": "./src/modules/Job/main.ts",
     "./routing": "./src/modules/Http/Routing/main.ts",
     "./logging": "./src/modules/Logging/main.ts",
     "./security": "./src/modules/Security/main.ts",
@@ -49,6 +50,8 @@
     "test:system": "bun test src/modules/System/tests/",
     "test:http": "bun test src/modules/Http/tests/",
     "test:cli": "bun test src/modules/Cli/tests/",
+    "test:console": "bun test src/modules/Console/tests/",
+    "test:job": "bun test src/modules/Job/tests/",
     "test:logging": "bun test src/modules/Logging/tests/"
   },
   "bin": {

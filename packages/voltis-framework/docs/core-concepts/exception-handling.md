@@ -3,7 +3,7 @@
 Voltis has a three-layer exception handling model:
 
 1. **Per-controller handler** — first chance, scoped to a single controller (and its subclasses).
-2. **Global handlers** — registered on `bootstrap/Kernel.ts`, scoped to the whole app, dispatched by walking the thrown exception's prototype chain so the closest registered ancestor wins (registration order is irrelevant).
+2. **Global handlers** — declared on `bootstrap/HttpKernel.ts`, scoped to the whole app, dispatched by walking the thrown exception's prototype chain so the closest registered ancestor wins (registration order is irrelevant).
 3. **Framework default handler** — the unconditional safety floor that runs whenever the userland layers do not produce a response.
 
 For most applications you do not need to implement any of these — the framework default produces sensible JSON responses for all exception types out of the box. Userland handlers are for situations where a module or the whole app needs to shape its error responses differently from the defaults, or attach additional logging.
@@ -11,7 +11,7 @@ For most applications you do not need to implement any of these — the framewor
 | Layer | Lives on | Best for |
 |---|---|---|
 | Per-controller | A specific controller class | Domain-specific error shapes for one controller (and its subclasses) |
-| Global | `bootstrap/Kernel.ts` `exceptionHandlers` const | App-wide error shapes (e.g. consistent `ValidationException` shape across every controller) |
+| Global | `bootstrap/HttpKernel.ts` `exceptionHandlers` field | App-wide error shapes (e.g. consistent `ValidationException` shape across every controller) |
 | Framework default | Built into the kernel | Always-on safety floor — never replaced |
 
 > **Looking for app-wide audit logs / Sentry / monitoring?** Jump straight to [Catch-all handlers — when and how](#catch-all-handlers--when-and-how) for the recommended shape and safety considerations.
@@ -380,35 +380,32 @@ export class ValidationExceptionHandler extends HttpExceptionHandler
 }
 ```
 
-### Registering on `bootstrap/Kernel.ts`
+### Declaring on `bootstrap/HttpKernel.ts`
+
+Global exception handlers live on the `exceptionHandlers` field of your userland `HttpKernel` class. The framework's `HttpKernelDefinition` base owns the registration plumbing — your subclass just declares the array.
 
 ```typescript
-// bootstrap/Kernel.ts
+// bootstrap/HttpKernel.ts
 
 import type { ExceptionHandlerMapping, MiddlewareReference } from 'voltis/http';
-import { ValidationException } from 'voltis/http';
+import { HttpKernelDefinition, ValidationException } from 'voltis/http';
 import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
 
-export const globalBeforeMiddleware: MiddlewareReference[] = [/* ... */];
-export const globalAfterMiddleware: MiddlewareReference[] = [/* ... */];
-
-export const exceptionHandlers: ExceptionHandlerMapping[] = [
-    {
-        exceptions: [ValidationException],
-        handler: ValidationExceptionHandler,
-    },
-];
-```
-
-`bootstrap/App.ts` registers the const on the `App` instance, the same way it already does for middleware:
-
-```typescript
-// bootstrap/App.ts
-if (exceptionHandlers.length > 0)
+export class HttpKernel extends HttpKernelDefinition
 {
-    app.exceptionHandlers(...exceptionHandlers);
+    protected override readonly globalBeforeMiddleware: readonly MiddlewareReference[] = [/* ... */];
+    protected override readonly globalAfterMiddleware: readonly MiddlewareReference[] = [/* ... */];
+
+    protected override readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [
+        {
+            exceptions: [ValidationException],
+            handler: ValidationExceptionHandler,
+        },
+    ];
 }
 ```
+
+`bootstrap/App.ts` passes `new HttpKernel()` into the `App`'s `kernels` constructor option — see [Kernels](../system/kernels.md) for the full bootstrap flow.
 
 ### Multiple exceptions per handler
 
@@ -606,16 +603,19 @@ export class AuditExceptionHandler extends HttpExceptionHandler
 ```
 
 ```typescript
-// bootstrap/Kernel.ts
-export const exceptionHandlers: ExceptionHandlerMapping[] = [
-    // Specific handlers first (order doesn't matter for dispatch — listed
-    // first here purely for readability)
-    { exceptions: [ValidationException], handler: ValidationExceptionHandler },
+// bootstrap/HttpKernel.ts
+export class HttpKernel extends HttpKernelDefinition
+{
+    protected override readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [
+        // Specific handlers first (order doesn't matter for dispatch — listed
+        // first here purely for readability)
+        { exceptions: [ValidationException], handler: ValidationExceptionHandler },
 
-    // Catch-all reporting-only handler — sees only what specific handlers
-    // didn't claim, thanks to the closest-ancestor-wins dispatch rule.
-    { exceptions: [Error],               handler: AuditExceptionHandler },
-];
+        // Catch-all reporting-only handler — sees only what specific handlers
+        // didn't claim, thanks to the closest-ancestor-wins dispatch rule.
+        { exceptions: [Error],               handler: AuditExceptionHandler },
+    ];
+}
 ```
 
 What this gives you:
@@ -631,7 +631,7 @@ What this gives you:
 
 ### File layout for global handlers
 
-A global handler can live in **two places**, depending on how broadly its concerns reach. Both are first-class — a `bootstrap/Kernel.ts` mapping can reference handlers from either location, and they compose freely in the same `exceptionHandlers` array.
+A global handler can live in **two places**, depending on how broadly its concerns reach. Both are first-class — a `bootstrap/HttpKernel.ts` mapping can reference handlers from either location, and they compose freely in the same `exceptionHandlers` array.
 
 | Scope | Location | Choose when |
 |---|---|---|
@@ -694,23 +694,27 @@ export class CalendarSyncExceptionHandler extends HttpExceptionHandler
 }
 ```
 
-Registered the same way — by importing it into `bootstrap/Kernel.ts` and adding it to the `exceptionHandlers` array:
+Registered the same way — by importing it into `bootstrap/HttpKernel.ts` and adding it to the `exceptionHandlers` field:
 
 ```typescript
-// bootstrap/Kernel.ts
+// bootstrap/HttpKernel.ts
 
-import { ValidationException } from 'voltis/http';
+import type { ExceptionHandlerMapping } from 'voltis/http';
+import { HttpKernelDefinition, ValidationException } from 'voltis/http';
 import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
 import { CalendarSyncException } from '@modules/Calendar/Domain/Exceptions/CalendarSyncException';
 import { CalendarSyncExceptionHandler } from '@modules/Calendar/Interface/Exceptions/CalendarSyncExceptionHandler';
 
-export const exceptionHandlers: ExceptionHandlerMapping[] = [
-    // App-wide handler from shared/
-    { exceptions: [ValidationException], handler: ValidationExceptionHandler },
+export class HttpKernel extends HttpKernelDefinition
+{
+    protected override readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [
+        // App-wide handler from shared/
+        { exceptions: [ValidationException], handler: ValidationExceptionHandler },
 
-    // Module-scoped handler from modules/Calendar/
-    { exceptions: [CalendarSyncException], handler: CalendarSyncExceptionHandler },
-];
+        // Module-scoped handler from modules/Calendar/
+        { exceptions: [CalendarSyncException], handler: CalendarSyncExceptionHandler },
+    ];
+}
 ```
 
 Both handlers participate in the same prototype-chain dispatch. The location of the handler file (`shared/` vs `modules/<Module>/`) has no effect on dispatch — only which exception classes you register, and the inheritance relationships between them, determine which handler runs.

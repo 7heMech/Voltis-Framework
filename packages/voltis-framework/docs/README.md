@@ -71,9 +71,14 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## System
+
+- [Kernels](./system/kernels.md) — userland kernel definitions (`HttpKernel`, `JobKernel`, `ConsoleKernel`), the `kernels` constructor option on `App`, and how userland declarations flow into the runtime kernels at boot
+
+---
+
 ## Other Modules
 
 - Database *(coming soon)*
 - Security *(coming soon)*
 - Server *(coming soon)*
-- System *(coming soon)*
