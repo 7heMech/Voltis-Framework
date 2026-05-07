@@ -30,6 +30,34 @@ export type HttpKernelOptions = {
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
 };
 
+/**
+ * Voltis's HTTP **runtime kernel** — dispatches every request through
+ * middleware, controllers, and the exception-handling pipeline. This is the
+ * authoritative class for the HTTP channel; framework code instantiates one
+ * `HttpKernel` per `ServerManager` during boot.
+ *
+ * Framework-internal naming note (collision with userland)
+ * --------------------------------------------------------
+ * Userland scaffolds a class also called `HttpKernel` in
+ * `bootstrap/HttpKernel.ts` — but it extends `HttpKernelDefinition` and is a
+ * declarative configuration container, not the runtime kernel. The two
+ * classes live in separate module namespaces and never need to be imported
+ * by the same userland file (userland imports `HttpKernelDefinition` in the
+ * kernel file and its own `HttpKernel` in `App.ts`; it never reaches for
+ * this runtime class directly).
+ *
+ * If framework-internal code ever does need to reference both classes in the
+ * same file (e.g. an integration harness that constructs the runtime kernel
+ * and a userland-shaped fixture side by side), use this aliasing convention
+ * to disambiguate at the import site:
+ *
+ *   import { HttpKernel } from "@voltis/modules/Http/HttpKernel";  // runtime kernel
+ *   import { HttpKernel as BootstrapHttpKernel } from "...";       // userland kernel
+ *
+ * The runtime class keeps the unaliased name; the userland fixture is
+ * aliased as `BootstrapHttpKernel`. This is purely a contributor-facing
+ * convention — userland code does not see this and does not need to follow it.
+ */
 export class HttpKernel
 {
     private readonly router: Router;
