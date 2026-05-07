@@ -1,8 +1,21 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { resolve as resolvePath } from "node:path";
+import { rm } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { Application } from "@voltis/modules/System/Application";
 import { ConsoleKernelDefinition } from "@voltis/modules/Console/ConsoleKernelDefinition";
 import { HttpKernelDefinition } from "@voltis/modules/Http/HttpKernelDefinition";
 import { JobKernelDefinition } from "@voltis/modules/Job/JobKernelDefinition";
+import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
+
+// The System fixture app is the same one KernelBoot.test.ts uses for its
+// full-boot tests. Reusing it lets ApplicationKernels integration tests
+// exercise the real Application.boot() pipeline (config bootstrap →
+// kernel.boot() loop → SystemKernel construction) without needing a second
+// fixture tree.
+const systemFixtureAppBasePath = fileURLToPath(
+    new URL("../fixtures/app", import.meta.url)
+);
 
 /**
  * Records `register()` invocations from each test kernel so we can assert
@@ -55,17 +68,6 @@ class RecordingConsoleKernel extends ConsoleKernelDefinition
     public override register(application: Application): void
     {
         this.recorder.records.push({ kind: "console", application: application });
-    }
-}
-
-class BootRecordingHttpKernel extends HttpKernelDefinition
-{
-    public bootRan: boolean = false;
-
-    public override async boot(): Promise<void>
-    {
-        await Promise.resolve();
-        this.bootRan = true;
     }
 }
 
@@ -192,29 +194,87 @@ describe("Application kernels constructor option (integration)", () => {
         });
     });
 
-    describe("kernel boot() lifecycle", () => {
-        test("registered kernels' boot() hook is invoked during Application.boot()", async () => {
-            // We do not actually run a full boot here — we exercise only the
-            // kernel-level boot iteration by spying on it. The full boot path is
-            // covered by KernelBoot.test.ts.
-            const httpKernel = new BootRecordingHttpKernel();
+    describe("kernel boot() lifecycle (against the real Application.boot() pipeline)", () => {
+        afterEach(async () => {
+            // Clean up the storage tree the System fixture app writes during
+            // boot (cache, logs). Without this, subsequent runs would observe
+            // stale artefacts.
+            await rm(resolvePath(systemFixtureAppBasePath, "storage"), {
+                recursive: true,
+                force: true,
+            });
+            resetCompiledArtefactsForTesting();
+        });
+
+        test("Application.boot() awaits each registered kernel's boot() hook before SystemKernel finishes booting", async () => {
+            // The contract under test: Application.boot() runs each
+            // registered kernel definition's boot() lifecycle hook *before*
+            // SystemKernel is constructed and booted. That ordering is silent
+            // in production — there is no return value, no log line, no easy
+            // way to spot a regression. The only observable difference is the
+            // service container: it is published onto Application by
+            // SystemKernel.boot(), so any access during kernel.boot() must
+            // throw. We exploit that to prove the order from inside the
+            // kernel itself.
+            //
+            // We deliberately drive the full Application.boot() pipeline
+            // (config bootstrap → kernel.boot() loop → SystemKernel
+            // construction) against the System fixture app. Stubbing or
+            // calling kernel.boot() directly would only test the kernel in
+            // isolation — useful but not what this integration test is for.
+            let containerAccessDuringKernelBootThrew = false;
+
+            class OrderProbingHttpKernel extends HttpKernelDefinition
+            {
+                public bootRan: boolean = false;
+                private capturedApplication: Application | null = null;
+
+                public override register(application: Application): void
+                {
+                    super.register(application);
+                    this.capturedApplication = application;
+                }
+
+                public override async boot(): Promise<void>
+                {
+                    try
+                    {
+                        // SystemKernel has not booted yet, so the container
+                        // getter must throw. If we ever reach the line after
+                        // this without an exception, the kernel.boot() loop
+                        // is running in the wrong place inside Application.boot().
+                        void this.capturedApplication!.container;
+                    }
+                    catch
+                    {
+                        containerAccessDuringKernelBootThrew = true;
+                    }
+
+                    this.bootRan = true;
+                }
+            }
+
+            const httpKernel = new OrderProbingHttpKernel();
             const application = new Application({
-                basePath: "/tmp/voltis-app-kernels-test-boot",
+                basePath: systemFixtureAppBasePath,
                 kernels: {
                     http: httpKernel,
                 },
             });
 
-            // Manually invoke boot() on each registered kernel — the integration
-            // contract is that Application.boot() does exactly this loop after
-            // config is loaded. We re-run that loop here without going through
-            // ConfigBootstrapper (which would require a fixture app on disk).
-            await httpKernel.boot();
+            // Sanity: register() ran in the constructor, so the kernel is
+            // attached, but its boot() hook is reserved for Application.boot().
+            expect(httpKernel.bootRan).toBe(false);
+
+            await application.boot();
 
             expect(httpKernel.bootRan).toBe(true);
-            // Sanity check: the application is still the same instance the
-            // recorder captured.
-            expect(application).toBeInstanceOf(Application);
+            expect(containerAccessDuringKernelBootThrew).toBe(true);
+
+            // Confirm the boot finished cleanly — the container is published
+            // and resolvable post-boot, so any future ordering regression
+            // shows up as a hard failure rather than a silent reorder.
+            expect(application.container).toBeDefined();
         });
     });
 });
