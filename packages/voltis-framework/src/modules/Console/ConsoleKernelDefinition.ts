@@ -16,6 +16,15 @@ import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
  */
 export abstract class ConsoleKernelDefinition extends KernelDefinition
 {
+    /**
+     * Framework-internal — **DO NOT override.** Once the Console runtime
+     * module is built, this method will wire declared fields (console-specific
+     * exception handlers, CLI command registrations, and so on) into the
+     * application. Subclasses customise the Console channel by **declaring
+     * fields**, not by reimplementing `register()`. Overriding it bypasses
+     * the framework's wiring and breaks new Console-channel concerns added in
+     * future versions.
+     */
     public override register(_application: Application): void
     {
         // TODO: wire console-channel concerns once the Console runtime module is built.

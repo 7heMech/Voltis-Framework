@@ -15,6 +15,14 @@ import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
  */
 export abstract class JobKernelDefinition extends KernelDefinition
 {
+    /**
+     * Framework-internal — **DO NOT override.** Once the Job runtime module
+     * lands, this method will wire declared fields (job-specific exception
+     * handlers, queue/retry configuration, and so on) into the application.
+     * Subclasses customise the Job channel by **declaring fields**, not by
+     * reimplementing `register()`. Overriding it bypasses the framework's
+     * wiring and breaks new Job-channel concerns added in future versions.
+     */
     public override register(_application: Application): void
     {
         // TODO: wire job-channel concerns once the Job runtime module exists.

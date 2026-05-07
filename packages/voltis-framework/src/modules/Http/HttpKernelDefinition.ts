@@ -30,6 +30,14 @@ export abstract class HttpKernelDefinition extends KernelDefinition
     protected readonly globalAfterMiddleware: readonly MiddlewareReference[] = [];
     protected readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [];
 
+    /**
+     * Framework-internal — **DO NOT override.** This method wires every
+     * declared field above (`globalBeforeMiddleware`, `globalAfterMiddleware`,
+     * `exceptionHandlers`) into the application's existing fluent API.
+     * Subclasses customise the HTTP channel by **declaring fields**, not by
+     * reimplementing `register()`. Overriding it bypasses the framework's
+     * wiring and breaks new HTTP-channel concerns added in future versions.
+     */
     public override register(application: Application): void
     {
         if (this.globalBeforeMiddleware.length > 0)
