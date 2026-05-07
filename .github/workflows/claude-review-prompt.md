@@ -21,7 +21,7 @@ The end result must be indistinguishable from a single thorough reviewer: one to
    - What it imports from other changed files
    - What it exports that other changed files consume
    - Its architectural role (controller, kernel, module, service, type, test, config, etc.)
-4. Group files into **relationship clusters** — files that import each other, share types, or address the same concern belong in the same cluster. Cluster sizes are flexible and should follow cohesion rather than uniform width: a tightly related module rewrite can sensibly be 15–25 files in a single cluster (the shared context actively helps the subagent reason about the change), while an isolated tweak is its own 1-file cluster. Prefer cohesion over uniformity. **Cap the total at 12 clusters.** If initial grouping produces more, merge the smallest or least-connected clusters into the nearest related one until you have at most 12 — prefer keeping files with the most cross-cluster links in distinct clusters; merge isolated or low-dependency files into adjacent groups. The 80-turn orchestrator budget supports ~12 clusters comfortably *because subagents run inside their own turn budgets — only the orchestrator's spawn, collect, and post cycles count against this budget*, and Phase 1 spawning happens in a single parallel message (see below).
+4. Group files into **relationship clusters** — files that import each other, share types, or address the same concern belong in the same cluster. Cluster sizes are flexible and should follow cohesion rather than uniform width: a tightly related module rewrite can sensibly be 15–25 files in a single cluster (the shared context actively helps the subagent reason about the change), while an isolated tweak is its own 1-file cluster. Prefer cohesion over uniformity. **Cap the total at 12 clusters.** If initial grouping produces more, merge the smallest or least-connected clusters into the nearest related one until you have at most 12 — prefer keeping files with the most cross-cluster links in distinct clusters; merge isolated or low-dependency files into adjacent groups. The 80-turn orchestrator budget supports ~12 clusters comfortably because subagents run inside their own turn budgets — only the orchestrator's spawn, collect, and post cycles count against this budget. Phase 1 spawning happens in a single parallel message (1 turn for all clusters), but **Phase 2 verification spawns are sequential — each costs 1 orchestrator turn**, so see Phase 2 below for guidance on consolidating cross-cluster flags into fewer subagents to protect the budget when many flags are raised.
 5. Record all **cross-cluster links** explicitly, e.g.: "FileA (cluster 1) exports a type consumed by FileD (cluster 2)."
 
 Keep this dependency map in your working context — you will embed it in every subagent prompt.
@@ -84,9 +84,11 @@ Collect each subagent's JSON response before moving to Phase 2.
 
 ## Phase 2 — Cross-cluster verification
 
-For each `crossClusterFlag` collected:
+**Important: verification spawns are sequential, not parallel.** Unlike Phase 1's batch spawn, each verification subagent costs 1 orchestrator turn against your remaining budget. To stay safe when many flags are raised, **consolidate related flags into a single verification subagent** wherever possible — group flags by the file, module, or theme they touch, and pass the consolidated set to one subagent that reviews them together. **Aim for at most 5 verification subagents total across Phase 2.** If you have more flags than fit, batch the related ones aggressively or drop the least-critical concerns (note any dropped concerns in the summary's `Observations`).
+
+For each verification subagent (consolidated or single):
 1. Fetch the diffs and/or full contents of the referenced files.
-2. Spawn a targeted verification subagent with: the specific concern, the relevant file diffs/contents, and instructions to confirm or deny the concern and return a finding in the same JSON format (or `null` if the concern is not real).
+2. Spawn the subagent with: the specific concern(s), the relevant file diffs/contents, and instructions to confirm or deny each concern and return findings in the same JSON format (or `null` for concerns that turn out not to be real).
 3. Add any confirmed findings to your collection.
 
 ---
