@@ -202,7 +202,7 @@ jobs:
             2. Identify cross-cutting **observations** — patterns or themes spanning multiple clusters (e.g. a systemic naming inconsistency, a repeated architectural anti-pattern, a gap in test coverage across several files). Do not repeat individual inline comment topics here — only cross-cutting themes belong in observations.
             3. Determine the overall verdict and score.
 
-            **Post order is mandatory — summary comment must come first.**
+            **Post order matters on GitHub:** the top-level summary must appear before any inline comments, so authors see the review overview first.
 
             Post the summary comment using:
             `gh pr comment --repo $REPO --body "..."`
