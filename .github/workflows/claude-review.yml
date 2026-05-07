@@ -207,7 +207,7 @@ jobs:
             Post the summary comment using:
             `gh pr comment --repo $REPO --body "..."`
 
-            Required structure:
+            **Required structure for the final top-level comment**
             - `## Claude Review`
             - `Verdict:` one of `No blocking issues`, `Important issues found`, or `Suggestions only`
             - `Merge:` either `✅ GO` or `❌ NO GO` — GO means safe to merge as-is or after addressing suggestions; NO GO means blocking or important issues must be resolved first
