@@ -228,15 +228,7 @@ jobs:
             - `Summary:` 1–3 concise bullets covering what the PR does, followed by 1–2 sentences of honest opinion on the overall approach, design quality, and direction of the change — not just what issues exist, but whether the PR is a good move and why
             - `Observations:` 1–3 bullets identifying cross-cutting patterns or themes. If none, write `No observations.`
 
-            Then post all inline comments using `mcp__github_inline_comment__create_inline_comment` with `confirmed: true`.
-
-            Each inline comment must open with two lines before severity and body:
-            1. A **bold human-readable issue title** on its own line — clear and specific for reviewers scanning the thread (imperative mood, plain language; length is flexible if it aids clarity).
-            2. On the next line, a **Conventional Commits** subject line suitable for copy-paste as a commit title: `type(scope): short description` where `type` is one of `feat`, `fix`, `refactor`, `chore`, `docs`, `style`, `test`, or `performance`; `scope` is optional but use it when the area is obvious (e.g. module or component); imperative mood; keep the line under 82 characters. Show that line without bold so it is visually distinct from the title (plain text or a single monospace span is fine). Example shape: first line `**Trim long docstring on factory helper**`, second line `style(container): trim instantiateViaFrameworkFactory docstring`.
-
-            The title and conventional line must describe the same fix and must not contradict each other.
-
-            Keep inline comments high-signal and limited to genuinely actionable issues. Prefer a small number of strong comments over many shallow ones.
+            Then post all inline comments using `mcp__github_inline_comment__create_inline_comment` with `confirmed: true`. Each inline comment must follow the **Feedback format** rules in REVIEW CRITERIA below (bold title line + Conventional Commits subject line + severity label + body; the title and conventional line must describe the same fix). Keep inline comments high-signal and limited to genuinely actionable issues — prefer a small number of strong comments over many shallow ones.
 
             **Hard rules for publishing**
             - Do not leave the review only in Claude output or internal messages. The final review must be visible on GitHub.
@@ -247,6 +239,13 @@ jobs:
 
             ## REVIEW CRITERIA
             *(Copy this section verbatim into every subagent prompt)*
+
+            **Project conventions (read these from the repo before reviewing)**
+            The orchestrator and every subagent MUST use the `Read` tool to load the following files from the checked-out repository before forming review judgements, and must apply every rule they contain to the review:
+            - `CLAUDE.md` at the repo root
+            - Every file in `.claude/rules/*.md`
+
+            These files are the canonical source of the project's TypeScript, architecture, component design, coding style, naming, OOP, module pattern, framework-general rules, userland app structure, example app policy, internal testing, documentation, and minification-safety conventions. Do not paraphrase from memory or rely on a distilled summary — read the actual current files so the review reflects the rules as they exist today, not as they existed when this prompt was written. Any rule present in those files is in scope for the review and is a candidate for inline findings when violated. The remaining sections below cover review-specific guidance (security, sound, format) that is NOT in the rules files and must be applied alongside everything you load.
 
             **Reasoning effort**
             - For simple or low-risk changes, review directly without deep deliberation.
@@ -283,94 +282,6 @@ jobs:
             - **Resource exhaustion at the HTTP boundary** — missing or unbounded limits on request body size, JSON nesting depth, header count/size, multipart parts, or upload size. A single crafted request can OOM the process.
             - **Log injection** — user-controlled input written into log lines without sanitising newlines or control characters. Allows forging fake log entries and breaking log parsers / SIEM pipelines.
             - **Race conditions / TOCTOU in async authorisation** — permission check and the action it gates run as separate `await` points, letting state change between them. Re-check authorisation at the action site, not only at entry.
-
-            **TypeScript Quality**
-            - Types and generics must be precise; generic parameter names must be descriptive — no single-letter names (T, K, V) and no T-prefixed names (TValue, TEntity)
-            - Every class member must have an explicit access modifier: public, private, or protected — never rely on the implicit default
-            - Avoid `any` — prefer `unknown` with proper narrowing
-            - No TypeScript `enum` — use `as const` objects with derived union types instead
-            - Named exports only — no `export default`
-            - Object literals must use the explicit `key: function(params)` form — never shorthand method syntax (e.g. `start(controller) { ... }`)
-
-            **Framework Architecture**
-            - Complex subsystems must be class-based and OOP-first — avoid procedural patterns or function-heavy files
-            - Classes must own their logic — no thin wrapper classes that delegate real behaviour to free top-level functions
-            - Private workflow logic belongs as private methods on the class, not as top-level helpers
-            - Each class should have one clear, focused responsibility (single responsibility principle)
-            - Module `main.ts` exports must be intentional and minimal — only symbols deliberately part of the public userland API. Reject exports of internal types, helpers, registrars, compiler internals, matcher internals, or framework plumbing such as `FrameworkModule` or `FrameworkFactoryRegistry`.
-            - Reference-first wiring: prefer class or instance references over string aliases for framework wiring and configuration. References survive minification by identity; arbitrary strings do not unless you control them. Use strings only when an external API or specification demands them, and document why.
-            - Imports follow strict alias boundaries. Framework internals use `@voltis/*` (e.g. `@voltis/modules/Http/HttpKernel`). Userland code uses `voltis/*` for the framework public API plus `@modules/*`, `@shared/*`, `@config/*`, `@bootstrap/*`, `@app/*` for app-local imports. `@voltis/*` is forbidden in userland; deep relative paths across layers are forbidden too.
-
-            **Minification safety**
-            Voltis ships a real production build (`voltis build --minify` → `dist/main.compiled.js`). All framework and userland code must survive identifier-mangling minifiers. Reject:
-            - Any runtime use of `Function.prototype.name`, `constructor.name`, or `class.name` for lookups, dispatch, registry keys, equality checks, or routing decisions — minifiers collapse these to single letters and cause silent collisions. Use the constructor reference itself, or an explicit string literal under your control.
-            - Framework registrations missing the explicit `typeName` argument — every `container.registerFrameworkSingleton` / `registerFrameworkSingletonFactory` / `registerFrameworkTransientFactory` / `registerFrameworkRequestScopedFactory` call must pass the `typeName` matching the TypeScript class name (e.g. `'DatabaseConnection'`). The `constructor.name` default exists for ad-hoc tests only.
-            - Classes meant for runtime discovery (controllers, modules, exception handlers, providers) without a statically detectable `export` — `export class Foo`, `export { Foo }`, or `export const alias = Foo`. Non-exported inline classes are invisible to the bundler.
-            - Direct reads of `process.env` or `Bun.env` anywhere — these bypass the validated env tree and break in bundled builds.
-            - Runtime dependence on file paths, `import.meta.dir`, `__dirname`, or filesystem layout — bundlers inline all source into one file; the original tree no longer exists.
-            - For human-readable diagnostics on classes that may be mangled (exception handlers, exception classes, anything surfaced in error messages), require `public static displayName = 'ReadableName'` and reading names via `readConstructorName()` from `@voltis/modules/ExceptionHandling/readConstructorName` rather than `.name`.
-
-            **Config module usage**
-            - New env vars must be declared in `env.schema.ts` (typed, validated, coerced at boot).
-            - Inside `config/*.ts`, env is read via `env('VAR_NAME', default)`. Calling `env()` outside config-loading throws `EnvAccessError` at runtime.
-            - Everywhere else, runtime values come from `config('namespace.key')` or `config.getOrFail('namespace.key')` — never `process.env` / `Bun.env` directly.
-            - Module-specific config defaults belong in the module's `config()` hook returning a namespaced contribution. Hardcoded constants inside classes are acceptable only as last-resort fallbacks (e.g. `DEFAULT_PORT = 80`); any value a user might reasonably tune must be read from config first.
-            - Do not call `config()` for the module's own values inside its own `Module.config()` hook — that hook contributes static defaults. Reading `config('env.*')` IS fine since the validated env tree is already built by the time the hook runs.
-
-            **FrameworkModule DI pattern (framework-only services)**
-            Services owned by the framework that need to be injectable in userland are registered through the framework module pattern:
-            - One `*FrameworkModule.ts` per framework module, extending `FrameworkModule` from `@voltis/modules/System/FrameworkModule` (internal import only — never re-exported from `main.ts`).
-            - `register(container)` calls exactly one of: `registerFrameworkSingleton`, `registerFrameworkSingletonFactory`, `registerFrameworkTransientFactory`, `registerFrameworkRequestScopedFactory` — always with explicit `typeName`.
-            - Factory callables receive a `FactoryResolutionContext`, NOT a `ServiceContainer`. The parameter must be typed `context: FactoryResolutionContext` and must not be named `container`.
-            - New framework modules must be added to the `frameworkModules` array in `src/modules/System/FrameworkModules.ts`.
-            - **Userland services must NOT use this API.** Userland binds via `container.bind`, `container.singleton`, or `container.bindFactory*` — those will throw if the type name collides with a framework-reserved name.
-            - Userland module `register()` is for explicit interface→concrete bindings only — Voltis builds the type-dependency map from the AST, so concrete classes auto-resolve without explicit registration.
-            - Sub-folders of a framework module (e.g. `Database/QueryBuilder/`) do not get their own framework module file. All registrations for a top-level module live in a single `*FrameworkModule.ts`.
-
-            **Userland app structure (MVC+DDD layout)**
-            Userland apps follow a modular DDD-flavoured layout. Inside `apps/*/modules/<ModuleName>/`:
-            - `Domain/` — business rules. Contains `Entities/` (Entity / AggregateRoot subclasses), `ValueObjects/` (immutable, self-validating), `Events/`, `Exceptions/` (extends `DomainException` from `voltis/exceptions` — must NOT import `voltis/http`), `Services/` (pure domain services).
-            - `Application/` — orchestration. `Commands/<Name>/` (state-change command + handler pair), `Queries/<Name>/` (read-only query + handler), `Jobs/` (queued/background work), `Exceptions/` (extends `AppException` — also must NOT import `voltis/http`), `DTOs/`.
-            - `Infrastructure/` — concrete implementations. `Persistence/` (repositories with `toDomain` / `toModel` mappers, models as flat DB row shapes, migrations live IN the module), `Services/`, `Providers/<Name>ServiceProvider.ts` (composition root for interface→concrete bindings).
-            - `Interface/` — `Controllers/`, `Routes/`, `Middleware/`, `Requests/`, `Resources/` (HTTP/API response transformers — NOT frontend assets), `Commands/` (CLI entrypoints — NOT Application Commands), `Exceptions/` (module-scoped global exception handlers).
-
-            Dependency direction is inward only: **Interface → Application → Domain**, **Infrastructure ↔ Domain via Repository bridge only**. Domain never imports Infrastructure. Application never imports Infrastructure concretes — only contracts from `Infrastructure/Persistence/Contracts/`.
-
-            Specific rules to flag:
-            - **Entity** has identity; **ValueObject** is immutable and equal-by-value; **AggregateRoot** is the entry point for a cluster (external code only ever holds a reference to the root, never to its internals directly).
-            - **`Entity.create()`** fires domain events; **`Entity.reconstitute()`** rehydrates from storage without firing events.
-            - **CLI Command** (`Interface/Commands/`) is a command-line entrypoint and is NOT the same as an **Application Command** (`Application/Commands/`). Application Commands never return domain data; **Application Queries** never mutate state.
-            - **Repository inheritance** is always: `voltis/database Repository` ← `shared/Infrastructure/Persistence/Repository` ← concrete repo. Concrete repos import the shared base, never `voltis/database` directly.
-            - **ServiceProvider** classes implement `register()` (binding phase, no resolution) and `boot()` (after all bindings are registered).
-
-            **Exception handler hierarchy**
-            Voltis ships a channel-agnostic exception system. Reviewer should enforce:
-            - **Domain and Application exceptions must NOT import `voltis/http`.** They extend `DomainException` / `AppException` from `voltis/exceptions` and are translated to HTTP at the interface boundary by an exception handler.
-            - **Three-tier HTTP dispatch:** per-controller `ControllerExceptionHandler` (attached via `protected static override exceptionHandler = ...` on a Controller) → global `HttpExceptionHandler` (registered on the userland `HttpKernel.exceptionHandlers` field) → framework `DefaultExceptionHandler`. Closest registered ancestor in the prototype chain wins; duplicate mappings are rejected at boot with `DuplicateExceptionMappingError`.
-            - **ExceptionHandler contract:** every handler returns an `ExceptionReport` from `report()` (or `ExceptionReport.suppress()` to opt out). `render()` defaults to `null` (pass-through) on the HTTP subclasses — only override when actually rendering.
-            - **Single-log-entry rule:** the `alreadyReported` flag is threaded through the dispatch chain; do not log the same exception twice.
-            - **Channel-specific subclasses** (future job / queue / CLI handlers) are independent of HTTP — separate context types, separate render contracts, separate registries. The only shared contract across channels is `report() → ExceptionReport`.
-
-            **Naming & Style**
-            - Class names: expressive noun phrases (e.g. DynamicRouteCompiler, RouteRegistrar — not Helper, Manager, or Processor)
-            - Method names: intention-revealing verbs (e.g. compileRoutes(), resolveParameter() — not process() or handle() unless the context makes intent obvious)
-            - Parameter names: full and descriptive — use `context` not `ctx`, `request` not `req`, `response` not `res`
-            - No underscore-prefixed variables or class properties (e.g. no `_value`, no `_request`) — use TypeScript access modifiers instead
-            - British English spelling in code (e.g. initialise, colour) except where an external standard, protocol, or API requires otherwise (e.g. HTTP uses `Unauthorized`, not `Unauthorised`)
-            - `else if` must appear on a new line with separate brackets — never as `elseif` or bundled on the same line
-            - Userland role-based suffixes are required: `Adapter` (external provider integration), `Service` (internal orchestration), `Exporter` (output transformation), `Client` (low-level API/SDK communication), `Model` (flat DB row shape), `Job` (queued/background work), `Command` (CLI entrypoint — distinct from Application Command), `ServiceProvider` (composition root), `ExceptionHandler`. Interfaces use the `Interface` suffix and never an `I` prefix.
-
-            **Dead Code & Comments**
-            - No dead code left in the codebase unless it has a `// TODO:` comment explaining why it is kept
-            - Comments only where intent is not obvious from the code itself — no comments that just narrate what the code does
-            - Self-documenting code is strongly preferred over explanation comments
-            - **Multi-line JSDoc is acceptable** when it adds worthwhile context that names and signatures alone cannot carry — for example: public API contracts (what callers must and must not do), lifecycle rules (registration phase vs boot phase), security or containment guarantees, or invariants future maintainers must not break. Do not flag these as violations. Only raise a comment concern when a docblock merely narrates what the code already expresses clearly on its own.
-
-            **Example app (`apps/example-app/`)**
-            The `apps/example-app/` directory is a **showcase application** — its purpose is to demonstrate the full expressed structure of a Voltis app, including all layers, patterns, and extension points, even when some are not yet active. This means:
-            - Placeholder method overrides (e.g. an empty `boot()` on a `ServiceProvider`) are intentional — they exist to show the full API surface, not as accidental dead code.
-            - TODO stubs and aspirational comments are expected and acceptable throughout.
-            - Do **not** flag empty overrides, placeholder implementations, or TODO-annotated stubs in `apps/example-app/` as dead code violations. Treat them as deliberate structural showcasing.
 
             **Additional security hygiene (cross-cutting)**
             - No hardcoded secrets, API keys, or credentials; no secret material in client-visible responses or logs
