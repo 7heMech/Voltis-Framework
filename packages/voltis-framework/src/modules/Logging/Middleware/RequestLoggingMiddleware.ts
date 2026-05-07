@@ -21,9 +21,10 @@ const REQUEST_ID_HEADER = "X-Request-Id";
  * - Skips paths listed in `config('logging.requests.exclude')` when
      *   `request.path` equals an entry exactly (no wildcards or patterns in v1).
  *
- * Userland opts in by registering this class in
- * `bootstrap/Kernel.ts:globalBeforeMiddleware`. The framework deliberately
- * does not auto-register it so projects can choose ordering and replace it.
+ * Userland opts in by listing this class on the `globalBeforeMiddleware`
+ * field of the `HttpKernel` class in `bootstrap/HttpKernel.ts` (which extends
+ * `HttpKernelDefinition`). The framework deliberately does not auto-register
+ * it so projects can choose ordering and replace it.
  */
 export class RequestLoggingMiddleware extends Middleware
 {

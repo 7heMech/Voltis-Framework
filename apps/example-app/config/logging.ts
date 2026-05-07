@@ -76,8 +76,9 @@ export const loggingConfig: LoggingConfigShape = {
 
         // Attaches the per-request UUID to every record made during an HTTP
         // request (extra.requestId). Requires RequestLoggingMiddleware to be
-        // registered in bootstrap/Kernel.ts so the ID is seeded at request start.
-        // Disable if you are not using request logging at all.
+        // listed on HttpKernel.globalBeforeMiddleware in bootstrap/HttpKernel.ts
+        // so the ID is seeded at request start. Disable if you are not using
+        // request logging at all.
         requestId: true,
 
         // Attaches a high-resolution timestamp (performance.now()) to each

@@ -431,11 +431,15 @@ At boot, every `exceptions` entry across every mapping is flattened into a singl
 For example:
 
 ```typescript
-export const exceptionHandlers: ExceptionHandlerMapping[] = [
-    // Order doesn't matter — specific still wins.
-    { exceptions: [HttpException],       handler: GenericHttpErrorHandler },
-    { exceptions: [ValidationException], handler: ValidationExceptionHandler },
-];
+// bootstrap/HttpKernel.ts
+export class HttpKernel extends HttpKernelDefinition
+{
+    protected override readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [
+        // Order doesn't matter — specific still wins.
+        { exceptions: [HttpException],       handler: GenericHttpErrorHandler },
+        { exceptions: [ValidationException], handler: ValidationExceptionHandler },
+    ];
+}
 ```
 
 Throw `ValidationException` (which extends `HttpException`): the prototype walk hits `ValidationException` first and dispatches to `ValidationExceptionHandler`. `GenericHttpErrorHandler` never sees it.
@@ -447,10 +451,14 @@ Throw `BadRequestException` (which extends `HttpException` but is not registered
 If the same exception class appears in two different mappings — even if both point at the same handler — the framework throws `DuplicateExceptionMappingError` during `HttpKernel` construction:
 
 ```typescript
-export const exceptionHandlers: ExceptionHandlerMapping[] = [
-    { exceptions: [ValidationException], handler: ValidationExceptionHandler },
-    { exceptions: [ValidationException], handler: AuditExceptionHandler },  // ← rejected at boot
-];
+// bootstrap/HttpKernel.ts
+export class HttpKernel extends HttpKernelDefinition
+{
+    protected override readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [
+        { exceptions: [ValidationException], handler: ValidationExceptionHandler },
+        { exceptions: [ValidationException], handler: AuditExceptionHandler },  // ← rejected at boot
+    ];
+}
 ```
 
 The error names the conflicting exception and both handlers, so the fix is unambiguous: pick one handler for that exception class and remove the duplicate entry.
@@ -887,9 +895,13 @@ This is more sophisticated than the inherited userland default, which logs every
 // ⚠️ Don't do this.
 class MyHandler extends HttpExceptionHandler {}
 
-export const exceptionHandlers: ExceptionHandlerMapping[] = [
-    { exceptions: [HttpException], handler: MyHandler },
-];
+// bootstrap/HttpKernel.ts
+export class HttpKernel extends HttpKernelDefinition
+{
+    protected override readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [
+        { exceptions: [HttpException], handler: MyHandler },
+    ];
+}
 ```
 
 An empty handler is **not** a no-op. It short-circuits the framework default's smarter logging (which skips 4xx) by replacing it with the inherited userland default (which logs everything at `ERROR`). The result: every 4xx client error now floods your logs as if it were a server bug.

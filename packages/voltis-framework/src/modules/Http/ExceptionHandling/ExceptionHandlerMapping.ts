@@ -10,8 +10,9 @@ import type { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandlin
 export type HttpExceptionHandlerConstructor = ServiceConstructor<HttpExceptionHandler>;
 
 /**
- * One entry in the userland `exceptionHandlers` array exported from
- * `bootstrap/Kernel.ts`. Maps one or more exception classes to a single
+ * One entry in the userland `exceptionHandlers` array declared on the
+ * `HttpKernel` class in `bootstrap/HttpKernel.ts` (which extends
+ * `HttpKernelDefinition`). Maps one or more exception classes to a single
  * HTTP-layer handler.
  *
  * Order between mappings does not matter — at boot the framework flattens
