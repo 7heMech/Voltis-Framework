@@ -104,10 +104,17 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           trigger_phrase: "/claude-review"
           include_fix_links: "false"
+          # gh api is excluded entirely from the allowlist. Even narrow URL patterns
+          # (e.g. Bash(gh api repos/*/pulls/*:*)) still permit POST/PATCH on those endpoints —
+          # with pull-requests: write, an injected diff could approve the PR, create webhooks, or
+          # edit labels via the OAuth token. The PR branch is checked out at the head SHA, so Read
+          # + gh pr diff/view cover all read needs without granting any GitHub API write surface.
+          # Do not re-add Bash(gh api:*) (or any narrowed variant) without a strong justification
+          # documented here, including which endpoints are needed and why pr/diff/view cannot serve.
           claude_args: |
             --model claude-sonnet-4-6
             --max-turns 80
-            --allowedTools "Agent,Read,mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh api:*),Bash(grep:*)"
+            --allowedTools "Agent,Read,mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(grep:*)"
             --disallowedTools "Write,Edit,MultiEdit"
           prompt: |
             REPO: ${{ github.repository }}
