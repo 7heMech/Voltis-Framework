@@ -111,7 +111,7 @@ jobs:
             --disallowedTools "Write,Edit,MultiEdit"
           prompt: |
             REPO: ${{ github.repository }}
-            PR: ${{ steps.pr-context.outputs.number }}
+            PR NUMBER: ${{ steps.pr-context.outputs.number }}
 
             The PR branch is already checked out in the current working directory.
 
