@@ -141,7 +141,7 @@ jobs:
                - What it imports from other changed files
                - What it exports that other changed files consume
                - Its architectural role (controller, kernel, module, service, type, test, config, etc.)
-            4. Group files into **relationship clusters** — files that import each other, share types, or address the same concern belong in the same cluster. Aim for 3–8 files per cluster. An isolated file is its own cluster.
+            4. Group files into **relationship clusters** — files that import each other, share types, or address the same concern belong in the same cluster. Cluster sizes are flexible and should follow cohesion rather than uniform width: a tightly related module rewrite can sensibly be 15–25 files in a single cluster (the shared context actively helps the subagent reason about the change), while an isolated tweak is its own 1-file cluster. Prefer cohesion over uniformity. **Cap the total at 12 clusters.** If initial grouping produces more, merge the smallest or least-connected clusters into the nearest related one until you have at most 12 — prefer keeping files with the most cross-cluster links in distinct clusters; merge isolated or low-dependency files into adjacent groups. The 80-turn orchestrator budget supports ~12 clusters comfortably *because subagents run inside their own turn budgets — only the orchestrator's spawn, collect, and post cycles count against this budget*, and Phase 1 spawning happens in a single parallel message (see below).
             5. Record all **cross-cluster links** explicitly, e.g.: "FileA (cluster 1) exports a type consumed by FileD (cluster 2)."
 
             Keep this dependency map in your working context — you will embed it in every subagent prompt.
@@ -150,7 +150,11 @@ jobs:
 
             ## Phase 1 — Per-cluster subagent review
 
-            For each cluster, spawn a subagent using the Agent tool. Each subagent must receive a **self-contained prompt** that includes ALL of the following sections, assembled by you before spawning:
+            **Fallback for extreme PR scale:** If the PR has an extreme review surface (e.g. 300+ files OR many unrelated concerns that genuinely cannot be reduced to ≤12 sensible clusters), OR Phase 0 itself consumed an unusually heavy share of your turn budget, **skip the subagent orchestration entirely** and review the diff directly as the orchestrator. Note this clearly in the summary comment under `Observations` (e.g. "Reviewed without subagent orchestration due to PR scale — cross-file coverage is reduced"). A degraded direct review is always preferable to running out of turn budget mid-orchestration with no posted output. This fallback should be rare — the standard path handles 10k–20k line PRs (typically 100–200 files) comfortably.
+
+            **Issue all cluster subagent spawns in a single message** — call the Agent tool multiple times in parallel within one assistant turn, one call per cluster. This minimises orchestrator turn consumption (the spawn batch is 1 turn regardless of cluster count) and runs the subagents concurrently for faster wall-clock time. Sequential spawning wastes turn budget and is unnecessary.
+
+            For each cluster, the subagent must receive a **self-contained prompt** that includes ALL of the following sections, assembled by you before spawning:
 
             **A. Full dependency map** — paste the complete cluster list and all cross-cluster links you built in Phase 0. The subagent must understand the entire PR landscape, not just its own slice.
 
