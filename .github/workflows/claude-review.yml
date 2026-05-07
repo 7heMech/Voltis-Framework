@@ -262,6 +262,15 @@ jobs:
 
             Also watch for framework-specific risks: open redirects, path traversal, prototype pollution, ReDoS in user-influenced regex, unsafe `Content-Type` or response handling, and leaking stack traces or internals to clients.
 
+            **Framework-level security pitfalls**
+            These are common HTTP-framework mistakes that do not land cleanly in any single OWASP category. Call them out by name when you see them:
+            - **Mass assignment / over-posting** — request body bound directly to an entity, model, or repository without an explicit allowlist of writable fields. Lets a caller set internal columns (e.g. `isAdmin`, `userId`, audit timestamps) by adding them to the payload.
+            - **Cookie attribute correctness** — session or auth cookies set without `HttpOnly`, `Secure`, or `SameSite`; or with overly broad `Path` / `Domain` scope. Flag any `Set-Cookie` path that omits these attributes on sensitive cookies.
+            - **Timing-safe comparison for secrets** — `==`, `===`, or locale-aware comparison used to compare tokens, HMACs, signatures, session IDs, or password hashes instead of a constant-time comparison. Require a timing-safe equal helper.
+            - **Resource exhaustion at the HTTP boundary** — missing or unbounded limits on request body size, JSON nesting depth, header count/size, multipart parts, or upload size. A single crafted request can OOM the process.
+            - **Log injection** — user-controlled input written into log lines without sanitising newlines or control characters. Allows forging fake log entries and breaking log parsers / SIEM pipelines.
+            - **Race conditions / TOCTOU in async authorisation** — permission check and the action it gates run as separate `await` points, letting state change between them. Re-check authorisation at the action site, not only at entry.
+
             **TypeScript Quality**
             - Types and generics must be precise; generic parameter names must be descriptive — no single-letter names (T, K, V) and no T-prefixed names (TValue, TEntity)
             - Every class member must have an explicit access modifier: public, private, or protected — never rely on the implicit default
