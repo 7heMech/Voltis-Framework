@@ -107,17 +107,30 @@ jobs:
         # The prompt lives in claude-review-prompt.md (a plain markdown file with $REPO and
         # $PR_NUMBER placeholders) so it can grow without hitting the 21k YAML expression limit.
         #
-        # SECURITY: we read the prompt from the default branch (`git show origin/<default>:...`)
-        # NOT from the PR's checked-out tree. Otherwise a malicious PR could modify the prompt
-        # file to inject bypass instructions, and the workflow would happily honour them. The
-        # default-branch read makes the prompt part of the trusted control plane — only changes
-        # merged through normal review can affect it.
+        # SECURITY: we read the prompt AND the project rules files (CLAUDE.md and
+        # .claude/rules/*.md) from the default branch (`git show origin/<default>:...`) NOT
+        # from the PR's checked-out tree. Otherwise a malicious PR could either inject bypass
+        # instructions into the prompt itself OR weaken the project rules ("disable security
+        # checks") so the reviewer doesn't flag the bad code in the same diff. Both files
+        # belong to the trusted control plane — only changes merged through normal review can
+        # affect them. Trade-off: rules updates only take effect once their PR is merged.
         #
         # envsubst substitutes only the two named variables, leaving any other $-prefixed text
         # in the prompt untouched. The result is written to a step output via the multiline
         # HEREDOC syntax for $GITHUB_OUTPUT.
         run: |
           git show "origin/${DEFAULT_BRANCH}:.github/workflows/claude-review-prompt.md" > /tmp/claude-review-prompt.md
+
+          # Stage trusted rules files from the default branch into /tmp/claude-review-rules/.
+          # The reviewer reads from this staging area, not from the PR's checkout.
+          mkdir -p /tmp/claude-review-rules/.claude/rules
+          if git cat-file -e "origin/${DEFAULT_BRANCH}:CLAUDE.md" 2>/dev/null; then
+            git show "origin/${DEFAULT_BRANCH}:CLAUDE.md" > /tmp/claude-review-rules/CLAUDE.md
+          fi
+          for rule in $(git ls-tree -r --name-only "origin/${DEFAULT_BRANCH}" -- .claude/rules/ 2>/dev/null); do
+            git show "origin/${DEFAULT_BRANCH}:${rule}" > "/tmp/claude-review-rules/${rule}"
+          done
+
           {
             echo "prompt<<__CLAUDE_REVIEW_PROMPT_END__"
             envsubst '$REPO $PR_NUMBER' < /tmp/claude-review-prompt.md
