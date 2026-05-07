@@ -53,7 +53,7 @@ describe("ConsoleKernelDefinition (placeholder)", () => {
         test("default boot() resolves cleanly when not overridden", async () => {
             const kernel = new StubConsoleKernel();
 
-            await Promise.resolve(kernel.boot());
+            await kernel.boot();
 
             // No observable change — placeholder boot() is a no-op.
             expect(kernel).toBeInstanceOf(ConsoleKernelDefinition);

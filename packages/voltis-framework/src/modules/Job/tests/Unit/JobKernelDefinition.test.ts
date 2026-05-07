@@ -52,7 +52,7 @@ describe("JobKernelDefinition (placeholder)", () => {
         test("default boot() resolves cleanly when not overridden", async () => {
             const kernel = new StubJobKernel();
 
-            await Promise.resolve(kernel.boot());
+            await kernel.boot();
 
             // No observable change — placeholder boot() is a no-op.
             expect(kernel).toBeInstanceOf(JobKernelDefinition);

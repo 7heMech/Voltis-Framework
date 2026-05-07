@@ -57,13 +57,12 @@ describe("KernelDefinition (channel-agnostic abstract base)", () => {
     });
 
     describe("boot() lifecycle hook", () => {
-        test("default boot() is a no-op and resolves cleanly when not overridden", async () => {
+        test("default boot() is an awaitable no-op and resolves cleanly when not overridden", async () => {
             const definition = new StubKernelDefinition();
 
-            const result = definition.boot();
-
-            // Default returns void synchronously; awaiting still resolves.
-            await Promise.resolve(result);
+            // Base boot() is always async, so awaiting it directly is safe
+            // whether or not a subclass overrides it.
+            await definition.boot();
 
             // Nothing observable changes when the default no-op runs — the
             // assertion is that no error is thrown.
@@ -79,12 +78,13 @@ describe("KernelDefinition (channel-agnostic abstract base)", () => {
             expect(definition.bootResolved).toBe(true);
         });
 
-        test("override-style boot() can return a Promise that the caller can await", async () => {
+        test("boot() always returns a Promise the caller can await", async () => {
             const definition = new StubKernelDefinitionWithCustomBoot();
 
             const result = definition.boot();
 
-            // Whether the implementation is sync or async, awaiting works.
+            // The base type pins boot() to Promise<void>, so every override
+            // — and the inherited default — is uniformly awaitable.
             expect(result).toBeInstanceOf(Promise);
             await result;
 

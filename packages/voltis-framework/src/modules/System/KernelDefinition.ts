@@ -33,11 +33,12 @@ import type { Application } from "@voltis/modules/System/Application";
  */
 export abstract class KernelDefinition
 {
-    public boot(): void | Promise<void>
+    public async boot(): Promise<void>
     {
         // Optional override — subclasses may run channel-specific work after
         // configuration is loaded but before the runtime kernel hands control
-        // to the request/job/command pipeline.
+        // to the request/job/command pipeline. The base is always async so
+        // every override is guaranteed awaitable; callers always `await`.
     }
 
     public abstract register(application: Application): void;
