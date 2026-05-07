@@ -277,12 +277,66 @@ jobs:
             - Avoid `any` — prefer `unknown` with proper narrowing
             - No TypeScript `enum` — use `as const` objects with derived union types instead
             - Named exports only — no `export default`
+            - Object literals must use the explicit `key: function(params)` form — never shorthand method syntax (e.g. `start(controller) { ... }`)
 
             **Framework Architecture**
             - Complex subsystems must be class-based and OOP-first — avoid procedural patterns or function-heavy files
             - Classes must own their logic — no thin wrapper classes that delegate real behaviour to free top-level functions
             - Private workflow logic belongs as private methods on the class, not as top-level helpers
             - Each class should have one clear, focused responsibility (single responsibility principle)
+            - Module `main.ts` exports must be intentional and minimal — only symbols deliberately part of the public userland API. Reject exports of internal types, helpers, registrars, compiler internals, matcher internals, or framework plumbing such as `FrameworkModule` or `FrameworkFactoryRegistry`.
+            - Reference-first wiring: prefer class or instance references over string aliases for framework wiring and configuration. References survive minification by identity; arbitrary strings do not unless you control them. Use strings only when an external API or specification demands them, and document why.
+            - Imports follow strict alias boundaries. Framework internals use `@voltis/*` (e.g. `@voltis/modules/Http/HttpKernel`). Userland code uses `voltis/*` for the framework public API plus `@modules/*`, `@shared/*`, `@config/*`, `@bootstrap/*`, `@app/*` for app-local imports. `@voltis/*` is forbidden in userland; deep relative paths across layers are forbidden too.
+
+            **Minification safety**
+            Voltis ships a real production build (`voltis build --minify` → `dist/main.compiled.js`). All framework and userland code must survive identifier-mangling minifiers. Reject:
+            - Any runtime use of `Function.prototype.name`, `constructor.name`, or `class.name` for lookups, dispatch, registry keys, equality checks, or routing decisions — minifiers collapse these to single letters and cause silent collisions. Use the constructor reference itself, or an explicit string literal under your control.
+            - Framework registrations missing the explicit `typeName` argument — every `container.registerFrameworkSingleton` / `registerFrameworkSingletonFactory` / `registerFrameworkTransientFactory` / `registerFrameworkRequestScopedFactory` call must pass the `typeName` matching the TypeScript class name (e.g. `'DatabaseConnection'`). The `constructor.name` default exists for ad-hoc tests only.
+            - Classes meant for runtime discovery (controllers, modules, exception handlers, providers) without a statically detectable `export` — `export class Foo`, `export { Foo }`, or `export const alias = Foo`. Non-exported inline classes are invisible to the bundler.
+            - Direct reads of `process.env` or `Bun.env` anywhere — these bypass the validated env tree and break in bundled builds.
+            - Runtime dependence on file paths, `import.meta.dir`, `__dirname`, or filesystem layout — bundlers inline all source into one file; the original tree no longer exists.
+            - For human-readable diagnostics on classes that may be mangled (exception handlers, exception classes, anything surfaced in error messages), require `public static displayName = 'ReadableName'` and reading names via `readConstructorName()` from `@voltis/modules/ExceptionHandling/readConstructorName` rather than `.name`.
+
+            **Config module usage**
+            - New env vars must be declared in `env.schema.ts` (typed, validated, coerced at boot).
+            - Inside `config/*.ts`, env is read via `env('VAR_NAME', default)`. Calling `env()` outside config-loading throws `EnvAccessError` at runtime.
+            - Everywhere else, runtime values come from `config('namespace.key')` or `config.getOrFail('namespace.key')` — never `process.env` / `Bun.env` directly.
+            - Module-specific config defaults belong in the module's `config()` hook returning a namespaced contribution. Hardcoded constants inside classes are acceptable only as last-resort fallbacks (e.g. `DEFAULT_PORT = 80`); any value a user might reasonably tune must be read from config first.
+            - Do not call `config()` for the module's own values inside its own `Module.config()` hook — that hook contributes static defaults. Reading `config('env.*')` IS fine since the validated env tree is already built by the time the hook runs.
+
+            **FrameworkModule DI pattern (framework-only services)**
+            Services owned by the framework that need to be injectable in userland are registered through the framework module pattern:
+            - One `*FrameworkModule.ts` per framework module, extending `FrameworkModule` from `@voltis/modules/System/FrameworkModule` (internal import only — never re-exported from `main.ts`).
+            - `register(container)` calls exactly one of: `registerFrameworkSingleton`, `registerFrameworkSingletonFactory`, `registerFrameworkTransientFactory`, `registerFrameworkRequestScopedFactory` — always with explicit `typeName`.
+            - Factory callables receive a `FactoryResolutionContext`, NOT a `ServiceContainer`. The parameter must be typed `context: FactoryResolutionContext` and must not be named `container`.
+            - New framework modules must be added to the `frameworkModules` array in `src/modules/System/FrameworkModules.ts`.
+            - **Userland services must NOT use this API.** Userland binds via `container.bind`, `container.singleton`, or `container.bindFactory*` — those will throw if the type name collides with a framework-reserved name.
+            - Userland module `register()` is for explicit interface→concrete bindings only — Voltis builds the type-dependency map from the AST, so concrete classes auto-resolve without explicit registration.
+            - Sub-folders of a framework module (e.g. `Database/QueryBuilder/`) do not get their own framework module file. All registrations for a top-level module live in a single `*FrameworkModule.ts`.
+
+            **Userland app structure (MVC+DDD layout)**
+            Userland apps follow a modular DDD-flavoured layout. Inside `apps/*/modules/<ModuleName>/`:
+            - `Domain/` — business rules. Contains `Entities/` (Entity / AggregateRoot subclasses), `ValueObjects/` (immutable, self-validating), `Events/`, `Exceptions/` (extends `DomainException` from `voltis/exceptions` — must NOT import `voltis/http`), `Services/` (pure domain services).
+            - `Application/` — orchestration. `Commands/<Name>/` (state-change command + handler pair), `Queries/<Name>/` (read-only query + handler), `Jobs/` (queued/background work), `Exceptions/` (extends `AppException` — also must NOT import `voltis/http`), `DTOs/`.
+            - `Infrastructure/` — concrete implementations. `Persistence/` (repositories with `toDomain` / `toModel` mappers, models as flat DB row shapes, migrations live IN the module), `Services/`, `Providers/<Name>ServiceProvider.ts` (composition root for interface→concrete bindings).
+            - `Interface/` — `Controllers/`, `Routes/`, `Middleware/`, `Requests/`, `Resources/` (HTTP/API response transformers — NOT frontend assets), `Commands/` (CLI entrypoints — NOT Application Commands), `Exceptions/` (module-scoped global exception handlers).
+
+            Dependency direction is inward only: **Interface → Application → Domain**, **Infrastructure ↔ Domain via Repository bridge only**. Domain never imports Infrastructure. Application never imports Infrastructure concretes — only contracts from `Infrastructure/Persistence/Contracts/`.
+
+            Specific rules to flag:
+            - **Entity** has identity; **ValueObject** is immutable and equal-by-value; **AggregateRoot** is the entry point for a cluster (external code only ever holds a reference to the root, never to its internals directly).
+            - **`Entity.create()`** fires domain events; **`Entity.reconstitute()`** rehydrates from storage without firing events.
+            - **CLI Command** (`Interface/Commands/`) is a command-line entrypoint and is NOT the same as an **Application Command** (`Application/Commands/`). Application Commands never return domain data; **Application Queries** never mutate state.
+            - **Repository inheritance** is always: `voltis/database Repository` ← `shared/Infrastructure/Persistence/Repository` ← concrete repo. Concrete repos import the shared base, never `voltis/database` directly.
+            - **ServiceProvider** classes implement `register()` (binding phase, no resolution) and `boot()` (after all bindings are registered).
+
+            **Exception handler hierarchy**
+            Voltis ships a channel-agnostic exception system. Reviewer should enforce:
+            - **Domain and Application exceptions must NOT import `voltis/http`.** They extend `DomainException` / `AppException` from `voltis/exceptions` and are translated to HTTP at the interface boundary by an exception handler.
+            - **Three-tier HTTP dispatch:** per-controller `ControllerExceptionHandler` (attached via `protected static override exceptionHandler = ...` on a Controller) → global `HttpExceptionHandler` (registered on the userland `HttpKernel.exceptionHandlers` field) → framework `DefaultExceptionHandler`. Closest registered ancestor in the prototype chain wins; duplicate mappings are rejected at boot with `DuplicateExceptionMappingError`.
+            - **ExceptionHandler contract:** every handler returns an `ExceptionReport` from `report()` (or `ExceptionReport.suppress()` to opt out). `render()` defaults to `null` (pass-through) on the HTTP subclasses — only override when actually rendering.
+            - **Single-log-entry rule:** the `alreadyReported` flag is threaded through the dispatch chain; do not log the same exception twice.
+            - **Channel-specific subclasses** (future job / queue / CLI handlers) are independent of HTTP — separate context types, separate render contracts, separate registries. The only shared contract across channels is `report() → ExceptionReport`.
 
             **Naming & Style**
             - Class names: expressive noun phrases (e.g. DynamicRouteCompiler, RouteRegistrar — not Helper, Manager, or Processor)
@@ -291,6 +345,7 @@ jobs:
             - No underscore-prefixed variables or class properties (e.g. no `_value`, no `_request`) — use TypeScript access modifiers instead
             - British English spelling in code (e.g. initialise, colour) except where an external standard, protocol, or API requires otherwise (e.g. HTTP uses `Unauthorized`, not `Unauthorised`)
             - `else if` must appear on a new line with separate brackets — never as `elseif` or bundled on the same line
+            - Userland role-based suffixes are required: `Adapter` (external provider integration), `Service` (internal orchestration), `Exporter` (output transformation), `Client` (low-level API/SDK communication), `Model` (flat DB row shape), `Job` (queued/background work), `Command` (CLI entrypoint — distinct from Application Command), `ServiceProvider` (composition root), `ExceptionHandler`. Interfaces use the `Interface` suffix and never an `I` prefix.
 
             **Dead Code & Comments**
             - No dead code left in the codebase unless it has a `// TODO:` comment explaining why it is kept
