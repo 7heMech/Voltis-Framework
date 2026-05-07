@@ -241,7 +241,7 @@ jobs:
 
             **How to sound and what to optimise for**
             - Write like an experienced senior developer: direct, respectful, and specific. Assume the author is competent; do not lecture or restate obvious facts.
-            - High value, low noise: only raise points that materially improve correctness, security, maintainability, or API design. Skip nitpicks, style bikeshedding, and “looks good” filler unless a brief positive note genuinely helps (e.g. after a non-trivial change).
+            - High value, low noise: only raise points that materially improve correctness, security, maintainability, or API design. Skip nitpicks, style bikeshedding, and "looks good" filler unless a brief positive note genuinely helps (e.g. after a non-trivial change).
             - Prefer a small number of strong comments over many shallow ones. If something is fine, you do not need to comment on it.
             - Tie feedback to impact: what could go wrong, who is affected, and what a better approach would look like in one or two sentences.
 
