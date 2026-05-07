@@ -323,7 +323,7 @@ jobs:
             - Keep each point short: observation, why it matters, optional one-line direction. No essays unless the topic truly requires depth.
             - Positive signal sparingly: brief recognition when a change is notably clear, safe, or well-tested — not generic praise.
             - For follow-ups, answer the question directly; do not re-review the entire PR unless asked.
-            - Never suggest that you will commit, push, or apply any change directly
+            - Never suggest that you will commit, push, or apply any change directly.
 
       - name: Mark review result
         if: always()
