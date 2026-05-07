@@ -104,6 +104,11 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ steps.pr-context.outputs.number }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          # The body of the specific /claude-review comment that triggered THIS workflow run.
+          # Substituted into the prompt so the orchestrator can read its instructions directly
+          # — and so it knows which one of possibly many /claude-review comments in the PR's
+          # history is the authoritative one for this run.
+          TRIGGER_COMMENT: ${{ github.event.comment.body }}
         # The prompt lives in claude-review-prompt.md (a plain markdown file with $REPO and
         # $PR_NUMBER placeholders) so it can grow without hitting the 21k YAML expression limit.
         #
@@ -127,7 +132,7 @@ jobs:
 
           {
             echo "prompt<<__CLAUDE_REVIEW_PROMPT_END__"
-            envsubst '$REPO $PR_NUMBER' < /tmp/claude-review-prompt.md
+            envsubst '$REPO $PR_NUMBER $TRIGGER_COMMENT' < /tmp/claude-review-prompt.md
             echo "__CLAUDE_REVIEW_PROMPT_END__"
           } >> "$GITHUB_OUTPUT"
 
