@@ -252,7 +252,7 @@ jobs:
             - **A01 Broken access control** — authorisation checks, object-level access, IDOR-style mistakes, exposing admin or internal routes, trusting client-supplied identifiers without verification.
             - **A02 Cryptographic failures** — weak or missing encryption for sensitive data at rest, misused or hardcoded keys, insecure randomness, plaintext secrets in logs or errors.
             - **A03 Injection** — command, SQL, NoSQL, template, or header injection; unsafe string concatenation into queries or shell; `eval` or dynamic code execution with untrusted input.
-            - **A04 Insecure design** — missing threat modelling for new features (e.g. “secure by default” bypasses), dangerous defaults, mixing trusted and untrusted data without a clear boundary.
+            - **A04 Insecure design** — missing threat modelling for new features (e.g. "secure by default" bypasses), dangerous defaults, mixing trusted and untrusted data without a clear boundary.
             - **A05 Security misconfiguration** — verbose errors in production, permissive CORS, debug flags, default credentials, overly broad permissions on tokens or filesystem.
             - **A06 Vulnerable and outdated components** — if dependencies or tooling versions change, flag known-risk patterns or missing pinning where it matters.
             - **A07 Identification and authentication failures** — weak session handling, credential leakage, broken logout, missing or weak CSRF protection where applicable, JWT misuse.
