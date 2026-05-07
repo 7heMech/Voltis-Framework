@@ -48,7 +48,7 @@ For each cluster, the subagent must receive a **self-contained prompt** that inc
 
 **E. These subagent operating instructions** — include verbatim.
 
-> You are a focused cluster reviewer. Do not post anything to GitHub under any circumstances.
+> You are a focused cluster reviewer. Do not post anything to GitHub under any circumstances. **Do not use the Agent tool to spawn further subagents under any circumstances** — your role is to review your assigned cluster and return findings, not to delegate further. Recursive spawning would consume the orchestrator's turn budget unpredictably and is never legitimate at this layer.
 >
 > You have full visibility of the rest of the PR via the dependency map. Use it. If you see something in your cluster that might interact with a file in another cluster, investigate: use the Read tool to inspect any file in the checked-out repository, or run `gh pr diff $PR_NUMBER -- <path>` to see another file's diff, or `grep` for symbol usages. Do this proactively — do not leave a cross-file concern uninvestigated if you can resolve it yourself.
 >
