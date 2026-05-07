@@ -17,7 +17,8 @@ import { Logger } from "@voltis/modules/Logging/Logger";
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
 import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
 import { setGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
-import { Kernel } from "@voltis/modules/System/Kernel";
+import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
+import { SystemKernel } from "@voltis/modules/System/SystemKernel";
 import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
 
@@ -37,16 +38,17 @@ export class Application
     private readonly logger: Logger;
     private readonly loggerConfigurator: LoggerConfigurator;
     private readonly registeredExceptionHandlers: ExceptionHandlerMapping[] = [];
+    private readonly registeredKernels: KernelDefinition[] = [];
 
     // Lazily assigned during boot(). Accessed through requireConfigRepository()
     // so every code path that reads config after boot gets a safe, typed value
     // and every path that reads it too early fails with a descriptive error.
     private configRepository: ConfigRepository | null = null;
 
-    // Kernel is constructed inside boot() because its construction depends on
+    // SystemKernel is constructed inside boot() because its construction depends on
     // values (hostname/port) sourced from config, which only exists after the
     // ConfigBootstrapper has run.
-    private kernel!: Kernel;
+    private kernel!: SystemKernel;
     private booted: boolean = false;
     private corsConfigured: boolean = false;
     private activeShutdown: Promise<void> | null = null;
@@ -81,6 +83,47 @@ export class Application
         // Publish the instance to the GlobalApplicationAccessor only after
         // all fields are initialised, ensuring app() returns a complete object.
         setGlobalApplication(this);
+
+        // Register every userland kernel definition supplied via the typed
+        // `kernels` slot map. Each definition's `register()` call funnels
+        // declared values (middleware, exception handlers, etc.) into the
+        // existing fluent methods on Application, so the runtime kernels read
+        // a fully wired Application at boot. Per-slot reads (instead of
+        // Object.values) keep the path trivially minifier-safe and document
+        // the intended channel ordering.
+        const kernels = options.kernels ?? {};
+        const configuredKernelChannels: string[] = [];
+
+        if (kernels.http !== undefined)
+        {
+            kernels.http.register(this);
+            this.registeredKernels.push(kernels.http);
+            configuredKernelChannels.push("http");
+        }
+
+        if (kernels.job !== undefined)
+        {
+            kernels.job.register(this);
+            this.registeredKernels.push(kernels.job);
+            configuredKernelChannels.push("job");
+        }
+
+        if (kernels.console !== undefined)
+        {
+            kernels.console.register(this);
+            this.registeredKernels.push(kernels.console);
+            configuredKernelChannels.push("console");
+        }
+
+        // Surface which channels are wired so a missing kernel is visible at
+        // boot rather than silently producing no userland config. Optional
+        // slots make adding new channels (WebSocket, etc.) non-breaking; this
+        // log is the developer's "did I forget one?" check.
+        log().channel("Application").info(
+            configuredKernelChannels.length === 0
+                ? "Configured kernels: (none)"
+                : `Configured kernels: ${configuredKernelChannels.join(", ")}`
+        );
 
         log().channel("Application").info("Application initialised successfully...");
     }
@@ -241,11 +284,21 @@ export class Application
             this.applyLoggerConfig();
             this.configureCorsFromConfig();
 
+            // Run each registered kernel definition's `boot()` lifecycle hook
+            // before the system kernel takes over. Definitions can use this to
+            // perform channel-specific work that depends on configuration but
+            // must happen before module discovery/registration. Default
+            // `boot()` is a no-op, so apps that do not override it pay nothing.
+            for (const kernel of this.registeredKernels)
+            {
+                await kernel.boot();
+            }
+
             const hostname = this.config<string>("app.hostname", DEFAULT_HOSTNAME);
             const port = this.config<number>("app.port", DEFAULT_PORT);
 
-            log().channel("Application").info("Initialising kernel...");
-            this.kernel = new Kernel({
+            log().channel("Application").info("Initialising system kernel...");
+            this.kernel = new SystemKernel({
                 basePath: this.basePath,
                 application: this,
                 configRepository: this.configRepository,

@@ -12,7 +12,8 @@ import { ExceptionReport, HttpExceptionHandler, ValidationException } from 'volt
  * concerns. The framework default's render is skipped because `render()`
  * here returns a response.
  *
- * Registered on `bootstrap/Kernel.ts` via the `exceptionHandlers` mapping.
+ * Declared on the `exceptionHandlers` field of the userland `HttpKernel`
+ * class in `bootstrap/HttpKernel.ts` (which extends `HttpKernelDefinition`).
  */
 export class ValidationExceptionHandler extends HttpExceptionHandler
 {

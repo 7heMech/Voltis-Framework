@@ -20,7 +20,7 @@ import { ModuleDiscoverer } from "@voltis/modules/System/ModuleRegistry/ModuleDi
 import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
 import { ModuleRegistrar } from "@voltis/modules/System/ModuleRegistry/ModuleRegistrar";
 
-export type KernelOptions = {
+export type SystemKernelOptions = {
     readonly basePath: string;
     readonly application: Application;
     readonly configRepository: ConfigRepository;
@@ -50,7 +50,7 @@ export type KernelOptions = {
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
 };
 
-export class Kernel
+export class SystemKernel
 {
     private readonly basePath: string;
     private readonly application: Application;
@@ -67,7 +67,7 @@ export class Kernel
     private serverManager!: ServerManager;
     private serviceContainer!: ServiceContainer;
 
-    public constructor(options: KernelOptions)
+    public constructor(options: SystemKernelOptions)
     {
         this.basePath = options.basePath;
         this.application = options.application;
@@ -85,9 +85,9 @@ export class Kernel
 
     public async boot(): Promise<void>
     {
-        const kernelLog = log().channel("Kernel");
+        const kernelLog = log().channel("SystemKernel");
 
-        kernelLog.info("Kernel booting...");
+        kernelLog.info("System kernel booting...");
 
         const installedCompiledArtefacts = getCompiledArtefacts();
 
@@ -161,7 +161,7 @@ export class Kernel
         // Guard against misuse with a clear error so the problem surfaces immediately.
         if (this.serviceContainer === undefined)
         {
-            throw new Error("Cannot access the service container before the kernel has booted.");
+            throw new Error("Cannot access the service container before the system kernel has booted.");
         }
 
         return this.serviceContainer;

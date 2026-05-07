@@ -5,10 +5,11 @@ import { ExceptionHandler } from "@voltis/modules/ExceptionHandling/ExceptionHan
 /**
  * Userland-facing abstract base for **global HTTP** exception handlers.
  *
- * Register a concrete subclass on `bootstrap/Kernel.ts` via the
- * `exceptionHandlers` mapping const. The handler will be given a first
- * chance to render an exception thrown anywhere in the request lifecycle,
- * before the framework's default handler runs.
+ * Declare a concrete subclass on the `exceptionHandlers` field of the
+ * userland `HttpKernel` class in `bootstrap/HttpKernel.ts` (which extends
+ * `HttpKernelDefinition`). The handler will be given a first chance to
+ * render an exception thrown anywhere in the request lifecycle, before the
+ * framework's default handler runs.
  *
  * Inherits the channel-agnostic `report()` contract from `ExceptionHandler`
  * and adds an HTTP-specific `render()` whose return type is

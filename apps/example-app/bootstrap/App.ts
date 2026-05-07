@@ -1,30 +1,16 @@
 import { App } from 'voltis/system';
-import {
-    exceptionHandlers,
-    globalAfterMiddleware,
-    globalBeforeMiddleware,
-} from '@bootstrap/Kernel';
+import { ConsoleKernel } from '@bootstrap/ConsoleKernel';
+import { HttpKernel } from '@bootstrap/HttpKernel';
+import { JobKernel } from '@bootstrap/JobKernel';
 
 export function createApplication(basePath: string)
 {
-    const app = new App({
+    return new App({
         basePath: basePath,
+        kernels: {
+            http: new HttpKernel(),
+            job: new JobKernel(),
+            console: new ConsoleKernel(),
+        },
     });
-
-    if (globalBeforeMiddleware.length > 0)
-    {
-        app.middleware(...globalBeforeMiddleware);
-    }
-
-    if (globalAfterMiddleware.length > 0)
-    {
-        app.afterMiddleware(...globalAfterMiddleware);
-    }
-
-    if (exceptionHandlers.length > 0)
-    {
-        app.exceptionHandlers(...exceptionHandlers);
-    }
-
-    return app;
 }

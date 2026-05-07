@@ -273,7 +273,7 @@ The cause is accessible on the exception object at `exception.cause` if your own
 
 ## Domain and application exceptions
 
-Not every exception your application throws is an HTTP error. Voltis provides two base classes from `voltis/exceptions` for this: `DomainException` (business rule violations — `InsufficientStockException`, etc.) and `AppException` (application coordination failures — `OrderAlreadyProcessedException`, etc.). Neither imports from `voltis/http`. They live in `Domain/Exceptions/` and `Application/Exceptions/` respectively, and get translated to HTTP responses at the interface boundary by a `ControllerExceptionHandler` or `HttpExceptionHandler`. Because all domain exceptions share a common base, a single `{ exceptions: [DomainException], handler: ... }` entry in `bootstrap/Kernel.ts` catches the whole family via prototype-chain dispatch.
+Not every exception your application throws is an HTTP error. Voltis provides two base classes from `voltis/exceptions` for this: `DomainException` (business rule violations — `InsufficientStockException`, etc.) and `AppException` (application coordination failures — `OrderAlreadyProcessedException`, etc.). Neither imports from `voltis/http`. They live in `Domain/Exceptions/` and `Application/Exceptions/` respectively, and get translated to HTTP responses at the interface boundary by a `ControllerExceptionHandler` or `HttpExceptionHandler`. Because all domain exceptions share a common base, a single `{ exceptions: [DomainException], handler: ... }` entry on `bootstrap/HttpKernel.ts` catches the whole family via prototype-chain dispatch.
 
 See the full guide: [Domain and Application Exceptions](./domain-exceptions.md)
 
