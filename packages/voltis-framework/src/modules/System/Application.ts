@@ -92,24 +92,38 @@ export class Application
         // Object.values) keep the path trivially minifier-safe and document
         // the intended channel ordering.
         const kernels = options.kernels ?? {};
+        const configuredKernelChannels: string[] = [];
 
         if (kernels.http !== undefined)
         {
             kernels.http.register(this);
             this.registeredKernels.push(kernels.http);
+            configuredKernelChannels.push("http");
         }
 
         if (kernels.job !== undefined)
         {
             kernels.job.register(this);
             this.registeredKernels.push(kernels.job);
+            configuredKernelChannels.push("job");
         }
 
         if (kernels.console !== undefined)
         {
             kernels.console.register(this);
             this.registeredKernels.push(kernels.console);
+            configuredKernelChannels.push("console");
         }
+
+        // Surface which channels are wired so a missing kernel is visible at
+        // boot rather than silently producing no userland config. Optional
+        // slots make adding new channels (WebSocket, etc.) non-breaking; this
+        // log is the developer's "did I forget one?" check.
+        log().channel("Application").info(
+            configuredKernelChannels.length === 0
+                ? "Configured kernels: (none)"
+                : `Configured kernels: ${configuredKernelChannels.join(", ")}`
+        );
 
         log().channel("Application").info("Application initialised successfully...");
     }
