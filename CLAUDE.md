@@ -35,6 +35,23 @@ Always use the Conventional Commits format: `type(scope): short description` —
 
 Use Context7 proactively whenever a task involves library or framework documentation, API references, code generation against a specific library, or setup and configuration steps. Do not wait to be asked — reach for Context7 as the first source of truth for any library-specific knowledge.
 
+## Minification safety (must follow for all generated code)
+
+Voltis ships a real production build pipeline (`voltis build --minify` → `dist/main.compiled.js`). Every line of code you write — framework internals, userland modules, examples, tests — must survive identifier-mangling minifiers. Inspect `packages/voltis-framework/src/modules/Container/` (especially `ServiceContainer`, `FrameworkInstanceRegistry`, `FrameworkFactoryRegistry`) and `packages/voltis-framework/docs/deployment/production-builds.md` for the in-code rationale; these patterns are non-negotiable.
+
+The non-negotiable rules:
+
+- **Never rely on `Function.prototype.name`, `constructor.name`, or `class.name` at runtime for lookups, dispatch, registry keys, equality checks, or routing decisions.** Minifiers collapse these to single letters (`a`, `b`, `c`), and two unrelated classes can end up sharing the same `.name`. Use constructor identity (the class reference itself) as the lookup key, or an explicit string literal you control.
+- **Always pass an explicit `typeName` string literal when registering framework services.** Every `container.registerFrameworkSingleton` / `registerFrameworkSingletonFactory` / `registerFrameworkTransientFactory` / `registerFrameworkRequestScopedFactory` call must include the third `typeName` argument matching the TypeScript class name as written in userland type annotations (e.g. `'DatabaseConnection'`). The `constructor.name` default exists only for ad-hoc test ergonomics — it is never acceptable in real framework code.
+- **Classes that need runtime discovery must have a statically detectable `export`.** Controllers, modules, exception handlers, providers, and anything else the AST scan / compiled class registry must reach require `export class Foo`, `export { Foo }`, or `export const alias = Foo`. Non-exported inline classes are invisible to the bundler and will silently fail in prod.
+- **Prefer constructor / class references over string aliases for wiring.** This reinforces the existing reference-first wiring rule — references survive minification by identity; arbitrary strings do not unless you control them.
+- **Never depend on file paths, `import.meta.dir`, `__dirname`, or filesystem layout at runtime.** Bundlers inline all source into one file; the original tree no longer exists. Module discovery, config loading, and any path-dependent logic must go through the framework's dev-vs-prod aware paths (static manifest in prod, scan in dev).
+- **For human-readable diagnostics on classes that may be mangled** (exception handlers, exception classes, anything surfaced in error messages), set a `public static displayName = 'ReadableName'` and read names via `readConstructorName()` from `@voltis/modules/ExceptionHandling/readConstructorName` rather than touching `.name` directly.
+- **Never use `process.env` or `Bun.env` directly.** The validated env tree (declared in `env.schema.ts`, accessed via `env()` inside `config/*.ts` and `config()` everywhere else) is the only minification-safe path — direct env reads bypass the contract that bundled builds rely on.
+- **Validate by building with `--minify`.** When you finish work that touches DI registration, module discovery, exception dispatch, controllers, routing, or any reflection-adjacent feature, mention that the change should be exercised under `bun voltis build --minify` — that flag is the canonical safety check for this entire class of bug.
+
+If you find yourself reaching for `.name`, a hardcoded file path, an unexported class, or a `typeName`-less framework registration, stop and pick a minification-safe alternative. The DIC and registry comments explain why each rule exists — read them before deviating.
+
 ## Rules
 
 The following rule files are automatically loaded and apply to all work in this project.
