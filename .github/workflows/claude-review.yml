@@ -137,6 +137,18 @@ jobs:
           # + gh pr diff/view cover all read needs without granting any GitHub API write surface.
           # Do not re-add Bash(gh api:*) (or any narrowed variant) without a strong justification
           # documented here, including which endpoints are needed and why pr/diff/view cannot serve.
+          #
+          # SUBAGENT TOOL INHERITANCE (read before editing the subagent prompt):
+          # The prompt's section E instructs subagents "Do not post anything to GitHub" — this is
+          # a SOFT CONTROL. Subagents spawned via the Agent tool inherit the orchestrator's full
+          # tool allowlist, including mcp__github_inline_comment__create_inline_comment and
+          # Bash(gh pr comment:*), because the Claude Code Agent SDK does not currently support
+          # per-subagent tool restrictions. This is a known architectural gap, not a fixable bug.
+          # If the SDK gains scoped subagent permissions in the future, harden this by passing a
+          # restricted tool list at spawn time so subagents physically cannot post. This note lives
+          # here (a YAML comment, invisible to the AI) rather than in the prompt itself, so the
+          # model never reads "this rule is a soft control" — that phrasing would marginally weaken
+          # the framing of the rule it documents.
           claude_args: |
             --model claude-sonnet-4-6
             --max-turns 80

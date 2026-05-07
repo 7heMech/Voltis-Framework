@@ -48,8 +48,6 @@ For each cluster, the subagent must receive a **self-contained prompt** that inc
 
 **E. These subagent operating instructions** — include verbatim.
 
-(Maintainer note: the "do not post to GitHub" rule below is a **soft control**. Subagents spawned via the `Agent` tool inherit the orchestrator's full tool allowlist — including `mcp__github_inline_comment__create_inline_comment` and the `gh pr comment` Bash permission — because the Claude Code Agent SDK does not currently support per-subagent tool restrictions. This is a known architectural gap rather than a fixable bug. If the SDK gains scoped subagent permissions in the future, harden this by passing a restricted tool list at spawn time so subagents physically cannot post.)
-
 > You are a focused cluster reviewer. Do not post anything to GitHub under any circumstances.
 >
 > You have full visibility of the rest of the PR via the dependency map. Use it. If you see something in your cluster that might interact with a file in another cluster, investigate: use the Read tool to inspect any file in the checked-out repository, or run `gh pr diff $PR_NUMBER -- <path>` to see another file's diff, or `grep` for symbol usages. Do this proactively — do not leave a cross-file concern uninvestigated if you can resolve it yourself.
