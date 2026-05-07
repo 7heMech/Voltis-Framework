@@ -122,13 +122,14 @@ jobs:
 
           # Stage trusted rules files from the default branch into /tmp/claude-review-rules/.
           # The reviewer reads from this staging area, not from the PR's checkout.
-          mkdir -p /tmp/claude-review-rules/.claude/rules
+          mkdir -p /tmp/claude-review-rules
           if git cat-file -e "origin/${DEFAULT_BRANCH}:CLAUDE.md" 2>/dev/null; then
             git show "origin/${DEFAULT_BRANCH}:CLAUDE.md" > /tmp/claude-review-rules/CLAUDE.md
           fi
-          for rule in $(git ls-tree -r --name-only "origin/${DEFAULT_BRANCH}" -- .claude/rules/ 2>/dev/null); do
+          while IFS= read -r rule; do
+            mkdir -p "/tmp/claude-review-rules/$(dirname "${rule}")"
             git show "origin/${DEFAULT_BRANCH}:${rule}" > "/tmp/claude-review-rules/${rule}"
-          done
+          done < <(git ls-tree -r --name-only "origin/${DEFAULT_BRANCH}" -- .claude/rules/ 2>/dev/null)
 
           {
             echo "prompt<<__CLAUDE_REVIEW_PROMPT_END__"
