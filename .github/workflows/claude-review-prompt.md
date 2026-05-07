@@ -80,6 +80,8 @@ For each cluster, the subagent must receive a **self-contained prompt** that inc
 
 Collect each subagent's JSON response before moving to Phase 2.
 
+**Fallback for malformed responses:** If a subagent's response cannot be parsed as valid JSON (e.g. truncated due to token limits, prose with surrounding commentary, a model-level refusal, or any other non-JSON output), treat it as `{ "inlineFindings": [], "crossClusterFlags": [], "clusterSummary": "<cluster N failed to return structured output>" }` and continue with the remaining clusters. Record the failure explicitly under Phase 3's `Observations` (e.g. "Cluster 3 (FileA, FileB, FileC) failed to return structured output — its findings are not reflected in this review"). **Never abort the overall review because of a single failed subagent** — partial coverage is preferable to no coverage. The same fallback applies to Phase 2 verification subagents: a malformed verification response is treated as `null` (concern unresolved) and noted under `Observations`.
+
 ---
 
 ## Phase 2 — Cross-cluster verification
