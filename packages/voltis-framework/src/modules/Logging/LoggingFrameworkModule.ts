@@ -3,6 +3,7 @@ import type { ServiceConstructor } from "@voltis/modules/Container/Types/Service
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { Logger } from "@voltis/modules/Logging/Logger";
+import { RequestLoggingMiddleware } from "@voltis/modules/Logging/Middleware/RequestLoggingMiddleware";
 
 /**
  * Registers the singleton {@link Logger} instance on the service container so
@@ -13,6 +14,12 @@ import { Logger } from "@voltis/modules/Logging/Logger";
  * the {@link LoggerConfigurator} (Phase 2, after config loads). This module
  * just exposes the already-published global instance to the container — it
  * never creates a Logger itself.
+ *
+ * Also registers {@link RequestLoggingMiddleware} as a framework singleton so
+ * userland kernels referencing it on `globalBeforeMiddleware` resolve through
+ * the framework instance registry rather than falling through to the
+ * compiled-class-registry lookup (which only contains userland classes and
+ * would throw on framework constructors in minified production builds).
  */
 export class LoggingFrameworkModule extends FrameworkModule
 {
@@ -28,6 +35,12 @@ export class LoggingFrameworkModule extends FrameworkModule
             Logger as unknown as ServiceConstructor<Logger>,
             getGlobalLogger(),
             "Logger"
+        );
+
+        container.registerFrameworkSingleton(
+            RequestLoggingMiddleware,
+            new RequestLoggingMiddleware(),
+            "RequestLoggingMiddleware"
         );
     }
 }
