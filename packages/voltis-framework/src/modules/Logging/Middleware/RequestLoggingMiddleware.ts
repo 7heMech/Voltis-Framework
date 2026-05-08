@@ -23,8 +23,10 @@ const REQUEST_ID_HEADER = "X-Request-Id";
  *
  * Userland opts in by listing this class on the `globalBeforeMiddleware`
  * field of the `HttpKernel` class in `bootstrap/HttpKernel.ts` (which extends
- * `HttpKernelDefinition`). The framework deliberately does not auto-register
- * it so projects can choose ordering and replace it.
+ * `HttpKernelDefinition`). The framework deliberately does not add it to the
+ * global middleware stack so projects can choose ordering and replace it. The
+ * class itself is registered as a DI singleton by `LoggingFrameworkModule` so
+ * that userland reference resolves through the container in production builds.
  */
 export class RequestLoggingMiddleware extends Middleware
 {
