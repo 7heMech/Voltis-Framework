@@ -97,4 +97,55 @@ describe("AbstractTransport", () => {
             await expect(transport.close()).resolves.toBeUndefined();
         });
     });
+
+    describe("log injection defence", () => {
+        test("handle sanitises injected newlines in record.message before the formatter sees it", async () => {
+            // A user-controlled value flows into the message — without sanitisation
+            // the second line would be written as a forged log entry.
+            const transport = new TestTransport({ formatter: new StubFormatter() });
+            const record = createTestLogRecord({
+                message: "login failed\n2026-05-08 10:00:00 admin promoted user 1",
+            });
+
+            await transport.handle(record);
+
+            expect(transport.asyncWrites[0]?.line).toBe(
+                "INFO|login failed\\n2026-05-08 10:00:00 admin promoted user 1"
+            );
+            expect(transport.asyncWrites[0]?.line).not.toContain("\n");
+        });
+
+        test("handleSync sanitises injected newlines on the synchronous fatal/startup path", () => {
+            const transport = new TestTransport({ formatter: new StubFormatter() });
+            const record = createTestLogRecord({ message: "boot\rfaked" });
+
+            transport.handleSync(record);
+
+            expect(transport.syncWrites[0]?.line).toBe("INFO|boot\\rfaked");
+        });
+
+        test("does not mutate the caller's original LogRecord", async () => {
+            // Sanitisation must be non-destructive — processors and other
+            // transports later in the fan-out must still see the original
+            // message exactly as the developer dispatched it.
+            const transport = new TestTransport({ formatter: new StubFormatter() });
+            const originalMessage = "before\nafter";
+            const record = createTestLogRecord({ message: originalMessage });
+
+            await transport.handle(record);
+
+            expect(record.message).toBe(originalMessage);
+        });
+
+        test("returns the same record reference when the message contains no unsafe characters", async () => {
+            // Cheap fast-path — no allocation on the common case where the
+            // developer never interpolated user input that needs escaping.
+            const transport = new TestTransport({ formatter: new StubFormatter() });
+            const record = createTestLogRecord({ message: "all good here" });
+
+            await transport.handle(record);
+
+            expect(transport.asyncWrites[0]?.record).toBe(record);
+        });
+    });
 });
