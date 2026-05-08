@@ -18,11 +18,15 @@ bun run start   # run entrypoint directly
 
 The server starts on `http://localhost:80` by default. Test routes:
 
+- `GET /health`
 - `GET /calendar`
 - `GET /calendar/:id`
+- `POST /calendar`
+- `DELETE /calendar/:id`
 - `GET /api/calendar`
 - `POST /api/calendar`
 - `GET /api/calendar/:id`
+- `GET /api/calendar/export`
 - `DELETE /api/calendar/:id`
 
 ---
@@ -55,17 +59,24 @@ Domain never knows about HTTP or the database. You can test your business rules 
 apps/example-app/
 │
 ├── main.ts                   Entry point — thin, just boots and runs the app
+├── env.schema.ts             Typed env variables, validated and coerced at boot
 │
 ├── bootstrap/
-│   ├── App.ts                Wires the application: CORS, middleware, route registration
-│   └── Kernel.ts             Declares global middleware and CORS configuration
+│   ├── App.ts                Constructs the App and wires the per-channel kernels
+│   ├── HttpKernel.ts         HTTP-channel kernel: global middleware + exception handler mappings
+│   ├── JobKernel.ts          Job-channel kernel (placeholder until the Job runtime module lands)
+│   └── ConsoleKernel.ts      Console-channel kernel (placeholder until the Console runtime module lands)
 │
 ├── config/
 │   ├── app.ts                App name, environment, debug flag
+│   ├── cors.ts               CORS rules consumed directly by the framework's HTTP runtime
 │   ├── database.ts           Database connection settings (stub until voltis/database lands)
-│   └── mail.ts               Mail settings (stub until voltis/mail lands)
+│   ├── logging.ts            Logging channels, formatters, and levels
+│   ├── mail.ts               Mail settings (stub until voltis/mail lands)
+│   └── server.ts             Server runtime tunables (port, host, etc.)
 │
 ├── shared/                   Cross-module primitives. Only things used by multiple modules live here.
+│   ├── SharedModule.ts       Entry point for the shared module — auto-discovered alongside feature modules
 │   ├── Application/
 │   │   └── Jobs/
 │   │       └── Job.ts        Base class for queued/background jobs
@@ -78,12 +89,24 @@ apps/example-app/
 │   │   └── Persistence/
 │   │       └── Repository.ts App-level base repository (extends voltis/database base when available)
 │   └── Interface/
-│       └── Commands/
-│           └── ConsoleCommand.ts  Base class for CLI commands
+│       ├── Commands/
+│       │   └── ConsoleCommand.ts        Base class for CLI commands
+│       ├── Middleware/                  App-wide middleware shared across modules
+│       │   ├── ApiMiddleware.ts
+│       │   ├── AuthMiddleware.ts
+│       │   └── WebMiddleware.ts
+│       └── Exceptions/                  Global userland exception handlers (declared on HttpKernel)
+│           ├── ValidationExceptionHandler.ts
+│           └── AuditExceptionHandler.ts
+│
+├── storage/
+│   └── logs/                 Log files written by the framework's logging module
 │
 └── modules/                  Where your application lives. Each module is self-contained.
     └── Calendar/             Example module — see detailed breakdown below
 ```
+
+`bootstrap/App.ts` only constructs the `App` and supplies the per-channel kernels. CORS lives in `config/cors.ts` and is read directly by the framework. Routes are not wired here — each module registers its own routes from its `boot()` hook, and the framework auto-discovers modules at startup.
 
 ---
 
@@ -140,6 +163,8 @@ modules/Calendar/
 │   │   │   └── calendar_events.ts     Declarative table shape for type-safe query building
 │   │   ├── CalendarEventRepository.ts         Real database implementation
 │   │   └── InMemoryCalendarEventRepository.ts  In-memory implementation for testing
+│   ├── Providers/
+│   │   └── CalendarServiceProvider.ts  Composition root for the module's interface→concrete bindings
 │   └── Services/
 │       ├── Contracts/
 │       │   └── CalendarSyncServiceInterface.ts  Interface for the sync service
@@ -148,11 +173,18 @@ modules/Calendar/
 │
 └── Interface/                HTTP and CLI surface — the MVC part of the hybrid.
     ├── Controllers/
-    │   └── CalendarController.ts      Handles HTTP requests, delegates to Application layer
+    │   ├── CalendarController.ts                 Handles HTTP requests, delegates to Application layer
+    │   └── Exceptions/
+    │       └── CalendarControllerExceptionHandler.ts  Per-controller exception handler
     ├── Commands/
     │   └── SyncCalendarCommand.ts     CLI command that triggers calendar sync
-    ├── Middleware/
-    │   └── CalendarAuthMiddleware.ts  Module-level middleware for calendar routes
+    ├── Middleware/                    Module-level middleware, aliases, and groups for calendar routes
+    │   ├── CalendarAuthMiddleware.ts
+    │   ├── CalendarAdminMiddleware.ts
+    │   ├── CalendarPremiumMiddleware.ts
+    │   ├── CalendarThrottleMiddleware.ts
+    │   ├── CalendarMiddlewareAliases.ts
+    │   └── CalendarMiddlewareGroups.ts
     ├── Routes/
     │   ├── calendar.routes.ts         Web routes for this module
     │   └── calendar-api.routes.ts     API routes for this module
@@ -249,15 +281,21 @@ The in-memory repository (`InMemoryCalendarEventRepository`) implements the inte
 Path aliases keep imports clean and prevent fragile deep relative paths like `../../../shared/Domain/Entity`.
 
 
-| Alias           | Points to                   | When to use                           |
-| --------------- | --------------------------- | ------------------------------------- |
-| `voltis/http`   | Framework HTTP public API   | Importing framework classes and types |
-| `voltis/system` | Framework system public API | Importing `App` and system utilities  |
-| `@modules/*`    | `./modules/*`               | Importing from another module         |
-| `@shared/*`     | `./shared/*`                | Importing shared domain primitives    |
-| `@config/*`     | `./config/*`                | Importing config files                |
-| `@bootstrap/*`  | `./bootstrap/*`             | Importing bootstrap wiring            |
-| `@app/*`        | `./`                        | Root catch-all for anything else      |
+| Alias              | Points to                            | When to use                           |
+| ------------------ | ------------------------------------ | ------------------------------------- |
+| `voltis/http`      | Framework HTTP public API            | HTTP kernel, requests, responses      |
+| `voltis/system`    | Framework system public API          | `App` and system utilities            |
+| `voltis/console`   | Framework console public API         | `ConsoleKernelDefinition` and console types |
+| `voltis/job`       | Framework job public API             | `JobKernelDefinition` and job types         |
+| `voltis/logging`   | Framework logging public API         | Logger, request logging middleware    |
+| `voltis/exceptions`| Framework exceptions public API      | `DomainException`, `AppException`, `ExceptionHandler` |
+| `voltis/database`  | Framework database public API        | Repository base class, query builder  |
+| `voltis/config`    | Framework config public API          | `config()`, `env()` accessors         |
+| `@modules/*`       | `./modules/*`                        | Importing from another module         |
+| `@shared/*`        | `./shared/*`                         | Importing shared domain primitives    |
+| `@config/*`        | `./config/*`                         | Importing config files                |
+| `@bootstrap/*`     | `./bootstrap/*`                      | Importing bootstrap wiring            |
+| `@app/*`           | `./`                                 | Root catch-all for anything else      |
 
 
 Never use `@voltis/*` in userland — that alias is for internal framework code only.
@@ -267,19 +305,22 @@ Never use `@voltis/*` in userland — that alias is for internal framework code 
 ## Naming conventions
 
 
-| What                   | Convention                    | Example                            |
-| ---------------------- | ----------------------------- | ---------------------------------- |
-| Domain interfaces      | `Interface` suffix            | `CalendarEventRepositoryInterface` |
-| Models                 | `Model` suffix                | `CalendarEventModel`               |
-| Repositories           | Named after what they persist | `CalendarEventRepository`          |
-| In-memory repositories | `InMemory` prefix             | `InMemoryCalendarEventRepository`  |
-| External API adapters  | `Adapter` suffix              | `GoogleCalendarAdapter`            |
-| Internal services      | `Service` suffix              | `CalendarSyncService`              |
-| Exporters              | `Exporter` suffix             | `IcsFileExporter`                  |
-| Application Commands   | `Command` suffix              | `CreateEventCommand`               |
-| Application Queries    | `Query` suffix                | `GetEventsQuery`                   |
-| CLI Commands           | `Command` suffix              | `SyncCalendarCommand`              |
-| Jobs                   | `Job` suffix                  | `SyncCalendarJob`                  |
-| Module entry           | `Module` suffix               | `CalendarModule`                   |
+| What                            | Convention                          | Example                                  |
+| ------------------------------- | ----------------------------------- | ---------------------------------------- |
+| Domain interfaces               | `Interface` suffix                  | `CalendarEventRepositoryInterface`       |
+| Models                          | `Model` suffix                      | `CalendarEventModel`                     |
+| Repositories                    | Named after what they persist       | `CalendarEventRepository`                |
+| In-memory repositories          | `InMemory` prefix                   | `InMemoryCalendarEventRepository`        |
+| External API adapters           | `Adapter` suffix                    | `GoogleCalendarAdapter`                  |
+| Internal services               | `Service` suffix                    | `CalendarSyncService`                    |
+| Exporters                       | `Exporter` suffix                   | `IcsFileExporter`                        |
+| Application Commands            | `Command` suffix                    | `CreateEventCommand`                     |
+| Application Queries             | `Query` suffix                      | `GetEventsQuery`                         |
+| CLI Commands                    | `Command` suffix                    | `SyncCalendarCommand`                    |
+| Jobs                            | `Job` suffix                        | `SyncCalendarJob`                        |
+| Service providers               | `ServiceProvider` suffix            | `CalendarServiceProvider`                |
+| Per-controller exception handler| `ControllerExceptionHandler` suffix | `CalendarControllerExceptionHandler`     |
+| Global exception handler        | `ExceptionHandler` suffix           | `ValidationExceptionHandler`             |
+| Module entry                    | `Module` suffix                     | `CalendarModule`                         |
 
 

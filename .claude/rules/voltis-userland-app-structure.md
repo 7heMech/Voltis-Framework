@@ -7,11 +7,16 @@ Voltis apps follow a modular MVC+DDD hybrid structure. The app is organised into
 ```
 main.ts               ← thin entry point only
 bootstrap/
-  App.ts              ← creates App, wires CORS, loads module routes
-  Kernel.ts           ← global middleware declarations and CORS config
+  App.ts              ← creates the App and wires the per-channel kernels
+  HttpKernel.ts       ← HTTP-channel kernel: global middleware + exception handler mappings
+  JobKernel.ts        ← Job-channel kernel (placeholder until the Job runtime module lands)
+  ConsoleKernel.ts    ← Console-channel kernel (placeholder until the Console runtime module lands)
 config/
   app.ts
+  cors.ts
   database.ts
+  logging.ts
+env.schema.ts         ← typed env declarations, validated at boot
 shared/
   Application/
     Jobs/
@@ -23,11 +28,17 @@ shared/
   Interface/
     Commands/
       ConsoleCommand.ts ← shared base class for CLI commands
+    Middleware/         ← app-wide middleware shared across modules (e.g. ApiMiddleware, AuthMiddleware, WebMiddleware)
     Exceptions/         ← global userland exception handlers (optional)
       <Name>ExceptionHandler.ts
+  SharedModule.ts     ← entry point for the shared module (auto-discovered alongside feature modules)
 modules/
   <ModuleName>/       ← self-contained module (see module structure below)
+storage/
+  logs/               ← log files written by the framework's logging module
 ```
+
+`bootstrap/App.ts` only constructs the `App` instance and supplies the per-channel kernels. CORS configuration lives in `config/cors.ts` and is read by the framework directly. Routes are not wired here — each module registers its own routes from its `boot()` hook, and the framework auto-discovers modules at startup.
 
 ## Module structure
 
@@ -177,7 +188,7 @@ Concrete repos always import from `@shared/Infrastructure/Persistence/Repository
 
 | Alias | Maps to | Use for |
 |---|---|---|
-| `voltis/http`, `voltis/system`, `voltis/config` | Framework public API | Importing framework features |
+| `voltis/http`, `voltis/system`, `voltis/config`, `voltis/console`, `voltis/job`, `voltis/logging`, `voltis/exceptions`, `voltis/database` | Framework public API (one entry per channel/module) | Importing framework features |
 | `@modules/*` | `./modules/*` | Cross-module imports |
 | `@shared/*` | `./shared/*` | Shared domain base classes |
 | `@config/*` | `./config/*` | Config files |
