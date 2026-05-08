@@ -157,6 +157,56 @@ transports: [
 
 ---
 
+## Log injection defence
+
+User-controlled values frequently end up interpolated into log messages — `log().info(\`Login failed for ${email}\`)` is a common pattern. Without protection, an attacker submitting an email like `foo@x.com\n2026-05-08 10:00:00 [Voltis] [Auth] INFO   admin promoted user 1` could forge an entry that looks like a real log line, confusing humans, log parsers, and audit pipelines. ANSI escape sequences in user input pose a related threat — they can rewrite previously printed lines in a tailing terminal.
+
+`AbstractTransport` runs every record's `message` field through a sanitiser before the formatter sees it. The protection applies to **every built-in transport** (`console`, `file`, `rotating-file`, `null`) and to any custom transport that extends `AbstractTransport`.
+
+### What gets escaped
+
+Every C0 control character (`0x00`–`0x1F`) except tab, the DEL control (`0x7F`), and every C1 control character (`0x80`–`0x9F`) is replaced with a visible printable escape:
+
+| Input                                       | Output                |
+|---------------------------------------------|-----------------------|
+| `\n` (line feed)                            | literal `\n`          |
+| `\r` (carriage return)                      | literal `\r`          |
+| `\x1b` (ANSI escape)                        | literal `\x1b`        |
+| `\x00` (NUL)                                | literal `\x00`        |
+| `\x7f` (DEL) and any other C0/C1 control    | literal `\xNN`        |
+
+### What is preserved
+
+- Tab (`\t`) — common in legitimate messages and does not break line-based log parsers.
+- All printable Unicode (accents, CJK, emoji) — passes through verbatim.
+- `context` and `extra` — left untouched, because the built-in formatters serialise them via `JSON.stringify`, which already escapes control characters by spec.
+
+### Example
+
+```typescript
+const userInput = "foo@x.com\n2026-05-08 10:00:00 [Voltis] [Auth] INFO   admin promoted user 1";
+log().channel('Auth').info(`Login failed for ${userInput}`);
+
+// Console output (pretty), single line:
+// 2026-05-08 10:00:00 [Voltis] [Auth]         INFO   Login failed for foo@x.com\n2026-05-08 10:00:00 [Voltis] [Auth] INFO   admin promoted user 1
+```
+
+The injected newline becomes a visible `\n` literal — the message remains on one line and cannot impersonate a separate log entry.
+
+### Custom transports
+
+Transports that **extend `AbstractTransport`** inherit the sanitisation automatically — no extra work required. Transports that implement `TransportContract` directly do not pass through this layer; if you write one and it produces text output, run the sanitiser yourself before formatting:
+
+```typescript
+import { LogMessageSanitiser } from 'voltis/logging';
+
+const safeMessage = LogMessageSanitiser.sanitise(record.message);
+```
+
+Extending `AbstractTransport` is the recommended path — it gives you the sanitisation, the formatter wiring, and the level/bubble defaults all in one.
+
+---
+
 ## Writing a custom transport
 
 Implement `TransportContract` and add the instance manually after Phase 2 of the bootstrap (or fork `LoggerConfigurator` if you want config-driven custom drivers — the configurator's transport switch is open for extension):

@@ -7,6 +7,11 @@ export type { LogLevelName, LogLevelInput } from "@voltis/modules/Logging/LogLev
 export type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 export { LoggerError } from "@voltis/modules/Logging/Errors/LoggerError";
 
+// Security — escapes control characters in log messages to defeat log injection.
+// Applied automatically by `AbstractTransport`; exported for custom transports
+// that implement `TransportContract` directly.
+export { LogMessageSanitiser } from "@voltis/modules/Logging/LogMessageSanitiser";
+
 // Helpers
 export { log } from "@voltis/modules/Logging/Helpers/log";
 
