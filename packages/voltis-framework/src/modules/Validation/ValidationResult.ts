@@ -1,0 +1,41 @@
+import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
+
+/**
+ * Discriminated-union result of a non-throwing validation call
+ * (`v.validateSafe(...)`, `SchemaValidator.validateSafe(...)`).
+ *
+ * Use the `success` flag to narrow:
+ *
+ * ```ts
+ * const result = schema.validateSafe(data);
+ * if (result.success)
+ * {
+ *     result.data; // typed as InferSchema<typeof schema>
+ * }
+ * else
+ * {
+ *     result.errors.all(); // ErrorBag
+ * }
+ * ```
+ */
+export type ValidationSuccess<DataType> = {
+    readonly success: true;
+    readonly data: DataType;
+};
+
+export type ValidationFailureResult = {
+    readonly success: false;
+    readonly errors: ErrorBag;
+};
+
+export type ValidationResult<DataType> = ValidationSuccess<DataType> | ValidationFailureResult;
+
+export function success<DataType>(data: DataType): ValidationSuccess<DataType>
+{
+    return { success: true, data: data };
+}
+
+export function failure(errors: ErrorBag): ValidationFailureResult
+{
+    return { success: false, errors: errors };
+}

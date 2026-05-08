@@ -7,6 +7,8 @@ import {
 } from "@voltis/modules/Http/Routing/RoutePath";
 import { emptyRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
 import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
+import type { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
+import type { InferRequest } from "@voltis/modules/Validation/Types/InferSchema";
 
 type MatchedRoute<RouteParams extends object> = {
     method: HttpMethod;
@@ -327,6 +329,31 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     public param(name: string): string | null
     {
         return (this.params as RouteParamValues)[name] ?? null;
+    }
+
+    /**
+     * Validate this request against a {@link RequestValidation} subclass.
+     *
+     * Instantiates the request class, runs `prepare()` over the parsed
+     * body, runs the schema, and either returns the inferred validated
+     * payload or throws `ValidationException` (which the framework's
+     * exception handler chain renders as a 422).
+     *
+     * The return type is fully derived from the schema declared inside
+     * `RequestClass.schema()` — no `as` casts at the call site:
+     *
+     * ```ts
+     * const data = await context.request.validate(CreateEventRequest);
+     * // data is typed as { title: string; location?: string }
+     * ```
+     */
+    public async validate<RequestType extends RequestValidation>(
+        RequestClass: new () => RequestType
+    ): Promise<InferRequest<RequestType>>
+    {
+        const requestInstance = new RequestClass();
+        const rawBody = this.hasBody ? await this.json<unknown>() : {};
+        return requestInstance.validateAgainst(rawBody);
     }
 
     /**

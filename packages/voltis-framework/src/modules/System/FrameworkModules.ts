@@ -1,5 +1,6 @@
 import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { LoggingFrameworkModule } from "@voltis/modules/Logging/LoggingFrameworkModule";
+import { ValidationFrameworkModule } from "@voltis/modules/Validation/ValidationFrameworkModule";
 
 /**
  * All framework modules that register injectable services on the container.
@@ -18,6 +19,7 @@ import { LoggingFrameworkModule } from "@voltis/modules/Logging/LoggingFramework
  */
 export const frameworkModules: readonly FrameworkModule[] = [
     new LoggingFrameworkModule(),
+    new ValidationFrameworkModule(),
     // TODO: new DatabaseFrameworkModule(),
     // TODO: new MailFrameworkModule(),
     // TODO: new QueueFrameworkModule(),
