@@ -315,4 +315,122 @@ describe("Nested schemas + v.array() object shorthand", () => {
             }
         });
     });
+
+    describe("Cross-boundary v.ref() resolution", () => {
+        test("a ref inside a nested array item resolves from the root data, not from the local item scope", async () => {
+            // Each item's `cost` must be between the root-level
+            // `minBudget` and `maxBudget`. `v.ref('minBudget')` inside
+            // the array item walks `context.rootData` (the whole
+            // payload), not the item's own object — without that
+            // behaviour, this test would fail because each item has
+            // no `minBudget` field of its own to compare against.
+            const schema = v.schema({
+                minBudget: v.number().required(),
+                maxBudget: v.number().required(),
+                items: v.array({
+                    name: v.string().required(),
+                    cost: v.number().required().between(v.ref("minBudget"), v.ref("maxBudget")),
+                }).min(1),
+            });
+
+            const ok = await schema.validateSafe({
+                minBudget: 10,
+                maxBudget: 100,
+                items: [
+                    { name: "A", cost: 50 },
+                    { name: "B", cost: 75 },
+                ],
+            });
+            expect(ok.success).toBe(true);
+
+            const fail = await schema.validateSafe({
+                minBudget: 10,
+                maxBudget: 100,
+                items: [
+                    { name: "A", cost: 50 },
+                    { name: "B", cost: 200 },
+                ],
+            });
+            expect(fail.success).toBe(false);
+            if (!fail.success)
+            {
+                // The message uses the ref's PATH (so the reader knows
+                // which field is being compared against) — that's the
+                // documented behaviour. The fact that the failure
+                // appears at all proves the comparison resolved the
+                // value (200 > 100) from the root.
+                expect(fail.errors.first()["items.1.cost"]).toBe("Must be between minBudget and maxBudget.");
+            }
+        });
+    });
+
+    describe("`bailOnFirstError` on a nested schema is scoped to its own field walk", () => {
+        test("a sibling of the bail-set inner schema is still validated, and each instance bails locally", async () => {
+            // Both `nested1` and `nested2` reference the SAME inner
+            // schema instance with `bailOnFirstError` set. Each one's
+            // field walk should bail at its own first failure
+            // (proves bail is per-iteration, not per-instance), AND
+            // the outer schema should keep going past nested1's
+            // failure to validate nested2 too (proves bail is scoped
+            // to the schema where it's declared).
+            const inner = v.schema({
+                a: v.number().required(),
+                b: v.number().required(),
+            }).bailOnFirstError();
+
+            const outer = v.schema({
+                nested1: inner,
+                nested2: inner,
+            });
+
+            const fail = await outer.validateSafe({ nested1: {}, nested2: {} });
+
+            expect(fail.success).toBe(false);
+            if (!fail.success)
+            {
+                const flat = fail.errors.first();
+                // Each nested schema bailed at its own first field.
+                expect(flat["nested1.a"]).toBeDefined();
+                expect(flat["nested1.b"]).toBeUndefined();
+                // The outer didn't bail, so nested2 was validated too.
+                expect(flat["nested2.a"]).toBeDefined();
+                expect(flat["nested2.b"]).toBeUndefined();
+            }
+        });
+    });
+
+    describe("Schema-local messages declared on an array-item schema", () => {
+        test("a relative `name.required` declared on the item schema fires at every concrete index", async () => {
+            // Each iteration of the array re-prefixes the schema's
+            // own messages with the current index, so the same
+            // relative key `name.required` resolves to
+            // `items.0.name.required`, `items.1.name.required`, etc.
+            // — and matches the concrete failure path each time. If
+            // `prefixOwnKeys` ever regressed to a one-shot prefix,
+            // only the first index would pick up the custom message.
+            const itemSchema = new SchemaValidator(
+                {
+                    name: v.string().required(),
+                },
+                {
+                    "name.required": "Each item must have a name.",
+                }
+            );
+
+            const outer = v.schema({
+                items: v.array(itemSchema).min(1),
+            });
+
+            const fail = await outer.validateSafe({ items: [{}, {}, {}] });
+
+            expect(fail.success).toBe(false);
+            if (!fail.success)
+            {
+                const flat = fail.errors.first();
+                expect(flat["items.0.name"]).toBe("Each item must have a name.");
+                expect(flat["items.1.name"]).toBe("Each item must have a name.");
+                expect(flat["items.2.name"]).toBe("Each item must have a name.");
+            }
+        });
+    });
 });
