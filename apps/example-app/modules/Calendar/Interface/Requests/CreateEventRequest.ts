@@ -27,11 +27,26 @@ export class CreateEventRequest extends RequestValidation
     {
         return {
             'title.required':           'Please provide a title for the event.',
-            'endsAt.after':             'The event must end after it begins.',
+            // Uses `:attribute` so the `attributes()` override below has
+            // a visible effect in custom messages too — renders as
+            // "The end date must come after the start date." rather than
+            // the auto-humanised "ends at".
+            'endsAt.after':             'The :attribute must come after the start date.',
             'tags.*.min':               'Each tag must be at least :min characters long.',
             'attendees.*.email.email':  'Each attendee needs a valid email address.',
         };
     }
+
+    // Substituted into every `:attribute` placeholder — affects both the
+    // built-in default messages (e.g. "The :attribute field is required.")
+    // and any custom message in `messages()` that includes `:attribute`.
+    // Without this map the framework auto-humanises the field path
+    // ("startsAt" → "starts at"), which is rarely what you want.
+    public override attributes(): Record<string, string>
+    {
+        return {
+            startsAt: 'start date',
+            endsAt:   'end date',
         };
     }
 }
