@@ -274,7 +274,7 @@ export class SchemaValidator<
                 return { kind: "absent" };
             }
 
-            errors.add(context.fieldPath, this.formatBuiltIn(context, "null", "This :attribute must not be null."));
+            errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "null", "This :attribute must not be null."));
             return { kind: "error" };
         }
 
@@ -293,7 +293,7 @@ export class SchemaValidator<
                 const fallback = context.fieldPath === ""
                     ? "Expected an object payload."
                     : "The :attribute field is required.";
-                errors.add(context.fieldPath, this.formatBuiltIn(context, "required", fallback));
+                errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "required", fallback));
                 return { kind: "error" };
             }
         }
@@ -305,7 +305,7 @@ export class SchemaValidator<
             const fallback = context.fieldPath === ""
                 ? "Expected an object payload."
                 : typeError;
-            errors.add(context.fieldPath, this.formatBuiltIn(context, "type", fallback));
+            errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "type", fallback));
             return { kind: "error" };
         }
 
@@ -451,7 +451,5 @@ export class SchemaValidator<
         }
 
         return out;
-    }
-
     }
 }

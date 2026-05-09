@@ -119,7 +119,7 @@ export class ArrayField<
 
         if (!Array.isArray(rawValue))
         {
-            errors.add(context.fieldPath, "The :attribute field must be an array.");
+            errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "type", "The :attribute field must be an array."));
             return { kind: "error" };
         }
 

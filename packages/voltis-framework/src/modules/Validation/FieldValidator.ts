@@ -415,7 +415,7 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
      * convention used by the RuleRunner for rule failures. Built-in
      * messages also support `:attribute` substitution.
      */
-    private resolveBuiltInMessage(context: ValidationContext, messageKey: string, fallback: string): string
+    protected resolveBuiltInMessage(context: ValidationContext, messageKey: string, fallback: string): string
     {
         const overrideKey = `${context.fieldPath}.${messageKey}`;
         const fromUserland = findCustomMessage(overrideKey, context.customMessages);

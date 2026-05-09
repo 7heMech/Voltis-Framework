@@ -1,8 +1,6 @@
 import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
-import { formatMessage } from "@voltis/modules/Validation/Helpers/messageFormatter";
-import { findCustomMessage } from "@voltis/modules/Validation/Helpers/wildcardMatcher";
 import { DateTimeAdapter } from "@voltis/modules/Validation/Internal/DateTimeAdapter";
 import type { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
 import {
@@ -120,10 +118,7 @@ export class DateField<IsOptional extends boolean = false, IsNullable extends bo
 
         if (coerced === null)
         {
-            const overrideKey = `${context.fieldPath}.type`;
-            const fromUserland = findCustomMessage(overrideKey, context.customMessages);
-            const template = fromUserland ?? "The :attribute field must be a valid date.";
-            errors.add(context.fieldPath, formatMessage(template, { attribute: context.attributeName }));
+            errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "type", "The :attribute field must be a valid date."));
             return { kind: "error" };
         }
 

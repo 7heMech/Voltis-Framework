@@ -403,6 +403,36 @@ describe("SchemaValidator", () => {
             }
         });
 
+        test("array field's type-error message substitutes `:attribute` and respects a `<field>.type` override", async () => {
+            // Regression: `ArrayField.executeValidation` previously emitted
+            // its non-array type error as a raw string, skipping placeholder
+            // substitution and the `<field>.type` override path. After
+            // routing through the shared `resolveBuiltInMessage` helper,
+            // both behaviours match every other field type.
+            const schema = v.schema({
+                tags: v.array(v.string().required()),
+            });
+
+            const defaultRun = await schema.validateSafe({ tags: "not-an-array" });
+            expect(defaultRun.success).toBe(false);
+            if (!defaultRun.success)
+            {
+                expect(defaultRun.errors.first().tags).toBe("The tags field must be an array.");
+            }
+
+            const overrideRun = await schema.runWithMessages(
+                { tags: "not-an-array" },
+                { "tags.type": "Tags must be a list." },
+                {},
+                null
+            );
+            expect(overrideRun.success).toBe(false);
+            if (!overrideRun.success)
+            {
+                expect(overrideRun.errors.first().tags).toBe("Tags must be a list.");
+            }
+        });
+
         test("date field parses ISO strings and enforces ordering", async () => {
             const schema = v.schema({
                 startsAt: v.date().required(),
