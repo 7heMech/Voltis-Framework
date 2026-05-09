@@ -1,12 +1,14 @@
-import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
+import dns from "node:dns/promises";
+
+import type { RuleOutcome, RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
 
 /**
- * Default English messages for the built-in string rules.
+ * Default English messages for the string rules. Templates use the
+ * `:placeholder` substitution scheme handled by `formatMessage` in the
+ * RuleRunner.
  *
- * Phase 1: these are field-relative ("Must be at least N characters") and
- * read naturally inside `errors: { name: ['...'] }`. Phase 2 will introduce
- * placeholder substitution (`:min`, `:max`, `:attribute`) for richer
- * Laravel-style templating.
+ * Strict patterns (UUID, ULID, slug, MAC, IP, etc.) live as named
+ * constants at the bottom of the file so the rule classes stay readable.
  */
 
 export class MinLengthRule implements ValidationRule<string>
@@ -19,11 +21,16 @@ export class MinLengthRule implements ValidationRule<string>
         this.minimum = minimum;
     }
 
+    public placeholders(): Record<string, unknown>
+    {
+        return { min: this.minimum };
+    }
+
     public validate(value: string): RuleResult
     {
         if (value.length < this.minimum)
         {
-            return `Must be at least ${this.minimum} characters.`;
+            return "Must be at least :min characters.";
         }
 
         return true;
@@ -40,58 +47,592 @@ export class MaxLengthRule implements ValidationRule<string>
         this.maximum = maximum;
     }
 
+    public placeholders(): Record<string, unknown>
+    {
+        return { max: this.maximum };
+    }
+
     public validate(value: string): RuleResult
     {
         if (value.length > this.maximum)
         {
-            return `Must be no more than ${this.maximum} characters.`;
+            return "Must be no more than :max characters.";
         }
 
         return true;
     }
 }
 
-/**
- * Pragmatic email validator — matches the well-known HTML5 `<input type="email">`
- * regex (per WHATWG). Phase 2 may add a stricter RFC 5321 mode behind a
- * `.strictEmail()` chain method.
- */
-const EMAIL_PATTERN: RegExp = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
-
-export class EmailRule implements ValidationRule<string>
+export class SizeRule implements ValidationRule<string>
 {
-    public readonly name: string = "email";
+    public readonly name: string = "size";
+    private readonly exact: number;
+
+    public constructor(exact: number)
+    {
+        this.exact = exact;
+    }
+
+    public placeholders(): Record<string, unknown>
+    {
+        return { size: this.exact };
+    }
 
     public validate(value: string): RuleResult
     {
-        if (!EMAIL_PATTERN.test(value))
+        if (value.length !== this.exact)
+        {
+            return "Must be exactly :size characters.";
+        }
+
+        return true;
+    }
+}
+
+export type EmailOptions = {
+    readonly strict?: boolean;
+    readonly noWarnings?: boolean;
+    readonly dns?: boolean;
+    readonly spoof?: boolean;
+};
+
+/**
+ * Email validation with several intensity levels:
+ *
+ * - **Default**: pragmatic HTML5/WHATWG-style regex.
+ * - **`strict: true`**: stricter RFC-style structural check (no
+ *   IP-literal domains, no quoted local-parts, must have at least one
+ *   dot in the domain).
+ * - **`noWarnings: true`**: same as strict but also rejects double
+ *   dots, leading/trailing dots in the local part, and other RFC
+ *   "warning" cases that are technically legal but rarely intentional.
+ * - **`dns: true`**: verifies the domain has at least one MX record.
+ *   This makes the rule async.
+ * - **`spoof: true`**: rejects mixed-script local parts (Latin +
+ *   non-Latin) to defeat homograph attacks.
+ *
+ * Options compose; passing several intensifies the validation. The
+ * cheap checks always run first so DNS lookups never happen on
+ * structurally-invalid input.
+ */
+export class EmailRule implements ValidationRule<string>
+{
+    public readonly name: string = "email";
+    private readonly options: EmailOptions;
+
+    public constructor(options: EmailOptions = {})
+    {
+        this.options = options;
+    }
+
+    public validate(value: string): RuleOutcome
+    {
+        if (!BASIC_EMAIL_PATTERN.test(value))
         {
             return "Must be a valid email address.";
         }
 
+        if (this.options.strict === true || this.options.noWarnings === true)
+        {
+            if (!STRICT_EMAIL_PATTERN.test(value))
+            {
+                return "Must be a valid email address.";
+            }
+        }
+
+        if (this.options.noWarnings === true)
+        {
+            const localPart = value.slice(0, value.lastIndexOf("@"));
+
+            if (localPart.startsWith(".") || localPart.endsWith(".") || localPart.includes(".."))
+            {
+                return "Must be a valid email address.";
+            }
+        }
+
+        if (this.options.spoof === true)
+        {
+            const localPart = value.slice(0, value.lastIndexOf("@"));
+
+            if (containsMixedScripts(localPart))
+            {
+                return "Email contains characters from mixed scripts.";
+            }
+        }
+
+        if (this.options.dns === true)
+        {
+            return this.validateDomainMx(value);
+        }
+
         return true;
+    }
+
+    private async validateDomainMx(value: string): Promise<RuleResult>
+    {
+        const domain = value.slice(value.lastIndexOf("@") + 1);
+
+        try
+        {
+            const records = await dns.resolveMx(domain);
+
+            if (records.length === 0)
+            {
+                return "Email domain has no mail server.";
+            }
+
+            return true;
+        }
+        catch
+        {
+            return "Email domain has no mail server.";
+        }
     }
 }
 
-export class MatchesRule implements ValidationRule<string>
+export class RegexRule implements ValidationRule<string>
 {
-    public readonly name: string = "matches";
+    public readonly name: string = "regex";
     private readonly pattern: RegExp;
-    private readonly customMessage: string | null;
+    private readonly fallbackMessage: string;
 
-    public constructor(pattern: RegExp, customMessage: string | null = null)
+    public constructor(pattern: RegExp, fallbackMessage: string = "Format is invalid.")
     {
         this.pattern = pattern;
-        this.customMessage = customMessage;
+        this.fallbackMessage = fallbackMessage;
     }
 
     public validate(value: string): RuleResult
     {
         if (!this.pattern.test(value))
         {
-            return this.customMessage ?? "Format is invalid.";
+            return this.fallbackMessage;
         }
 
         return true;
     }
+}
+
+export class NotRegexRule implements ValidationRule<string>
+{
+    public readonly name: string = "notRegex";
+    private readonly pattern: RegExp;
+
+    public constructor(pattern: RegExp)
+    {
+        this.pattern = pattern;
+    }
+
+    public validate(value: string): RuleResult
+    {
+        if (this.pattern.test(value))
+        {
+            return "Format is invalid.";
+        }
+
+        return true;
+    }
+}
+
+// `MatchesRule` is an alias of `RegexRule` so the StringField chain can
+// expose both `.matches(pattern)` and `.regex(pattern)` with sensible
+// per-rule names in error keys.
+export class MatchesRule extends RegexRule
+{
+    public override readonly name: string = "matches";
+}
+
+export class AlphaRule implements ValidationRule<string>
+{
+    public readonly name: string = "alpha";
+
+    public validate(value: string): RuleResult
+    {
+        if (!/^[a-zA-Z]+$/.test(value))
+        {
+            return "Must contain only letters.";
+        }
+
+        return true;
+    }
+}
+
+export class AlphaNumericRule implements ValidationRule<string>
+{
+    public readonly name: string = "alphaNumeric";
+
+    public validate(value: string): RuleResult
+    {
+        if (!/^[a-zA-Z0-9]+$/.test(value))
+        {
+            return "Must contain only letters and numbers.";
+        }
+
+        return true;
+    }
+}
+
+export class AlphaDashRule implements ValidationRule<string>
+{
+    public readonly name: string = "alphaDash";
+
+    public validate(value: string): RuleResult
+    {
+        if (!/^[a-zA-Z0-9_-]+$/.test(value))
+        {
+            return "Must contain only letters, numbers, dashes, and underscores.";
+        }
+
+        return true;
+    }
+}
+
+export class LowercaseRule implements ValidationRule<string>
+{
+    public readonly name: string = "lowercase";
+
+    public validate(value: string): RuleResult
+    {
+        if (value !== value.toLowerCase())
+        {
+            return "Must be lowercase.";
+        }
+
+        return true;
+    }
+}
+
+export class UppercaseRule implements ValidationRule<string>
+{
+    public readonly name: string = "uppercase";
+
+    public validate(value: string): RuleResult
+    {
+        if (value !== value.toUpperCase())
+        {
+            return "Must be uppercase.";
+        }
+
+        return true;
+    }
+}
+
+export class StartsWithRule implements ValidationRule<string>
+{
+    public readonly name: string = "startsWith";
+    private readonly prefix: string;
+
+    public constructor(prefix: string)
+    {
+        this.prefix = prefix;
+    }
+
+    public placeholders(): Record<string, unknown>
+    {
+        return { prefix: this.prefix };
+    }
+
+    public validate(value: string): RuleResult
+    {
+        if (!value.startsWith(this.prefix))
+        {
+            return "Must start with \":prefix\".";
+        }
+
+        return true;
+    }
+}
+
+export class EndsWithRule implements ValidationRule<string>
+{
+    public readonly name: string = "endsWith";
+    private readonly suffix: string;
+
+    public constructor(suffix: string)
+    {
+        this.suffix = suffix;
+    }
+
+    public placeholders(): Record<string, unknown>
+    {
+        return { suffix: this.suffix };
+    }
+
+    public validate(value: string): RuleResult
+    {
+        if (!value.endsWith(this.suffix))
+        {
+            return "Must end with \":suffix\".";
+        }
+
+        return true;
+    }
+}
+
+export class ContainsRule implements ValidationRule<string>
+{
+    public readonly name: string = "contains";
+    private readonly needle: string;
+
+    public constructor(needle: string)
+    {
+        this.needle = needle;
+    }
+
+    public placeholders(): Record<string, unknown>
+    {
+        return { needle: this.needle };
+    }
+
+    public validate(value: string): RuleResult
+    {
+        if (!value.includes(this.needle))
+        {
+            return "Must contain \":needle\".";
+        }
+
+        return true;
+    }
+}
+
+export class InRule implements ValidationRule<string>
+{
+    public readonly name: string = "in";
+    private readonly allowed: readonly string[];
+
+    public constructor(allowed: readonly string[])
+    {
+        this.allowed = allowed;
+    }
+
+    public placeholders(): Record<string, unknown>
+    {
+        return { values: [...this.allowed] };
+    }
+
+    public validate(value: string): RuleResult
+    {
+        if (!this.allowed.includes(value))
+        {
+            return "Must be one of: :values.";
+        }
+
+        return true;
+    }
+}
+
+export class NotInRule implements ValidationRule<string>
+{
+    public readonly name: string = "notIn";
+    private readonly disallowed: readonly string[];
+
+    public constructor(disallowed: readonly string[])
+    {
+        this.disallowed = disallowed;
+    }
+
+    public placeholders(): Record<string, unknown>
+    {
+        return { values: [...this.disallowed] };
+    }
+
+    public validate(value: string): RuleResult
+    {
+        if (this.disallowed.includes(value))
+        {
+            return "Must not be one of: :values.";
+        }
+
+        return true;
+    }
+}
+
+export class UlidRule implements ValidationRule<string>
+{
+    public readonly name: string = "ulid";
+
+    public validate(value: string): RuleResult
+    {
+        if (!ULID_PATTERN.test(value))
+        {
+            return "Must be a valid ULID.";
+        }
+
+        return true;
+    }
+}
+
+export class UuidRule implements ValidationRule<string>
+{
+    public readonly name: string = "uuid";
+
+    public validate(value: string): RuleResult
+    {
+        if (!UUID_PATTERN.test(value))
+        {
+            return "Must be a valid UUID.";
+        }
+
+        return true;
+    }
+}
+
+export class UrlRule implements ValidationRule<string>
+{
+    public readonly name: string = "url";
+
+    public validate(value: string): RuleResult
+    {
+        try
+        {
+            const parsed = new URL(value);
+            if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
+            {
+                return "Must be a valid URL.";
+            }
+            return true;
+        }
+        catch
+        {
+            return "Must be a valid URL.";
+        }
+    }
+}
+
+export class IpRule implements ValidationRule<string>
+{
+    public readonly name: string = "ip";
+
+    public validate(value: string): RuleResult
+    {
+        if (IPV4_PATTERN.test(value) || IPV6_PATTERN.test(value))
+        {
+            return true;
+        }
+
+        return "Must be a valid IP address.";
+    }
+}
+
+export class Ipv4Rule implements ValidationRule<string>
+{
+    public readonly name: string = "ipv4";
+
+    public validate(value: string): RuleResult
+    {
+        if (!IPV4_PATTERN.test(value))
+        {
+            return "Must be a valid IPv4 address.";
+        }
+
+        return true;
+    }
+}
+
+export class Ipv6Rule implements ValidationRule<string>
+{
+    public readonly name: string = "ipv6";
+
+    public validate(value: string): RuleResult
+    {
+        if (!IPV6_PATTERN.test(value))
+        {
+            return "Must be a valid IPv6 address.";
+        }
+
+        return true;
+    }
+}
+
+export class MacAddressRule implements ValidationRule<string>
+{
+    public readonly name: string = "macAddress";
+
+    public validate(value: string): RuleResult
+    {
+        if (!MAC_PATTERN.test(value))
+        {
+            return "Must be a valid MAC address.";
+        }
+
+        return true;
+    }
+}
+
+export class JsonRule implements ValidationRule<string>
+{
+    public readonly name: string = "json";
+
+    public validate(value: string): RuleResult
+    {
+        try
+        {
+            JSON.parse(value);
+            return true;
+        }
+        catch
+        {
+            return "Must be valid JSON.";
+        }
+    }
+}
+
+export class SlugRule implements ValidationRule<string>
+{
+    public readonly name: string = "slug";
+
+    public validate(value: string): RuleResult
+    {
+        if (!SLUG_PATTERN.test(value))
+        {
+            return "Must be a valid slug.";
+        }
+
+        return true;
+    }
+}
+
+const BASIC_EMAIL_PATTERN: RegExp = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+const STRICT_EMAIL_PATTERN: RegExp = /^[a-zA-Z0-9!#$%&'*+\-/=?^_`{|}~]+(?:\.[a-zA-Z0-9!#$%&'*+\-/=?^_`{|}~]+)*@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+
+const ULID_PATTERN: RegExp = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+const UUID_PATTERN: RegExp = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/;
+const SLUG_PATTERN: RegExp = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const MAC_PATTERN: RegExp = /^(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$|^(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}$/;
+const IPV4_PATTERN: RegExp = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$/;
+const IPV6_PATTERN: RegExp = /^(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,7}:|(?:[0-9A-Fa-f]{1,4}:){1,6}:[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,5}(?::[0-9A-Fa-f]{1,4}){1,2}|(?:[0-9A-Fa-f]{1,4}:){1,4}(?::[0-9A-Fa-f]{1,4}){1,3}|(?:[0-9A-Fa-f]{1,4}:){1,3}(?::[0-9A-Fa-f]{1,4}){1,4}|(?:[0-9A-Fa-f]{1,4}:){1,2}(?::[0-9A-Fa-f]{1,4}){1,5}|[0-9A-Fa-f]{1,4}:(?::[0-9A-Fa-f]{1,4}){1,6}|:(?::[0-9A-Fa-f]{1,4}){1,7}|::)$/;
+
+/**
+ * Detect Latin + non-Latin character mixing within a string. Used for
+ * the `{ spoof: true }` email option to defeat homograph attacks (e.g.
+ * Cyrillic 'а' masquerading as Latin 'a'). Returns true when both a
+ * Latin character and at least one non-Latin letter co-occur.
+ */
+function containsMixedScripts(value: string): boolean
+{
+    let hasLatinLetter = false;
+    let hasNonLatinLetter = false;
+
+    for (const character of value)
+    {
+        const codePoint = character.codePointAt(0);
+
+        if (codePoint === undefined)
+        {
+            continue;
+        }
+
+        if ((codePoint >= 0x41 && codePoint <= 0x5A) || (codePoint >= 0x61 && codePoint <= 0x7A))
+        {
+            hasLatinLetter = true;
+            continue;
+        }
+
+        if (codePoint >= 0x80 && /\p{L}/u.test(character))
+        {
+            hasNonLatinLetter = true;
+        }
+    }
+
+    return hasLatinLetter && hasNonLatinLetter;
 }

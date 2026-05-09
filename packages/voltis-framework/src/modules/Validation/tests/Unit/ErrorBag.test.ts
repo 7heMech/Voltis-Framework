@@ -38,8 +38,8 @@ describe("ErrorBag", () => {
 
     describe("nested view", () => {
         test("dot-notation field paths produce nested objects whose leaves are the message arrays", () => {
-            // This is the shape frontends actually need for inline form-field error
-            // rendering — the part Laravel does not give you natively.
+            // This is the shape frontends actually need for inline form-field
+            // error rendering.
             const bag = new ErrorBag();
             bag.add("address.postcode", "Must be a valid UK postcode.");
             bag.add("address.line1", "This field is required.");

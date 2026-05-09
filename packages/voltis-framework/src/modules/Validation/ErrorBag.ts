@@ -19,9 +19,10 @@ export type NestedErrors = {
  *  - `all()` — every message per field, ideal for bulk error displays.
  *  - `nested()` — fully nested object shape, ideal for nested-form rendering.
  *
- * Phase 1 keeps the internal storage flat (Map<dotPath, string[]>) and builds
- * the nested view on demand. Phase 2 will add wildcard-aware helpers for
- * array fields (e.g. `tags.*.name`).
+ * Internal storage is a flat `Map<dotPath, string[]>`; the nested view
+ * is built on demand. Wildcard matching for indexed array paths
+ * (e.g. `tags.*.name`) is handled at the message-lookup layer rather
+ * than inside the bag itself, so the storage stays simple.
  */
 export class ErrorBag
 {

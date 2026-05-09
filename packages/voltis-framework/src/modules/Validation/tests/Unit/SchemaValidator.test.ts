@@ -3,18 +3,15 @@ import { describe, expect, test } from "bun:test";
 import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 
-describe("SchemaValidator (string-only, Phase 1)", () => {
+describe("SchemaValidator", () => {
     describe("happy paths", () => {
-        test("a schema with required and optional string fields validates a complete payload", () => {
-            // Demonstrates the canonical Phase 1 surface — required + optional
-            // chain + .min/.max — and proves the validated output mirrors the
-            // input for fields with no transformation.
+        test("a schema with required and optional string fields validates a complete payload", async () => {
             const schema = v.schema({
                 title:    v.string().required().min(2).max(255),
                 location: v.string().optional().max(255),
             });
 
-            const result = schema.validateSafe({
+            const result = await schema.validateSafe({
                 title: "Team standup",
                 location: "Studio A",
             });
@@ -29,13 +26,13 @@ describe("SchemaValidator (string-only, Phase 1)", () => {
             }
         });
 
-        test("an absent optional field is omitted from the validated output (key, not value)", () => {
+        test("an absent optional field is omitted from the validated output (key, not value)", async () => {
             const schema = v.schema({
                 title:    v.string().required(),
                 location: v.string().optional(),
             });
 
-            const result = schema.validateSafe({ title: "Standup" });
+            const result = await schema.validateSafe({ title: "Standup" });
 
             expect(result.success).toBe(true);
             if (result.success)
@@ -45,13 +42,13 @@ describe("SchemaValidator (string-only, Phase 1)", () => {
             }
         });
 
-        test("a missing field with a `.default()` is filled in and emitted", () => {
+        test("a missing field with a `.default()` is filled in and emitted", async () => {
             const schema = v.schema({
                 title:  v.string().required(),
                 status: v.string().default("draft"),
             });
 
-            const result = schema.validateSafe({ title: "Standup" });
+            const result = await schema.validateSafe({ title: "Standup" });
 
             expect(result.success).toBe(true);
             if (result.success)
@@ -60,13 +57,13 @@ describe("SchemaValidator (string-only, Phase 1)", () => {
             }
         });
 
-        test("a `.nullable()` field accepts an explicit null and writes it to the output", () => {
+        test("a `.nullable()` field accepts an explicit null and writes it to the output", async () => {
             const schema = v.schema({
                 title: v.string().required(),
                 note:  v.string().nullable(),
             });
 
-            const result = schema.validateSafe({ title: "Standup", note: null });
+            const result = await schema.validateSafe({ title: "Standup", note: null });
 
             expect(result.success).toBe(true);
             if (result.success)
@@ -77,28 +74,28 @@ describe("SchemaValidator (string-only, Phase 1)", () => {
     });
 
     describe("error paths", () => {
-        test("a missing required field produces a 'This field is required.' error", () => {
+        test("a missing required field reports the default required message with the humanised attribute substituted in", async () => {
             const schema = v.schema({
                 title: v.string().required(),
             });
 
-            const result = schema.validateSafe({});
+            const result = await schema.validateSafe({});
 
             expect(result.success).toBe(false);
             if (!result.success)
             {
                 expect(result.errors.all()).toEqual({
-                    title: ["This field is required."],
+                    title: ["The title field is required."],
                 });
             }
         });
 
-        test("a value that fails `.min(n)` reports the minimum-length default message", () => {
+        test("a value that fails `.min(n)` reports the minimum-length default message with `:min` substituted", async () => {
             const schema = v.schema({
                 title: v.string().required().min(5),
             });
 
-            const result = schema.validateSafe({ title: "hi" });
+            const result = await schema.validateSafe({ title: "hi" });
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -109,30 +106,30 @@ describe("SchemaValidator (string-only, Phase 1)", () => {
             }
         });
 
-        test("a value with the wrong runtime type short-circuits at the type check", () => {
+        test("a value with the wrong runtime type short-circuits at the type check", async () => {
             // Type errors stop the rule pipeline — `.min(5)` never runs because
             // the value is not a string in the first place.
             const schema = v.schema({
                 title: v.string().required().min(5),
             });
 
-            const result = schema.validateSafe({ title: 42 });
+            const result = await schema.validateSafe({ title: 42 });
 
             expect(result.success).toBe(false);
             if (!result.success)
             {
                 expect(result.errors.all()).toEqual({
-                    title: ["Must be a string."],
+                    title: ["The title field must be a string."],
                 });
             }
         });
 
-        test("a non-object payload is rejected with an empty-key error", () => {
+        test("a non-object payload is rejected with an empty-key error", async () => {
             const schema = v.schema({
                 title: v.string().required(),
             });
 
-            const result = schema.validateSafe("not an object");
+            const result = await schema.validateSafe("not an object");
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -143,42 +140,44 @@ describe("SchemaValidator (string-only, Phase 1)", () => {
     });
 
     describe("`v.validate(...)` throwing entry point", () => {
-        test("on success, returns the validated payload directly", () => {
-            const data = v.validate({ title: "Standup" }, {
+        test("on success, returns the validated payload directly", async () => {
+            const data = await v.validate({ title: "Standup" }, {
                 title: v.string().required(),
             });
 
             expect(data).toEqual({ title: "Standup" });
         });
 
-        test("on failure, throws `ValidationException` carrying the per-field errors", () => {
+        test("on failure, throws `ValidationException` carrying the per-field errors", async () => {
             // The exception this throws is the same one the framework's
             // DefaultExceptionHandler renders as a 422 — proving the boundary
             // contract holds end to end.
             try
             {
-                v.validate({}, { title: v.string().required() });
+                await v.validate({}, { title: v.string().required() });
                 throw new Error("Expected ValidationException to be thrown.");
             }
             catch (caught: unknown)
             {
                 expect(caught).toBeInstanceOf(ValidationException);
                 expect((caught as ValidationException).errors).toEqual({
-                    title: ["This field is required."],
+                    title: ["The title field is required."],
                 });
             }
         });
     });
 
-    describe("custom messages via `messages()` on RequestValidation", () => {
-        test("a `<field>.<rule>` override replaces the default English message for that rule", () => {
+    describe("custom messages and attributes via `messages()` / `attributes()`", () => {
+        test("a `<field>.<rule>` override replaces the default English message for that rule", async () => {
             const schema = v.schema({
                 title: v.string().required().min(5),
             });
 
-            const result = schema.runWithMessages(
+            const result = await schema.runWithMessages(
                 { title: "hi" },
-                { "title.min": "Title is too short — try something more descriptive." }
+                { "title.min": "Title is too short — try something more descriptive." },
+                {},
+                null
             );
 
             expect(result.success).toBe(false);
@@ -187,6 +186,282 @@ describe("SchemaValidator (string-only, Phase 1)", () => {
                 expect(result.errors.first()).toEqual({
                     title: "Title is too short — try something more descriptive.",
                 });
+            }
+        });
+
+        test("an `attributes()` override is substituted into the `:attribute` placeholder", async () => {
+            const schema = v.schema({
+                emailAddress: v.string().required(),
+            });
+
+            const result = await schema.runWithMessages(
+                {},
+                {},
+                { emailAddress: "Email Address" },
+                null
+            );
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first()).toEqual({
+                    emailAddress: "The Email Address field is required.",
+                });
+            }
+        });
+
+        test("a wildcard `tags.*.min` override matches an indexed item path", async () => {
+            const schema = v.schema({
+                tags: v.array(v.string().required().min(3)).min(1),
+            });
+
+            const result = await schema.runWithMessages(
+                { tags: ["ok", "x"] },
+                { "tags.*.min": "Tags must be at least :min characters long." },
+                {},
+                null
+            );
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first()["tags.1"]).toBe("Tags must be at least 3 characters long.");
+            }
+        });
+    });
+
+    describe("`.bail()` (per-field, positional)", () => {
+        test("rules pushed before `.bail()` collect normally, and the first failure after `.bail()` short-circuits", async () => {
+            // `min(2)` runs and fails. `bail()` activates. `max(4)` would also
+            // pass on this input but `email()` fails — and email() comes after
+            // bail, so it stops further rules. Here we only have one rule
+            // after bail though, so the assertion is that we get min + email.
+            const schema = v.schema({
+                identifier: v.string().required().min(20).bail().email(),
+            });
+
+            const result = await schema.validateSafe({ identifier: "x" });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                const errors = result.errors.all().identifier!;
+                expect(errors).toContain("Must be at least 20 characters.");
+                expect(errors).toContain("Must be a valid email address.");
+            }
+        });
+
+        test("the first failure AFTER `.bail()` stops subsequent rules", async () => {
+            // Order: required (passes), bail, min(2) fails, email() never runs.
+            const schema = v.schema({
+                identifier: v.string().required().bail().min(20).email(),
+            });
+
+            const result = await schema.validateSafe({ identifier: "x" });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.all()).toEqual({
+                    identifier: ["Must be at least 20 characters."],
+                });
+            }
+        });
+    });
+
+    describe("`.bailOnFirstError()` (schema-level)", () => {
+        test("validation stops after the first field that produces any error", async () => {
+            const schema = v.schema({
+                name:  v.string().required(),
+                email: v.string().required(),
+                age:   v.number().required(),
+            }).bailOnFirstError();
+
+            const result = await schema.validateSafe({});
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                // Only `name` should appear — `email` and `age` were skipped.
+                expect(Object.keys(result.errors.all())).toEqual(["name"]);
+            }
+        });
+    });
+
+    describe("`v.ref(...)` cross-field comparisons", () => {
+        test("`equalTo(v.ref('password'))` passes when the values match", async () => {
+            const schema = v.schema({
+                password:        v.string().required().min(8),
+                passwordConfirm: v.string().required().equalTo(v.ref("password")),
+            });
+
+            const result = await schema.validateSafe({
+                password: "supersecret",
+                passwordConfirm: "supersecret",
+            });
+
+            expect(result.success).toBe(true);
+        });
+
+        test("`equalTo(v.ref('password'))` fails with `:reference` substituted into the message", async () => {
+            const schema = v.schema({
+                password:        v.string().required().min(8),
+                passwordConfirm: v.string().required().equalTo(v.ref("password")),
+            });
+
+            const result = await schema.validateSafe({
+                password: "supersecret",
+                passwordConfirm: "different",
+            });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().passwordConfirm).toBe("Must equal password.");
+            }
+        });
+
+        test("`greaterThan(v.ref('min'))` enforces a numeric upper-vs-lower constraint", async () => {
+            const schema = v.schema({
+                min: v.number().required(),
+                max: v.number().required().greaterThan(v.ref("min")),
+            });
+
+            const okResult = await schema.validateSafe({ min: 3, max: 7 });
+            expect(okResult.success).toBe(true);
+
+            const failResult = await schema.validateSafe({ min: 5, max: 5 });
+            expect(failResult.success).toBe(false);
+            if (!failResult.success)
+            {
+                expect(failResult.errors.first().max).toBe("Must be greater than min.");
+            }
+        });
+    });
+
+    describe("`.refine(...)` whole-shape constraints", () => {
+        test("a refinement runs only when every field validates, and surfaces at the schema root by default", async () => {
+            const schema = v.schema({
+                email: v.string().optional(),
+                phone: v.string().optional(),
+                slack: v.string().optional(),
+            }).refine(
+                function(data) { return Boolean(data.email || data.phone || data.slack); },
+                { message: "At least one contact method is required." }
+            );
+
+            const failResult = await schema.validateSafe({});
+
+            expect(failResult.success).toBe(false);
+            if (!failResult.success)
+            {
+                expect(failResult.errors.has("")).toBe(true);
+                expect(failResult.errors.first()[""]).toBe("At least one contact method is required.");
+            }
+
+            const okResult = await schema.validateSafe({ email: "x@y.z" });
+            expect(okResult.success).toBe(true);
+        });
+    });
+
+    describe("number / boolean / array / date primitives", () => {
+        test("number field validates integer + range constraints", async () => {
+            const schema = v.schema({
+                age: v.number().required().integer().between(18, 120),
+            });
+
+            const ok = await schema.validateSafe({ age: 30 });
+            expect(ok.success).toBe(true);
+
+            const fail = await schema.validateSafe({ age: 17 });
+            expect(fail.success).toBe(false);
+            if (!fail.success)
+            {
+                expect(fail.errors.first().age).toBe("Must be between 18 and 120.");
+            }
+        });
+
+        test("boolean field rejects non-boolean input", async () => {
+            const schema = v.schema({
+                accepted: v.boolean().required(),
+            });
+
+            const fail = await schema.validateSafe({ accepted: "yes" });
+            expect(fail.success).toBe(false);
+        });
+
+        test("array field validates per-item and writes errors at indexed paths", async () => {
+            const schema = v.schema({
+                tags: v.array(v.string().required().min(2)).min(1),
+            });
+
+            const fail = await schema.validateSafe({ tags: ["ok", "x"] });
+            expect(fail.success).toBe(false);
+            if (!fail.success)
+            {
+                expect(fail.errors.has("tags.1")).toBe(true);
+            }
+        });
+
+        test("date field parses ISO strings and enforces ordering", async () => {
+            const schema = v.schema({
+                startsAt: v.date().required(),
+                endsAt:   v.date().required().after(v.ref("startsAt")),
+            });
+
+            const ok = await schema.validateSafe({ startsAt: "2026-01-01", endsAt: "2026-01-02" });
+            expect(ok.success).toBe(true);
+
+            const fail = await schema.validateSafe({ startsAt: "2026-01-02", endsAt: "2026-01-01" });
+            expect(fail.success).toBe(false);
+            if (!fail.success)
+            {
+                expect(fail.errors.first().endsAt).toBe("Must be after startsAt.");
+            }
+        });
+
+        test("password field enforces min length plus composition checks", async () => {
+            const schema = v.schema({
+                password: v.password().required().min(8).letters().mixedCase().numbers().symbols(),
+            });
+
+            const ok = await schema.validateSafe({ password: "Sup3r$ecret" });
+            expect(ok.success).toBe(true);
+
+            const fail = await schema.validateSafe({ password: "weak" });
+            expect(fail.success).toBe(false);
+        });
+
+        test("enum field narrows to the literal union and rejects out-of-set values", async () => {
+            const schema = v.schema({
+                role: v.enum(["admin", "user"] as const).required(),
+            });
+
+            const ok = await schema.validateSafe({ role: "admin" });
+            expect(ok.success).toBe(true);
+            if (ok.success)
+            {
+                // Compile-time narrowing: ok.data.role is 'admin' | 'user'
+                const role: "admin" | "user" = ok.data.role;
+                expect(role).toBe("admin");
+            }
+
+            const fail = await schema.validateSafe({ role: "guest" });
+            expect(fail.success).toBe(false);
+        });
+    });
+
+    describe("per-rule `.message(...)` chain method", () => {
+        test("overrides the default failure message for the most-recently-pushed rule", async () => {
+            const schema = v.schema({
+                slug: v.string().required().min(3).message("Slug must be at least :min characters long."),
+            });
+
+            const fail = await schema.validateSafe({ slug: "x" });
+            expect(fail.success).toBe(false);
+            if (!fail.success)
+            {
+                expect(fail.errors.first().slug).toBe("Slug must be at least 3 characters long.");
             }
         });
     });

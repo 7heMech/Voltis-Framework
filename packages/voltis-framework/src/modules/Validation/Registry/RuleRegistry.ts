@@ -1,51 +1,56 @@
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
 
-/**
- * A factory function that produces a fresh `ValidationRule` from a set of
- * caller-supplied parameters.
- *
- * Phase 2 will widen the parameter type and use this to implement
- * `v.string().rule('unique', { table: 'users', column: 'email' })`.
- */
-export type RuleFactory = (parameters: Record<string, unknown>) => ValidationRule<unknown>;
+export type RuleClass = ServiceConstructor<ValidationRule<unknown>>;
 
 /**
- * Singleton registry for named, reusable rules contributed by userland.
+ * Singleton registry mapping userland rule names to the class
+ * constructors that implement them. The resolution path
+ * (`name → class → DI-resolved instance → configure(params)`) is owned
+ * by the `RuleResolver` — this class is just the registry.
  *
- * Phase 1 ships the registry empty — `register` and `resolve` work, but no
- * call site uses it yet. The placement is deliberate: registering it with
- * the DI container in Phase 1 means userland service providers can already
- * resolve and bind rules even before the field-level `.rule(name, params)`
- * chain method is wired up in Phase 2.
+ * Rules are typically registered once at boot from a service provider:
+ *
+ * ```ts
+ * public override async boot(container: ServiceContainer): Promise<void>
+ * {
+ *     container.bind(UniqueEmailRule);
+ *     const registry = await container.resolve<RuleRegistry>("RuleRegistry");
+ *     registry.register("uniqueEmail", UniqueEmailRule);
+ * }
+ * ```
+ *
+ * For convenience, `v.extend(name, RuleClass)` is also provided as a
+ * shorter alternative when service-provider wiring isn't required.
  */
 export class RuleRegistry
 {
-    private readonly factories: Map<string, RuleFactory>;
+    private readonly classes: Map<string, RuleClass>;
 
     public constructor()
     {
-        this.factories = new Map();
+        this.classes = new Map();
     }
 
-    public register(name: string, factory: RuleFactory): void
+    public register(name: string, ruleClass: RuleClass): void
     {
-        this.factories.set(name, factory);
+        this.classes.set(name, ruleClass);
     }
 
-    public resolve(name: string, parameters: Record<string, unknown> = {}): ValidationRule<unknown>
+    public classFor(name: string): RuleClass
     {
-        const factory = this.factories.get(name);
+        const ruleClass = this.classes.get(name);
 
-        if (factory === undefined)
+        if (ruleClass === undefined)
         {
             throw new Error(`No validation rule registered under the name '${name}'.`);
         }
 
-        return factory(parameters);
+        return ruleClass;
     }
 
     public has(name: string): boolean
     {
-        return this.factories.has(name);
+        return this.classes.has(name);
     }
 }

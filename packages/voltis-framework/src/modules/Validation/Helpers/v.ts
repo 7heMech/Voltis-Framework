@@ -1,5 +1,17 @@
 import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ArrayField } from "@voltis/modules/Validation/Fields/ArrayField";
+import { BooleanField } from "@voltis/modules/Validation/Fields/BooleanField";
+import { DateField } from "@voltis/modules/Validation/Fields/DateField";
+import { EnumField } from "@voltis/modules/Validation/Fields/EnumField";
+import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
+import { FileField } from "@voltis/modules/Validation/Fields/FileField";
+import { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
+import { PasswordField } from "@voltis/modules/Validation/Fields/PasswordField";
+import { PhoneField } from "@voltis/modules/Validation/Fields/PhoneField";
 import { StringField } from "@voltis/modules/Validation/Fields/StringField";
+import { getGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
+import { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
+import { type RuleClass } from "@voltis/modules/Validation/Registry/RuleRegistry";
 import { SchemaValidator, type SchemaShape } from "@voltis/modules/Validation/SchemaValidator";
 import type { InferSchema } from "@voltis/modules/Validation/Types/InferSchema";
 import type { ValidationResult } from "@voltis/modules/Validation/ValidationResult";
@@ -14,20 +26,57 @@ import type { ValidationResult } from "@voltis/modules/Validation/ValidationResu
  * v.schema({
  *     name:  v.string().required().min(2).max(100),
  *     email: v.string().required().email(),
+ *     age:   v.number().integer().between(18, 120),
  * });
  * ```
  *
- * Phase 1 exposes the StringField primitive plus `schema`, `validate`, and
- * `validateSafe`. The TODO entries are sketched here so Phase 2 can fill
- * them in without changing any public-API call sites.
- *
- * Note: object-literal members use the explicit `key: function(...)` form
- * per the project's coding style — no shorthand methods.
+ * Object-literal members use the explicit `key: function(...)` form per
+ * the project's coding style — no shorthand methods.
  */
 export const v = {
     string: function(): StringField
     {
         return new StringField();
+    },
+
+    number: function(): NumberField
+    {
+        return new NumberField();
+    },
+
+    boolean: function(): BooleanField
+    {
+        return new BooleanField();
+    },
+
+    array: function<Item extends FieldValidator<any, any, any>>(itemValidator: Item): ArrayField<Item>
+    {
+        return new ArrayField(itemValidator);
+    },
+
+    enum: function<Allowed extends string>(values: readonly Allowed[]): EnumField<Allowed>
+    {
+        return new EnumField<Allowed>(values);
+    },
+
+    date: function(): DateField
+    {
+        return new DateField();
+    },
+
+    password: function(): PasswordField
+    {
+        return new PasswordField();
+    },
+
+    file: function(): FileField
+    {
+        return new FileField();
+    },
+
+    phone: function(): PhoneField
+    {
+        return new PhoneField();
     },
 
     schema: function<Shape extends SchemaShape>(shape: Shape): SchemaValidator<Shape>
@@ -36,14 +85,29 @@ export const v = {
     },
 
     /**
-     * Top-level throwing validator. Use when you want `ValidationException`
-     * to bubble up to the framework's exception handler (e.g. in a
-     * controller without a dedicated RequestValidation class).
+     * Returns a `FieldReference` that any comparison-style rule
+     * (`equalTo`, `greaterThan`, `after`, `min`, `between`, etc.)
+     * accepts in place of a literal. Resolved against the root data
+     * at validation time.
      */
-    validate: function<Shape extends SchemaShape>(data: unknown, shape: Shape | SchemaValidator<Shape>): InferSchema<Shape>
+    ref: function<TargetType = unknown>(path: string): FieldReference<TargetType>
+    {
+        return new FieldReference<TargetType>(path);
+    },
+
+    /**
+     * Top-level throwing validator. Use when you want
+     * `ValidationException` to bubble up to the framework's exception
+     * handler (e.g. in a controller without a dedicated
+     * RequestValidation class).
+     */
+    validate: async function<Shape extends SchemaShape>(
+        data: unknown,
+        shape: Shape | SchemaValidator<Shape>
+    ): Promise<InferSchema<Shape>>
     {
         const validator = shape instanceof SchemaValidator ? shape : new SchemaValidator(shape);
-        const result = validator.validateSafe(data);
+        const result = await validator.validateSafe(data);
 
         if (result.success)
         {
@@ -55,17 +119,37 @@ export const v = {
 
     /**
      * Non-throwing counterpart of `validate`. Returns a discriminated
-     * union — narrow with `if (result.success)` to access `data`, else
-     * inspect `result.errors`.
+     * union — narrow with `if (result.success)` to access `data`,
+     * else inspect `result.errors`.
      */
-    validateSafe: function<Shape extends SchemaShape>(
+    validateSafe: async function<Shape extends SchemaShape>(
         data: unknown,
         shape: Shape | SchemaValidator<Shape>
-    ): ValidationResult<InferSchema<Shape>>
+    ): Promise<ValidationResult<InferSchema<Shape>>>
     {
         const validator = shape instanceof SchemaValidator ? shape : new SchemaValidator(shape);
-        return validator.validateSafe(data);
+        return await validator.validateSafe(data);
     },
 
-    // TODO (Phase 2): v.number, v.boolean, v.array, v.enum, v.date, v.password, v.extend.
+    /**
+     * Register a named rule on the framework-global `RuleRegistry`.
+     * Convenience wrapper for the service-provider pattern; equivalent
+     * to resolving `RuleRegistry` from the container and calling
+     * `register(name, RuleClass)` directly.
+     *
+     * Throws when called before the framework has booted (i.e. before
+     * `ValidationFrameworkModule.register` has run), since the
+     * registry singleton isn't published yet.
+     */
+    extend: function(name: string, ruleClass: RuleClass): void
+    {
+        const registry = getGlobalRuleRegistry();
+
+        if (registry === null)
+        {
+            throw new Error("v.extend() called before the framework has booted. Use container.resolve('RuleRegistry') in a service provider's boot() instead.");
+        }
+
+        registry.register(name, ruleClass);
+    },
 } as const;

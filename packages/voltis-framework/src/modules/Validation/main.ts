@@ -1,6 +1,5 @@
 // Public entry point — userland imports validation primitives via
 // `voltis/validation`. Internals (ValidationFrameworkModule, RuleRunner,
-// ValidationFailure) intentionally stay unexported.
 
 // The `v` namespace — primary userland entry point
 export { v } from "@voltis/modules/Validation/Helpers/v";
@@ -28,17 +27,40 @@ export type {
 // Field & schema base classes — exported so userland can extend them when
 // building custom field types
 export { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-export type { FieldValidationOutcome } from "@voltis/modules/Validation/FieldValidator";
+export type { FieldValidationOutcome, NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
 export { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 export type { SchemaShape } from "@voltis/modules/Validation/SchemaValidator";
+
+// Field types
 export { StringField } from "@voltis/modules/Validation/Fields/StringField";
+export { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
+export { BooleanField } from "@voltis/modules/Validation/Fields/BooleanField";
+export { ArrayField } from "@voltis/modules/Validation/Fields/ArrayField";
+export { EnumField } from "@voltis/modules/Validation/Fields/EnumField";
+export { DateField } from "@voltis/modules/Validation/Fields/DateField";
+export { PasswordField } from "@voltis/modules/Validation/Fields/PasswordField";
+export { FileField } from "@voltis/modules/Validation/Fields/FileField";
+export type { UploadedFile } from "@voltis/modules/Validation/Fields/FileField";
+export { PhoneField } from "@voltis/modules/Validation/Fields/PhoneField";
+
+// Field references for cross-field comparisons
+export { FieldReference, isFieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
+
+// Conditional and refinement types — exported so userland can type
+// helpers around `.when()` and `.refine()`
+export type { WhenSpec } from "@voltis/modules/Validation/Conditional/FieldCondition";
+export type { SchemaRefinement } from "@voltis/modules/Validation/Refinement/SchemaRefinement";
 
 // Rule contract — for userland custom rule classes
-export type { ValidationRule, RuleResult } from "@voltis/modules/Validation/Contracts/ValidationRule";
+export type { ValidationRule, RuleResult, RuleOutcome } from "@voltis/modules/Validation/Contracts/ValidationRule";
 export type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 
 // Rule registry — the singleton itself is resolved via DI; the class is
 // exported so userland service providers can declare it as a constructor
 // parameter type
 export { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
-export type { RuleFactory } from "@voltis/modules/Validation/Registry/RuleRegistry";
+export type { RuleClass } from "@voltis/modules/Validation/Registry/RuleRegistry";
+
+// Email options — re-exported as a type for userland that wants to
+// build helpers around `.email(...)`
+export type { EmailOptions } from "@voltis/modules/Validation/Rules/StringRules";

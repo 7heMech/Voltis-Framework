@@ -1,7 +1,15 @@
 import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
 
-// TODO (Phase 2): chain methods, type-narrowing into the literal-union
-// Output, and integration with `as const` enum-style objects.
+/**
+ * Chainable enum field validator. Accepts a `readonly` array of allowed
+ * literal values; the inferred output is the union of those literals
+ * (e.g. `'admin' | 'user'`), not just `string`.
+ *
+ * ```ts
+ * v.enum(['admin', 'user', 'guest'] as const)
+ * // Output type: 'admin' | 'user' | 'guest'
+ * ```
+ */
 export class EnumField<Allowed extends string, IsOptional extends boolean = false, IsNullable extends boolean = false>
     extends FieldValidator<Allowed, IsOptional, IsNullable>
 {
@@ -13,13 +21,44 @@ export class EnumField<Allowed extends string, IsOptional extends boolean = fals
         this.allowedValues = allowedValues;
     }
 
+    public required(): EnumField<Allowed, false, IsNullable>
+    {
+        this.optionalField = false;
+        return this as unknown as EnumField<Allowed, false, IsNullable>;
+    }
+
+    public optional(): EnumField<Allowed, true, IsNullable>
+    {
+        this.optionalField = true;
+        return this as unknown as EnumField<Allowed, true, IsNullable>;
+    }
+
+    public nullable(): EnumField<Allowed, IsOptional, true>
+    {
+        this.nullableField = true;
+        return this as unknown as EnumField<Allowed, IsOptional, true>;
+    }
+
+    public default(value: Allowed): EnumField<Allowed, false, IsNullable>
+    {
+        this.defaultValue = value;
+        this.hasDefaultValue = true;
+        this.optionalField = false;
+        return this as unknown as EnumField<Allowed, false, IsNullable>;
+    }
+
     protected override checkType(value: unknown): string | null
     {
         if (typeof value !== "string" || !this.allowedValues.includes(value as Allowed))
         {
-            return `Must be one of: ${this.allowedValues.join(", ")}.`;
+            return `The :attribute field must be one of: ${this.allowedValues.join(", ")}.`;
         }
 
         return null;
+    }
+
+    protected override cloneEmpty(): EnumField<Allowed, IsOptional, IsNullable>
+    {
+        return new EnumField<Allowed, IsOptional, IsNullable>(this.allowedValues);
     }
 }

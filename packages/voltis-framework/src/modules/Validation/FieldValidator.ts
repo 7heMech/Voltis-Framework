@@ -1,7 +1,13 @@
 import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import type { ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
-import { RuleRunner } from "@voltis/modules/Validation/RuleRunner";
+import { type RuleEntry, RuleRunner, resolveAttributeName } from "@voltis/modules/Validation/RuleRunner";
+import type { WhenEntry, WhenSpec } from "@voltis/modules/Validation/Conditional/FieldCondition";
+import type { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
+import { walkPath } from "@voltis/modules/Validation/Helpers/resolveRefOrValue";
+import { formatMessage } from "@voltis/modules/Validation/Helpers/messageFormatter";
+import { findCustomMessage } from "@voltis/modules/Validation/Helpers/wildcardMatcher";
+import { EqualToRule, NotEqualToRule } from "@voltis/modules/Validation/Rules/ComparisonRules";
 
 /**
  * The outcome of validating a single field. `SchemaValidator` reads this to
@@ -16,65 +22,262 @@ export type FieldValidationOutcome<Output> =
     | { readonly kind: "error" };
 
 /**
- * Abstract chainable base for every field validator (StringField, NumberField,
- * etc).
+ * Abstract chainable base for every field validator (StringField,
+ * NumberField, etc).
  *
- * The two boolean generics (`IsOptional`, `IsNullable`) are pure type-level
- * flags read by `InferSchema<Shape>` to decide whether a field's key is
- * optional in the inferred output and whether `null` is a valid value. They
- * never affect the runtime `Output` type — that stays the field's "happy"
- * shape (e.g. `string`, `number`, `Date`).
+ * The two boolean generics (`IsOptional`, `IsNullable`) are pure
+ * type-level flags read by `InferSchema<Shape>` to decide whether a
+ * field's key is optional in the inferred output and whether `null` is a
+ * valid value. They never affect the runtime `Output` type — that stays
+ * the field's "happy" shape (e.g. `string`, `number`, `Date`).
  *
  * Subclasses must implement `checkType(value)` — the type narrowing step
- * that runs before any rules. They also typically expose chain methods
- * (`.min`, `.max`, `.email`, ...) that push rules onto `validationRules`.
- *
- * Phase 1 keeps the entire pipeline synchronous. Phase 2 will introduce an
- * async-aware variant of `runValidation` for rules that need to hit the
- * database or any other async resource.
+ * that runs before any rules — and a `cloneEmpty()` factory used when
+ * `.when(...)` needs to apply a conditional callback to a fresh instance
+ * that inherits the base presence/null/default state.
  */
 export abstract class FieldValidator<Output, IsOptional extends boolean = false, IsNullable extends boolean = false>
 {
     // Type-only phantom markers used by `InferSchema` to extract the
     // Output / IsOptional / IsNullable generics from a concrete field
     // instance. The `declare` modifier ensures no JS is emitted for these
-    // names — they exist purely at the type level. Naming uses the
-    // `voltis...` prefix to make the framework origin obvious in editor
-    // hovers without colliding with anything in userland.
+    // names — they exist purely at the type level.
     public declare readonly voltisOutputType: Output;
     public declare readonly voltisIsOptional: IsOptional;
     public declare readonly voltisIsNullable: IsNullable;
 
-    protected validationRules: ValidationRule<Output>[] = [];
+    // Internal storage uses `any` for the rule input and custom-validator
+    // input to defuse TypeScript's contravariance check when a subclass
+    // (e.g. `StringField<...>`) is assigned to the SchemaShape's
+    // `FieldValidator<any, any, any>` slot. Public chain methods
+    // (`pushRule`, `custom`) stay strongly typed in their parameter
+    // signatures so the user-facing API is unchanged.
+    protected validationRules: RuleEntry<any>[] = [];
     protected optionalField: boolean = false;
     protected nullableField: boolean = false;
     protected hasDefaultValue: boolean = false;
     protected defaultValue: Output | undefined = undefined;
-    protected customValidator: ((value: Output) => true | string) | null = null;
+    protected customValidator: ((value: any) => true | string | Promise<true | string>) | null = null;
+    protected bailModeActive: boolean = false;
+    protected whenEntries: WhenEntry[] = [];
+    protected deferredNamedRules: Array<{ name: string; parameters: Record<string, unknown> }> = [];
 
     /**
      * Subclasses implement this to verify that `value` is the correct
-     * runtime shape (e.g. typeof === "string"). Return `null` to allow rules
-     * to run, or a failure message to short-circuit with a type error.
+     * runtime shape (e.g. typeof === "string"). Return `null` to allow
+     * rules to run, or a failure message to short-circuit with a type
+     * error.
      */
     protected abstract checkType(value: unknown): string | null;
 
     /**
+     * Construct a fresh, empty subclass instance with no chain state.
+     * Used by `.when(...)` to apply conditional callbacks without
+     * mutating the original field. Subclasses must override to return
+     * their own type.
+     */
+    protected abstract cloneEmpty(): FieldValidator<Output, IsOptional, IsNullable>;
+
+    /**
      * Push a rule onto this field's pipeline. Called by subclass chain
-     * methods (`.min`, `.max`, etc).
+     * methods (`.min`, `.max`, etc). Stamps the current bail-mode state
+     * onto the entry so positional `.bail()` works.
      */
     protected pushRule(rule: ValidationRule<Output>): void
     {
-        this.validationRules.push(rule);
+        this.validationRules.push({
+            rule: rule,
+            customMessage: null,
+            bailOnFailure: this.bailModeActive,
+        });
     }
 
     /**
-     * Run the entire pipeline (presence/null handling → type check → rules
-     * → custom validator) against a raw value.
-     *
-     * Internal — call sites are `SchemaValidator` and the top-level helpers.
+     * Override the failure message of the most-recently-pushed rule.
+     * Must be called immediately after the rule's chain method.
      */
-    public runValidation(rawValue: unknown, context: ValidationContext, errors: ErrorBag): FieldValidationOutcome<Output>
+    public message(text: string): this
+    {
+        const lastIndex = this.validationRules.length - 1;
+
+        if (lastIndex < 0)
+        {
+            throw new Error("`.message(text)` was called before any rule was added to the chain.");
+        }
+
+        this.validationRules[lastIndex] = {
+            ...this.validationRules[lastIndex]!,
+            customMessage: text,
+        };
+
+        return this;
+    }
+
+    /**
+     * Activate bail mode for every rule pushed AFTER this call. Rules
+     * already in the chain are unaffected.
+     */
+    public bail(): this
+    {
+        this.bailModeActive = true;
+        return this;
+    }
+
+    /**
+     * Conditionally adjust this field at validation time based on
+     * another field's value. The `then`/`otherwise` callbacks receive a
+     * clone of this field and return the modified version that
+     * actually runs.
+     */
+    public when<DependencyValue = unknown>(
+        dependencyPath: string,
+        spec: WhenSpec<this, DependencyValue>
+    ): this
+    {
+        this.whenEntries.push({
+            dependencyPath: dependencyPath,
+            spec: spec as unknown as WhenSpec<unknown, unknown>,
+        });
+        return this;
+    }
+
+    /**
+     * Reference a named rule registered with the framework's
+     * `RuleRegistry`. The actual rule instance is resolved via DI at
+     * validation time so it can constructor-inject framework services.
+     */
+    public rule(name: string, parameters: Record<string, unknown> = {}): this
+    {
+        this.deferredNamedRules.push({ name: name, parameters: parameters });
+        return this;
+    }
+
+    /**
+     * Equal-to comparison. Accepts either a literal value or a
+     * `FieldReference` (from `v.ref(...)`).
+     */
+    public equalTo(comparand: Output | FieldReference<Output>): this
+    {
+        this.pushRule(new EqualToRule<Output>(comparand) as unknown as ValidationRule<Output>);
+        return this;
+    }
+
+    /**
+     * Not-equal-to comparison. Accepts either a literal value or a
+     * `FieldReference` (from `v.ref(...)`).
+     */
+    public notEqualTo(comparand: Output | FieldReference<Output>): this
+    {
+        this.pushRule(new NotEqualToRule<Output>(comparand) as unknown as ValidationRule<Output>);
+        return this;
+    }
+
+    /**
+     * Inline custom check against the parsed value. Return `true` to
+     * pass, or a string message to fail. Async predicates are
+     * supported.
+     */
+    public custom(validator: (value: Output) => true | string | Promise<true | string>): this
+    {
+        this.customValidator = validator;
+        return this;
+    }
+
+    /**
+     * Run the entire pipeline (when-evaluation → presence/null
+     * handling → type check → rules → custom validator → named rules)
+     * against a raw value. Internal — call sites are `SchemaValidator`
+     * and the top-level helpers.
+     *
+     * `resolveNamedRule` is supplied by the schema and bridges the
+     * RuleRegistry + ServiceContainer so this class doesn't need to
+     * know about either.
+     */
+    public async runValidation(
+        rawValue: unknown,
+        context: ValidationContext,
+        errors: ErrorBag,
+        resolveNamedRule: NamedRuleResolver | null
+    ): Promise<FieldValidationOutcome<Output>>
+    {
+        const activeField = await this.applyWhenConditions(context);
+        return await activeField.executeValidation(rawValue, context, errors, resolveNamedRule);
+    }
+
+    /**
+     * Walk the registered `.when(...)` entries. Each entry resolves its
+     * dependency value from the root data, decides which branch
+     * applies, and replaces `this` with a clone modified by the chosen
+     * callback. Successive `.when(...)` calls compose left-to-right.
+     *
+     * Protected so subclasses (`ArrayField` in particular) can call it
+     * before doing their own per-item or per-shape execution.
+     */
+    protected async applyWhenConditions(context: ValidationContext): Promise<FieldValidator<Output, IsOptional, IsNullable>>
+    {
+        if (this.whenEntries.length === 0)
+        {
+            return this;
+        }
+
+        let currentField: FieldValidator<Output, IsOptional, IsNullable> = this;
+
+        for (const entry of this.whenEntries)
+        {
+            const dependencyValue = walkPath(context.rootData, entry.dependencyPath);
+            const matched = this.matchesWhenSpec(dependencyValue, entry.spec.is);
+            const branch = matched ? entry.spec.then : (entry.spec.otherwise ?? identity);
+
+            const seed = currentField.cloneEmpty();
+            currentField.copyBaseStateInto(seed);
+            currentField = branch(seed as never) as FieldValidator<Output, IsOptional, IsNullable>;
+        }
+
+        return currentField;
+    }
+
+    private matchesWhenSpec(dependencyValue: unknown, is: unknown): boolean
+    {
+        if (typeof is === "function")
+        {
+            return (is as (value: unknown) => boolean)(dependencyValue) === true;
+        }
+
+        return dependencyValue === is;
+    }
+
+    /**
+     * Copy presence/null/default/bail/rules state from the source field
+     * onto a fresh clone. Used by `applyWhenConditions` so the seed
+     * passed to `.then(field)` carries everything the original field
+     * already had — userland can then add or override.
+     */
+    protected copyBaseStateInto(target: FieldValidator<Output, IsOptional, IsNullable>): void
+    {
+        target.optionalField = this.optionalField;
+        target.nullableField = this.nullableField;
+        target.hasDefaultValue = this.hasDefaultValue;
+        target.defaultValue = this.defaultValue;
+        target.customValidator = this.customValidator;
+        target.bailModeActive = this.bailModeActive;
+        target.validationRules = [...this.validationRules];
+        target.deferredNamedRules = [...this.deferredNamedRules];
+        // whenEntries deliberately NOT copied — they've already been
+        // applied by the time we clone, and re-applying would loop.
+    }
+
+    /**
+     * The standard single-value validation pipeline. Subclasses with
+     * structural payloads (arrays, nested schemas) may override this
+     * to plug in per-item or per-shape execution while still
+     * benefiting from the shared presence/null/type/rule machinery.
+     */
+    protected async executeValidation(
+        rawValue: unknown,
+        context: ValidationContext,
+        errors: ErrorBag,
+        resolveNamedRule: NamedRuleResolver | null
+    ): Promise<FieldValidationOutcome<Output>>
     {
         let value: unknown = rawValue;
 
@@ -90,7 +293,7 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
                 return { kind: "absent" };
             }
 
-            errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "null", "This field must not be null."));
+            errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "null", "This :attribute must not be null."));
             return { kind: "error" };
         }
 
@@ -106,7 +309,7 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
             }
             else
             {
-                errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "required", "This field is required."));
+                errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "required", "The :attribute field is required."));
                 return { kind: "error" };
             }
         }
@@ -122,18 +325,22 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
         const typedValue = value as Output;
         const errorsBeforeRules = errors.has(context.fieldPath);
 
-        const runner = new RuleRunner();
-        runner.run<Output>(this.validationRules, typedValue, context, errors);
+        const namedEntries = await this.materialiseNamedRules(resolveNamedRule);
+        const allEntries = [...this.validationRules, ...namedEntries];
 
-        if (this.customValidator !== null)
+        const runner = new RuleRunner();
+        await runner.run<Output>(allEntries, typedValue, context, errors);
+
+        if (this.customValidator !== null && !errors.has(context.fieldPath))
         {
-            const customResult = this.customValidator(typedValue);
+            const customResult = await Promise.resolve(this.customValidator(typedValue));
 
             if (customResult !== true)
             {
                 const overrideKey = `${context.fieldPath}.custom`;
-                const message = context.customMessages[overrideKey] ?? customResult;
-                errors.add(context.fieldPath, message);
+                const fromUserland = findCustomMessage(overrideKey, context.customMessages);
+                const template = fromUserland ?? customResult;
+                errors.add(context.fieldPath, formatMessage(template, { attribute: context.attributeName }));
             }
         }
 
@@ -146,9 +353,45 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
     }
 
     /**
+     * Resolve every deferred `.rule(name, params)` entry through the
+     * supplied `NamedRuleResolver`. The resolver bridges the
+     * `RuleRegistry` and the `ServiceContainer` so the rule instance
+     * has its DI dependencies satisfied.
+     */
+    private async materialiseNamedRules(resolveNamedRule: NamedRuleResolver | null): Promise<RuleEntry<Output>[]>
+    {
+        if (this.deferredNamedRules.length === 0)
+        {
+            return [];
+        }
+
+        if (resolveNamedRule === null)
+        {
+            throw new Error(
+                "Named rules used (`.rule(...)`) but no rule resolver was supplied. " +
+                "This usually means the schema is being run outside the framework's DI context."
+            );
+        }
+
+        const entries: RuleEntry<Output>[] = [];
+
+        for (const deferred of this.deferredNamedRules)
+        {
+            const rule = await resolveNamedRule(deferred.name, deferred.parameters);
+            entries.push({
+                rule: rule as ValidationRule<Output>,
+                customMessage: null,
+                bailOnFailure: this.bailModeActive,
+            });
+        }
+
+        return entries;
+    }
+
+    /**
      * Whether this field's KEY is optional in the inferred output type.
-     * Read by `SchemaValidator` purely for runtime presence handling. The
-     * type-level signal flows through the `IsOptional` generic.
+     * Read by `SchemaValidator` purely for runtime presence handling.
+     * The type-level signal flows through the `IsOptional` generic.
      */
     public isOptional(): boolean
     {
@@ -164,16 +407,39 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
     }
 
     /**
-     * Resolve the message used for built-in field-level errors (presence,
-     * null rejection, type check). Userland can override these via the
-     * RequestValidation `messages()` map using the convention
-     * `<fieldPath>.required`, `<fieldPath>.null`, `<fieldPath>.type` —
-     * mirroring the `<fieldPath>.<ruleName>` convention used by the
-     * RuleRunner for rule failures.
+     * Resolve the message used for built-in field-level errors
+     * (presence, null rejection, type check). Userland can override
+     * these via the RequestValidation `messages()` map using the
+     * convention `<fieldPath>.required`, `<fieldPath>.null`,
+     * `<fieldPath>.type` — mirroring the `<fieldPath>.<ruleName>`
+     * convention used by the RuleRunner for rule failures. Built-in
+     * messages also support `:attribute` substitution.
      */
     private resolveBuiltInMessage(context: ValidationContext, messageKey: string, fallback: string): string
     {
         const overrideKey = `${context.fieldPath}.${messageKey}`;
-        return context.customMessages[overrideKey] ?? fallback;
+        const fromUserland = findCustomMessage(overrideKey, context.customMessages);
+        const template = fromUserland ?? fallback;
+        return formatMessage(template, { attribute: context.attributeName });
     }
 }
+
+/**
+ * Bridges a `.rule(name, params)` chain entry to a constructed,
+ * configured `ValidationRule` instance. The schema supplies this to the
+ * field validator at runtime; the field doesn't directly know about the
+ * `RuleRegistry` or the `ServiceContainer`.
+ */
+export type NamedRuleResolver = (
+    name: string,
+    parameters: Record<string, unknown>
+) => Promise<ValidationRule<unknown>>;
+
+function identity<FieldType>(field: FieldType): FieldType
+{
+    return field;
+}
+
+// Re-export so subclasses (StringField etc.) and external code can use
+// these without importing the runner module directly.
+export { resolveAttributeName };

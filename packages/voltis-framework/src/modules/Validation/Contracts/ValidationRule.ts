@@ -1,30 +1,39 @@
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 
 /**
- * The result of running a single rule against a value.
- *
- * `true` means the rule passed. A string is the failure message that will be
- * pushed onto the ErrorBag for this field.
- *
- * Phase 2 will widen this to also accept `Promise<true | string>` so async
- * rules can participate in the same pipeline. The runner is structured so
- * that change is purely additive.
+ * The synchronous part of a rule's outcome — `true` means pass, a string
+ * is the failure message (which may contain `:placeholder` tokens that
+ * the runner substitutes before pushing into the ErrorBag).
  */
 export type RuleResult = true | string;
 
 /**
+ * The full outcome shape — sync rules return `RuleResult` directly; async
+ * rules (DNS lookups, database checks, etc.) return a Promise. The runner
+ * always awaits via `await Promise.resolve(...)` so both forms compose.
+ */
+export type RuleOutcome = RuleResult | Promise<RuleResult>;
+
+/**
  * Contract for a single validation rule.
  *
- * A rule is a small, focused unit of work — it inspects one value (already
- * type-checked by the field) and either passes or returns a message. Rules
- * never throw for validation failures; they return strings.
+ * A rule inspects one value (already type-checked by the field) and
+ * either passes or returns a failure message. Rules never throw on
+ * validation failure; they return strings.
  *
- * `name` is used for custom-message lookups (e.g. the user can override the
- * `min` rule's message via `'name.min': '...'` on a RequestValidation's
- * `messages()` map).
+ * - `name` is the lookup key for `<fieldPath>.<ruleName>` custom-message
+ *   overrides on the `RequestValidation.messages()` map.
+ * - `placeholders()` exposes a `Record<string, unknown>` of token values
+ *   (`:min`, `:max`, etc.) used to render the failure message.
+ * - `configure(parameters)` is called by the framework when a rule is
+ *   resolved by name from the `RuleRegistry` — it lets the rule receive
+ *   the per-call parameters supplied at the chain site
+ *   (`v.string().rule('unique', { table: 'users' })`).
  */
 export interface ValidationRule<Input>
 {
     readonly name: string;
-    validate(value: Input, context: ValidationContext): RuleResult;
+    placeholders?(): Record<string, unknown>;
+    configure?(parameters: Record<string, unknown>): void;
+    validate(value: Input, context: ValidationContext): RuleOutcome;
 }
