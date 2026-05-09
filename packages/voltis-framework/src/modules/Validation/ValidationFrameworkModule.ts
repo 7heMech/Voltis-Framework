@@ -33,5 +33,36 @@ export class ValidationFrameworkModule extends FrameworkModule
             registry,
             "RuleRegistry"
         );
+
+        // We construct `resolver` eagerly (line above) because the
+        // global accessor below needs a direct reference to it — the
+        // closure captures `resolver` so `request.validate(...)` can
+        // read it at zero container-roundtrip cost.
+        //
+        // Because we hand `registerFrameworkSingleton` an already-built
+        // instance (third arg-position pattern: `Class, instance, "Name"`),
+        // the container only uses `RuleResolver` as a lookup token — it
+        // never calls `new RuleResolver(...)` itself. That's why the
+        // strict-variance mismatch on the constructor signature doesn't
+        // matter here, and the cast is safe. Same trick the Logging
+        // module uses for `Logger`.
+        //
+        // (If we wanted lazy construction we'd use
+        // `registerFrameworkSingletonFactory`, but that would force
+        // the global accessor to round-trip through the container on
+        // every `request.validate(...)` call — pointless overhead for
+        // a singleton this cheap that we already need a direct
+        // reference to.)
+        container.registerFrameworkSingleton(
+            RuleResolver as unknown as ServiceConstructor<RuleResolver>,
+            resolver,
+            "RuleResolver"
+        );
+
+        setGlobalRuleRegistry(registry);
+        setGlobalNamedRuleResolver(async function(name, parameters)
+        {
+            return await resolver.resolve(name, parameters);
+        });
     }
 }
