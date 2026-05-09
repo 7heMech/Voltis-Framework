@@ -358,7 +358,7 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
      * `RuleRegistry` and the `ServiceContainer` so the rule instance
      * has its DI dependencies satisfied.
      */
-    private async materialiseNamedRules(resolveNamedRule: NamedRuleResolver | null): Promise<RuleEntry<Output>[]>
+    protected async materialiseNamedRules(resolveNamedRule: NamedRuleResolver | null): Promise<RuleEntry<Output>[]>
     {
         if (this.deferredNamedRules.length === 0)
         {

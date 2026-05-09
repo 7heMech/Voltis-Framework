@@ -211,6 +211,78 @@ describe("Nested schemas + v.array() object shorthand", () => {
         });
     });
 
+    describe("Inherited FieldValidator chain on a schema actually runs", () => {
+        test(".custom(predicate) on a schema runs against the validated payload and emits at the mount path", async () => {
+            // Without the integration fix, .custom() on a schema would
+            // silently no-op because executeValidation never invoked
+            // the inherited customValidator slot.
+            const schema = v.schema({
+                start: v.number().required(),
+                end:   v.number().required(),
+            }).custom(function(data)
+            {
+                if (data.end <= data.start)
+                {
+                    return "end must follow start";
+                }
+                return true;
+            });
+
+            const fail = await schema.validateSafe({ start: 5, end: 3 });
+
+            expect(fail.success).toBe(false);
+            if (!fail.success)
+            {
+                expect(fail.errors.first()[""]).toBe("end must follow start");
+            }
+        });
+
+        test(".when() on a schema preserves both registered refinements and the bailOnFirstError flag", async () => {
+            // The clone produced by .when() must carry the schema's
+            // own refinements + bailOnFirstError forward, otherwise
+            // the conditional branch silently runs with neither.
+            const inner = v.schema({
+                a: v.number().required(),
+                b: v.number().required(),
+            })
+                .refine(function(d) { return d.a < d.b; }, { message: "a must be less than b" })
+                .bailOnFirstError();
+
+            // Wrap the schema in a `.when(...)` that always takes the
+            // `then` branch, so the cloned schema is the one that runs.
+            // Touch the clone in the branch (no-op) to prove the
+            // copied state survived even after re-mutation.
+            const conditional = inner.when("anyTrigger", {
+                is: function() { return true; },
+                then: function(field) { return field; },
+            });
+
+            const wrapper = v.schema({
+                anyTrigger: v.boolean().optional(),
+                payload:    conditional,
+            });
+
+            // Both fields missing on `payload` — bailOnFirstError should
+            // mean only the first field's error appears.
+            const failBail = await wrapper.validateSafe({ anyTrigger: true, payload: {} });
+            expect(failBail.success).toBe(false);
+            if (!failBail.success)
+            {
+                const flat = failBail.errors.all();
+                expect(Object.keys(flat).filter(function(k) { return k.startsWith("payload."); })).toEqual(["payload.a"]);
+            }
+
+            // Refinement should still be in scope on the conditional
+            // clone — supplying invalid pair must surface the message.
+            const failRefine = await wrapper.validateSafe({ anyTrigger: true, payload: { a: 5, b: 3 } });
+            expect(failRefine.success).toBe(false);
+            if (!failRefine.success)
+            {
+                expect(failRefine.errors.first()["payload"]).toBe("a must be less than b");
+            }
+        });
+    });
+
     describe("Schema-as-field inherits .optional() / .nullable() / .default()", () => {
         test("an optional nested schema is omitted from the output when missing", async () => {
             const schema = v.schema({

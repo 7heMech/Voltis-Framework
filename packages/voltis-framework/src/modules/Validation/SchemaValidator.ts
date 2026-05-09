@@ -9,6 +9,7 @@ import {
 } from "@voltis/modules/Validation/FieldValidator";
 import { formatMessage } from "@voltis/modules/Validation/Helpers/messageFormatter";
 import { findCustomMessage } from "@voltis/modules/Validation/Helpers/wildcardMatcher";
+import { RuleRunner } from "@voltis/modules/Validation/RuleRunner";
 import type { SchemaRefinement } from "@voltis/modules/Validation/Refinement/SchemaRefinement";
 import type { InferSchema } from "@voltis/modules/Validation/Types/InferSchema";
 import { failure, success, type ValidationResult } from "@voltis/modules/Validation/ValidationResult";
@@ -222,6 +223,25 @@ export class SchemaValidator<
     }
 
     /**
+     * Extend the base's clone-state copy with the schema-specific
+     * mutable state (registered refinements + the
+     * `bailOnFirstError` flag). Called by `applyWhenConditions` after
+     * `cloneEmpty` so that a schema used with `.when(...)` keeps its
+     * refinements and bail setting in the conditional branch.
+     */
+    protected override copyBaseStateInto(target: FieldValidator<InferSchema<Shape>, IsOptional, IsNullable>): void
+    {
+        super.copyBaseStateInto(target);
+
+        if (target instanceof SchemaValidator)
+        {
+            const schemaTarget = target as SchemaValidator<Shape, IsOptional, IsNullable>;
+            schemaTarget.refinements.push(...this.refinements);
+            schemaTarget.schemaBailOnFirstField = this.schemaBailOnFirstField;
+        }
+    }
+
+    /**
      * Override the standard execute pipeline because schemas walk a
      * shape rather than running rules over a single value. The
      * presence / null / default / type-check stages match the base's
@@ -346,6 +366,34 @@ export class SchemaValidator<
         }
 
         await this.runRefinements(validated as InferSchema<Shape>, errors, context.fieldPath);
+
+        // Inherited chain methods (`.equalTo`, `.notEqualTo`, `.rule`,
+        // `.custom`, etc.) push entries onto the FieldValidator base's
+        // `validationRules` / `deferredNamedRules` / `customValidator`
+        // slots. The standard executeValidation runs them — but because
+        // we override that for the schema field-walk, we have to invoke
+        // the equivalent here against the validated payload so those
+        // methods aren't silently no-ops on a schema chain.
+        if (this.validationRules.length > 0 || this.deferredNamedRules.length > 0)
+        {
+            const namedEntries = await this.materialiseNamedRules(resolveNamedRule);
+            const allEntries = [...this.validationRules, ...namedEntries];
+            const runner = new RuleRunner();
+            await runner.run(allEntries, validated as InferSchema<Shape>, context, errors);
+        }
+
+        if (this.customValidator !== null && !errors.has(context.fieldPath))
+        {
+            const customResult = await Promise.resolve(this.customValidator(validated));
+
+            if (customResult !== true)
+            {
+                const overrideKey = `${context.fieldPath}.custom`;
+                const fromUserland = findCustomMessage(overrideKey, context.customMessages);
+                const template = fromUserland ?? customResult;
+                errors.add(context.fieldPath, formatMessage(template, { attribute: context.attributeName }));
+            }
+        }
 
         if (errors.count() > errorsBeforeFieldWalk)
         {
