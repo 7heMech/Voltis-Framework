@@ -1,10 +1,12 @@
 import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
+import { StringPatterns } from "@voltis/modules/Validation/Internal/StringPatterns";
 
 /**
  * Password-strength rules for `PasswordField`. Length minimum is reused
  * from `StringRules.MinLengthRule` (PasswordField pushes that one
  * directly) so this file only contains the password-specific composition
- * checks.
+ * checks. Every regex used here lives on the shared `StringPatterns`
+ * registry so the whole module's pattern surface stays in one place.
  */
 
 export class LettersRule implements ValidationRule<string>
@@ -13,7 +15,7 @@ export class LettersRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (!/[a-zA-Z]/.test(value))
+        if (!StringPatterns.containsLetter.test(value))
         {
             return "Must contain at least one letter.";
         }
@@ -28,7 +30,7 @@ export class MixedCaseRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (!/[a-z]/.test(value) || !/[A-Z]/.test(value))
+        if (!StringPatterns.containsLowercase.test(value) || !StringPatterns.containsUppercase.test(value))
         {
             return "Must contain both upper and lower case letters.";
         }
@@ -43,7 +45,7 @@ export class NumbersInPasswordRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (!/[0-9]/.test(value))
+        if (!StringPatterns.containsDigit.test(value))
         {
             return "Must contain at least one digit.";
         }
@@ -58,7 +60,7 @@ export class SymbolsRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (!/[^a-zA-Z0-9\s]/.test(value))
+        if (!StringPatterns.containsSymbol.test(value))
         {
             return "Must contain at least one symbol.";
         }

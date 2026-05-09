@@ -1,6 +1,7 @@
 import dns from "node:dns/promises";
 
 import type { RuleOutcome, RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
+import { StringPatterns } from "@voltis/modules/Validation/Internal/StringPatterns";
 
 /**
  * Default English messages for the string rules. Templates use the
@@ -127,14 +128,14 @@ export class EmailRule implements ValidationRule<string>
 
     public validate(value: string): RuleOutcome
     {
-        if (!BASIC_EMAIL_PATTERN.test(value))
+        if (!StringPatterns.basicEmail.test(value))
         {
             return "Must be a valid email address.";
         }
 
         if (this.options.strict === true || this.options.noWarnings === true)
         {
-            if (!STRICT_EMAIL_PATTERN.test(value))
+            if (!StringPatterns.strictEmail.test(value))
             {
                 return "Must be a valid email address.";
             }
@@ -248,7 +249,7 @@ export class AlphaRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (!/^[a-zA-Z]+$/.test(value))
+        if (!StringPatterns.alpha.test(value))
         {
             return "Must contain only letters.";
         }
@@ -263,7 +264,7 @@ export class AlphaNumericRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (!/^[a-zA-Z0-9]+$/.test(value))
+        if (!StringPatterns.alphaNumeric.test(value))
         {
             return "Must contain only letters and numbers.";
         }
@@ -278,7 +279,7 @@ export class AlphaDashRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (!/^[a-zA-Z0-9_-]+$/.test(value))
+        if (!StringPatterns.alphaDash.test(value))
         {
             return "Must contain only letters, numbers, dashes, and underscores.";
         }
@@ -453,7 +454,7 @@ export class UlidRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (!ULID_PATTERN.test(value))
+        if (!StringPatterns.ulid.test(value))
         {
             return "Must be a valid ULID.";
         }
@@ -468,7 +469,7 @@ export class UuidRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (!UUID_PATTERN.test(value))
+        if (!StringPatterns.uuid.test(value))
         {
             return "Must be a valid UUID.";
         }
@@ -505,7 +506,7 @@ export class IpRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (IPV4_PATTERN.test(value) || IPV6_PATTERN.test(value))
+        if (StringPatterns.ipv4.test(value) || StringPatterns.ipv6.test(value))
         {
             return true;
         }
@@ -520,7 +521,7 @@ export class Ipv4Rule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (!IPV4_PATTERN.test(value))
+        if (!StringPatterns.ipv4.test(value))
         {
             return "Must be a valid IPv4 address.";
         }
@@ -535,7 +536,7 @@ export class Ipv6Rule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (!IPV6_PATTERN.test(value))
+        if (!StringPatterns.ipv6.test(value))
         {
             return "Must be a valid IPv6 address.";
         }
@@ -550,7 +551,7 @@ export class MacAddressRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (!MAC_PATTERN.test(value))
+        if (!StringPatterns.macAddress.test(value))
         {
             return "Must be a valid MAC address.";
         }
@@ -583,7 +584,7 @@ export class SlugRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (!SLUG_PATTERN.test(value))
+        if (!StringPatterns.slug.test(value))
         {
             return "Must be a valid slug.";
         }
@@ -591,16 +592,6 @@ export class SlugRule implements ValidationRule<string>
         return true;
     }
 }
-
-const BASIC_EMAIL_PATTERN: RegExp = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
-const STRICT_EMAIL_PATTERN: RegExp = /^[a-zA-Z0-9!#$%&'*+\-/=?^_`{|}~]+(?:\.[a-zA-Z0-9!#$%&'*+\-/=?^_`{|}~]+)*@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
-
-const ULID_PATTERN: RegExp = /^[0-9A-HJKMNP-TV-Z]{26}$/;
-const UUID_PATTERN: RegExp = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/;
-const SLUG_PATTERN: RegExp = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const MAC_PATTERN: RegExp = /^(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$|^(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}$/;
-const IPV4_PATTERN: RegExp = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$/;
-const IPV6_PATTERN: RegExp = /^(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,7}:|(?:[0-9A-Fa-f]{1,4}:){1,6}:[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,5}(?::[0-9A-Fa-f]{1,4}){1,2}|(?:[0-9A-Fa-f]{1,4}:){1,4}(?::[0-9A-Fa-f]{1,4}){1,3}|(?:[0-9A-Fa-f]{1,4}:){1,3}(?::[0-9A-Fa-f]{1,4}){1,4}|(?:[0-9A-Fa-f]{1,4}:){1,2}(?::[0-9A-Fa-f]{1,4}){1,5}|[0-9A-Fa-f]{1,4}:(?::[0-9A-Fa-f]{1,4}){1,6}|:(?::[0-9A-Fa-f]{1,4}){1,7}|::)$/;
 
 /**
  * Detect Latin + non-Latin character mixing within a string. Used for
@@ -628,7 +619,7 @@ function containsMixedScripts(value: string): boolean
             continue;
         }
 
-        if (codePoint >= 0x80 && /\p{L}/u.test(character))
+        if (codePoint >= 0x80 && StringPatterns.unicodeLetter.test(character))
         {
             hasNonLatinLetter = true;
         }
