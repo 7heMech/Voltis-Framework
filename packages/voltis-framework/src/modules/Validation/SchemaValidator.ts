@@ -1,23 +1,31 @@
 import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
-import type { NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
 import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
-import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
-import { resolveAttributeName } from "@voltis/modules/Validation/RuleRunner";
+import {
+    type FieldValidationOutcome,
+    FieldValidator,
+    type NamedRuleResolver,
+    resolveAttributeName,
+} from "@voltis/modules/Validation/FieldValidator";
+import { formatMessage } from "@voltis/modules/Validation/Helpers/messageFormatter";
+import { findCustomMessage } from "@voltis/modules/Validation/Helpers/wildcardMatcher";
 import type { SchemaRefinement } from "@voltis/modules/Validation/Refinement/SchemaRefinement";
 import type { InferSchema } from "@voltis/modules/Validation/Types/InferSchema";
 import { failure, success, type ValidationResult } from "@voltis/modules/Validation/ValidationResult";
 
 /**
  * The shape map a `SchemaValidator` accepts: a record of field
- * validators keyed by output property name.
+ * validators keyed by output property name. Because `SchemaValidator`
+ * itself extends `FieldValidator`, schemas are first-class items —
+ * a value in the shape can be any field type, including another
+ * schema (nested objects) or an `ArrayField` of schemas.
  */
 export type SchemaShape = Record<string, FieldValidator<any, any, any>>;
 
 /**
  * Composes a record of field validators into a single async schema.
  *
- * Three entry points:
+ * Three public entry points for top-level use:
  *  - `validate(data)` — throws `ValidationException` on failure.
  *  - `validateSafe(data)` — returns a discriminated `ValidationResult`.
  *  - `runWithMessages(data, messages, attributes, resolver)` — internal
@@ -30,12 +38,25 @@ export type SchemaShape = Record<string, FieldValidator<any, any, any>>;
  *  - `.refine(predicate, failure)` — registers a whole-shape constraint
  *    that runs after all fields succeed (escape hatch for cases that
  *    can't be expressed via `v.ref(...)`).
+ *
+ * Because `SchemaValidator` extends `FieldValidator`, it ALSO works as
+ * a nested field — drop a schema directly into another schema's shape
+ * (for object-typed fields) or hand it to `ArrayField` (for arrays of
+ * objects). The `executeValidation` override walks the inner fields
+ * with prefixed dot-notation paths so errors land at locations like
+ * `events.0.attendees.0.email` automatically. Userland messages can
+ * target those concrete paths or use wildcard patterns
+ * (`events.*.attendees.*.email.email`).
  */
-export class SchemaValidator<Shape extends SchemaShape>
+export class SchemaValidator<
+    Shape extends SchemaShape,
+    IsOptional extends boolean = false,
+    IsNullable extends boolean = false
+> extends FieldValidator<InferSchema<Shape>, IsOptional, IsNullable>
 {
     private readonly fields: Shape;
-    private readonly customMessages: Readonly<Record<string, string>>;
-    private readonly attributeOverrides: Readonly<Record<string, string>>;
+    private readonly schemaCustomMessages: Readonly<Record<string, string>>;
+    private readonly schemaAttributeOverrides: Readonly<Record<string, string>>;
     private readonly refinements: SchemaRefinement<InferSchema<Shape>>[];
     private schemaBailOnFirstField: boolean;
 
@@ -45,21 +66,46 @@ export class SchemaValidator<Shape extends SchemaShape>
         attributeOverrides: Readonly<Record<string, string>> = {}
     )
     {
+        super();
         this.fields = shape;
-        this.customMessages = customMessages;
-        this.attributeOverrides = attributeOverrides;
+        this.schemaCustomMessages = customMessages;
+        this.schemaAttributeOverrides = attributeOverrides;
         this.refinements = [];
         this.schemaBailOnFirstField = false;
     }
 
     /**
-     * The shape map this schema was constructed with. Exposed so
-     * `RequestValidation` can inspect or rewrap if needed without
-     * rebuilding the field tree.
+     * The shape map this schema was constructed with.
      */
     public get shape(): Shape
     {
         return this.fields;
+    }
+
+    public required(): SchemaValidator<Shape, false, IsNullable>
+    {
+        this.optionalField = false;
+        return this as unknown as SchemaValidator<Shape, false, IsNullable>;
+    }
+
+    public optional(): SchemaValidator<Shape, true, IsNullable>
+    {
+        this.optionalField = true;
+        return this as unknown as SchemaValidator<Shape, true, IsNullable>;
+    }
+
+    public nullable(): SchemaValidator<Shape, IsOptional, true>
+    {
+        this.nullableField = true;
+        return this as unknown as SchemaValidator<Shape, IsOptional, true>;
+    }
+
+    public default(value: InferSchema<Shape>): SchemaValidator<Shape, false, IsNullable>
+    {
+        this.defaultValue = value;
+        this.hasDefaultValue = true;
+        this.optionalField = false;
+        return this as unknown as SchemaValidator<Shape, false, IsNullable>;
     }
 
     /**
@@ -115,7 +161,7 @@ export class SchemaValidator<Shape extends SchemaShape>
      */
     public async validateSafe(data: unknown): Promise<ValidationResult<InferSchema<Shape>>>
     {
-        return await this.runWithMessages(data, this.customMessages, this.attributeOverrides, null);
+        return await this.runWithMessages(data, this.schemaCustomMessages, this.schemaAttributeOverrides, null);
     }
 
     /**
@@ -133,31 +179,146 @@ export class SchemaValidator<Shape extends SchemaShape>
     ): Promise<ValidationResult<InferSchema<Shape>>>
     {
         const errors = new ErrorBag();
+        const rootContext: ValidationContext = {
+            fieldPath: "",
+            rootData: data,
+            attributeName: "",
+            attributeOverrides: attributeOverrides,
+            customMessages: customMessages,
+        };
 
-        if (typeof data !== "object" || data === null || Array.isArray(data))
+        const outcome = await this.runValidation(data, rootContext, errors, resolveNamedRule);
+
+        if (outcome.kind === "value")
         {
-            errors.add("", "Expected an object payload.");
-            return failure(errors);
+            return success(outcome.value);
         }
 
-        const inputObject = data as Record<string, unknown>;
+        if (outcome.kind === "null")
+        {
+            return success(null as unknown as InferSchema<Shape>);
+        }
+
+        return failure(errors);
+    }
+
+    protected override checkType(value: unknown): string | null
+    {
+        if (typeof value !== "object" || value === null || Array.isArray(value))
+        {
+            return "The :attribute field must be an object.";
+        }
+
+        return null;
+    }
+
+    protected override cloneEmpty(): SchemaValidator<Shape, IsOptional, IsNullable>
+    {
+        return new SchemaValidator<Shape, IsOptional, IsNullable>(
+            this.fields,
+            this.schemaCustomMessages,
+            this.schemaAttributeOverrides
+        );
+    }
+
+    /**
+     * Override the standard execute pipeline because schemas walk a
+     * shape rather than running rules over a single value. The
+     * presence / null / default / type-check stages match the base's
+     * standard handling — duplicated here because the field-walk
+     * replaces the rule-running stage entirely.
+     *
+     * Schema-owned messages and attribute overrides are prefixed with
+     * the current mount path so that, when a schema is dropped inside
+     * another schema or array, its `'name.required'` style entries
+     * still match the concrete path the inner field actually emits at.
+     */
+    protected override async executeValidation(
+        rawValue: unknown,
+        context: ValidationContext,
+        errors: ErrorBag,
+        resolveNamedRule: NamedRuleResolver | null
+    ): Promise<FieldValidationOutcome<InferSchema<Shape>>>
+    {
+        let value: unknown = rawValue;
+
+        if (value === null)
+        {
+            if (this.nullableField)
+            {
+                return { kind: "null" };
+            }
+
+            if (this.optionalField && !this.hasDefaultValue)
+            {
+                return { kind: "absent" };
+            }
+
+            errors.add(context.fieldPath, this.formatBuiltIn(context, "null", "This :attribute must not be null."));
+            return { kind: "error" };
+        }
+
+        if (value === undefined)
+        {
+            if (this.hasDefaultValue)
+            {
+                value = this.defaultValue;
+            }
+            else if (this.optionalField)
+            {
+                return { kind: "absent" };
+            }
+            else
+            {
+                const fallback = context.fieldPath === ""
+                    ? "Expected an object payload."
+                    : "The :attribute field is required.";
+                errors.add(context.fieldPath, this.formatBuiltIn(context, "required", fallback));
+                return { kind: "error" };
+            }
+        }
+
+        const typeError = this.checkType(value);
+
+        if (typeError !== null)
+        {
+            const fallback = context.fieldPath === ""
+                ? "Expected an object payload."
+                : typeError;
+            errors.add(context.fieldPath, this.formatBuiltIn(context, "type", fallback));
+            return { kind: "error" };
+        }
+
+        const inputObject = value as Record<string, unknown>;
         const validated: Record<string, unknown> = {};
         let anyFieldFailed = false;
+        const errorsBeforeFieldWalk = errors.count();
+
+        const mergedCustomMessages: Record<string, string> = {
+            ...this.prefixOwnKeys(this.schemaCustomMessages, context.fieldPath),
+            ...context.customMessages,
+        };
+        const mergedAttributes: Record<string, string> = {
+            ...this.prefixOwnKeys(this.schemaAttributeOverrides, context.fieldPath),
+            ...context.attributeOverrides,
+        };
 
         for (const fieldName of Object.keys(this.fields))
         {
             const field = this.fields[fieldName]!;
-            const rawValue = inputObject[fieldName];
-            const attributeName = resolveAttributeName(fieldName, attributeOverrides);
-            const context: ValidationContext = {
-                fieldPath: fieldName,
-                rootData: data,
-                attributeName: attributeName,
-                attributeOverrides: attributeOverrides,
-                customMessages: customMessages,
+            const fieldRaw = inputObject[fieldName];
+            const childPath = context.fieldPath === ""
+                ? fieldName
+                : `${context.fieldPath}.${fieldName}`;
+            const childContext: ValidationContext = {
+                fieldPath: childPath,
+                rootData: context.rootData,
+                attributeName: resolveAttributeName(childPath, mergedAttributes),
+                attributeOverrides: mergedAttributes,
+                customMessages: mergedCustomMessages,
             };
 
-            const outcome = await field.runValidation(rawValue, context, errors, resolveNamedRule);
+            const outcome = await field.runValidation(fieldRaw, childContext, errors, resolveNamedRule);
 
             if (outcome.kind === "value")
             {
@@ -173,34 +334,37 @@ export class SchemaValidator<Shape extends SchemaShape>
 
                 if (this.schemaBailOnFirstField)
                 {
-                    return failure(errors);
+                    break;
                 }
             }
             // 'absent' — key omitted from output; not a failure.
         }
 
-        if (anyFieldFailed || !errors.isEmpty())
+        if (anyFieldFailed)
         {
-            return failure(errors);
+            return { kind: "error" };
         }
 
-        await this.runRefinements(validated as InferSchema<Shape>, errors);
+        await this.runRefinements(validated as InferSchema<Shape>, errors, context.fieldPath);
 
-        if (errors.isEmpty())
+        if (errors.count() > errorsBeforeFieldWalk)
         {
-            return success(validated as InferSchema<Shape>);
+            return { kind: "error" };
         }
 
-        return failure(errors);
+        return { kind: "value", value: validated as InferSchema<Shape> };
     }
 
     /**
      * Evaluate every registered refinement against the typed validated
      * payload. Failures are collected at the supplied (or empty) field
-     * path. Refinements never short-circuit one another — every
-     * predicate runs so the user sees all cross-field errors at once.
+     * path — when this schema is mounted inside another, the supplied
+     * `field` is prefixed with the mount path so the error lands at
+     * the right absolute location. Refinements never short-circuit
+     * one another — every predicate runs so the user sees all
+     * cross-field errors at once.
      */
-    private async runRefinements(data: InferSchema<Shape>, errors: ErrorBag): Promise<void>
+    private async runRefinements(data: InferSchema<Shape>, errors: ErrorBag, mountPath: string): Promise<void>
     {
         for (const refinement of this.refinements)
         {
@@ -211,8 +375,35 @@ export class SchemaValidator<Shape extends SchemaShape>
                 continue;
             }
 
-            const fieldPath = refinement.failure.field ?? "";
-            errors.add(fieldPath, refinement.failure.message);
+            const fieldKey = refinement.failure.field ?? "";
+            const fullPath = mountPath === ""
+                ? fieldKey
+                : (fieldKey === "" ? mountPath : `${mountPath}.${fieldKey}`);
+            errors.add(fullPath, refinement.failure.message);
         }
+    }
+
+    /**
+     * Prefix every key in a flat `<fieldPath>.<rule>` map with the
+     * current mount path. When the schema is mounted at the root
+     * (mountPath is the empty string), the map is returned as-is.
+     */
+    private prefixOwnKeys(map: Readonly<Record<string, string>>, prefix: string): Record<string, string>
+    {
+        if (prefix === "")
+        {
+            return { ...map };
+        }
+
+        const out: Record<string, string> = {};
+
+        for (const [key, value] of Object.entries(map))
+        {
+            out[`${prefix}.${key}`] = value;
+        }
+
+        return out;
+    }
+
     }
 }

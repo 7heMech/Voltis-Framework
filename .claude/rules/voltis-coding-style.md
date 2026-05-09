@@ -52,6 +52,19 @@ const source = {
 };
 ```
 
+Function references (`key: namedFunction`) are fine — the rule only bans the `name(args) {}` shorthand syntax. References are appropriate when the function needs TypeScript overload signatures (which can't be expressed in an inline `function()` literal) or is reused across multiple object literals.
+
+```typescript
+// ✅ GOOD — named function reference, e.g. when overloads are required
+function arrayField<T extends ...>(item: T): ArrayField<T>;
+function arrayField<S extends ...>(shape: S): ArrayField<...>;
+function arrayField(arg: ...): ArrayField<any> { /* ... */ }
+
+const v = {
+    array: arrayField,
+};
+```
+
 ## Reference-First Wiring
 
 Prefer class/instance references over string aliases for framework wiring and configuration; use strings only when required by an explicit external API or standard.

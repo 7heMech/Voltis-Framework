@@ -3,7 +3,7 @@ import { ArrayField } from "@voltis/modules/Validation/Fields/ArrayField";
 import { BooleanField } from "@voltis/modules/Validation/Fields/BooleanField";
 import { DateField } from "@voltis/modules/Validation/Fields/DateField";
 import { EnumField } from "@voltis/modules/Validation/Fields/EnumField";
-import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
+import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
 import { FileField } from "@voltis/modules/Validation/Fields/FileField";
 import { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
 import { PasswordField } from "@voltis/modules/Validation/Fields/PasswordField";
@@ -31,7 +31,10 @@ import type { ValidationResult } from "@voltis/modules/Validation/ValidationResu
  * ```
  *
  * Object-literal members use the explicit `key: function(...)` form per
- * the project's coding style — no shorthand methods.
+ * the project's coding style — no shorthand methods. `array` uses the
+ * named-function-reference form (`array: arrayField`) because its two
+ * argument shapes (FieldValidator vs SchemaShape) need TypeScript
+ * overload signatures that can't be expressed inline.
  */
 export const v = {
     string: function(): StringField
@@ -49,10 +52,7 @@ export const v = {
         return new BooleanField();
     },
 
-    array: function<Item extends FieldValidator<any, any, any>>(itemValidator: Item): ArrayField<Item>
-    {
-        return new ArrayField(itemValidator);
-    },
+    array: arrayField,
 
     enum: function<Allowed extends string>(values: readonly Allowed[]): EnumField<Allowed>
     {
@@ -153,3 +153,28 @@ export const v = {
         registry.register(name, ruleClass);
     },
 } as const;
+
+/**
+ * `v.array(...)` accepts either:
+ *  - an existing `FieldValidator` (e.g. `v.string()` for arrays of
+ *    primitives, or `v.schema({...})` for arrays of objects), or
+ *  - a plain `SchemaShape` object (e.g. `{ name: v.string() }`) which
+ *    is auto-wrapped in `v.schema(...)` for the common
+ *    array-of-objects case.
+ *
+ * The shorthand is purely sugar — both forms produce identical runtime
+ * behaviour and identical error paths (`tags.0.name`, etc.). Detection
+ * is `arg instanceof FieldValidator`; anything else is treated as a
+ * shape.
+ */
+function arrayField<Item extends FieldValidator<any, any, any>>(item: Item): ArrayField<Item>;
+function arrayField<Shape extends SchemaShape>(shape: Shape): ArrayField<SchemaValidator<Shape>>;
+function arrayField(arg: FieldValidator<any, any, any> | SchemaShape): ArrayField<any>
+{
+    if (arg instanceof FieldValidator)
+    {
+        return new ArrayField(arg);
+    }
+
+    return new ArrayField(new SchemaValidator(arg as SchemaShape));
+}
