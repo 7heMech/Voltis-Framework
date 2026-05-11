@@ -14,13 +14,13 @@ A condensed lookup table for every rule, grouped by field type. The **Universal*
 |-----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **Universal** (every field) — [jump](#universal-field-methods) | `.required()`, `.optional()`, `.nullable()`, `.default(v)`, `.bail()`, `.when(path, spec)`, `.message(text)`, `.rule(name, params?)`, `.custom(fn)`, `.equalTo(v / ref)`, `.notEqualTo(v / ref)`                                                                                                                                                                                                                  |
 | **Built-in errors** — [jump](#built-in-field-level-errors)     | `required`, `null`, `type` (overridable via `<fieldPath>.<key>` in `messages()`)                                                                                                                                                                                                                                                                                                                                  |
-| **`StringField`** — [jump](#stringfield)                       | `.min(n)`, `.max(n)`, `.size(n)`, `.email(options?)`, `.alpha()`, `.alphaNumeric()`, `.alphaDash()`, `.lowercase()`, `.uppercase()`, `.startsWith(prefix)`, `.endsWith(suffix)`, `.contains(needle)`, `.in(values)`, `.notIn(values)`, `.regex(pattern, msg?)`, `.notRegex(pattern)`, `.matches(pattern, msg?)`, `.ulid()`, `.uuid()`, `.url()`, `.ip()`, `.ipv4()`, `.ipv6()`, `.macAddress()`, `.json()`, `.slug()` |
+| **`StringField`** — [jump](#stringfield)                       | `.min(n, options?)`, `.max(n, options?)`, `.size(n, options?)`, `.email(options?)`, `.alpha()`, `.alphaNumeric()`, `.alphaDash()`, `.lowercase()`, `.uppercase()`, `.startsWith(prefix)`, `.endsWith(suffix)`, `.contains(needle)`, `.in(values)`, `.notIn(values)`, `.regex(pattern, msg?)`, `.notRegex(pattern)`, `.matches(pattern, msg?)`, `.ulid()`, `.uuid()`, `.url()`, `.ip()`, `.ipv4()`, `.ipv6()`, `.macAddress()`, `.json()`, `.slug()` |
 | **`NumberField`** — [jump](#numberfield)                       | `.min(v / ref)`, `.max(v / ref)`, `.between(low / ref, high / ref)`, `.greaterThan(v / ref)`, `.lessThan(v / ref)`, `.greaterThanOrEqual(v / ref)`, `.lessThanOrEqual(v / ref)`, `.integer()`, `.finite()`, `.positive()`, `.negative()`, `.multipleOf(d)`                                                                                                                                                          |
 | **`BooleanField`** — [jump](#booleanfield)                     | Universal chain only — no extra rules.                                                                                                                                                                                                                                                                                                                                                                            |
 | **`ArrayField`** — [jump](#arrayfield)                         | `.min(n)`, `.max(n)`, `.between(low, high)`, `.size(n)`, `.unique()` / `.unique(selector)` / `.unique({ compare })`, `.uniqueByReference()` / `.uniqueByReference(selector)`                                                                                                                                                                                                                                       |
 | **`EnumField`** — [jump](#enumfield)                           | Universal chain only — the allowed-values check is built into `v.enum(values)` itself.                                                                                                                                                                                                                                                                                                                            |
 | **`DateField`** — [jump](#datefield)                           | `.format(token)`, `.after(d / ref)`, `.before(d / ref)`, `.afterOrEqual(d / ref)`, `.beforeOrEqual(d / ref)`, `.between(low / ref, high / ref)`                                                                                                                                                                                                                                                                    |
-| **`PasswordField`** — [jump](#passwordfield)                   | `.min(n)`, `.letters()`, `.mixedCase()`, `.numbers()`, `.symbols()`                                                                                                                                                                                                                                                                                                                                               |
+| **`PasswordField`** — [jump](#passwordfield)                   | `.min(n, options?)`, `.letters()`, `.mixedCase()`, `.numbers()`, `.symbols()`                                                                                                                                                                                                                                                                                                                                     |
 | **Stubs (coming soon)** — [jump](#stub-rules-coming-soon)      | Database: `unique`, `exists` · File: `image`, `mimes`, `mimeTypes`, `dimensions`, `fileSize`, `extensions` · Phone: `phone`                                                                                                                                                                                                                                                                                       |
 
 > `v / ref` means the parameter accepts either a literal value or a `v.ref('path')` — see [Cross-field constraints](./cross-field.md).
@@ -91,6 +91,44 @@ Type check rejects non-strings with `The :attribute field must be a string.`
 | `.min(n)`         | `Must be at least :min characters.`          | No     |
 | `.max(n)`         | `Must be no more than :max characters.`      | No     |
 | `.size(n)`        | `Must be exactly :size characters.`          | No     |
+
+#### What "length" means
+
+By default, length rules count **Unicode code points** — one emoji is one character, one CJK glyph is one character. This matches modern DB character semantics (utf8mb4 VARCHAR(N), Postgres `text`) and what a user expects from a "max characters" limit. It deliberately does NOT count UTF-16 code units (the raw `.length` property), which would treat `"🙂".length` as 2 and silently reject a four-emoji string from `.max(6)`.
+
+Four units are available, picked per-rule via an optional `{ lengthUnit: ... }` options argument. Import the `LengthUnit` namespace from `voltis/validation` and pass a named member — that's the canonical way to name a unit:
+
+```typescript
+import { LengthUnit, v } from "voltis/validation";
+```
+
+| Member                  | What it counts                                                                                                                  | When to use                                                                                       |
+|-------------------------|---------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+| `LengthUnit.CodePoints` | Unicode code points. One emoji = 1; combining marks count separately (decomposed accented char = 2).                            | **Default.** Matches Laravel's `mb_strlen` and most database character columns.                   |
+| `LengthUnit.Graphemes`  | User-perceived characters (via `Intl.Segmenter`). Precomposed and decomposed accented chars both count as 1; ZWJ family emoji count as 1. | Social-post limits, chat displays — anywhere the rendered character is the unit a user expects.    |
+| `LengthUnit.Bytes`      | UTF-8 byte length. One emoji is typically 4 bytes; precomposed accented chars are 2 bytes; ASCII is 1 byte each.                | HTTP body budgets, cookie / header size caps, JSON payload limits, byte-counting DB columns.       |
+| `LengthUnit.CodeUnits`  | UTF-16 code units (raw `value.length`). One emoji = 2.                                                                          | Back-compat with code that's intentionally budgeting against the in-memory string representation. |
+
+The options-object is **per-rule**, so each `.min`, `.max`, `.size` carries its own unit independently — no field-level state, no ordering surprises:
+
+```typescript
+// Code-point default — recommended for most cases.
+v.string().max(280);
+
+// Strict user-perceived length — handles combining marks correctly.
+v.string().max(280, { lengthUnit: LengthUnit.Graphemes });
+
+// UTF-8 byte budget — enforce an HTTP-body-style storage limit.
+v.string().max(64_000, { lengthUnit: LengthUnit.Bytes });
+
+// Mix units across rules: at least 2 user-perceived characters,
+// at most 16 UTF-8 bytes of storage.
+v.string()
+    .min(2,  { lengthUnit: LengthUnit.Graphemes })
+    .max(16, { lengthUnit: LengthUnit.Bytes     });
+```
+
+The same options argument is available on `v.password().min(n, options?)`.
 
 ### Email
 
@@ -318,7 +356,7 @@ Every comparison rule accepts `Date | string | FieldReference<Date | string>`. S
 
 A string field with extra composition rules. Type check rejects non-strings with `The :attribute field must be a string.`
 
-`.min(n)` (length) reuses `StringField`'s implementation under the hood — `.min` here is the string-length minimum, not a numeric minimum.
+`.min(n, options?)` (length) reuses `StringField`'s implementation under the hood — `.min` here is the string-length minimum, not a numeric minimum. The same `{ lengthUnit: LengthUnit.CodePoints | LengthUnit.Graphemes | LengthUnit.Bytes | LengthUnit.CodeUnits }` options argument is available — see the [StringField length section](#length) for the unit semantics.
 
 | Method            | Default message                                              |
 |-------------------|--------------------------------------------------------------|

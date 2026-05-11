@@ -1,7 +1,9 @@
 import dns from "node:dns/promises";
 
 import type { RuleOutcome, RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
+import { countStringLength } from "@voltis/modules/Validation/Internal/stringLength";
 import { StringPatterns } from "@voltis/modules/Validation/Internal/StringPatterns";
+import { LengthUnit } from "@voltis/modules/Validation/LengthUnit";
 
 /**
  * Default English messages for the string rules. Templates use the
@@ -16,10 +18,12 @@ export class MinLengthRule implements ValidationRule<string>
 {
     public readonly name: string = "min";
     private readonly minimum: number;
+    private readonly unit: LengthUnit;
 
-    public constructor(minimum: number)
+    public constructor(minimum: number, unit: LengthUnit = LengthUnit.CodePoints)
     {
         this.minimum = minimum;
+        this.unit = unit;
     }
 
     public placeholders(): Record<string, unknown>
@@ -29,7 +33,7 @@ export class MinLengthRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (value.length < this.minimum)
+        if (countStringLength(value, this.unit) < this.minimum)
         {
             return "Must be at least :min characters.";
         }
@@ -42,10 +46,12 @@ export class MaxLengthRule implements ValidationRule<string>
 {
     public readonly name: string = "max";
     private readonly maximum: number;
+    private readonly unit: LengthUnit;
 
-    public constructor(maximum: number)
+    public constructor(maximum: number, unit: LengthUnit = LengthUnit.CodePoints)
     {
         this.maximum = maximum;
+        this.unit = unit;
     }
 
     public placeholders(): Record<string, unknown>
@@ -55,7 +61,7 @@ export class MaxLengthRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (value.length > this.maximum)
+        if (countStringLength(value, this.unit) > this.maximum)
         {
             return "Must be no more than :max characters.";
         }
@@ -68,10 +74,12 @@ export class SizeRule implements ValidationRule<string>
 {
     public readonly name: string = "size";
     private readonly exact: number;
+    private readonly unit: LengthUnit;
 
-    public constructor(exact: number)
+    public constructor(exact: number, unit: LengthUnit = LengthUnit.CodePoints)
     {
         this.exact = exact;
+        this.unit = unit;
     }
 
     public placeholders(): Record<string, unknown>
@@ -81,7 +89,7 @@ export class SizeRule implements ValidationRule<string>
 
     public validate(value: string): RuleResult
     {
-        if (value.length !== this.exact)
+        if (countStringLength(value, this.unit) !== this.exact)
         {
             return "Must be exactly :size characters.";
         }

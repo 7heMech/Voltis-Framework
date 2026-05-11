@@ -1,4 +1,5 @@
 import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
+import type { LengthRuleOptions } from "@voltis/modules/Validation/LengthUnit";
 import {
     LettersRule,
     MixedCaseRule,
@@ -41,9 +42,17 @@ export class PasswordField<IsOptional extends boolean = false, IsNullable extend
         return this as unknown as PasswordField<false, IsNullable>;
     }
 
-    public min(minimum: number): this
+    /**
+     * Minimum password length. The optional second argument picks
+     * the counting unit — see `LengthUnit` for the four available
+     * units and when each is the right choice. Default is
+     * `LengthUnit.CodePoints` so a four-emoji password counts as 4
+     * (not 8) — the default itself lives on `MinLengthRule`'s
+     * constructor so every caller resolves it identically.
+     */
+    public min(minimum: number, options?: LengthRuleOptions): this
     {
-        this.pushRule(new MinLengthRule(minimum));
+        this.pushRule(new MinLengthRule(minimum, options?.lengthUnit));
         return this;
     }
 

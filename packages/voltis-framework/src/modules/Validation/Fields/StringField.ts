@@ -1,4 +1,5 @@
 import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
+import type { LengthRuleOptions } from "@voltis/modules/Validation/LengthUnit";
 import {
     AlphaDashRule,
     AlphaNumericRule,
@@ -62,21 +63,41 @@ export class StringField<IsOptional extends boolean = false, IsNullable extends 
         return this as unknown as StringField<false, IsNullable>;
     }
 
-    public min(minimum: number): this
+    /**
+     * Minimum string length.
+     *
+     * The optional second argument picks the counting unit — see
+     * `LengthUnit` for the four available units and when each is
+     * the right choice. Default is `CodePoints` (one emoji counts
+     * as 1, matches `mb_strlen` and utf8mb4 DB character columns).
+     *
+     * ```ts
+     * v.string().min(5);                                         // code points (default)
+     * v.string().min(5,  { lengthUnit: LengthUnit.Graphemes });  // user-perceived chars
+     * v.string().min(64, { lengthUnit: LengthUnit.Bytes });      // UTF-8 byte budget
+     * ```
+     */
+    public min(minimum: number, options?: LengthRuleOptions): this
     {
-        this.pushRule(new MinLengthRule(minimum));
+        this.pushRule(new MinLengthRule(minimum, options?.lengthUnit));
         return this;
     }
 
-    public max(maximum: number): this
+    /**
+     * Maximum string length. See `.min(...)` for the unit options.
+     */
+    public max(maximum: number, options?: LengthRuleOptions): this
     {
-        this.pushRule(new MaxLengthRule(maximum));
+        this.pushRule(new MaxLengthRule(maximum, options?.lengthUnit));
         return this;
     }
 
-    public size(exact: number): this
+    /**
+     * Exact string length. See `.min(...)` for the unit options.
+     */
+    public size(exact: number, options?: LengthRuleOptions): this
     {
-        this.pushRule(new SizeRule(exact));
+        this.pushRule(new SizeRule(exact, options?.lengthUnit));
         return this;
     }
 

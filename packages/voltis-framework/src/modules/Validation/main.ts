@@ -91,3 +91,11 @@ export type { RuleClass } from "@voltis/modules/Validation/Registry/RuleRegistry
 // Per-field option types — exported for userland helpers that build
 // `.email(options)` calls programmatically
 export type { EmailOptions } from "@voltis/modules/Validation/Rules/StringRules";
+
+// String length-counting unit — supplied per-rule as the second
+// argument to `StringField.min/.max/.size` and `PasswordField.min`.
+// Userland can pass either the const member (`LengthUnit.Graphemes`)
+// or a string literal (`'graphemes'`); both are accepted via the
+// derived union type.
+export { LengthUnit } from "@voltis/modules/Validation/LengthUnit";
+export type { LengthRuleOptions } from "@voltis/modules/Validation/LengthUnit";
