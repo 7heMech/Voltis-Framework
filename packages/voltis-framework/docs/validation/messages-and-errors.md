@@ -173,11 +173,14 @@ if (!result.success)
     result.errors.first();   // Record<string, string>     — one message per field
     result.errors.all();     // Record<string, string[]>   — every message per field
     result.errors.nested();  // NestedErrors               — fully nested object
-    result.errors.has('email');  // boolean
-    result.errors.isEmpty();     // boolean
-    result.errors.count();       // total number of messages across all fields
+    result.errors.has('email');                  // boolean — exact path match
+    result.errors.hasErrorAtOrUnder('events');   // boolean — exact OR any descendant
+    result.errors.isEmpty();                     // boolean
+    result.errors.count();                       // total number of messages across all fields
 }
 ```
+
+`hasErrorAtOrUnder(path)` is the right primitive when you need to know whether *anywhere* under a subtree carries errors — e.g. "did anything in `events` fail?" matches the exact path `events` AND descendants like `events.0`, `events.0.attendees.0.email`, etc. It iterates the underlying error map directly and short-circuits on the first match, so it's allocation-free and the typical "no errors yet" case settles in O(1).
 
 ### `all()` and `first()` — flat views
 

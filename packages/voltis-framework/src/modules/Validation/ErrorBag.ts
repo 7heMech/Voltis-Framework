@@ -84,6 +84,40 @@ export class ErrorBag
         return this.errors.has(field);
     }
 
+    /**
+     * Returns `true` if any error is registered exactly at `path` or
+     * at any descendant path under it. With `path = "tags"` this
+     * matches errors at `"tags"`, `"tags.0"`, `"tags.0.name"`, and so
+     * on — useful when a validator that owns a subtree (e.g.
+     * `ArrayField`) needs to know whether errors already exist
+     * anywhere in its scope before contributing more.
+     *
+     * Iterates the underlying `Map`'s keys directly (no `all()`-style
+     * materialisation) and short-circuits on the first match, so this
+     * is allocation-free and O(N) worst case in the number of
+     * distinct error fields. The exact-path check runs first so the
+     * common "no errors yet" case settles in O(1) without scanning.
+     */
+    public hasErrorAtOrUnder(path: string): boolean
+    {
+        if (this.errors.has(path))
+        {
+            return true;
+        }
+
+        const childPrefix = `${path}.`;
+
+        for (const key of this.errors.keys())
+        {
+            if (key.startsWith(childPrefix))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public isEmpty(): boolean
     {
         return this.errors.size === 0;

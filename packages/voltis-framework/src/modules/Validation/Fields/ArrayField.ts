@@ -189,7 +189,7 @@ export class ArrayField<
             return { kind: "error" };
         }
 
-        const errorsBeforeItems = errors.has(context.fieldPath) || this.hasErrorsForPathPrefix(errors, context.fieldPath);
+        const errorsBeforeItems = errors.hasErrorAtOrUnder(context.fieldPath);
         const validatedItems: Array<InferFieldOutput<Item>> = [];
         let anyItemFailed = false;
 
@@ -312,26 +312,6 @@ export class ArrayField<
         }
 
         validatedItems.push(undefined as InferFieldOutput<Item>);
-    }
-
-    /**
-     * Returns true if the ErrorBag already contains any error keyed at
-     * a path that starts with `${prefix}.`. Used to detect whether
-     * pre-existing item errors were present before this array's rules
-     * ran (so a clean run of array-level rules doesn't get
-     * misattributed as a fresh failure).
-     */
-    private hasErrorsForPathPrefix(errors: ErrorBag, prefix: string): boolean
-    {
-        const target = `${prefix}.`;
-        for (const key of Object.keys(errors.all()))
-        {
-            if (key.startsWith(target))
-            {
-                return true;
-            }
-        }
-        return false;
     }
 
     protected override checkType(value: unknown): string | null

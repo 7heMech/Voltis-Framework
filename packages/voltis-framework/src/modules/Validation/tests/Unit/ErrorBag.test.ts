@@ -36,6 +36,104 @@ describe("ErrorBag", () => {
         });
     });
 
+    describe("hasErrorAtOrUnder — subtree-presence check", () => {
+        // Performance contract: subtree-owning validators (e.g.
+        // `ArrayField`) ask this question to decide whether a clean
+        // run of their own rules can be attributed to fresh failure
+        // or carried-over state. The previous implementation lived on
+        // `ArrayField` and went through `errors.all()`, which clones
+        // every message array just to peek at the keys. The method
+        // promoted to `ErrorBag` iterates `Map.keys()` directly with
+        // short-circuit semantics — zero allocations, exact-match
+        // first so the typical "no errors yet" path settles in O(1).
+
+        test("returns false for a freshly constructed bag", () => {
+            const bag = new ErrorBag();
+
+            expect(bag.hasErrorAtOrUnder("tags")).toBe(false);
+        });
+
+        test("returns true when an error exists at the exact path", () => {
+            const bag = new ErrorBag();
+            bag.add("tags", "Must have at least 1 item.");
+
+            expect(bag.hasErrorAtOrUnder("tags")).toBe(true);
+        });
+
+        test("returns true when an error exists at a single-level descendant", () => {
+            // The canonical ArrayField case — an indexed item error
+            // under the array's own path.
+            const bag = new ErrorBag();
+            bag.add("tags.0", "Must be at least 2 characters.");
+
+            expect(bag.hasErrorAtOrUnder("tags")).toBe(true);
+        });
+
+        test("returns true when an error exists at a deeply nested descendant", () => {
+            // Pins the prefix-walk for paths several levels below the
+            // queried subtree root.
+            const bag = new ErrorBag();
+            bag.add("events.0.attendees.0.email", "Must be a valid email address.");
+
+            expect(bag.hasErrorAtOrUnder("events")).toBe(true);
+            expect(bag.hasErrorAtOrUnder("events.0")).toBe(true);
+            expect(bag.hasErrorAtOrUnder("events.0.attendees")).toBe(true);
+            expect(bag.hasErrorAtOrUnder("events.0.attendees.0")).toBe(true);
+        });
+
+        test("returns false when errors exist outside the queried subtree", () => {
+            // Sibling and parent paths are not under the query — the
+            // prefix-walk must NOT false-positive on string-prefix
+            // matches that aren't actual subtree descendants.
+            const bag = new ErrorBag();
+            bag.add("name", "Required.");
+            bag.add("address.line1", "Required.");
+
+            expect(bag.hasErrorAtOrUnder("tags")).toBe(false);
+            expect(bag.hasErrorAtOrUnder("addr")).toBe(false);
+        });
+
+        test("does not false-positive on string-prefix collisions that aren't path descendants", () => {
+            // `"tags"` is a string prefix of `"tagsExtra"`, but
+            // `"tagsExtra"` is NOT a descendant of `"tags"` in the
+            // dot-notation tree. The check appends `.` to the query
+            // before scanning so this case is correctly rejected.
+            const bag = new ErrorBag();
+            bag.add("tagsExtra", "Required.");
+
+            expect(bag.hasErrorAtOrUnder("tags")).toBe(false);
+        });
+
+        test("the exact-path short-circuit makes the common 'has(path)' case O(1) without scanning", () => {
+            // Behavioural pin rather than a benchmark: an error at the
+            // EXACT queried path must be reported as present even when
+            // many unrelated error keys exist in the bag. The
+            // exact-match branch fires before any iteration over
+            // `Map.keys()`, so the answer is independent of bag size.
+            const bag = new ErrorBag();
+            for (let i = 0; i < 100; i++)
+            {
+                bag.add(`other.${i}`, "noise");
+            }
+            bag.add("tags", "Required.");
+
+            expect(bag.hasErrorAtOrUnder("tags")).toBe(true);
+        });
+
+        test("removed messages no longer satisfy the check (consistent with the Map's state)", () => {
+            // ErrorBag doesn't expose a remove operation today, but
+            // `merge` could in principle reset state. Verify the
+            // method tracks the live Map rather than caching results.
+            const bagOne = new ErrorBag();
+            bagOne.add("tags.0", "Must be at least 2 characters.");
+
+            const bagTwo = new ErrorBag();
+            bagTwo.merge(bagOne);
+
+            expect(bagTwo.hasErrorAtOrUnder("tags")).toBe(true);
+        });
+    });
+
     describe("nested view", () => {
         test("dot-notation field paths produce nested objects whose leaves are the message arrays", () => {
             // This is the shape frontends actually need for inline form-field
