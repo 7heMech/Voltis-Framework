@@ -145,5 +145,74 @@ describe("DateTimeAdapter", () => {
 
             expect(DateTimeAdapter.compare(a, b)).toBe(-1);
         });
+
+        describe("invalid-date guard", () => {
+            // Pre-fix, `compare` fell through to `return 0` when
+            // either side was an Invalid Date — every `<` / `>`
+            // comparison against `NaN` returns `false`, so the
+            // naïve three-way ladder reported every invalid date
+            // as "equal" to every bound. That broke the contract
+            // of comparison rules whose failure condition is a
+            // strict ordering (`AfterOrEqualRule` fails on `< 0`,
+            // `BeforeOrEqualRule` on `> 0`, `BetweenDatesRule` on
+            // either) — those rules would silently accept invalid
+            // input that should never have reached them.
+            //
+            // The current validation pipeline filters invalid
+            // dates upstream, so this guard is a defensive
+            // trip-wire rather than a user-reachable bug today.
+            // The tests below pin both the throw behaviour itself
+            // and the precondition contract so a future caller
+            // that bypasses the upstream filter is caught loudly.
+
+            test("throws when the left date is invalid", () => {
+                const invalid = new Date("not-a-date");
+                const valid   = new Date("2024-01-01T00:00:00Z");
+
+                expect(() => DateTimeAdapter.compare(invalid, valid))
+                    .toThrow(/invalid Date/);
+            });
+
+            test("throws when the right date is invalid", () => {
+                const valid   = new Date("2024-01-01T00:00:00Z");
+                const invalid = new Date("not-a-date");
+
+                expect(() => DateTimeAdapter.compare(valid, invalid))
+                    .toThrow(/invalid Date/);
+            });
+
+            test("throws when both dates are invalid", () => {
+                const a = new Date("not-a-date");
+                const b = new Date(Number.NaN);
+
+                expect(() => DateTimeAdapter.compare(a, b))
+                    .toThrow(/invalid Date/);
+            });
+
+            test("error message points the caller at the upstream filter", () => {
+                // The fix is most useful if the failure message
+                // names the right escape hatch — a developer
+                // hitting this in a future refactor should know
+                // exactly which helper they were supposed to go
+                // through first.
+                const invalid = new Date("not-a-date");
+                const valid   = new Date("2024-01-01T00:00:00Z");
+
+                expect(() => DateTimeAdapter.compare(invalid, valid))
+                    .toThrow(/fromValue/);
+            });
+
+            test("valid dates with extreme but finite millis are NOT treated as invalid", () => {
+                // Boundary check: very large finite timestamps
+                // (still within the Date range) must continue to
+                // compare normally — the guard is specifically
+                // for NaN, not "outside the usual range".
+                const epoch    = new Date(0);
+                const farFuture = new Date(8_640_000_000_000_000);  // Date.prototype max
+
+                expect(() => DateTimeAdapter.compare(epoch, farFuture)).not.toThrow();
+                expect(DateTimeAdapter.compare(epoch, farFuture)).toBe(-1);
+            });
+        });
     });
 });

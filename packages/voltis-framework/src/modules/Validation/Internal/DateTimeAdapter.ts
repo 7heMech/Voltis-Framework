@@ -123,6 +123,13 @@ export const DateTimeAdapter = {
         const leftMillis = left.getTime();
         const rightMillis = right.getTime();
 
+        if (Number.isNaN(leftMillis) || Number.isNaN(rightMillis))
+        {
+            throw new Error(
+                "DateTimeAdapter.compare received an invalid Date. Callers must filter out invalid dates upstream (e.g. via DateTimeAdapter.fromValue) before invoking compare."
+            );
+        }
+
         if (leftMillis < rightMillis)
         {
             return -1;
