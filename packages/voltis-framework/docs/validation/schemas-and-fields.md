@@ -75,7 +75,7 @@ Every field type inherits these from `FieldValidator`. They work the same way on
 | `.default(value)`            | If the field is absent on input, fill in `value`. The output always contains the key.                  |
 | `.equalTo(value\|ref)`       | Compare value with `===` (or `Date.getTime()` for dates). Accepts a literal or `v.ref(path)`.         |
 | `.notEqualTo(value\|ref)`    | Inverse of `.equalTo`.                                                                                 |
-| `.bail()`                    | Positional — every rule pushed AFTER `.bail()` short-circuits the field on first failure.              |
+| `.bail()`                    | Positional — every rule pushed AFTER `.bail()` short-circuits **this field** on first failure. Other fields keep validating. |
 | `.when(path, spec)`          | Apply different rules based on another field's value. See [Cross-field constraints](./cross-field.md). |
 | `.message(text)`             | Override the failure message of the immediately-preceding rule. Supports `:placeholder` substitution.  |
 | `.rule(name, parameters?)`   | Reference a named custom rule registered on the framework's `RuleRegistry`. See [Custom rules](./custom-rules.md). |

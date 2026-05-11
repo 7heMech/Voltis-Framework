@@ -280,7 +280,9 @@ By default, every rule on every field runs and every failure accumulates. Two op
 
 ### `.bail()` — positional, per-field
 
-`.bail()` is a chain method on every field validator. Its **position in the chain matters**: every rule pushed AFTER `.bail()` short-circuits the field on first failure. Rules pushed BEFORE `.bail()` always run and collect errors normally.
+`.bail()` is a chain method on every field validator. It is **scoped to the field it's called on** — sibling fields in the same schema continue to validate normally. Use `.bailOnFirstError()` (below) if you want to stop the whole schema after the first failure.
+
+Its **position in the chain matters**: every rule pushed AFTER `.bail()` short-circuits the field on first failure. Rules pushed BEFORE `.bail()` always run and collect errors normally.
 
 ```typescript
 // `required` runs normally. If `min(2)` fails, `email()` doesn't run.
@@ -291,6 +293,15 @@ v.string().bail().required().min(2).email();
 
 // No bail at all — every rule runs, every failure accumulates.
 v.string().required().min(2).email();
+```
+
+A field-level `.bail()` only affects the rules on that one field — every other field in the schema is still validated and its errors still collected:
+
+```typescript
+v.schema({
+    email: v.string().email().bail().unique(...), // skips unique() if email() fails
+    name:  v.string().min(3),                     // still runs regardless
+});
 ```
 
 `.bail()` only affects the rules array. The earlier presence / null / type checks already short-circuit on failure regardless (a field that's missing or the wrong type can't have its other rules meaningfully run).
