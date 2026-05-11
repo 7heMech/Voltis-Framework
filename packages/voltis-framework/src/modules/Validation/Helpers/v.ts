@@ -107,7 +107,7 @@ export const v = {
     ): Promise<InferSchema<Shape>>
     {
         const validator = shape instanceof SchemaValidator ? shape : new SchemaValidator(shape);
-        const result = await validator.validateSafe(data);
+        const result = await validator.validateWithoutThrow(data);
 
         if (result.success)
         {
@@ -119,16 +119,21 @@ export const v = {
 
     /**
      * Non-throwing counterpart of `validate`. Returns a discriminated
-     * union — narrow with `if (result.success)` to access `data`,
-     * else inspect `result.errors`.
+     * `ValidationResult` union — narrow with `if (result.success)` to
+     * access `data`, else inspect `result.errors`.
+     *
+     * "Without throw" is the only thing this changes relative to
+     * `validate(...)`. It does NOT sanitise input or transform output;
+     * `result.data` on success is byte-identical to what `validate`
+     * would return.
      */
-    validateSafe: async function<Shape extends SchemaShape>(
+    validateWithoutThrow: async function<Shape extends SchemaShape>(
         data: unknown,
         shape: Shape | SchemaValidator<Shape>
     ): Promise<ValidationResult<InferSchema<Shape>>>
     {
         const validator = shape instanceof SchemaValidator ? shape : new SchemaValidator(shape);
-        return await validator.validateSafe(data);
+        return await validator.validateWithoutThrow(data);
     },
 
     /**

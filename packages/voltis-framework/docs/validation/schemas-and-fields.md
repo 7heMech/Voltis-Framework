@@ -23,7 +23,7 @@ The shape is a plain object whose values are field validators. Order is preserve
 ### Running a schema directly
 
 ```typescript
-const result = await schema.validateSafe({ name: 'Luke', age: 30, email: 'luke@example.com' });
+const result = await schema.validateWithoutThrow({ name: 'Luke', age: 30, email: 'luke@example.com' });
 
 if (result.success)
 {
@@ -36,7 +36,7 @@ else
 ```
 
 - `schema.validate(data)` — throws `ValidationException` on failure, returns the typed payload on success.
-- `schema.validateSafe(data)` — returns a discriminated `ValidationResult<TypedData>` (narrow with `result.success`).
+- `schema.validateWithoutThrow(data)` — returns a discriminated `ValidationResult<TypedData>` (narrow with `result.success`).
 
 Both are `async` — schemas can contain async rules (like `email({ dns: true })` or a custom database `unique` check) so the public API is always Promise-returning. For sync-only schemas the overhead is just a microtask.
 
@@ -117,7 +117,7 @@ A top-level optional schema treats absent input as a clean pass — the caller g
 
 ```typescript
 const schema = v.schema({ title: v.string().required() }).optional();
-const result = await schema.validateSafe(undefined);
+const result = await schema.validateWithoutThrow(undefined);
 // result.success === true, result.data === undefined
 ```
 
@@ -185,7 +185,7 @@ type Errors = InferRequestErrors<typeof CreateEventRequest>;
 These types are most valuable for cross-side TS sharing: the same `CreateEventRequest` class drives the server runtime, and a frontend hook (when the frontend module lands) reads `InferRequestErrors<CreateEventRequest>` to type its error state with zero duplication. Today the integration is via an `as` cast on the runtime `ErrorBag`:
 
 ```typescript
-const result = await schema.validateSafe(data);
+const result = await schema.validateWithoutThrow(data);
 
 if (!result.success)
 {
@@ -406,7 +406,7 @@ const schema = v.schema({
     role: v.enum(['admin', 'user', 'guest'] as const).required(),
 });
 
-const result = await schema.validateSafe({ role: 'admin' });
+const result = await schema.validateWithoutThrow({ role: 'admin' });
 if (result.success)
 {
     const role: 'admin' | 'user' | 'guest' = result.data.role;

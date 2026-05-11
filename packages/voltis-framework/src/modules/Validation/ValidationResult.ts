@@ -2,12 +2,12 @@ import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 
 /**
  * Discriminated-union result of a non-throwing validation call
- * (`v.validateSafe(...)`, `SchemaValidator.validateSafe(...)`).
+ * (`v.validateWithoutThrow(...)`, `SchemaValidator.validateWithoutThrow(...)`).
  *
  * Use the `success` flag to narrow:
  *
  * ```ts
- * const result = schema.validateSafe(data);
+ * const result = schema.validateWithoutThrow(data);
  * if (result.success)
  * {
  *     result.data; // typed as InferSchema<typeof schema>

@@ -14,7 +14,7 @@ It is designed for the common modern shape: a Form Request class describes the s
 
 - Define a schema as data: `v.schema({ email: v.string().required().email() })`.
 - Drop a schema inside a `RequestValidation` subclass for HTTP form-request validation.
-- Or call `v.validate(data, schema)` / `v.validateSafe(data, schema)` directly for ad-hoc use.
+- Or call `v.validate(data, schema)` / `v.validateWithoutThrow(data, schema)` directly for ad-hoc use.
 - Every entry point is async. Userland always `await`s.
 - Errors land in a structured `ErrorBag` with flat (`all()`) and nested (`nested()`) views — the flat shape is what the framework's `ValidationException` carries to the 422 response.
 - Cross-field constraints are first-class via `v.ref('path')` for comparison rules. `.refine(...)` is reserved for whole-shape predicates that can't be expressed as a single comparison.
@@ -116,7 +116,7 @@ import { v } from 'voltis/validation';
 | `v.schema(shape)`   | `SchemaValidator`                | Composes fields into a schema (which is itself a field). |
 | `v.ref(path)`       | `FieldReference`                 | Cross-field reference. See [Cross-field constraints](./cross-field.md). |
 | `v.validate(data, schema)`     | `Promise<TypedData>`  | Throws `ValidationException` on failure.             |
-| `v.validateSafe(data, schema)` | `Promise<ValidationResult>` | Non-throwing; returns a discriminated union.   |
+| `v.validateWithoutThrow(data, schema)` | `Promise<ValidationResult>` | Non-throwing; returns a discriminated union.   |
 | `v.extend(name, RuleClass)`    | `void`                | Register a named custom rule on the global registry. |
 
 ---
@@ -142,7 +142,7 @@ Every entry point returns a `Promise`. Sync rules just don't `await` anything in
 
 Use `RequestValidation` for HTTP form requests — the `messages()` / `attributes()` / `prepare()` overrides exist precisely for that flow, and `request.validate(MyRequest)` returns a fully typed payload with the framework's exception handler chain catching failures and rendering 422 automatically.
 
-Use `v.validate(data, schema)` / `v.validateSafe(data, schema)` for ad-hoc validation outside the HTTP layer (CLI commands, internal jobs, value-object factories, etc.).
+Use `v.validate(data, schema)` / `v.validateWithoutThrow(data, schema)` for ad-hoc validation outside the HTTP layer (CLI commands, internal jobs, value-object factories, etc.).
 
 ### Translations and i18n
 

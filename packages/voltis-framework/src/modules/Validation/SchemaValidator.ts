@@ -28,7 +28,8 @@ export type SchemaShape = Record<string, FieldValidator<any, any, any>>;
  *
  * Three public entry points for top-level use:
  *  - `validate(data)` — throws `ValidationException` on failure.
- *  - `validateSafe(data)` — returns a discriminated `ValidationResult`.
+ *  - `validateWithoutThrow(data)` — returns a discriminated `ValidationResult`
+ *    instead of throwing on failure.
  *  - `runWithMessages(data, messages, attributes, resolver)` — internal
  *    entry used by `RequestValidation.validateAgainst` so a request
  *    class can layer its own messages and attribute names on top.
@@ -149,10 +150,13 @@ export class SchemaValidator<
      * flat-per-field error shape that `DefaultExceptionHandler` already
      * renders as a 422). Returns the typed validated payload on
      * success.
+     *
+     * Use `validateWithoutThrow(data)` when you want the failure
+     * surfaced via the return type instead of thrown.
      */
     public async validate(data: unknown): Promise<InferSchema<Shape>>
     {
-        const result = await this.validateSafe(data);
+        const result = await this.validateWithoutThrow(data);
 
         if (result.success)
         {
@@ -164,9 +168,18 @@ export class SchemaValidator<
 
     /**
      * Non-throwing counterpart to `validate`. Returns a discriminated
-     * union the caller can narrow with `result.success`.
+     * `ValidationResult` union the caller narrows with `result.success`
+     * — useful when the validation failure is part of normal
+     * application flow (form re-render, optional pre-flight check)
+     * rather than an exceptional condition.
+     *
+     * The "without throw" is the only thing this method changes
+     * relative to `validate(data)`. It does NOT sanitise the input,
+     * normalise output, or otherwise transform the data — the
+     * `ValidationResult.data` you get on success is identical to what
+     * `validate(data)` would return.
      */
-    public async validateSafe(data: unknown): Promise<ValidationResult<InferSchema<Shape>>>
+    public async validateWithoutThrow(data: unknown): Promise<ValidationResult<InferSchema<Shape>>>
     {
         return await this.runWithMessages(data, this.schemaCustomMessages, this.schemaAttributeOverrides, null);
     }

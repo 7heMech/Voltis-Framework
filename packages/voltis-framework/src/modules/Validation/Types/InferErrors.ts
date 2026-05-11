@@ -13,7 +13,7 @@ import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator
  * same shape `InferSchema<Shape>` walks and produces a typed
  * `Partial<Record<...>>` over every path an error CAN land at, so
  * client code consuming a 422 response (or server code that calls
- * `validateSafe` and reads the bag directly) gets autocomplete for
+ * `validateWithoutThrow` and reads the bag directly) gets autocomplete for
  * every possible error key and a compile-time catch when the schema
  * gains or loses a field.
  *
@@ -85,7 +85,7 @@ export type SchemaErrorPath<Shape> = SchemaShapeErrorPaths<Shape, ""> | "";
  * `ErrorBag`:
  *
  * ```ts
- * const result = await schema.validateSafe(data);
+ * const result = await schema.validateWithoutThrow(data);
  * if (!result.success)
  * {
  *     const errors = result.errors.all() as InferErrors<typeof schema['shape']>;

@@ -166,7 +166,7 @@ The `code` field is stable (`"validation_failed"`) so API clients can branch on 
 `ErrorBag` is the framework's structured error container. Every validation run produces one. Userland sees it when consuming a non-throwing result:
 
 ```typescript
-const result = await schema.validateSafe(data);
+const result = await schema.validateWithoutThrow(data);
 
 if (!result.success)
 {
@@ -324,7 +324,7 @@ If any field fails (regardless of bail mode), refinements don't run — you only
 
 ## `ValidationResult` — the discriminated union
 
-`v.validateSafe(...)` and `schema.validateSafe(...)` return a `ValidationResult<TypedData>`:
+`v.validateWithoutThrow(...)` and `schema.validateWithoutThrow(...)` return a `ValidationResult<TypedData>`:
 
 ```typescript
 export type ValidationSuccess<DataType> = {
@@ -343,7 +343,7 @@ export type ValidationResult<DataType> = ValidationSuccess<DataType> | Validatio
 Narrow with `result.success`:
 
 ```typescript
-const result = await schema.validateSafe(input);
+const result = await schema.validateWithoutThrow(input);
 
 if (result.success)
 {
@@ -387,7 +387,7 @@ Each type walks the schema shape and produces a `Partial<Record<...>>` over ever
 Typical usage today is an `as` cast against the runtime `ErrorBag.all()` return:
 
 ```typescript
-const result = await schema.validateSafe(data);
+const result = await schema.validateWithoutThrow(data);
 
 if (!result.success)
 {

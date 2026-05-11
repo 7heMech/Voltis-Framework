@@ -11,7 +11,7 @@ describe("SchemaValidator", () => {
                 location: v.string().optional().max(255),
             });
 
-            const result = await schema.validateSafe({
+            const result = await schema.validateWithoutThrow({
                 title: "Team standup",
                 location: "Studio A",
             });
@@ -32,7 +32,7 @@ describe("SchemaValidator", () => {
                 location: v.string().optional(),
             });
 
-            const result = await schema.validateSafe({ title: "Standup" });
+            const result = await schema.validateWithoutThrow({ title: "Standup" });
 
             expect(result.success).toBe(true);
             if (result.success)
@@ -48,7 +48,7 @@ describe("SchemaValidator", () => {
                 status: v.string().default("draft"),
             });
 
-            const result = await schema.validateSafe({ title: "Standup" });
+            const result = await schema.validateWithoutThrow({ title: "Standup" });
 
             expect(result.success).toBe(true);
             if (result.success)
@@ -63,7 +63,7 @@ describe("SchemaValidator", () => {
                 note:  v.string().nullable(),
             });
 
-            const result = await schema.validateSafe({ title: "Standup", note: null });
+            const result = await schema.validateWithoutThrow({ title: "Standup", note: null });
 
             expect(result.success).toBe(true);
             if (result.success)
@@ -79,7 +79,7 @@ describe("SchemaValidator", () => {
                 title: v.string().required(),
             });
 
-            const result = await schema.validateSafe({});
+            const result = await schema.validateWithoutThrow({});
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -95,7 +95,7 @@ describe("SchemaValidator", () => {
                 title: v.string().required().min(5),
             });
 
-            const result = await schema.validateSafe({ title: "hi" });
+            const result = await schema.validateWithoutThrow({ title: "hi" });
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -113,7 +113,7 @@ describe("SchemaValidator", () => {
                 title: v.string().required().min(5),
             });
 
-            const result = await schema.validateSafe({ title: 42 });
+            const result = await schema.validateWithoutThrow({ title: 42 });
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -129,7 +129,7 @@ describe("SchemaValidator", () => {
                 title: v.string().required(),
             });
 
-            const result = await schema.validateSafe("not an object");
+            const result = await schema.validateWithoutThrow("not an object");
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -243,7 +243,7 @@ describe("SchemaValidator", () => {
                 identifier: v.string().required().min(20).bail().email(),
             });
 
-            const result = await schema.validateSafe({ identifier: "x" });
+            const result = await schema.validateWithoutThrow({ identifier: "x" });
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -263,7 +263,7 @@ describe("SchemaValidator", () => {
                 identifier: v.string().required().bail().min(20).email(),
             });
 
-            const result = await schema.validateSafe({ identifier: "x" });
+            const result = await schema.validateWithoutThrow({ identifier: "x" });
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -283,7 +283,7 @@ describe("SchemaValidator", () => {
                 age:   v.number().required(),
             }).bailOnFirstError();
 
-            const result = await schema.validateSafe({});
+            const result = await schema.validateWithoutThrow({});
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -301,7 +301,7 @@ describe("SchemaValidator", () => {
                 passwordConfirm: v.string().required().equalTo(v.ref("password")),
             });
 
-            const result = await schema.validateSafe({
+            const result = await schema.validateWithoutThrow({
                 password: "supersecret",
                 passwordConfirm: "supersecret",
             });
@@ -315,7 +315,7 @@ describe("SchemaValidator", () => {
                 passwordConfirm: v.string().required().equalTo(v.ref("password")),
             });
 
-            const result = await schema.validateSafe({
+            const result = await schema.validateWithoutThrow({
                 password: "supersecret",
                 passwordConfirm: "different",
             });
@@ -333,10 +333,10 @@ describe("SchemaValidator", () => {
                 max: v.number().required().greaterThan(v.ref("min")),
             });
 
-            const okResult = await schema.validateSafe({ min: 3, max: 7 });
+            const okResult = await schema.validateWithoutThrow({ min: 3, max: 7 });
             expect(okResult.success).toBe(true);
 
-            const failResult = await schema.validateSafe({ min: 5, max: 5 });
+            const failResult = await schema.validateWithoutThrow({ min: 5, max: 5 });
             expect(failResult.success).toBe(false);
             if (!failResult.success)
             {
@@ -356,7 +356,7 @@ describe("SchemaValidator", () => {
                 { message: "At least one contact method is required." }
             );
 
-            const failResult = await schema.validateSafe({});
+            const failResult = await schema.validateWithoutThrow({});
 
             expect(failResult.success).toBe(false);
             if (!failResult.success)
@@ -365,7 +365,7 @@ describe("SchemaValidator", () => {
                 expect(failResult.errors.first()[""]).toBe("At least one contact method is required.");
             }
 
-            const okResult = await schema.validateSafe({ email: "x@y.z" });
+            const okResult = await schema.validateWithoutThrow({ email: "x@y.z" });
             expect(okResult.success).toBe(true);
         });
 
@@ -387,7 +387,7 @@ describe("SchemaValidator", () => {
                 { message: "Refinement failed.", field: "value" }
             );
 
-            const result = await schema.validateSafe({ value: "anything" });
+            const result = await schema.validateWithoutThrow({ value: "anything" });
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -407,7 +407,7 @@ describe("SchemaValidator", () => {
                 { message: "Async refinement failed.", field: "value" }
             );
 
-            const result = await schema.validateSafe({ value: "anything" });
+            const result = await schema.validateWithoutThrow({ value: "anything" });
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -431,7 +431,7 @@ describe("SchemaValidator", () => {
                 { message: "Could not verify constraint." }
             );
 
-            const result = await schema.validateSafe({ value: "x" });
+            const result = await schema.validateWithoutThrow({ value: "x" });
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -461,7 +461,7 @@ describe("SchemaValidator", () => {
                     { message: "Second failed.", field: "b" }
                 );
 
-            const result = await schema.validateSafe({ a: "x", b: "y" });
+            const result = await schema.validateWithoutThrow({ a: "x", b: "y" });
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -488,7 +488,7 @@ describe("SchemaValidator", () => {
                     { message: "Second failed.", field: "b" }
                 );
 
-            const result = await schema.validateSafe({ a: "x", b: "y" });
+            const result = await schema.validateWithoutThrow({ a: "x", b: "y" });
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -505,10 +505,10 @@ describe("SchemaValidator", () => {
                 age: v.number().required().integer().between(18, 120),
             });
 
-            const ok = await schema.validateSafe({ age: 30 });
+            const ok = await schema.validateWithoutThrow({ age: 30 });
             expect(ok.success).toBe(true);
 
-            const fail = await schema.validateSafe({ age: 17 });
+            const fail = await schema.validateWithoutThrow({ age: 17 });
             expect(fail.success).toBe(false);
             if (!fail.success)
             {
@@ -521,7 +521,7 @@ describe("SchemaValidator", () => {
                 accepted: v.boolean().required(),
             });
 
-            const fail = await schema.validateSafe({ accepted: "yes" });
+            const fail = await schema.validateWithoutThrow({ accepted: "yes" });
             expect(fail.success).toBe(false);
         });
 
@@ -530,7 +530,7 @@ describe("SchemaValidator", () => {
                 tags: v.array(v.string().required().min(2)).min(1),
             });
 
-            const fail = await schema.validateSafe({ tags: ["ok", "x"] });
+            const fail = await schema.validateWithoutThrow({ tags: ["ok", "x"] });
             expect(fail.success).toBe(false);
             if (!fail.success)
             {
@@ -548,7 +548,7 @@ describe("SchemaValidator", () => {
                 tags: v.array(v.string().required()),
             });
 
-            const defaultRun = await schema.validateSafe({ tags: "not-an-array" });
+            const defaultRun = await schema.validateWithoutThrow({ tags: "not-an-array" });
             expect(defaultRun.success).toBe(false);
             if (!defaultRun.success)
             {
@@ -585,7 +585,7 @@ describe("SchemaValidator", () => {
                 tags: v.array(v.string().nullable()),
             });
 
-            const ok = await schema.validateSafe({ tags: ["a", null, "c"] });
+            const ok = await schema.validateWithoutThrow({ tags: ["a", null, "c"] });
 
             expect(ok.success).toBe(true);
             if (ok.success)
@@ -614,7 +614,7 @@ describe("SchemaValidator", () => {
                 tags: v.array(v.string().required()),
             });
 
-            const fail = await schema.validateSafe({ tags: ["a", null, "c"] });
+            const fail = await schema.validateWithoutThrow({ tags: ["a", null, "c"] });
 
             expect(fail.success).toBe(false);
             if (!fail.success)
@@ -638,7 +638,7 @@ describe("SchemaValidator", () => {
                 tags: v.array(v.string().optional()),
             });
 
-            const result = await schema.validateSafe({
+            const result = await schema.validateWithoutThrow({
                 tags: ["a", undefined, "c"],
             });
 
@@ -667,7 +667,7 @@ describe("SchemaValidator", () => {
                 amounts: v.array(v.number().optional().min(0)),
             });
 
-            const fail = await schema.validateSafe({
+            const fail = await schema.validateWithoutThrow({
                 amounts: [10, undefined, -5, undefined, 20],
             });
 
@@ -691,7 +691,7 @@ describe("SchemaValidator", () => {
                 tags: v.array(v.string().required()),
             });
 
-            const fail = await schema.validateSafe({
+            const fail = await schema.validateWithoutThrow({
                 tags: ["a", undefined, "c"],
             });
 
@@ -708,10 +708,10 @@ describe("SchemaValidator", () => {
                 endsAt:   v.date().required().after(v.ref("startsAt")),
             });
 
-            const ok = await schema.validateSafe({ startsAt: "2026-01-01", endsAt: "2026-01-02" });
+            const ok = await schema.validateWithoutThrow({ startsAt: "2026-01-01", endsAt: "2026-01-02" });
             expect(ok.success).toBe(true);
 
-            const fail = await schema.validateSafe({ startsAt: "2026-01-02", endsAt: "2026-01-01" });
+            const fail = await schema.validateWithoutThrow({ startsAt: "2026-01-02", endsAt: "2026-01-01" });
             expect(fail.success).toBe(false);
             if (!fail.success)
             {
@@ -751,7 +751,7 @@ describe("SchemaValidator", () => {
 
             for (const input of partialInputs)
             {
-                const fail = await schema.validateSafe({ when: input });
+                const fail = await schema.validateWithoutThrow({ when: input });
 
                 expect(fail.success).toBe(false);
                 if (!fail.success)
@@ -789,7 +789,7 @@ describe("SchemaValidator", () => {
 
             for (const input of fullInputs)
             {
-                const ok = await schema.validateSafe({ when: input });
+                const ok = await schema.validateWithoutThrow({ when: input });
 
                 expect(ok.success).toBe(true);
                 if (ok.success)
@@ -805,10 +805,10 @@ describe("SchemaValidator", () => {
                 password: v.password().required().min(8).letters().mixedCase().numbers().symbols(),
             });
 
-            const ok = await schema.validateSafe({ password: "Sup3r$ecret" });
+            const ok = await schema.validateWithoutThrow({ password: "Sup3r$ecret" });
             expect(ok.success).toBe(true);
 
-            const fail = await schema.validateSafe({ password: "weak" });
+            const fail = await schema.validateWithoutThrow({ password: "weak" });
             expect(fail.success).toBe(false);
         });
 
@@ -817,7 +817,7 @@ describe("SchemaValidator", () => {
                 role: v.enum(["admin", "user"] as const).required(),
             });
 
-            const ok = await schema.validateSafe({ role: "admin" });
+            const ok = await schema.validateWithoutThrow({ role: "admin" });
             expect(ok.success).toBe(true);
             if (ok.success)
             {
@@ -826,7 +826,7 @@ describe("SchemaValidator", () => {
                 expect(role).toBe("admin");
             }
 
-            const fail = await schema.validateSafe({ role: "guest" });
+            const fail = await schema.validateWithoutThrow({ role: "guest" });
             expect(fail.success).toBe(false);
         });
     });
@@ -837,7 +837,7 @@ describe("SchemaValidator", () => {
                 slug: v.string().required().min(3).message("Slug must be at least :min characters long."),
             });
 
-            const fail = await schema.validateSafe({ slug: "x" });
+            const fail = await schema.validateWithoutThrow({ slug: "x" });
             expect(fail.success).toBe(false);
             if (!fail.success)
             {
@@ -860,7 +860,7 @@ describe("SchemaValidator", () => {
                 role: v.string().default("guest").required(),
             });
 
-            const fail = await schema.validateSafe({});
+            const fail = await schema.validateWithoutThrow({});
 
             expect(fail.success).toBe(false);
             if (!fail.success)
@@ -874,7 +874,7 @@ describe("SchemaValidator", () => {
                 role: v.string().default("guest").optional(),
             });
 
-            const ok = await schema.validateSafe({});
+            const ok = await schema.validateWithoutThrow({});
 
             expect(ok.success).toBe(true);
             if (ok.success)
@@ -888,7 +888,7 @@ describe("SchemaValidator", () => {
                 role: v.string().required().default("guest"),
             });
 
-            const ok = await schema.validateSafe({});
+            const ok = await schema.validateWithoutThrow({});
 
             expect(ok.success).toBe(true);
             if (ok.success)
@@ -902,7 +902,7 @@ describe("SchemaValidator", () => {
                 role: v.string().optional().default("guest"),
             });
 
-            const ok = await schema.validateSafe({});
+            const ok = await schema.validateWithoutThrow({});
 
             expect(ok.success).toBe(true);
             if (ok.success)
@@ -912,7 +912,7 @@ describe("SchemaValidator", () => {
         });
     });
 
-    describe("top-level presence outcomes from runWithMessages / validateSafe", () => {
+    describe("top-level presence outcomes from runWithMessages / validateWithoutThrow", () => {
         // Regression: `runWithMessages` previously handled only the
         // `value` and `null` outcomes from the top-level
         // `runValidation` call and fell through to a catch-all
@@ -933,7 +933,7 @@ describe("SchemaValidator", () => {
                 title: v.string().required(),
             }).optional();
 
-            const result = await schema.validateSafe(undefined);
+            const result = await schema.validateWithoutThrow(undefined);
 
             expect(result.success).toBe(true);
             if (result.success)
@@ -952,7 +952,7 @@ describe("SchemaValidator", () => {
                 title: v.string().required(),
             }).optional();
 
-            const result = await schema.validateSafe(null);
+            const result = await schema.validateWithoutThrow(null);
 
             expect(result.success).toBe(true);
             if (result.success)
@@ -970,7 +970,7 @@ describe("SchemaValidator", () => {
                 title: v.string().required(),
             }).nullable();
 
-            const result = await schema.validateSafe(null);
+            const result = await schema.validateWithoutThrow(null);
 
             expect(result.success).toBe(true);
             if (result.success)
@@ -987,7 +987,7 @@ describe("SchemaValidator", () => {
                 title: v.string().required(),
             });
 
-            const result = await schema.validateSafe(undefined);
+            const result = await schema.validateWithoutThrow(undefined);
 
             expect(result.success).toBe(false);
             if (!result.success)
@@ -1010,7 +1010,7 @@ describe("SchemaValidator", () => {
                 tags:  v.string().optional(),
             });
 
-            const result = await schema.validateSafe({});
+            const result = await schema.validateWithoutThrow({});
 
             expect(result.success).toBe(true);
             if (result.success)
@@ -1021,7 +1021,7 @@ describe("SchemaValidator", () => {
 
         test("`v.validate(...)` (throwing entry point) returns undefined for the same top-level optional + undefined-input case", async () => {
             // The throwing entry point must follow the same contract
-            // as `validateSafe` — pre-fix it would have thrown a
+            // as `validateWithoutThrow` — pre-fix it would have thrown a
             // ValidationException with an empty errors bag, which is
             // a baffling failure for the caller. Post-fix it returns
             // the validated value (undefined) cleanly.

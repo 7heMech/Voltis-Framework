@@ -327,7 +327,7 @@ The base abstract method intentionally uses `SchemaValidator<any>` precisely so 
 
 ### Inferring the error shape
 
-The same inference pipeline produces the *error envelope* type — useful when typing client code that consumes a 422 response (or server code that calls `validateSafe` and reads the bag directly):
+The same inference pipeline produces the *error envelope* type — useful when typing client code that consumes a 422 response (or server code that calls `validateWithoutThrow` and reads the bag directly):
 
 ```typescript
 import type { InferRequest, InferRequestErrors } from 'voltis/validation';
@@ -377,7 +377,7 @@ public async store(context: Context): Promise<HttpResponse>
 Or the non-throwing variant:
 
 ```typescript
-const result = await v.validateSafe(body, {
+const result = await v.validateWithoutThrow(body, {
     title:    v.string().required(),
     location: v.string().optional(),
 });

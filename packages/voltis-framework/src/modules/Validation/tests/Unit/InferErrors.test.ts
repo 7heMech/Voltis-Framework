@@ -263,7 +263,7 @@ describe("InferErrors — type-level inference of validation error paths", () =>
             title: v.string().required().min(2),
         });
 
-        const result = await schema.validateSafe({ title: "x" });
+        const result = await schema.validateWithoutThrow({ title: "x" });
 
         expect(result.success).toBe(false);
         if (!result.success)

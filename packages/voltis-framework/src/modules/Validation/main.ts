@@ -11,7 +11,7 @@
 //    Exporting these would lock the framework into supporting them as
 //    stable userland surface.
 //  - Result-factory helpers (`success`, `failure` from `ValidationResult`).
-//    Validation results are produced by the framework via `validateSafe(...)`,
+//    Validation results are produced by the framework via `validateWithoutThrow(...)`,
 //    never constructed by userland.
 //  - Shape-testers like `isFieldReference`. Userland that needs to
 //    discriminate uses `instanceof FieldReference` instead — narrower
@@ -23,7 +23,7 @@ export { v } from "@voltis/modules/Validation/Helpers/v";
 // Form Request base class
 export { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
 
-// Result types — what userland sees from `validateSafe(...)`
+// Result types — what userland sees from `validateWithoutThrow(...)`
 export { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 export type { NestedErrors } from "@voltis/modules/Validation/ErrorBag";
 export type {

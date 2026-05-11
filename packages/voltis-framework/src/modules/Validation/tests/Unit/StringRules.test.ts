@@ -91,7 +91,7 @@ describe("StringRules — stateful-regex defence", () => {
                 tags: v.array(v.string().required().regex(/^foo$/g)),
             });
 
-            const result = await schema.validateSafe({
+            const result = await schema.validateWithoutThrow({
                 tags: ["foo", "foo", "foo", "foo", "foo"],
             });
 
@@ -111,7 +111,7 @@ describe("StringRules — stateful-regex defence", () => {
                 tags: v.array(v.string().required().regex(/^foo$/g)),
             });
 
-            const result = await schema.validateSafe({
+            const result = await schema.validateWithoutThrow({
                 tags: ["foo", "bar", "foo", "baz", "foo"],
             });
 
@@ -162,7 +162,7 @@ describe("StringRules — stateful-regex defence", () => {
                 tags: v.array(v.string().required().notRegex(/^reserved$/g)),
             });
 
-            const result = await schema.validateSafe({
+            const result = await schema.validateWithoutThrow({
                 tags: ["reserved", "reserved", "reserved"],
             });
 
@@ -199,7 +199,7 @@ describe("StringRules — stateful-regex defence", () => {
                 codes: v.array(v.string().required().matches(/^[A-Z]{3}$/g)),
             });
 
-            const result = await schema.validateSafe({
+            const result = await schema.validateWithoutThrow({
                 codes: ["ABC", "DEF", "GHI", "JKL"],
             });
 

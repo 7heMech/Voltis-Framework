@@ -29,7 +29,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
                 }),
             });
 
-            const ok = await schema.validateSafe({
+            const ok = await schema.validateWithoutThrow({
                 name: "Luke",
                 address: { line1: "1 Example St", postcode: "SW1A1AA" },
             });
@@ -42,7 +42,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
                 });
             }
 
-            const fail = await schema.validateSafe({
+            const fail = await schema.validateWithoutThrow({
                 name: "Luke",
                 address: { line1: "1 Example St", postcode: "x" },
             });
@@ -58,7 +58,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
                 user: v.schema({ name: v.string().required() }),
             });
 
-            const fail = await schema.validateSafe({ user: "not-an-object" });
+            const fail = await schema.validateWithoutThrow({ user: "not-an-object" });
 
             expect(fail.success).toBe(false);
             if (!fail.success)
@@ -77,7 +77,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
                 })).min(1),
             });
 
-            const fail = await schema.validateSafe({
+            const fail = await schema.validateWithoutThrow({
                 attendees: [
                     { name: "Luke", email: "luke@example.com" },
                     { name: "x",    email: "not-an-email" },
@@ -116,8 +116,8 @@ describe("Nested schemas + v.array() object shorthand", () => {
                 attendees: [{ name: "x", email: "bad" }],
             };
 
-            const explicitResult = await explicit.validateSafe(payload);
-            const shorthandResult = await shorthand.validateSafe(payload);
+            const explicitResult = await explicit.validateWithoutThrow(payload);
+            const shorthandResult = await shorthand.validateWithoutThrow(payload);
 
             expect(explicitResult.success).toBe(false);
             expect(shorthandResult.success).toBe(false);
@@ -132,7 +132,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
                 tags: v.array({ name: v.string().required(), weight: v.number().required() }),
             });
 
-            const ok = await schema.validateSafe({
+            const ok = await schema.validateWithoutThrow({
                 tags: [
                     { name: "dev",    weight: 1 },
                     { name: "design", weight: 2 },
@@ -184,7 +184,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
                 }),
             });
 
-            const fail = await schema.validateSafe({
+            const fail = await schema.validateWithoutThrow({
                 events: [
                     {
                         title: "Standup",
@@ -228,7 +228,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
                 return true;
             });
 
-            const fail = await schema.validateSafe({ start: 5, end: 3 });
+            const fail = await schema.validateWithoutThrow({ start: 5, end: 3 });
 
             expect(fail.success).toBe(false);
             if (!fail.success)
@@ -264,7 +264,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
 
             // Both fields missing on `payload` — bailOnFirstError should
             // mean only the first field's error appears.
-            const failBail = await wrapper.validateSafe({ anyTrigger: true, payload: {} });
+            const failBail = await wrapper.validateWithoutThrow({ anyTrigger: true, payload: {} });
             expect(failBail.success).toBe(false);
             if (!failBail.success)
             {
@@ -274,7 +274,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
 
             // Refinement should still be in scope on the conditional
             // clone — supplying invalid pair must surface the message.
-            const failRefine = await wrapper.validateSafe({ anyTrigger: true, payload: { a: 5, b: 3 } });
+            const failRefine = await wrapper.validateWithoutThrow({ anyTrigger: true, payload: { a: 5, b: 3 } });
             expect(failRefine.success).toBe(false);
             if (!failRefine.success)
             {
@@ -290,7 +290,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
                 profile: v.schema({ bio: v.string().required() }).optional(),
             });
 
-            const ok = await schema.validateSafe({ name: "Luke" });
+            const ok = await schema.validateWithoutThrow({ name: "Luke" });
 
             expect(ok.success).toBe(true);
             if (ok.success)
@@ -306,7 +306,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
                 profile: v.schema({ bio: v.string().required() }).nullable(),
             });
 
-            const ok = await schema.validateSafe({ name: "Luke", profile: null });
+            const ok = await schema.validateWithoutThrow({ name: "Luke", profile: null });
 
             expect(ok.success).toBe(true);
             if (ok.success)
@@ -333,7 +333,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
                 }).min(1),
             });
 
-            const ok = await schema.validateSafe({
+            const ok = await schema.validateWithoutThrow({
                 minBudget: 10,
                 maxBudget: 100,
                 items: [
@@ -343,7 +343,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
             });
             expect(ok.success).toBe(true);
 
-            const fail = await schema.validateSafe({
+            const fail = await schema.validateWithoutThrow({
                 minBudget: 10,
                 maxBudget: 100,
                 items: [
@@ -383,7 +383,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
                 nested2: inner,
             });
 
-            const fail = await outer.validateSafe({ nested1: {}, nested2: {} });
+            const fail = await outer.validateWithoutThrow({ nested1: {}, nested2: {} });
 
             expect(fail.success).toBe(false);
             if (!fail.success)
@@ -421,7 +421,7 @@ describe("Nested schemas + v.array() object shorthand", () => {
                 items: v.array(itemSchema).min(1),
             });
 
-            const fail = await outer.validateSafe({ items: [{}, {}, {}] });
+            const fail = await outer.validateWithoutThrow({ items: [{}, {}, {}] });
 
             expect(fail.success).toBe(false);
             if (!fail.success)

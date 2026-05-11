@@ -21,7 +21,7 @@ describe("ArrayField.unique() — deep structural equality (default)", () => {
             tags: v.array(v.schema({ id: v.number().required() })).unique(),
         });
 
-        const result = await schema.validateSafe({
+        const result = await schema.validateWithoutThrow({
             tags: [{ id: 1 }, { id: 1 }],
         });
 
@@ -44,7 +44,7 @@ describe("ArrayField.unique() — deep structural equality (default)", () => {
             })).unique(),
         });
 
-        const result = await schema.validateSafe({
+        const result = await schema.validateWithoutThrow({
             tags: [{ a: 1, b: 2 }, { b: 2, a: 1 }],
         });
 
@@ -58,7 +58,7 @@ describe("ArrayField.unique() — deep structural equality (default)", () => {
             pairs: v.array(v.array(v.number().required())).unique(),
         });
 
-        const result = await schema.validateSafe({
+        const result = await schema.validateWithoutThrow({
             pairs: [[1, 2], [2, 1]],
         });
 
@@ -73,7 +73,7 @@ describe("ArrayField.unique() — deep structural equality (default)", () => {
             timestamps: v.array(v.date().required()).unique(),
         });
 
-        const result = await schema.validateSafe({
+        const result = await schema.validateWithoutThrow({
             timestamps: ["2024-05-09T12:00:00Z", "2024-05-09T12:00:00Z"],
         });
 
@@ -95,7 +95,7 @@ describe("ArrayField.unique() — deep structural equality (default)", () => {
             tags: v.array(v.schema({ id: v.number().required(), label: v.string().required() })).unique(),
         });
 
-        const result = await schema.validateSafe({
+        const result = await schema.validateWithoutThrow({
             tags: [
                 { id: 1, label: "alpha" },
                 { id: 2, label: "beta"  },
@@ -119,7 +119,7 @@ describe("ArrayField.unique(selector) — projection-based dedup", () => {
             })).unique(function(item) { return item.id; }),
         });
 
-        const result = await schema.validateSafe({
+        const result = await schema.validateWithoutThrow({
             users: [
                 { id: 1, name: "Alice" },
                 { id: 1, name: "Bob"   },  // same id, different name → duplicate
@@ -140,7 +140,7 @@ describe("ArrayField.unique(selector) — projection-based dedup", () => {
             })).unique(function(item) { return item.id; }),
         });
 
-        const result = await schema.validateSafe({
+        const result = await schema.validateWithoutThrow({
             users: [
                 { id: 1, name: "Alice" },
                 { id: 2, name: "Alice" },
@@ -163,7 +163,7 @@ describe("ArrayField.unique(selector) — projection-based dedup", () => {
             })).unique(function(item) { return { tenant: item.tenant, id: item.id }; }),
         });
 
-        const result = await schema.validateSafe({
+        const result = await schema.validateWithoutThrow({
             records: [
                 { tenant: "acme", id: 1, blob: "x" },
                 { tenant: "acme", id: 1, blob: "y" },  // same composite key
@@ -187,7 +187,7 @@ describe("ArrayField.unique({ compare }) — custom pairwise comparator", () => 
             }),
         });
 
-        const result = await schema.validateSafe({
+        const result = await schema.validateWithoutThrow({
             tags: ["Alpha", "BETA", "alpha"],
         });
 
@@ -205,7 +205,7 @@ describe("ArrayField.unique({ compare }) — custom pairwise comparator", () => 
             }),
         });
 
-        const result = await schema.validateSafe({
+        const result = await schema.validateWithoutThrow({
             readings: [1.0001, 1.0002],
         });
 
@@ -219,7 +219,7 @@ describe("ArrayField.unique({ compare }) — custom pairwise comparator", () => 
             }),
         });
 
-        const result = await schema.validateSafe({
+        const result = await schema.validateWithoutThrow({
             tags: ["a", "a", "a", "a"],
         });
 
@@ -236,7 +236,7 @@ describe("ArrayField.uniqueByReference() — opt-in reference equality", () => {
             tags: v.array(v.schema({ id: v.number().required() })).uniqueByReference(),
         });
 
-        const result = await schema.validateSafe({
+        const result = await schema.validateWithoutThrow({
             tags: [{ id: 1 }, { id: 1 }],
         });
 
@@ -252,7 +252,7 @@ describe("ArrayField.uniqueByReference() — opt-in reference equality", () => {
             tags: v.array(v.string().required()).uniqueByReference(),
         });
 
-        const result = await schema.validateSafe({ tags: ["alpha", "alpha"] });
+        const result = await schema.validateWithoutThrow({ tags: ["alpha", "alpha"] });
 
         expect(result.success).toBe(false);
     });
@@ -269,7 +269,7 @@ describe("ArrayField.uniqueByReference() — opt-in reference equality", () => {
             })).uniqueByReference(function(item) { return item.id; }),
         });
 
-        const result = await schema.validateSafe({
+        const result = await schema.validateWithoutThrow({
             users: [
                 { id: 1, name: "Alice" },
                 { id: 1, name: "Bob"   },
