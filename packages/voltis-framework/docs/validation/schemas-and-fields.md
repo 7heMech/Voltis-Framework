@@ -206,19 +206,28 @@ When `v.array(...)` receives a plain object (not a `FieldValidator`), it auto-wr
 
 ### Array rules
 
-| Method                       | Default message                          |
-|------------------------------|------------------------------------------|
-| `.min(n)`                    | `Must have at least :min items.`         |
-| `.max(n)`                    | `Must have no more than :max items.`     |
-| `.between(low, high)`        | `Must have between :min and :max items.` |
-| `.size(n)`                   | `Must contain exactly :size items.`      |
-| `.unique(selector?)`         | `Items must be unique.`                  |
+| Method                            | Default message                          |
+|-----------------------------------|------------------------------------------|
+| `.min(n)`                         | `Must have at least :min items.`         |
+| `.max(n)`                         | `Must have no more than :max items.`     |
+| `.between(low, high)`             | `Must have between :min and :max items.` |
+| `.size(n)`                        | `Must contain exactly :size items.`      |
+| `.unique()`                       | `Items must be unique.`                  |
+| `.unique(selector)`               | `Items must be unique.`                  |
+| `.unique({ compare })`            | `Items must be unique.`                  |
+| `.uniqueByReference()`            | `Items must be unique.`                  |
 
-`.unique()` accepts an optional selector function for de-duplicating by a derived key:
+`.unique()` defaults to **deep structural equality** — so two object instances with the same shape are treated as duplicates, which is the right behaviour for the common case of arrays of JSON-shaped objects. Optionally take a selector to dedup by a projected key, or pass `{ compare }` for a fully custom pairwise predicate (case-insensitive strings, fuzzy numeric tolerance, locale-aware comparison, ...).
 
 ```typescript
 v.array({ id: v.string().required(), value: v.string() }).unique(item => item.id);
+
+v.array(v.string()).unique({
+    compare: (left, right) => left.toLowerCase() === right.toLowerCase(),
+});
 ```
+
+`.uniqueByReference()` opts into the underlying `Set`'s reference-equality semantics — useful when uniqueness is genuinely defined by instance identity (framework-owned service instances, DOM nodes, etc.). For plain JSON arrays you almost always want `.unique()`. See [Rules reference](./rules.md#arrayfield) for the full breakdown including cycle handling and complexity notes.
 
 ---
 

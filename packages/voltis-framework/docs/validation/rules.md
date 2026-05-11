@@ -17,7 +17,7 @@ A condensed lookup table for every rule, grouped by field type. The **Universal*
 | **`StringField`** — [jump](#stringfield)                       | `.min(n)`, `.max(n)`, `.size(n)`, `.email(options?)`, `.alpha()`, `.alphaNumeric()`, `.alphaDash()`, `.lowercase()`, `.uppercase()`, `.startsWith(prefix)`, `.endsWith(suffix)`, `.contains(needle)`, `.in(values)`, `.notIn(values)`, `.regex(pattern, msg?)`, `.notRegex(pattern)`, `.matches(pattern, msg?)`, `.ulid()`, `.uuid()`, `.url()`, `.ip()`, `.ipv4()`, `.ipv6()`, `.macAddress()`, `.json()`, `.slug()` |
 | **`NumberField`** — [jump](#numberfield)                       | `.min(v / ref)`, `.max(v / ref)`, `.between(low / ref, high / ref)`, `.greaterThan(v / ref)`, `.lessThan(v / ref)`, `.greaterThanOrEqual(v / ref)`, `.lessThanOrEqual(v / ref)`, `.integer()`, `.finite()`, `.positive()`, `.negative()`, `.multipleOf(d)`                                                                                                                                                          |
 | **`BooleanField`** — [jump](#booleanfield)                     | Universal chain only — no extra rules.                                                                                                                                                                                                                                                                                                                                                                            |
-| **`ArrayField`** — [jump](#arrayfield)                         | `.min(n)`, `.max(n)`, `.between(low, high)`, `.size(n)`, `.unique(selector?)`                                                                                                                                                                                                                                                                                                                                     |
+| **`ArrayField`** — [jump](#arrayfield)                         | `.min(n)`, `.max(n)`, `.between(low, high)`, `.size(n)`, `.unique()` / `.unique(selector)` / `.unique({ compare })`, `.uniqueByReference()` / `.uniqueByReference(selector)`                                                                                                                                                                                                                                       |
 | **`EnumField`** — [jump](#enumfield)                           | Universal chain only — the allowed-values check is built into `v.enum(values)` itself.                                                                                                                                                                                                                                                                                                                            |
 | **`DateField`** — [jump](#datefield)                           | `.format(token)`, `.after(d / ref)`, `.before(d / ref)`, `.afterOrEqual(d / ref)`, `.beforeOrEqual(d / ref)`, `.between(low / ref, high / ref)`                                                                                                                                                                                                                                                                    |
 | **`PasswordField`** — [jump](#passwordfield)                   | `.min(n)`, `.letters()`, `.mixedCase()`, `.numbers()`, `.symbols()`                                                                                                                                                                                                                                                                                                                                               |
@@ -221,21 +221,46 @@ Each item is validated against the inner field (or schema) supplied to `v.array(
 
 ### Array-level rules
 
-| Method                   | Default message                          |
-|--------------------------|------------------------------------------|
-| `.min(n)`                | `Must have at least :min items.`         |
-| `.max(n)`                | `Must have no more than :max items.`     |
-| `.between(low, high)`    | `Must have between :min and :max items.` |
-| `.size(n)`               | `Must contain exactly :size items.`      |
-| `.unique(selector?)`     | `Items must be unique.`                  |
+| Method                            | Default message                          |
+|-----------------------------------|------------------------------------------|
+| `.min(n)`                         | `Must have at least :min items.`         |
+| `.max(n)`                         | `Must have no more than :max items.`     |
+| `.between(low, high)`             | `Must have between :min and :max items.` |
+| `.size(n)`                        | `Must contain exactly :size items.`      |
+| `.unique()`                       | `Items must be unique.`                  |
+| `.unique(selector)`               | `Items must be unique.`                  |
+| `.unique({ compare })`            | `Items must be unique.`                  |
+| `.uniqueByReference()`            | `Items must be unique.`                  |
+| `.uniqueByReference(selector)`    | `Items must be unique.`                  |
 
-`.unique(selector)` accepts an optional selector to de-duplicate by a derived key:
+`.unique()` defaults to **deep structural equality** so two object instances with the same shape are correctly treated as duplicates — the right behaviour for the common case of arrays of JSON-shaped objects. Three call shapes:
 
 ```typescript
-v.array({ id: v.string(), name: v.string() }).unique(item => item.id);
+// Default — deep structural equality on the whole item.
+v.array(v.schema({ id: v.number() })).unique();
+// [{ id: 1 }, { id: 1 }] → duplicate (despite being distinct instances)
+
+// Selector — project each item, deep-dedup on the projection.
+v.array(v.schema({ id: v.number(), name: v.string() })).unique(item => item.id);
+
+// Custom comparator — fully general pairwise predicate. Use when
+// equality can't be expressed as a projection (case-insensitive
+// strings, tolerance-based floats, locale-aware comparison, ...).
+v.array(v.string()).unique({
+    compare: (left, right) => left.toLowerCase() === right.toLowerCase(),
+});
 ```
 
-Without a selector, items are compared with `===` (so two distinct objects with equal contents would not collide). Use a selector when you want value-based de-duplication.
+Object key order doesn't matter (`{ a: 1, b: 2 }` and `{ b: 2, a: 1 }` collide), arrays are order-significant (`[1, 2]` and `[2, 1]` don't collide), `Date` instances are compared by `getTime()`, and `NaN` items all collide with each other. The deep path runs in O(n) via a structural-hash helper; the custom-comparator path runs in O(n²) because there's no way to derive a hash from a bivariate predicate.
+
+`.uniqueByReference()` opts into **reference equality** (the underlying `Set`'s `SameValueZero` semantics). For primitives this is observationally identical to `.unique()`; for objects, it treats every distinct instance as a different item even when their contents match. Use only when uniqueness is genuinely defined by instance identity — e.g. arrays of framework-owned service instances, DOM nodes — not for plain JSON-shaped data.
+
+```typescript
+v.array(v.schema({ id: v.number() })).uniqueByReference();
+// [{ id: 1 }, { id: 1 }] → valid (two distinct references)
+```
+
+Cyclic items aren't supported on the deep path; the canonical-hash helper throws a clear error pointing the user at a selector or a custom comparator. Validation payloads are almost always acyclic JSON so this rarely matters in practice.
 
 ---
 

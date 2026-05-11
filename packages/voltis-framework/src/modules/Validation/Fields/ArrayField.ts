@@ -90,9 +90,77 @@ export class ArrayField<
         return this;
     }
 
-    public unique(selector: ((item: InferFieldOutput<Item>) => unknown) | null = null): this
+    /**
+     * Reject the array when it contains duplicates.
+     *
+     * Three call shapes, dispatched on the argument:
+     *
+     * - **`.unique()`** — deep structural equality. Items are compared
+     *   by their canonical structural shape, so `{ id: 1 }` and
+     *   `{ id: 1 }` collide as duplicates even though they are
+     *   distinct object instances. This is the correct default for the
+     *   common case (arrays of JSON-shaped objects) and runs in O(n)
+     *   via a hashing helper.
+     * - **`.unique(item => item.id)`** — project each item through
+     *   the selector and deep-dedup on the projection. Use this when
+     *   uniqueness is determined by a single field (the typical
+     *   "unique by id" pattern). Still O(n).
+     * - **`.unique({ compare })`** — fully custom pairwise
+     *   comparator. Use for cases that can't be expressed as a
+     *   projection, e.g. case-insensitive string equality, tolerance-
+     *   based numeric equality, locale-aware comparison. Runs in
+     *   O(n²) by necessity.
+     *
+     * Use `.uniqueByReference(...)` for the legacy "two distinct
+     * object instances are different even if their content is equal"
+     * semantic.
+     */
+    public unique(): this;
+    public unique(selector: (item: InferFieldOutput<Item>) => unknown): this;
+    public unique(options: { compare: (a: InferFieldOutput<Item>, b: InferFieldOutput<Item>) => boolean }): this;
+    public unique(
+        argument?:
+            | ((item: InferFieldOutput<Item>) => unknown)
+            | { compare: (a: InferFieldOutput<Item>, b: InferFieldOutput<Item>) => boolean }
+    ): this
     {
-        this.pushRule(new UniqueItemsRule(selector as never) as never);
+        if (typeof argument === "function")
+        {
+            this.pushRule(new UniqueItemsRule({ kind: "deep", selector: argument as never }) as never);
+            return this;
+        }
+
+        if (argument !== undefined && typeof argument === "object" && argument !== null && "compare" in argument)
+        {
+            this.pushRule(new UniqueItemsRule({ kind: "compare", compare: argument.compare as never }) as never);
+            return this;
+        }
+
+        this.pushRule(new UniqueItemsRule({ kind: "deep", selector: null }) as never);
+        return this;
+    }
+
+    /**
+     * Reject the array when it contains duplicates by **reference
+     * equality** (`SameValueZero` — what `Set` uses).
+     *
+     * For primitives this is identical to `.unique()` — both produce
+     * the same result via a `Set`. The distinction matters for
+     * objects: this method treats two distinct object instances with
+     * identical content as DIFFERENT, where `.unique()` treats them
+     * as duplicates. Use this when uniqueness is genuinely defined by
+     * instance identity (e.g. arrays of DOM nodes, framework-owned
+     * service instances) — it's not the right choice for arrays of
+     * plain JSON objects.
+     *
+     * Accepts the same optional selector form as `.unique(...)`.
+     */
+    public uniqueByReference(): this;
+    public uniqueByReference(selector: (item: InferFieldOutput<Item>) => unknown): this;
+    public uniqueByReference(selector?: (item: InferFieldOutput<Item>) => unknown): this
+    {
+        const resolvedSelector = selector !== undefined ? (selector as never) : null;
+        this.pushRule(new UniqueItemsRule({ kind: "reference", selector: resolvedSelector }) as never);
         return this;
     }
 
