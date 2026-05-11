@@ -776,4 +776,127 @@ describe("SchemaValidator", () => {
             }
         });
     });
+
+    describe("top-level presence outcomes from runWithMessages / validateSafe", () => {
+        // Regression: `runWithMessages` previously handled only the
+        // `value` and `null` outcomes from the top-level
+        // `runValidation` call and fell through to a catch-all
+        // `failure(errors)` for everything else. When the top-level
+        // schema was `.optional()` and the input was `undefined`,
+        // `executeValidation` correctly emitted `{ kind: "absent" }`,
+        // but the catch-all then surfaced `{ success: false, errors: {} }`
+        // — an empty ErrorBag indistinguishable from a real validation
+        // failure on another code path. The fix adds an explicit
+        // `absent` branch that returns `success(undefined)`, mirroring
+        // how the `null` branch returns `success(null)`.
+
+        test("a top-level optional schema returns success(undefined) when input is undefined (NOT failure with an empty errors bag)", async () => {
+            // The headline regression. Pre-fix this surfaced
+            // `{ success: false, errors: {} }`; post-fix it surfaces
+            // `{ success: true, data: undefined }`.
+            const schema = v.schema({
+                title: v.string().required(),
+            }).optional();
+
+            const result = await schema.validateSafe(undefined);
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data).toBeUndefined();
+            }
+        });
+
+        test("a top-level optional schema also passes cleanly when input is null (no value, no errors)", async () => {
+            // `FieldValidator.executeValidation` emits `kind:"absent"`
+            // for a null input on an optional-but-not-nullable field
+            // with no default. The same `absent` branch that handles
+            // undefined catches this case and surfaces a clean
+            // success(undefined).
+            const schema = v.schema({
+                title: v.string().required(),
+            }).optional();
+
+            const result = await schema.validateSafe(null);
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data).toBeUndefined();
+            }
+        });
+
+        test("a top-level nullable schema returns success(null) when input is null (existing contract, pinned)", async () => {
+            // The pre-existing `null` branch in runWithMessages —
+            // pinned alongside the new `absent` branch so a future
+            // refactor can't accidentally merge them and lose either
+            // contract.
+            const schema = v.schema({
+                title: v.string().required(),
+            }).nullable();
+
+            const result = await schema.validateSafe(null);
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data).toBeNull();
+            }
+        });
+
+        test("a top-level required schema with undefined input still fails with the canonical 'expected payload' error", async () => {
+            // The non-optional path must still surface a real error —
+            // the new `absent` branch should not relax the existing
+            // requirement contract.
+            const schema = v.schema({
+                title: v.string().required(),
+            });
+
+            const result = await schema.validateSafe(undefined);
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first()[""]).toBe("Expected an object payload.");
+            }
+        });
+
+        test("a schema whose fields are ALL optional, given an empty object input, returns success({}) — distinct from the top-level optional case above", async () => {
+            // Pin the distinction the original review comment got
+            // close to but slightly wrong: an empty object input on
+            // a non-optional schema with all-optional fields is a
+            // clean `success({})` (the schema's executeValidation
+            // returns `kind:"value"` with an empty validated object,
+            // since absent FIELDS are simply omitted from the
+            // output). This was never the bug — the bug was reserved
+            // to the top-level optional + undefined-input case.
+            const schema = v.schema({
+                title: v.string().optional(),
+                tags:  v.string().optional(),
+            });
+
+            const result = await schema.validateSafe({});
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data).toEqual({});
+            }
+        });
+
+        test("`v.validate(...)` (throwing entry point) returns undefined for the same top-level optional + undefined-input case", async () => {
+            // The throwing entry point must follow the same contract
+            // as `validateSafe` — pre-fix it would have thrown a
+            // ValidationException with an empty errors bag, which is
+            // a baffling failure for the caller. Post-fix it returns
+            // the validated value (undefined) cleanly.
+            const schema = v.schema({
+                title: v.string().required(),
+            }).optional();
+
+            const data = await schema.validate(undefined);
+
+            expect(data).toBeUndefined();
+        });
+    });
 });

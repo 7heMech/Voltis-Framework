@@ -198,6 +198,21 @@ export class SchemaValidator<
             return success(null as unknown as InferSchema<Shape>);
         }
 
+        // An `absent` outcome at the top level means the schema was
+        // marked `.optional()` and the input was `undefined` (or `null`
+        // when the schema is optional but not nullable). This is a
+        // clean pass, not a failure — mirror the `null` branch above
+        // and surface `undefined` as the validated value. Before this
+        // branch existed, an absent outcome fell through to the
+        // catch-all `failure(errors)` with an empty ErrorBag, leaving
+        // the caller with a `{ success: false, errors: {} }` result
+        // indistinguishable from a real validation failure on another
+        // code path.
+        if (outcome.kind === "absent")
+        {
+            return success(undefined as unknown as InferSchema<Shape>);
+        }
+
         return failure(errors);
     }
 

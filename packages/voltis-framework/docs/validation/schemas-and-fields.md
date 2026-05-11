@@ -101,6 +101,26 @@ The "latest call wins" rule means there is no surprising silent fallback to a de
 
 `.nullable()` is orthogonal: it just toggles whether `null` is an accepted value. It doesn't interact with the required/optional/default triple.
 
+### Top-level schema presence
+
+The same modifiers work when applied to the **whole schema**, not just to its fields:
+
+| Schema chain                      | Input               | Result                                           |
+|-----------------------------------|---------------------|--------------------------------------------------|
+| `v.schema({ ... })`               | `undefined` or `null` | `{ success: false }` with an "expected payload" error |
+| `v.schema({ ... }).optional()`    | `undefined` (or `null`) | `{ success: true, data: undefined }`             |
+| `v.schema({ ... }).nullable()`    | `null`              | `{ success: true, data: null }`                  |
+| `v.schema({ ... }).optional().nullable()` | `undefined`   | `{ success: true, data: undefined }`             |
+| `v.schema({ ... }).optional().nullable()` | `null`        | `{ success: true, data: null }`                  |
+
+A top-level optional schema treats absent input as a clean pass — the caller gets `success` with an `undefined` data field, not a failure with an empty errors bag. Pair this with a default if you want a shaped value even on absent input:
+
+```typescript
+const schema = v.schema({ title: v.string().required() }).optional();
+const result = await schema.validateSafe(undefined);
+// result.success === true, result.data === undefined
+```
+
 ---
 
 ## Type inference
