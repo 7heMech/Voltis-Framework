@@ -9,8 +9,14 @@ import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Cont
  * The stubs are present today so that:
  *  - The chain-time API (`v.string().rule('unique', { ... })`) is stable
  *    once the Database module lands; only the rule body changes.
- *  - Userland service providers that try to register them get a clear
- *    runtime error explaining what's needed.
+ *  - Userland that wires one of these rules into a schema sees the
+ *    field marked invalid with an explanatory message, rather than
+ *    the validation pipeline crashing under an unhandled rejection.
+ *
+ * The stubs return a failure string per the `ValidationRule` contract
+ * — rules never throw on validation failure. The deferred message is
+ * intentionally explicit so the cause is obvious in any 422 response
+ * that surfaces it.
  */
 
 export class UniqueRule implements ValidationRule<string>
@@ -25,7 +31,7 @@ export class UniqueRule implements ValidationRule<string>
 
     public validate(): RuleResult
     {
-        throw new Error("UniqueRule is not yet implemented; awaiting the Database module.");
+        return "Database-backed validation is not yet available — awaiting the Database module.";
     }
 }
 
@@ -39,6 +45,6 @@ export class ExistsRule implements ValidationRule<string>
 
     public validate(): RuleResult
     {
-        throw new Error("ExistsRule is not yet implemented; awaiting the Database module.");
+        return "Database-backed validation is not yet available — awaiting the Database module.";
     }
 }
