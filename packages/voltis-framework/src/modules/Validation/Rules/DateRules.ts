@@ -178,8 +178,25 @@ export class BetweenDatesRule implements ValidationRule<Date>
     private readonly low: DateOrRef;
     private readonly high: DateOrRef;
 
+    /**
+     * Guards against inverted bounds when both arguments are literal
+     * `Date` instances. Strings (parsed at runtime by
+     * `DateTimeAdapter`) and `FieldReference` values are intentionally
+     * skipped — their effective dates aren't known until validation
+     * runs, and a deferred inversion can legitimately depend on user
+     * input (a `v.ref('startsAt')` bound, say, only acquires a value
+     * mid-validation). The runtime path already surfaces a comparison
+     * failure in that case.
+     */
     public constructor(low: DateOrRef, high: DateOrRef)
     {
+        if (low instanceof Date && high instanceof Date && low.getTime() > high.getTime())
+        {
+            throw new Error(
+                `BetweenDatesRule received an inverted range: low (${low.toISOString()}) must not exceed high (${high.toISOString()}).`
+            );
+        }
+
         this.low = low;
         this.high = high;
     }

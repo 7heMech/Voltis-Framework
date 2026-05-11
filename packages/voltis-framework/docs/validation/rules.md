@@ -189,6 +189,8 @@ Every comparison method accepts `number | FieldReference<number>`.
 | `.greaterThanOrEqual(value\|ref)`        | `Must be greater than or equal to :reference.`   |
 | `.lessThanOrEqual(value\|ref)`           | `Must be less than or equal to :reference.`      |
 
+`.between(low, high)` rejects an inverted range (`low > high`) at construction time when both bounds are literal numbers — a schema with `.between(10, 1)` throws the moment it's built rather than producing mysterious always-invalid failures at request time. The same guard runs on `ArrayField.between(low, high)` (always literal) and on `DateField.between(low, high)` when both bounds are literal `Date` instances. Bounds expressed via `v.ref(...)` (or string-typed Date bounds parsed at runtime) are intentionally exempt — their values aren't known until validation runs, and a deferred inversion can legitimately depend on user input.
+
 ### Shape
 
 | Method              | Default message                 |

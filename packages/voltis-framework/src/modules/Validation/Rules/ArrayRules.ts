@@ -67,8 +67,23 @@ export class BetweenLengthArrayRule implements ValidationRule<unknown[]>
     private readonly low: number;
     private readonly high: number;
 
+    /**
+     * Guards against inverted bounds at construction time. Both
+     * arguments are plain numbers (no `FieldReference` support on
+     * array-length rules), so the check is unconditional — an inverted
+     * range can never validate any array, and silently accepting it
+     * would produce confusing "always invalid" failures far from the
+     * actual mistake in the schema definition.
+     */
     public constructor(low: number, high: number)
     {
+        if (low > high)
+        {
+            throw new Error(
+                `BetweenLengthArrayRule received an inverted range: low (${low}) must not exceed high (${high}).`
+            );
+        }
+
         this.low = low;
         this.high = high;
     }

@@ -84,8 +84,29 @@ export class BetweenValueRule implements ValidationRule<number>
     private readonly low: NumberOrRef;
     private readonly high: NumberOrRef;
 
+    /**
+     * Guards against inverted bounds (`low > high`). When both bounds
+     * are literal numbers we can prove the range is impossible at
+     * construction time — failing loud here surfaces the mistake when
+     * the schema is built (typically during dev / module import)
+     * instead of producing mysterious "always invalid" failures at
+     * request time.
+     *
+     * `FieldReference` bounds are deferred: their values aren't
+     * resolved until validation runs, so an inversion check there
+     * would have to live alongside the runtime resolution and could
+     * legitimately depend on user input. The runtime path already
+     * surfaces a comparison failure in that case.
+     */
     public constructor(low: NumberOrRef, high: NumberOrRef)
     {
+        if (typeof low === "number" && typeof high === "number" && low > high)
+        {
+            throw new Error(
+                `BetweenValueRule received an inverted range: low (${low}) must not exceed high (${high}).`
+            );
+        }
+
         this.low = low;
         this.high = high;
     }
