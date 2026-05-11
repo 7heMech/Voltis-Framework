@@ -215,11 +215,14 @@ export class ArrayField<
             {
                 this.pushNullItemSlot(validatedItems);
             }
+            else if (outcome.kind === "absent")
+            {
+                this.pushAbsentItemSlot(validatedItems);
+            }
             else if (outcome.kind === "error")
             {
                 anyItemFailed = true;
             }
-            // 'absent' on items is unusual but tolerated — skip the slot.
         }
 
         if (anyItemFailed)
@@ -268,6 +271,47 @@ export class ArrayField<
         }
 
         validatedItems.push(null as InferFieldOutput<Item>);
+    }
+
+    /**
+     * Push an `undefined` slot into the validated items array,
+     * preserving positional correspondence between input and output.
+     *
+     * Why a positional push rather than skipping the slot: array
+     * indices carry meaning. Errors emitted at `tags.2` refer to the
+     * input's third item; skipping an absent slot would compress the
+     * output so its index 2 referred to what was input's index 3, and
+     * any caller iterating output-by-position against the original
+     * input would silently misalign. Pushing `undefined` keeps the
+     * two lists aligned.
+     *
+     * The runtime branch in `executeValidation` only ever delegates
+     * here when the inner validator yielded `{ kind: "absent" }`,
+     * which `FieldValidator.executeValidation` emits exclusively when
+     * its own `optionalField` is `true` and no default is configured.
+     * `isOptional()` asserts that invariant — if it ever fires, a
+     * subclass set `optionalField` outside `.optional()` and we'd
+     * rather fail loud than silently widen the array.
+     *
+     * The cast is type-level only: `InferFieldOutput<Item>` doesn't
+     * currently include `| undefined` for `.optional()` items
+     * (`IsOptional` only affects object-key optionality in
+     * `InferSchema`). Userland that consumes this output should
+     * either guard with a runtime check or pin the array element
+     * type explicitly — a wider rework of `InferFieldOutput` for the
+     * array context is deferred.
+     */
+    private pushAbsentItemSlot(validatedItems: Array<InferFieldOutput<Item>>): void
+    {
+        if (!this.itemValidator.isOptional())
+        {
+            throw new Error(
+                "ArrayField: inner item validator emitted an absent outcome but is not marked optional. " +
+                "FieldValidator invariant violated — `kind:\"absent\"` outcomes must only originate from a `.optional()` field."
+            );
+        }
+
+        validatedItems.push(undefined as InferFieldOutput<Item>);
     }
 
     /**

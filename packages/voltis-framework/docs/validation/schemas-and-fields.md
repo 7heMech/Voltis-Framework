@@ -204,6 +204,19 @@ v.schema({
 
 When `v.array(...)` receives a plain object (not a `FieldValidator`), it auto-wraps the shape in `v.schema()`. The two forms produce identical runtime behaviour and identical error paths (e.g. `attendees.0.email`).
 
+### Inner item presence semantics
+
+`.required()`, `.optional()`, and `.nullable()` on the **inner item** validator behave as follows:
+
+| Inner-item modifier   | `null` input slot                  | `undefined` input slot                                        |
+|-----------------------|------------------------------------|---------------------------------------------------------------|
+| `.required()` (default) | Validation error at the indexed path | Validation error at the indexed path                          |
+| `.nullable()`         | Preserved as `null` in the output  | Validation error at the indexed path                          |
+| `.optional()`         | Validation error at the indexed path | Preserved as `undefined` in the output (positions stay aligned) |
+| `.optional().nullable()` | Preserved as `null` in the output | Preserved as `undefined` in the output                       |
+
+Absent (`undefined`) and null (`null`) slots are **positional** — the validated output array has the same length as the input, and `output[i]` always corresponds to `input[i]`. Errors emitted at indexed paths likewise align with input positions, so a caller can iterate the two arrays in lockstep without re-mapping indices.
+
 ### Array rules
 
 | Method                            | Default message                          |

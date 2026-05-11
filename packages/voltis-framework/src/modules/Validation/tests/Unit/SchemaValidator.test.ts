@@ -489,6 +489,84 @@ describe("SchemaValidator", () => {
             }
         });
 
+        test("array field with an optional inner item preserves positions by pushing undefined for absent slots", async () => {
+            // Regression: `ArrayField.executeValidation` previously
+            // skipped the slot entirely whenever an item validator
+            // yielded `kind:"absent"` (which fires for `.optional()`
+            // items with no value). The output array would be SHORTER
+            // than the input — input `['a', undefined, 'c']` produced
+            // output `['a', 'c']`, and any caller iterating output by
+            // index against the original input would silently
+            // misalign. The fix pushes `undefined` for the absent
+            // outcome so positional correspondence is preserved.
+            const schema = v.schema({
+                tags: v.array(v.string().optional()),
+            });
+
+            const result = await schema.validateSafe({
+                tags: ["a", undefined, "c"],
+            });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.tags).toHaveLength(3);
+                expect(result.data.tags[0]).toBe("a");
+                expect(result.data.tags[1]).toBeUndefined();
+                expect(result.data.tags[2]).toBe("c");
+            }
+        });
+
+        test("array field with optional+rule items still surfaces failures at indices that align with the input", async () => {
+            // The protection side of the same regression: index-aligned
+            // error paths must keep working when absent slots appear
+            // earlier in the array. Pre-fix, an absent item at index 1
+            // would have skipped the slot in the output, but errors
+            // would still be reported against input indices — fine
+            // here, but the divergence between input-indexed errors
+            // and compacted output was the underlying mismatch the
+            // fix removes. This test pins the post-fix invariant:
+            // input position N <-> output position N <-> error path
+            // `field.N`.
+            const schema = v.schema({
+                amounts: v.array(v.number().optional().min(0)),
+            });
+
+            const fail = await schema.validateSafe({
+                amounts: [10, undefined, -5, undefined, 20],
+            });
+
+            expect(fail.success).toBe(false);
+            if (!fail.success)
+            {
+                // The negative number is at INPUT index 2 — the error
+                // must reference `amounts.2`, not `amounts.1` (which
+                // it would under the old compacting behaviour with
+                // input-indexed errors).
+                expect(fail.errors.has("amounts.2")).toBe(true);
+            }
+        });
+
+        test("array field with a required inner item rejects undefined slots (existing contract)", async () => {
+            // Pinned to make sure the absent-handling change doesn't
+            // accidentally accept undefined slots when the inner field
+            // wasn't marked optional. The existing "required" failure
+            // path must still fire.
+            const schema = v.schema({
+                tags: v.array(v.string().required()),
+            });
+
+            const fail = await schema.validateSafe({
+                tags: ["a", undefined, "c"],
+            });
+
+            expect(fail.success).toBe(false);
+            if (!fail.success)
+            {
+                expect(fail.errors.has("tags.1")).toBe(true);
+            }
+        });
+
         test("date field parses ISO strings and enforces ordering", async () => {
             const schema = v.schema({
                 startsAt: v.date().required(),

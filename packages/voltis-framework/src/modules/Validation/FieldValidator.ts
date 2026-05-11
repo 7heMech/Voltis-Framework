@@ -435,8 +435,14 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
      * Whether this field's KEY is optional in the inferred output type.
      * Read by `SchemaValidator` purely for runtime presence handling.
      * The type-level signal flows through the `IsOptional` generic.
+     *
+     * Returns as a type predicate (`this is FieldValidator<Output,
+     * true, IsNullable>`) — mirrors `isNullable()` so callers can
+     * narrow a field to its optional variant after a runtime check.
+     * `ArrayField` uses this to assert the invariant before pushing a
+     * positional `undefined` slot for an absent inner-item outcome.
      */
-    public isOptional(): boolean
+    public isOptional(): this is FieldValidator<Output, true, IsNullable>
     {
         return this.optionalField;
     }
