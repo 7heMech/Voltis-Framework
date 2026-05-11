@@ -167,7 +167,7 @@ The DNS deadline exists to defend against request-stalling: without it, a submit
 | `.json()`     | `Must be valid JSON.`            |
 | `.slug()`     | `Must be a valid slug.`          |
 
-A "slug" is `^[a-z0-9]+(?:-[a-z0-9]+)*$` — lowercase alphanumeric segments joined by single hyphens. `.url()` accepts only `http:` and `https:` schemes.
+A "slug" is `^[a-z0-9](?:-?[a-z0-9])*$` — a non-empty lowercase alphanumeric string with hyphens only as single internal separators (no leading, trailing, or consecutive hyphens). `.url()` accepts only `http:` and `https:` schemes.
 
 ---
 

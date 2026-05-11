@@ -31,8 +31,27 @@ export const StringPatterns = {
     ulid: /^[0-9A-HJKMNP-TV-Z]{26}$/,
     uuid: /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/,
 
-    // URL-style strings
-    slug: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+    // URL-style strings.
+    //
+    // The previous form `/^[a-z0-9]+(?:-[a-z0-9]+)*$/` matches the
+    // classic `A+(BA+)*` shape that static ReDoS scanners flag as
+    // potentially catastrophic. In practice V8 handles it in linear
+    // time because the inner and outer `[a-z0-9]+` ranges are forced
+    // disjoint by the mandatory `-` separator, but the structure
+    // requires a maintainer or scanner to re-prove that property
+    // every time the file is reviewed.
+    //
+    // The form below is linear by construction and obviously so —
+    // each iteration of the group consumes exactly one or two
+    // characters (`[a-z0-9]` alone, or `-` followed by `[a-z0-9]`)
+    // and the character classes do not overlap across the boundary,
+    // so no backtracking path exists. It also preserves the original
+    // semantics exactly: non-empty, starts and ends with an
+    // alphanumeric, hyphens only as single internal separators
+    // (consecutive hyphens like `foo--bar` are rejected — a property
+    // a more obvious-looking rewrite such as
+    // `^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$` would silently lose).
+    slug: /^[a-z0-9](?:-?[a-z0-9])*$/,
 
     // Network
     macAddress: /^(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$|^(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}$/,

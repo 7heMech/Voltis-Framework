@@ -385,3 +385,118 @@ describe("EmailRule — DNS MX lookup deadline", () => {
         expect(resolverWasCalled).toBe(false);
     });
 });
+
+describe("SlugRule — URL slug format", () => {
+    // The slug pattern previously matched the shape `A+(BA+)*` —
+    // `^[a-z0-9]+(?:-[a-z0-9]+)*$`. Static ReDoS scanners flag that
+    // shape on sight, even though V8 happened to handle it in linear
+    // time because the inner and outer `[a-z0-9]+` ranges are forced
+    // disjoint by the mandatory `-` separator. The pattern was
+    // rewritten to a form that is linear by construction
+    // (`^[a-z0-9](?:-?[a-z0-9])*$`) — each iteration of the group
+    // consumes one or two characters from disjoint classes, so no
+    // backtracking path exists.
+    //
+    // These tests pin both the semantic contract (which a naive
+    // rewrite is easy to break) and a coarse upper bound on runtime
+    // for pathological inputs (to catch any future change that
+    // re-introduces an evil-regex shape).
+
+    describe("accepts well-formed slugs", () => {
+        test.each([
+            ["a"],
+            ["1"],
+            ["abc"],
+            ["abc123"],
+            ["a-b"],
+            ["abc-def"],
+            ["abc-def-ghi"],
+            ["my-blog-post-1"],
+            ["v2-release-candidate-3"],
+        ])("accepts %s", async function(input)
+        {
+            const schema = v.schema({ value: v.string().required().slug() });
+            const result = await schema.validateWithoutThrow({ value: input });
+            expect(result.success).toBe(true);
+        });
+    });
+
+    describe("rejects malformed slugs", () => {
+        test.each([
+            ["",            "empty string"],
+            ["-",           "single hyphen"],
+            ["-abc",        "leading hyphen"],
+            ["abc-",        "trailing hyphen"],
+            ["-abc-",       "leading and trailing hyphens"],
+            ["abc def",     "whitespace"],
+            ["abc_def",     "underscore"],
+            ["abc.def",     "dot"],
+            ["Abc",         "uppercase letter (slug is lowercase only)"],
+            ["ABC-DEF",     "all uppercase"],
+            ["abc/def",     "slash"],
+        ])("rejects %s (%s)", async function(input, _label)
+        {
+            const schema = v.schema({ value: v.string().required().slug() });
+            const result = await schema.validateWithoutThrow({ value: input });
+            expect(result.success).toBe(false);
+        });
+    });
+
+    describe("'no consecutive hyphens' invariant — regression", () => {
+        // The most attractive-looking shorter rewrite for this
+        // pattern is `^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`, which is
+        // linear and concise — and silently allows `foo--bar` and
+        // friends because `[a-z0-9-]*` is unconstrained about
+        // consecutive hyphens. A reviewer's first instinct may be to
+        // suggest exactly that form. These tests pin the
+        // "no consecutive hyphens" rule explicitly so any such
+        // rewrite is caught in CI.
+        test.each([
+            ["foo--bar"],
+            ["a--b"],
+            ["a---b"],
+            ["a--b--c"],
+            ["abc--def--ghi"],
+        ])("rejects %s", async function(input)
+        {
+            const schema = v.schema({ value: v.string().required().slug() });
+            const result = await schema.validateWithoutThrow({ value: input });
+            expect(result.success).toBe(false);
+        });
+    });
+
+    describe("linearity guard — pathological inputs complete in bounded time", () => {
+        // Regression net for the original ReDoS-shaped pattern (and
+        // any future regression to it). A genuinely catastrophic
+        // backtracker on the inputs below would take seconds or
+        // longer; a linear matcher finishes in single-digit
+        // milliseconds. We assert a very generous upper bound
+        // (50ms for 50,000 chars) so the test is robust to CI
+        // jitter while still catching a real complexity regression
+        // by orders of magnitude.
+
+        test("a 50,000-character 'a...a-' input fails fast (classic backtracker shape)", async () => {
+            const schema = v.schema({ value: v.string().required().slug() });
+            const input = "a".repeat(50_000) + "-";
+
+            const start = performance.now();
+            const result = await schema.validateWithoutThrow({ value: input });
+            const elapsed = performance.now() - start;
+
+            expect(result.success).toBe(false);
+            expect(elapsed).toBeLessThan(50);
+        });
+
+        test("a 50,000-character alternating 'a-a-a-...-' input fails fast", async () => {
+            const schema = v.schema({ value: v.string().required().slug() });
+            const input = "a-".repeat(25_000);
+
+            const start = performance.now();
+            const result = await schema.validateWithoutThrow({ value: input });
+            const elapsed = performance.now() - start;
+
+            expect(result.success).toBe(false);
+            expect(elapsed).toBeLessThan(50);
+        });
+    });
+});
