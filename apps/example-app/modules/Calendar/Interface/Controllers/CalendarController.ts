@@ -48,8 +48,9 @@ export class CalendarControllerDefinition extends Controller
     {
         // Validates the incoming body against CreateEventRequest. On failure,
         // ValidationException is thrown and the framework's exception chain
-        // renders a 422 with the field-keyed errors map. On success, `data` is
-        // typed as { title: string; location?: string } — no casting needed.
+        // renders a 422 with the field-keyed errors map. On success, `data`
+        // is fully typed from the schema declared inside
+        // `CreateEventRequest.schema()` — no `as` casts at the call site.
         const data = await context.request.validate(CreateEventRequest);
 
         return context.response.json({
