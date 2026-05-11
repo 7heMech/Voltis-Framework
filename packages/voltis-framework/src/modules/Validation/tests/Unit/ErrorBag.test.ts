@@ -89,4 +89,77 @@ describe("ErrorBag", () => {
             });
         });
     });
+
+    describe("nested view: leaf-and-prefix collisions", () => {
+        // Regression: previously `placeNested` would silently discard
+        // either the leaf messages OR the child branch when the same
+        // path was simultaneously a leaf and a prefix — depending on
+        // the order of `add()` calls, one side won and the other
+        // disappeared from `nested()`. Both halves must now be
+        // preserved under the reserved `_errors` key inside the
+        // prefix's inner object. The flat `all()` / `first()` views
+        // were unaffected (they read straight from the internal Map).
+
+        test("leaf added BEFORE child preserves both under `_errors`", () => {
+            const bag = new ErrorBag();
+            bag.add("address", "Whole-shape error on the address.");
+            bag.add("address.line1", "Line 1 is required.");
+
+            expect(bag.nested()).toEqual({
+                address: {
+                    _errors: ["Whole-shape error on the address."],
+                    line1:   ["Line 1 is required."],
+                },
+            });
+        });
+
+        test("child added BEFORE leaf preserves both under `_errors` (reverse insertion order)", () => {
+            const bag = new ErrorBag();
+            bag.add("address.line1", "Line 1 is required.");
+            bag.add("address", "Whole-shape error on the address.");
+
+            expect(bag.nested()).toEqual({
+                address: {
+                    line1:   ["Line 1 is required."],
+                    _errors: ["Whole-shape error on the address."],
+                },
+            });
+        });
+
+        test("collision at a deeply nested intermediate path preserves the intermediate leaf", () => {
+            // `a.b` is both a leaf (its own messages) and a prefix
+            // (`a.b.c` lives under it). The `a.b` messages must end
+            // up under `a.b._errors` so the `a.b.c` branch isn't
+            // overwritten.
+            const bag = new ErrorBag();
+            bag.add("a.b", "Mid-level error.");
+            bag.add("a.b.c", "Leaf error.");
+
+            expect(bag.nested()).toEqual({
+                a: {
+                    b: {
+                        _errors: ["Mid-level error."],
+                        c:       ["Leaf error."],
+                    },
+                },
+            });
+        });
+
+        test("`all()` and `first()` still return flat shapes — the `_errors` key only appears in `nested()`", () => {
+            // The flat views read directly from the internal Map and
+            // shouldn't be affected by the nested-view fix.
+            const bag = new ErrorBag();
+            bag.add("address", "Whole-shape error.");
+            bag.add("address.line1", "Child error.");
+
+            expect(bag.all()).toEqual({
+                "address":       ["Whole-shape error."],
+                "address.line1": ["Child error."],
+            });
+            expect(bag.first()).toEqual({
+                "address":       "Whole-shape error.",
+                "address.line1": "Child error.",
+            });
+        });
+    });
 });

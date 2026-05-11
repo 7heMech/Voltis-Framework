@@ -6,6 +6,31 @@
  *
  * This is what `ErrorBag.nested()` returns and what frontend frameworks
  * actually need for inline form-field error rendering.
+ *
+ * ## The `_errors` reserved key
+ *
+ * When the SAME path is both a leaf (its own messages) AND a prefix
+ * (has child paths under it), the leaf's messages are placed under a
+ * reserved `_errors` key inside the inner object. Example:
+ *
+ * ```ts
+ * bag.add('address',       'whole-shape error');
+ * bag.add('address.line1', 'child error');
+ *
+ * bag.nested();
+ * // {
+ * //   address: {
+ * //     _errors: ['whole-shape error'],
+ * //     line1:   ['child error'],
+ * //   }
+ * // }
+ * ```
+ *
+ * Without this convention the leaf and the nested children would
+ * overwrite one another (whichever ordering of `add()` calls landed
+ * second would silently win). Frontends that render nested forms can
+ * read `_errors` to display the parent-level message alongside the
+ * children.
  */
 export type NestedErrors = {
     [key: string]: string[] | NestedErrors;
@@ -26,6 +51,14 @@ export type NestedErrors = {
  */
 export class ErrorBag
 {
+    /**
+     * Reserved key used by `nested()` when a path is simultaneously a
+     * leaf and a prefix — the leaf's messages live under this key
+     * inside the prefix's inner object. See the `NestedErrors` JSDoc
+     * for an example.
+     */
+    private static readonly RESERVED_LEAF_KEY: string = "_errors";
+
     private readonly errors: Map<string, string[]>;
 
     public constructor()
@@ -104,8 +137,15 @@ export class ErrorBag
     }
 
     /**
-     * Returns a fully nested object shape derived from dot-notation field
-     * paths. `address.postcode` becomes `{ address: { postcode: [...] } }`.
+     * Returns a fully nested object shape derived from dot-notation
+     * field paths. `address.postcode` becomes
+     * `{ address: { postcode: [...] } }`.
+     *
+     * When a path is simultaneously a leaf and a prefix (e.g. errors
+     * exist for both `address` and `address.line1`), the leaf's
+     * messages are placed under the reserved `_errors` key inside
+     * the prefix's inner object. See the `NestedErrors` JSDoc for
+     * the convention.
      */
     public nested(): NestedErrors
     {
@@ -130,6 +170,22 @@ export class ErrorBag
         }
     }
 
+    /**
+     * Insert one entry into the nested view. Walks `segments` to find
+     * the right insertion point, then deposits `messages` at the leaf.
+     *
+     * Two collision cases are handled losslessly:
+     *
+     *  1. **Leaf-then-prefix**: a previous leaf at this prefix
+     *     position is promoted to `RESERVED_LEAF_KEY` inside a new
+     *     inner object so we can descend into it for the child path.
+     *  2. **Prefix-then-leaf**: a previous nested object at this leaf
+     *     position has the new messages folded into its
+     *     `RESERVED_LEAF_KEY`, preserving the existing children.
+     *
+     * Both directions converge on the same final shape regardless of
+     * which order the original `add()` calls happened.
+     */
     private placeNested(target: NestedErrors, segments: string[], messages: string[]): void
     {
         const lastIndex = segments.length - 1;
@@ -140,9 +196,18 @@ export class ErrorBag
             const segment = segments[index]!;
             const next = cursor[segment];
 
-            if (next === undefined || Array.isArray(next))
+            if (next === undefined)
             {
                 const replacement: NestedErrors = {};
+                cursor[segment] = replacement;
+                cursor = replacement;
+            }
+            else if (Array.isArray(next))
+            {
+                // Existing leaf at a prefix position — promote it to
+                // RESERVED_LEAF_KEY so we don't lose those messages
+                // when descending for the child path.
+                const replacement: NestedErrors = { [ErrorBag.RESERVED_LEAF_KEY]: next };
                 cursor[segment] = replacement;
                 cursor = replacement;
             }
@@ -152,6 +217,37 @@ export class ErrorBag
             }
         }
 
-        cursor[segments[lastIndex]!] = messages;
+        const leafSegment = segments[lastIndex]!;
+        const existing = cursor[leafSegment];
+
+        if (existing === undefined)
+        {
+            cursor[leafSegment] = messages;
+            return;
+        }
+
+        if (Array.isArray(existing))
+        {
+            // Same path inserted twice via separate placeNested calls
+            // (rare in practice — the Map dedupes by key — but
+            // defensive). Concat so neither set of messages is lost.
+            cursor[leafSegment] = [...existing, ...messages];
+            return;
+        }
+
+        // Existing nested object at this leaf position — fold the new
+        // messages into its RESERVED_LEAF_KEY rather than overwriting
+        // the children.
+        const inner = existing as NestedErrors;
+        const innerLeaf = inner[ErrorBag.RESERVED_LEAF_KEY];
+
+        if (Array.isArray(innerLeaf))
+        {
+            inner[ErrorBag.RESERVED_LEAF_KEY] = [...innerLeaf, ...messages];
+        }
+        else
+        {
+            inner[ErrorBag.RESERVED_LEAF_KEY] = messages;
+        }
     }
 }
