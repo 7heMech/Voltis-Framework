@@ -83,11 +83,26 @@ export abstract class RequestValidation
 
     /**
      * Optional override: massage the raw request body before
-     * validation runs. Common use: lowercase emails, trim whitespace,
-     * parse JSON-encoded fields. The return value is what's fed into
-     * the schema, so the shape may differ from the inbound body.
+     * validation runs.
+     *
+     * The method is `async` so implementations can perform IO during
+     * pre-processing — decoding a JWT, querying a lookup table,
+     * coercing values through a service resolved from the DI
+     * container — without having to fight the type system. Synchronous
+     * overrides remain trivial: `async` wraps a plain return value
+     * in a `Promise` automatically.
+     *
+     * Common uses: lowercase emails, trim whitespace, parse
+     * JSON-encoded fields, normalise enum casings, attach values
+     * derived from request headers (e.g. the authenticated user's id).
+     *
+     * The return value replaces the raw body — the schema sees only
+     * the prepared form, so the prepared shape may differ from the
+     * inbound body. Keep transformations defensive (the raw body
+     * could be any JSON value) and prefer narrow type checks over
+     * assumptions.
      */
-    public prepare(rawData: unknown): unknown
+    public async prepare(rawData: unknown): Promise<unknown>
     {
         return rawData;
     }
@@ -108,7 +123,7 @@ export abstract class RequestValidation
         resolveNamedRule: NamedRuleResolver | null = null
     ): Promise<InferRequest<this>>
     {
-        const prepared = this.prepare(rawData);
+        const prepared = await this.prepare(rawData);
         const schemaValidator = this.schema();
         const customMessages = this.messages();
         const attributeOverrides = this.attributes();

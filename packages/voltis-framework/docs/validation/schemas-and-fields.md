@@ -342,7 +342,7 @@ v.schema({
 Strict — only accepts raw `true` or `false`. If your client sends `"true"` or `"1"` strings (e.g. from a form-encoded payload), normalise them in `RequestValidation.prepare()`:
 
 ```typescript
-public override prepare(rawData: unknown): unknown
+public override async prepare(rawData: unknown): Promise<unknown>
 {
     const data = (rawData ?? {}) as Record<string, unknown>;
     return {

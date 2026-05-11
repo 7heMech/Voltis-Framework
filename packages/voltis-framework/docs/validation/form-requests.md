@@ -167,7 +167,7 @@ If a message doesn't reference `:attribute`, the override has no effect on it.
 Massages the raw request body before validation runs. Mirrors Laravel's `prepareForValidation()`. Common uses: lowercase email addresses, trim whitespace, parse JSON-encoded string fields, normalise enum casings.
 
 ```typescript
-public override prepare(rawData: unknown): unknown
+public override async prepare(rawData: unknown): Promise<unknown>
 {
     const data = rawData as Record<string, unknown>;
 
@@ -176,6 +176,18 @@ public override prepare(rawData: unknown): unknown
         email: typeof data.email === 'string' ? data.email.toLowerCase().trim() : data.email,
         tags:  typeof data.tags  === 'string' ? data.tags.split(',').map(t => t.trim()) : data.tags,
     };
+}
+```
+
+`prepare()` is `async`, so implementations can `await` work that needs IO — decoding a JWT, hitting a lookup table, calling a service from the DI container:
+
+```typescript
+public override async prepare(rawData: unknown): Promise<unknown>
+{
+    const data = rawData as Record<string, unknown>;
+    const claims = await this.jwtDecoder.decode(this.bearerToken());
+
+    return { ...data, ownerId: claims.sub };
 }
 ```
 
@@ -224,7 +236,7 @@ export class CreateEventRequest extends RequestValidation
         };
     }
 
-    public override prepare(rawData: unknown): unknown
+    public override async prepare(rawData: unknown): Promise<unknown>
     {
         const data = (rawData ?? {}) as Record<string, unknown>;
         return {
