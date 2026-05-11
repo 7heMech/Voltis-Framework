@@ -32,8 +32,27 @@ export class RuleRegistry
         this.classes = new Map();
     }
 
+    /**
+     * Register a rule class under a userland-facing name.
+     *
+     * Throws when `name` is already registered. Duplicate registration
+     * almost always indicates a misconfiguration — two service
+     * providers binding the same name, or a userland rule colliding
+     * with a future built-in — and silently overwriting the first
+     * registration would make the resulting wrong-rule behaviour very
+     * hard to debug. Failing loud at boot (when service providers
+     * run) surfaces the problem at the moment it's easiest to fix.
+     */
     public register(name: string, ruleClass: RuleClass): void
     {
+        if (this.classes.has(name))
+        {
+            throw new Error(
+                `A validation rule is already registered under the name '${name}'. ` +
+                "Duplicate rule names are not allowed — rename the new rule or remove the previous registration."
+            );
+        }
+
         this.classes.set(name, ruleClass);
     }
 
