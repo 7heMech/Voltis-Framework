@@ -443,8 +443,21 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
 
     /**
      * Whether `null` is an accepted value for this field.
+     *
+     * Returns as a type predicate (`this is FieldValidator<Output,
+     * IsOptional, true>`) so a positive result narrows the field
+     * instance to the nullable variant at the type level. This is the
+     * mechanism that ties the runtime `nullableField` flag to the
+     * type-level `IsNullable` generic — code that depends on a field
+     * being nullable for type-safety (e.g. `ArrayField` pushing a
+     * `null` slot into its result array) can guard on `isNullable()`
+     * and have TypeScript prove the cast is sound.
+     *
+     * The two states always move together by construction:
+     * `.nullable()` is the only setter for `nullableField`, and it
+     * also lifts `IsNullable` to `true` on the returned type.
      */
-    public isNullable(): boolean
+    public isNullable(): this is FieldValidator<Output, IsOptional, true>
     {
         return this.nullableField;
     }

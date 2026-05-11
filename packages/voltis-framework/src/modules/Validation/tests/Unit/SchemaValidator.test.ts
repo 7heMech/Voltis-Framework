@@ -433,6 +433,62 @@ describe("SchemaValidator", () => {
             }
         });
 
+        test("array field with a nullable inner item validator keeps null slots in the validated output", async () => {
+            // Regression: `ArrayField.executeValidation` previously pushed a
+            // `null as InferFieldOutput<Item>` slot inline for every
+            // `kind:"null"` outcome from the inner validator. That cast
+            // was unguarded — if the runtime `nullableField` flag ever
+            // drifted from the type-level `IsNullable` generic, the cast
+            // would silently widen the array's element type. The fix
+            // promotes `FieldValidator.isNullable()` to a `this is
+            // FieldValidator<..., true>` type predicate and routes the
+            // null-push through a guarded `pushNullItemSlot` helper that
+            // asserts the invariant before pushing. This test pins the
+            // happy path: `v.array(v.string().nullable())` accepts an
+            // input with null slots and surfaces them in the output.
+            const schema = v.schema({
+                tags: v.array(v.string().nullable()),
+            });
+
+            const ok = await schema.validateSafe({ tags: ["a", null, "c"] });
+
+            expect(ok.success).toBe(true);
+            if (ok.success)
+            {
+                expect(ok.data.tags).toEqual(["a", null, "c"]);
+
+                // Compile-time check: the inferred element type for the
+                // validated tags array structurally includes `null`, so
+                // assigning to `Array<string | null>` is sound. This
+                // would fail to compile if the inner field's nullability
+                // were ever dropped from the InferFieldOutput pipeline.
+                const tags: Array<string | null> = ok.data.tags;
+                void tags;
+            }
+        });
+
+        test("array field with a non-nullable inner item validator rejects null slots at the indexed path", async () => {
+            // The protection side of the same regression: a non-nullable
+            // inner validator must surface a typed error for a null slot
+            // rather than the historical cast silently widening the
+            // result array. `FieldValidator.executeValidation` already
+            // emits `kind:"error"` for null against a non-nullable field;
+            // this test pins the surfaced error path so a future change
+            // can't accidentally restore silent widening.
+            const schema = v.schema({
+                tags: v.array(v.string().required()),
+            });
+
+            const fail = await schema.validateSafe({ tags: ["a", null, "c"] });
+
+            expect(fail.success).toBe(false);
+            if (!fail.success)
+            {
+                expect(fail.errors.has("tags.1")).toBe(true);
+                expect(fail.errors.first()["tags.1"]).toBe("This tags 1 must not be null.");
+            }
+        });
+
         test("date field parses ISO strings and enforces ordering", async () => {
             const schema = v.schema({
                 startsAt: v.date().required(),

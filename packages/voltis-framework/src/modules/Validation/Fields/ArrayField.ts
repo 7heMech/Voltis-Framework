@@ -145,7 +145,7 @@ export class ArrayField<
             }
             else if (outcome.kind === "null")
             {
-                validatedItems.push(null as InferFieldOutput<Item>);
+                this.pushNullItemSlot(validatedItems);
             }
             else if (outcome.kind === "error")
             {
@@ -168,6 +168,38 @@ export class ArrayField<
         }
 
         return { kind: "value", value: validatedItems };
+    }
+
+    /**
+     * Push a `null` slot into the validated items array.
+     *
+     * The runtime branch in `executeValidation` only ever delegates
+     * here when the inner validator yielded `{ kind: "null" }`, which
+     * `FieldValidator.executeValidation` emits exclusively when its
+     * own `nullableField` is `true`. The `isNullable()` type predicate
+     * asserts that invariant AND narrows the inner validator to its
+     * `FieldValidator<..., true>` variant — at which point the
+     * FieldValidator contract guarantees the user lifted `IsNullable`
+     * to `true` on `Item` via `.nullable()`, so
+     * `InferFieldOutput<Item>` provably includes `null` and the
+     * push cannot widen the array's element type.
+     *
+     * If the assertion ever fires it means a downstream subclass set
+     * `nullableField` without going through `.nullable()` — a broken
+     * FieldValidator invariant we fail loud on rather than silently
+     * letting a `null` leak into a non-nullable array.
+     */
+    private pushNullItemSlot(validatedItems: Array<InferFieldOutput<Item>>): void
+    {
+        if (!this.itemValidator.isNullable())
+        {
+            throw new Error(
+                "ArrayField: inner item validator emitted a null outcome but is not marked nullable. " +
+                "FieldValidator invariant violated — `kind:\"null\"` outcomes must only originate from a `.nullable()` field."
+            );
+        }
+
+        validatedItems.push(null as InferFieldOutput<Item>);
     }
 
     /**
