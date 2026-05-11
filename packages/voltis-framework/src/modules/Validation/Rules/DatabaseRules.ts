@@ -17,6 +17,18 @@ import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Cont
  * — rules never throw on validation failure. The deferred message is
  * intentionally explicit so the cause is obvious in any 422 response
  * that surfaces it.
+ *
+ * TODO(VOLT-261): Implement DB validation rules once the Database
+ * module lands. Each rule constructor-injects a `DatabaseConnection`,
+ * captures its chain-time parameters in `configure()`, and runs a
+ * real existence query inside an async `validate()`. The async
+ * pipeline already supports this (rules may return a `Promise<RuleResult>`)
+ * — only the rule bodies need filling in. Likely additions beyond
+ * `unique` / `exists`: `differentFrom` (column value must not equal
+ * another row's), `existsScoped` (existence within a tenant / soft-
+ * deleted filter), `belongsTo` (foreign-key resolves and is owned by
+ * the current user), and a `dbEnum` shape for runtime-loaded
+ * enumeration tables.
  */
 
 export class UniqueRule implements ValidationRule<string>
