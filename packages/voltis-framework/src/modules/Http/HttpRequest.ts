@@ -1,5 +1,7 @@
 import { HttpMethod, isHttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
+import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
+import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import {
     extractRequestPathDetails,
     hasTrailingSlash,
@@ -339,6 +341,15 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      * payload or throws `ValidationException` (which the framework's
      * exception handler chain renders as a 422).
      *
+     * If the request carries a body, the body must be JSON. A
+     * non-JSON `Content-Type` (e.g. `multipart/form-data`,
+     * `application/x-www-form-urlencoded`) and a structurally
+     * malformed JSON document both produce `MalformedBodyException`
+     * (HTTP 400) — the body never reaches the schema in that state, so
+     * surfacing a validation-style 422 would be misleading. A missing
+     * Content-Type is permitted and treated as JSON to keep simple
+     * clients (and a great many `curl` invocations) working.
+     *
      * The return type is fully derived from the schema declared inside
      * `RequestClass.schema()` — no `as` casts at the call site:
      *
@@ -352,8 +363,53 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     ): Promise<InferRequest<RequestType>>
     {
         const requestInstance = new RequestClass();
-        const rawBody = this.hasBody ? await this.json<unknown>() : {};
+        const rawBody = this.hasBody ? await this.parseJsonBody() : {};
         return requestInstance.validateAgainst(rawBody);
+    }
+
+    /**
+     * Parse the request body as JSON, translating any structural
+     * failure into a {@link MalformedBodyException} so the framework's
+     * exception pipeline renders a clean 400 response instead of an
+     * unhandled `SyntaxError` escaping to the default 500 path.
+     *
+     * The Content-Type pre-check is the cheap door: if the client
+     * declared a non-JSON media type (`multipart/form-data`,
+     * `application/x-www-form-urlencoded`, `text/plain`, ...) we fail
+     * loud with an actionable message rather than letting `JSON.parse`
+     * choke on the first byte. JSON-suffixed media types
+     * (`application/vnd.api+json`, `application/ld+json`, etc.) are
+     * accepted per RFC 6839.
+     */
+    private async parseJsonBody(): Promise<unknown>
+    {
+        const rawContentType = this.header("Content-Type");
+
+        if (rawContentType !== null && rawContentType.length > 0)
+        {
+            const contentType = ContentTypeHeader.parse(rawContentType);
+            const mediaType = contentType.mediaType;
+            const isJsonMediaType = mediaType === "application/json" || mediaType.endsWith("+json");
+
+            if (!isJsonMediaType)
+            {
+                throw new MalformedBodyException(
+                    `Expected request body to be JSON, but Content-Type was "${mediaType}".`
+                );
+            }
+        }
+
+        try
+        {
+            return await this.json<unknown>();
+        }
+        catch (error)
+        {
+            throw new MalformedBodyException(
+                "The request body is not valid JSON.",
+                { cause: error }
+            );
+        }
     }
 
     /**

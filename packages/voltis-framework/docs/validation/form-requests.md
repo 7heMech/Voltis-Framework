@@ -272,6 +272,35 @@ The `code` field is stable (`"validation_failed"`) so API clients can branch on 
 
 ---
 
+## Malformed request bodies (400)
+
+`request.validate(...)` is the JSON entry point. Before the schema runs, the body has to actually parse — and the framework distinguishes two distinct failure modes:
+
+| Failure                                              | Exception                  | Status |
+|------------------------------------------------------|----------------------------|--------|
+| Body parses cleanly, contents fail validation rules. | `ValidationException`      | 422    |
+| Body cannot be parsed at all.                        | `MalformedBodyException`   | 400    |
+
+`MalformedBodyException` fires when either:
+
+- The `Content-Type` header advertises a non-JSON media type (`multipart/form-data`, `application/x-www-form-urlencoded`, `text/plain`, ...). JSON-suffixed media types (`application/vnd.api+json`, `application/ld+json`, `application/hal+json`) per RFC 6839 are accepted as first-class JSON.
+- The body cannot be parsed as JSON (a syntactically broken document, or a request that declared JSON but sent something else).
+
+A missing `Content-Type` is permitted and the body is parsed as JSON — this matches what most ad-hoc clients (curl with `--data`, casual `fetch` calls) actually send.
+
+The rendered response is:
+
+```json
+{
+    "code": "malformed_body",
+    "message": "400 The request body could not be parsed."
+}
+```
+
+The `code` is stable (`"malformed_body"`); API clients can branch on it to distinguish "the client sent garbage" (400) from "the client sent well-formed data that didn't pass our rules" (422). The original parser error (typically a `SyntaxError`) is preserved on the exception's `cause` for server-side diagnostics and never leaks into the response.
+
+---
+
 ## Type inference at the call site
 
 `request.validate(MyRequest)` returns `Promise<InferRequest<MyRequest>>`. The `InferRequest` type extracts the schema's output type from the subclass's `schema()` return type.
