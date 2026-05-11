@@ -275,7 +275,7 @@ No string-to-number coercion: `"42"` is a type error, not a number that happens 
 
 ## Dates
 
-`v.date()` accepts a `Date` instance or an ISO 8601 string. The string parser is an internal implementation detail; userland always receives a native JavaScript `Date` on the output.
+`v.date()` accepts a `Date` instance or an ISO 8601 string with at least day-level precision. The string parser is an internal implementation detail; userland always receives a native JavaScript `Date` on the output.
 
 ```typescript
 v.schema({
@@ -283,6 +283,10 @@ v.schema({
     endsAt:   v.date().required().after(v.ref('startsAt')),
 });
 ```
+
+Partial ISO forms — `"2024"`, `"2024-01"`, `"2024-W21"`, time-only strings like `"09:24:15"` — are deliberately rejected, even though the underlying parser would otherwise accept them by filling in the missing components. If your input only carries part of a date (e.g. a year and a month), parse it explicitly with `.format(token)` instead of relying on the ISO default.
+
+Every ISO 8601 form that carries at least a full date is accepted: extended (`YYYY-MM-DD`), basic (`YYYYMMDD`), ordinal (`YYYY-DDD`, `YYYYDDD`), week dates with weekday (`YYYY-Www-D`, `YYYYWwwD`), extended-year notation, and any of those followed by a `T`-prefixed time component.
 
 To parse a non-ISO format, use `.format(token)`:
 

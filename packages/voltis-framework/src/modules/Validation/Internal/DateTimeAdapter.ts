@@ -15,13 +15,55 @@ export type ParseResult =
     | { readonly ok: true; readonly date: Date }
     | { readonly ok: false; readonly reason: string };
 
+/**
+ * Matches an ISO 8601 string that carries at least day-level precision.
+ *
+ * Luxon's `DateTime.fromISO` is intentionally permissive — it accepts
+ * reduced-precision forms like `"2024"` (year only), `"2024-01"`
+ * (year-month), and `"2024-W21"` / `"2024W21"` (week only) by filling
+ * in the missing components (January 1st at midnight, etc.). Userland
+ * asking for a date via `v.date()` almost never wants that behaviour:
+ * an API expecting `"2024-05-09"` should reject `"2024"` outright,
+ * not silently coerce it to New Year's Day. We pre-filter the input
+ * against this pattern so partial forms are rejected at the adapter
+ * boundary before Luxon ever sees them.
+ *
+ * Accepted prefixes (each optionally followed by a `T`-prefixed time
+ * component):
+ *  - `YYYY-MM-DD`   extended calendar date
+ *  - `YYYY-DDD`     extended ordinal date (day-of-year)
+ *  - `YYYY-Www-D`   extended week date (week + weekday)
+ *  - `YYYYMMDD`     basic calendar date (8 digits)
+ *  - `YYYYDDD`      basic ordinal date (7 digits)
+ *  - `YYYYWwwD`     basic week date with weekday
+ *
+ * Extended-year notation (`+YYYYYY`, `-YYYYYY`) is permitted on the
+ * extended forms for completeness with the ISO 8601 spec. Time-only
+ * inputs (e.g. `"09:24:15"`) are deliberately rejected — Luxon would
+ * otherwise resolve them against "today", which is rarely the
+ * intended semantic for a `Date`-shaped field.
+ */
+const FULL_ISO_DATE_FORM = /^(?:[+-]?\d{4,}-\d{2}-\d{2}|[+-]?\d{4,}-\d{3}|[+-]?\d{4,}-W\d{2}-\d|\d{4}W\d{3}|\d{8}|\d{7})(?:T.*)?$/;
+
 export const DateTimeAdapter = {
     /**
      * Parse an ISO 8601 string into a native `Date`. Returns a
      * tagged result so callers can surface a precise reason on failure.
+     *
+     * Inputs are first checked against `FULL_ISO_DATE_FORM` so partial
+     * ISO forms (`"2024"`, `"2024-01"`, `"2024-W21"`, time-only) are
+     * rejected before they reach Luxon's permissive parser.
      */
     parseIso: function(input: string): ParseResult
     {
+        if (!FULL_ISO_DATE_FORM.test(input))
+        {
+            return {
+                ok: false,
+                reason: "Expected a full ISO 8601 date (at least YYYY-MM-DD); partial forms such as 'YYYY' or 'YYYY-MM' are not accepted."
+            };
+        }
+
         const parsed = DateTime.fromISO(input);
 
         if (!parsed.isValid)

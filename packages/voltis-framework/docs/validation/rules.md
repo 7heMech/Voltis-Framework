@@ -257,7 +257,7 @@ The output is always a native `Date`.
 
 | Method                  | Behaviour                                                        |
 |-------------------------|------------------------------------------------------------------|
-| (default)               | Parse strings as ISO 8601.                                       |
+| (default)               | Parse strings as ISO 8601 with at least day-level precision. Partial forms (`"2024"`, `"2024-01"`, `"2024-W21"`, time-only) are rejected — use `.format(token)` for those. |
 | `.format(token)`        | Switch string parsing to a format token string. Affects field input AND comparison-rule bounds. |
 
 ```typescript

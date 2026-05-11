@@ -506,6 +506,87 @@ describe("SchemaValidator", () => {
             }
         });
 
+        test("date field rejects partial ISO 8601 strings (year-only, year-month, week-only, time-only)", async () => {
+            // Regression: `DateTimeAdapter.parseIso` delegated straight to
+            // Luxon's `DateTime.fromISO`, which is ISO-compliant but
+            // permissive — it accepts reduced-precision inputs like
+            // "2024" (year only), "2024-01" (year-month), and
+            // "2024-W21" (week without day) by silently rounding to
+            // January 1st (or the first day of the week) at midnight.
+            // For `v.date()` that means an API expecting "2024-05-09"
+            // would accept "2024" without complaint. Likewise time-only
+            // inputs like "09:24:15" resolved to "today + that time",
+            // which is rarely what userland means by a date.
+            //
+            // The fix pre-filters input against `FULL_ISO_DATE_FORM` so
+            // anything that doesn't carry at least day-level precision
+            // is rejected before Luxon ever sees it. This test pins
+            // each partial form to a type-error outcome at the field
+            // path.
+            const schema = v.schema({
+                when: v.date().required(),
+            });
+
+            const partialInputs = [
+                "2024",          // year only — historically parsed as 2024-01-01
+                "2024-01",       // year-month — historically parsed as 2024-01-01
+                "2024-W21",      // year-week extended (no weekday)
+                "2024W21",       // year-week basic (no weekday)
+                "+002024",       // extended-year only
+                "09:24:15",      // time only — historically resolved against "today"
+            ];
+
+            for (const input of partialInputs)
+            {
+                const fail = await schema.validateSafe({ when: input });
+
+                expect(fail.success).toBe(false);
+                if (!fail.success)
+                {
+                    expect(fail.errors.first().when).toBe("The when field must be a valid date.");
+                }
+            }
+        });
+
+        test("date field still accepts every full-precision ISO 8601 form Luxon supports", async () => {
+            // The protection side of the same regression: the regex
+            // gate must not be too tight. Every ISO 8601 form that
+            // carries at least day-level precision — extended and
+            // basic calendar dates, extended and basic ordinal dates,
+            // extended and basic week dates with weekday, extended-year
+            // notation, and any of those followed by a `T`-prefixed
+            // time component — must still parse cleanly.
+            const schema = v.schema({
+                when: v.date().required(),
+            });
+
+            const fullInputs = [
+                "2024-05-09",                    // extended calendar
+                "2024-05-09T12:00:00Z",          // extended calendar + UTC time
+                "2024-05-09T12:00:00.500+05:30", // extended calendar + offset time
+                "2024-05-09T12",                 // extended calendar + truncated time
+                "20240509",                      // basic calendar
+                "20240509T120000Z",              // basic calendar + UTC time
+                "2024-130",                      // extended ordinal (day-of-year)
+                "2024130",                       // basic ordinal
+                "2024-W21-3",                    // extended week date
+                "2024W213",                      // basic week date
+                "+002024-05-09",                 // extended-year calendar
+            ];
+
+            for (const input of fullInputs)
+            {
+                const ok = await schema.validateSafe({ when: input });
+
+                expect(ok.success).toBe(true);
+                if (ok.success)
+                {
+                    expect(ok.data.when).toBeInstanceOf(Date);
+                    expect(Number.isNaN(ok.data.when.getTime())).toBe(false);
+                }
+            }
+        });
+
         test("password field enforces min length plus composition checks", async () => {
             const schema = v.schema({
                 password: v.password().required().min(8).letters().mixedCase().numbers().symbols(),
