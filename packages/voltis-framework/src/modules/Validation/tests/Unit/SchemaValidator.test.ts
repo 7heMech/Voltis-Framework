@@ -232,10 +232,13 @@ describe("SchemaValidator", () => {
 
     describe("`.bail()` (per-field, positional)", () => {
         test("rules pushed before `.bail()` collect normally, and the first failure after `.bail()` short-circuits", async () => {
-            // `min(2)` runs and fails. `bail()` activates. `max(4)` would also
-            // pass on this input but `email()` fails — and email() comes after
-            // bail, so it stops further rules. Here we only have one rule
-            // after bail though, so the assertion is that we get min + email.
+            // Order: `required()` (passes — "x" is non-empty), `min(20)`
+            // (fails — pushed BEFORE bail, so the failure is collected
+            // normally), `bail()` (activates bail mode for subsequent
+            // rules), `email()` (fails — this is the first failure
+            // AFTER bail and would stop further rules, but there are
+            // no further rules in this chain). Both the min and the
+            // email errors are present in the final bag.
             const schema = v.schema({
                 identifier: v.string().required().min(20).bail().email(),
             });
@@ -252,7 +255,10 @@ describe("SchemaValidator", () => {
         });
 
         test("the first failure AFTER `.bail()` stops subsequent rules", async () => {
-            // Order: required (passes), bail, min(2) fails, email() never runs.
+            // Order: `required()` (passes), `bail()` (activates),
+            // `min(20)` (fails — first failure after bail, stops the
+            // chain), `email()` (never runs). Only the min error is
+            // recorded.
             const schema = v.schema({
                 identifier: v.string().required().bail().min(20).email(),
             });
