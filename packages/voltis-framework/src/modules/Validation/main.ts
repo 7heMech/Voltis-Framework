@@ -32,12 +32,21 @@ export type {
     ValidationFailureResult,
 } from "@voltis/modules/Validation/ValidationResult";
 
-// Type-inference helpers
+// Type-inference helpers — payload side
 export type {
     InferSchema,
     InferRequest,
     InferFieldOutput,
 } from "@voltis/modules/Validation/Types/InferSchema";
+
+// Type-inference helpers — error side (typed access to ErrorBag paths
+// for end-to-end TS validation, useful for frontend consumers and
+// cross-side type-sharing)
+export type {
+    InferErrors,
+    InferRequestErrors,
+    SchemaErrorPath,
+} from "@voltis/modules/Validation/Types/InferErrors";
 
 // Field & schema base classes — exported so userland can extend them when
 // building custom field types

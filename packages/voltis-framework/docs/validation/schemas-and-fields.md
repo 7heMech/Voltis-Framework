@@ -154,6 +154,50 @@ export async function createEvent(data: InferSchema<typeof CreateEventRequest.pr
 
 For most cases the simpler `InferRequest<MyRequest>` (also exported) is what you want.
 
+### Inferring the error shape too
+
+The validation module also exposes the *error side* of the pipeline as a type, so client code consuming a 422 response gets autocomplete for every possible error key:
+
+```typescript
+import type { InferErrors, InferRequestErrors, SchemaErrorPath } from 'voltis/validation';
+
+type Errors = InferErrors<typeof schema['shape']>;
+// {
+//   ''?: string[];                   // schema-root refinements (`.refine(...)`)
+//   title?: string[];
+//   location?: string[];
+//   capacity?: string[];
+//   tags?: string[];                 // array-level rules (`.min`, `.unique`, ...)
+//   [`tags.${number}`]?: string[];   // per-item rules on each tag
+// }
+```
+
+For a `RequestValidation` subclass, use `InferRequestErrors<RequestType>` to get the same shape directly from the request class:
+
+```typescript
+import type { InferRequestErrors } from 'voltis/validation';
+
+type Errors = InferRequestErrors<typeof CreateEventRequest>;
+```
+
+`SchemaErrorPath<Shape>` exposes the path union as a standalone type if you need narrowing helpers — `'title' | 'endsAt' | \`tags.${number}\` | ''` and so on.
+
+These types are most valuable for cross-side TS sharing: the same `CreateEventRequest` class drives the server runtime, and a frontend hook (when the frontend module lands) reads `InferRequestErrors<CreateEventRequest>` to type its error state with zero duplication. Today the integration is via an `as` cast on the runtime `ErrorBag`:
+
+```typescript
+const result = await schema.validateSafe(data);
+
+if (!result.success)
+{
+    const errors = result.errors.all() as InferErrors<typeof schema['shape']>;
+    errors.title;                   // typed: string[] | undefined
+    errors['tags.0'];               // typed
+    errors[''];                     // typed — root-refinement key
+}
+```
+
+A future ticket will parameterise `ErrorBag` itself so the cast isn't needed. The types are stable now.
+
 ---
 
 ## Nested schemas

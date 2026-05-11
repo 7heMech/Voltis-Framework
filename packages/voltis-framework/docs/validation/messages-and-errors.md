@@ -357,7 +357,50 @@ else
 
 The discriminator is the literal `success: true | false` field — TypeScript narrows the rest of the type automatically.
 
-For convenience, the `success(data)` and `failure(errors)` factory helpers are also exported if you ever need to construct a result yourself (rare — the framework produces these).
+---
+
+## Typed error access
+
+The validation module exports type-level helpers that mirror the runtime `ErrorBag` shape but with typed keys — useful for cross-side TS sharing (a frontend hook consuming a 422 response) and for typed access on the server when reading the bag directly.
+
+```typescript
+import type { InferErrors, InferRequestErrors, SchemaErrorPath } from 'voltis/validation';
+
+// From a schema directly:
+type Errors = InferErrors<typeof schema['shape']>;
+
+// From a RequestValidation subclass:
+type RequestErrors = InferRequestErrors<typeof CreateEventRequest>;
+
+// The path union alone, useful for narrowing helpers:
+type Paths = SchemaErrorPath<typeof schema['shape']>;
+// 'title' | 'endsAt' | 'tags' | `tags.${number}` | '' | ...
+```
+
+Each type walks the schema shape and produces a `Partial<Record<...>>` over every path an error can land at:
+
+- Top-level fields → `'title'`, `'endsAt'`, etc.
+- Nested schemas → both the schema's own path (`'address'` for type errors on the object as a whole) AND every inner field path (`'address.line1'`).
+- Arrays → the array's own path (`'tags'` for array-level rules) AND `\`${name}.${number}\`` for per-item errors.
+- The schema root → `''` for `.refine(...)` failures with no explicit `field`.
+
+Typical usage today is an `as` cast against the runtime `ErrorBag.all()` return:
+
+```typescript
+const result = await schema.validateSafe(data);
+
+if (!result.success)
+{
+    const errors = result.errors.all() as InferErrors<typeof schema['shape']>;
+    errors.title;          // typed: string[] | undefined
+    errors['tags.0'];      // typed
+    errors[''];            // typed — root-refinement key
+}
+```
+
+A planned follow-up will parameterise `ErrorBag` itself so the cast isn't needed, but the type shape is stable now and safe to depend on from client code.
+
+**Known limitation**: refinements that emit at an explicit `field` whose value doesn't match an existing schema field (an arbitrary derived key) won't be in the typed union. Stick to existing field paths when configuring `.refine({ field, message })` if you want the types to stay tight.
 
 ---
 

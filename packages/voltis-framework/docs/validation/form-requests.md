@@ -325,6 +325,32 @@ public override schema(): SchemaValidator<any>
 
 The base abstract method intentionally uses `SchemaValidator<any>` precisely so subclasses can return narrower types without TypeScript variance complaints — leave the inference alone.
 
+### Inferring the error shape
+
+The same inference pipeline produces the *error envelope* type — useful when typing client code that consumes a 422 response (or server code that calls `validateSafe` and reads the bag directly):
+
+```typescript
+import type { InferRequest, InferRequestErrors } from 'voltis/validation';
+import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
+
+type Payload = InferRequest<typeof CreateEventRequest>;
+// { title: string; location?: string; ... }
+
+type Errors  = InferRequestErrors<typeof CreateEventRequest>;
+// {
+//   ''?: string[];                              // schema-root refinements
+//   title?: string[];
+//   endsAt?: string[];
+//   [`tags.${number}`]?: string[];              // per-item tag errors
+//   [`attendees.${number}.email`]?: string[];   // deeply-nested per-field
+//   ...
+// }
+```
+
+Single source of truth: the request class. The same `CreateEventRequest` drives the server runtime, and a frontend hook (when the frontend module lands) will read `InferRequestErrors<typeof CreateEventRequest>` to type its error state — zero duplication, autocomplete on every possible error path, compile-time catch when the schema gains or loses a field.
+
+`SchemaErrorPath<Shape>` is also exported if you want the path union as a standalone type for narrowing helpers.
+
 ---
 
 ## Validating without a Form Request
