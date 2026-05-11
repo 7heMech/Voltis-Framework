@@ -189,7 +189,6 @@ export class ArrayField<
             return { kind: "error" };
         }
 
-        const errorsBeforeItems = errors.hasErrorAtOrUnder(context.fieldPath);
         const validatedItems: Array<InferFieldOutput<Item>> = [];
         let anyItemFailed = false;
 
@@ -230,10 +229,21 @@ export class ArrayField<
             return { kind: "error" };
         }
 
-        // Run array-level rules over the validated array
-        await super.executeValidation(validatedItems, context, errors, resolveNamedRule);
+        // Run array-level rules (.min/.max/.between/.size/.unique,
+        // plus any custom validator and named rules inherited via the
+        // FieldValidator chain) over the validated items. Honour the
+        // explicit `FieldValidationOutcome` returned by the base so
+        // the detection of an array-level failure isn't coupled to
+        // the implementation detail that every existing rule emits
+        // via `errors.add(context.fieldPath, ...)`. A future rule
+        // that reports a failure at a child path, or a custom
+        // validator that surfaces failure exclusively through the
+        // outcome, would still be detected correctly because the
+        // contract — not a side-effect probe — is the source of
+        // truth.
+        const arrayLevelOutcome = await super.executeValidation(validatedItems, context, errors, resolveNamedRule);
 
-        if (!errorsBeforeItems && errors.has(context.fieldPath))
+        if (arrayLevelOutcome.kind === "error")
         {
             return { kind: "error" };
         }
