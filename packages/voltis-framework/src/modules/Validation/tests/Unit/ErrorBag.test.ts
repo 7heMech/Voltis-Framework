@@ -259,5 +259,85 @@ describe("ErrorBag", () => {
                 "address.line1": "Child error.",
             });
         });
+
+        test("a leaf with multiple messages is preserved as an array under `_errors` when a child is added", () => {
+            // The existing tests use a single message at the
+            // colliding leaf. This pins the multi-message case: the
+            // leaf's full array must move into `_errors` intact, not
+            // get truncated to the first message.
+            const bag = new ErrorBag();
+            bag.add("address", "First whole-shape error.");
+            bag.add("address", "Second whole-shape error.");
+            bag.add("address.line1", "Child error.");
+
+            expect(bag.nested()).toEqual({
+                address: {
+                    _errors: ["First whole-shape error.", "Second whole-shape error."],
+                    line1:   ["Child error."],
+                },
+            });
+        });
+
+        test("when the prefix object is already created, adding leaf messages folds them into existing `_errors` correctly", () => {
+            // Inverse of the multi-message-leaf case: child added
+            // first creates the inner object, then multiple leaf
+            // messages added later must each be appended to the
+            // `_errors` array rather than overwriting it.
+            const bag = new ErrorBag();
+            bag.add("address.line1", "Child error.");
+            bag.add("address", "First whole-shape error.");
+            bag.add("address", "Second whole-shape error.");
+
+            expect(bag.nested()).toEqual({
+                address: {
+                    line1:   ["Child error."],
+                    _errors: ["First whole-shape error.", "Second whole-shape error."],
+                },
+            });
+        });
+
+        test("collisions at multiple levels of the same path stack correctly (every intermediate leaf preserved)", () => {
+            // The most stressful arrangement: `a`, `a.b`, AND `a.b.c`
+            // each have their own messages, so every intermediate node
+            // in the walk is simultaneously a leaf and a prefix.
+            // Every level's messages must end up under its own
+            // `_errors` key without any layer overwriting another.
+            const bag = new ErrorBag();
+            bag.add("a",     "Top-level error.");
+            bag.add("a.b",   "Mid-level error.");
+            bag.add("a.b.c", "Leaf error.");
+
+            expect(bag.nested()).toEqual({
+                a: {
+                    _errors: ["Top-level error."],
+                    b: {
+                        _errors: ["Mid-level error."],
+                        c:       ["Leaf error."],
+                    },
+                },
+            });
+        });
+
+        test("multiple sibling children under a collision-prefix all coexist alongside the prefix's `_errors`", () => {
+            // The existing tests have ONE child under the colliding
+            // prefix. This pins that several siblings can be added
+            // and none of them displace the `_errors` slot — i.e. the
+            // promotion-to-prefix-object on first child doesn't
+            // prevent later children from landing in the same node.
+            const bag = new ErrorBag();
+            bag.add("address",         "Whole-shape error.");
+            bag.add("address.line1",   "Line 1 error.");
+            bag.add("address.postcode", "Postcode error.");
+            bag.add("address.city",    "City error.");
+
+            expect(bag.nested()).toEqual({
+                address: {
+                    _errors:  ["Whole-shape error."],
+                    line1:    ["Line 1 error."],
+                    postcode: ["Postcode error."],
+                    city:     ["City error."],
+                },
+            });
+        });
     });
 });
