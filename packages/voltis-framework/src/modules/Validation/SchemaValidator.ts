@@ -126,6 +126,14 @@ export class SchemaValidator<
      * Use refinements only for constraints that genuinely need the
      * whole object in scope. For comparisons between two specific
      * fields, use `v.ref(...)` on a comparison rule instead.
+     *
+     * The predicate is allowed to be sync or async (returning a
+     * Promise). A predicate that throws synchronously or returns a
+     * rejected Promise is treated the same as a `false` return — the
+     * refinement is recorded as failed at the configured `field`
+     * path with the configured `message`, and other refinements
+     * still run. Userland doesn't need to wrap predicates in
+     * defensive try/catch.
      */
     public refine(
         predicate: (data: InferSchema<Shape>) => boolean | Promise<boolean>,
@@ -424,12 +432,34 @@ export class SchemaValidator<
      * the right absolute location. Refinements never short-circuit
      * one another — every predicate runs so the user sees all
      * cross-field errors at once.
+     *
+     * A predicate that throws synchronously (or returns a rejected
+     * Promise) is treated the same as `return false`: the refinement
+     * is recorded as failed at the configured path with the
+     * configured message, and the next refinement still runs. We
+     * deliberately don't let the underlying throw escape — userland
+     * predicates are arbitrary callbacks, and an unguarded
+     * `throw new TypeError(...)` from inside a refinement used to
+     * propagate as an unhandled rejection through `runRefinements`,
+     * crash the validation pipeline, and surface as a 500 instead of
+     * a 422 with the configured field error. The underlying error is
+     * intentionally swallowed (not exposed in the response body) to
+     * avoid leaking internal stack details on a public API.
      */
     private async runRefinements(data: InferSchema<Shape>, errors: ErrorBag, mountPath: string): Promise<void>
     {
         for (const refinement of this.refinements)
         {
-            const passed = await Promise.resolve(refinement.predicate(data));
+            let passed: boolean;
+
+            try
+            {
+                passed = await Promise.resolve(refinement.predicate(data));
+            }
+            catch
+            {
+                passed = false;
+            }
 
             if (passed)
             {

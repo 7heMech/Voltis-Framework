@@ -251,6 +251,26 @@ Use `.refine(...)` only when the per-field comparison approach can't express the
 
 Cross-field async checks more naturally live as custom named rules (`.rule('uniqueReservation', { ... })`) when they need DI-injected services — see [Custom rules](./custom-rules.md). Reach for async refinements only when the predicate genuinely needs multiple fields at once.
 
+### Throws inside refinements
+
+A predicate that throws synchronously, or returns a rejected Promise, is treated **the same as a `false` return** — the refinement is recorded as failed at the configured `field` path with the configured `message`, and the next refinement still runs. Userland doesn't need to wrap predicates in defensive `try/catch`:
+
+```typescript
+.refine(
+    async function(data) {
+        // If the service call rejects, the framework treats it as a
+        // refinement failure and surfaces the message below at the
+        // `slot` path — no unhandled rejection escapes the validation
+        // pipeline.
+        const exists = await myService.hasReservation(data.userId, data.slot);
+        return !exists;
+    },
+    { field: 'slot', message: 'This time slot is already reserved.' }
+);
+```
+
+The thrown error itself is intentionally swallowed (it isn't included in the response body) so internal stack traces or downstream service messages can't leak through validation responses on a public API. If you need to surface a different message for a service-level failure vs a "constraint not met" case, branch inside your predicate and either return `false` or throw a sentinel that you catch yourself.
+
 ---
 
 ## Array wildcards

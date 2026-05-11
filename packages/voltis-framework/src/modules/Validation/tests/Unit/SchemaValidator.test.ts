@@ -362,6 +362,135 @@ describe("SchemaValidator", () => {
             const okResult = await schema.validateSafe({ email: "x@y.z" });
             expect(okResult.success).toBe(true);
         });
+
+        test("a refinement that throws synchronously is treated as a failure (not an unhandled crash)", async () => {
+            // Regression: `SchemaValidator.runRefinements` previously
+            // called `await Promise.resolve(refinement.predicate(...))`
+            // with no try/catch. A predicate that threw synchronously
+            // would surface the throw as an unhandled rejection up
+            // through the validation call, escape into
+            // `DefaultExceptionHandler`, and produce a 500 response —
+            // even though the user clearly meant "this refinement
+            // didn't pass". The fix wraps the predicate call in
+            // try/catch and treats any throw the same as `return false`,
+            // recording the configured failure at the configured path.
+            const schema = v.schema({
+                value: v.string().required(),
+            }).refine(
+                function() { throw new Error("refinement is misconfigured"); },
+                { message: "Refinement failed.", field: "value" }
+            );
+
+            const result = await schema.validateSafe({ value: "anything" });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().value).toBe("Refinement failed.");
+            }
+        });
+
+        test("a refinement that returns a rejected Promise is treated as a failure (async path)", async () => {
+            // Sibling case to the sync throw — an async predicate that
+            // rejects (e.g. an awaited service call throws) must follow
+            // the same path. Pre-fix this also surfaced as a 500.
+            const schema = v.schema({
+                value: v.string().required(),
+            }).refine(
+                async function() { throw new Error("async failure inside refinement"); },
+                { message: "Async refinement failed.", field: "value" }
+            );
+
+            const result = await schema.validateSafe({ value: "anything" });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().value).toBe("Async refinement failed.");
+            }
+        });
+
+        test("the underlying thrown error is NOT leaked into the validation response body", async () => {
+            // Security-adjacent contract: the throw is intentionally
+            // swallowed (only the configured message is surfaced) so
+            // a TypeError or a downstream service's internal message
+            // can't leak into the 422 response. Userland predicates
+            // are arbitrary callbacks and may carry sensitive
+            // information in their thrown messages.
+            const internalSecret = "internal error: db password leaked";
+            const schema = v.schema({
+                value: v.string().required(),
+            }).refine(
+                function() { throw new Error(internalSecret); },
+                { message: "Could not verify constraint." }
+            );
+
+            const result = await schema.validateSafe({ value: "x" });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                const errors = result.errors.all();
+                const allMessages = Object.values(errors).flat().join(" | ");
+                expect(allMessages).not.toContain(internalSecret);
+            }
+        });
+
+        test("a throwing refinement does not short-circuit other refinements — every predicate still runs", async () => {
+            // The existing contract is "every refinement runs so the
+            // user sees all cross-field errors at once". The new
+            // try/catch must preserve that contract — a thrown
+            // predicate must not prevent the next predicate from
+            // executing.
+            const schema = v.schema({
+                a: v.string().required(),
+                b: v.string().required(),
+            })
+                .refine(
+                    function() { throw new Error("first refinement crashed"); },
+                    { message: "First failed.", field: "a" }
+                )
+                .refine(
+                    function() { return false; },
+                    { message: "Second failed.", field: "b" }
+                );
+
+            const result = await schema.validateSafe({ a: "x", b: "y" });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().a).toBe("First failed.");
+                expect(result.errors.first().b).toBe("Second failed.");
+            }
+        });
+
+        test("a passing refinement that follows a throwing one still records a clean pass for itself", async () => {
+            // Inverse of the previous test — a refinement that
+            // returns true after a throwing one must NOT pick up the
+            // earlier error. The two are independent.
+            const schema = v.schema({
+                a: v.string().required(),
+                b: v.string().required(),
+            })
+                .refine(
+                    function() { throw new Error("first refinement crashed"); },
+                    { message: "First failed.", field: "a" }
+                )
+                .refine(
+                    function() { return true; },
+                    { message: "Second failed.", field: "b" }
+                );
+
+            const result = await schema.validateSafe({ a: "x", b: "y" });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.has("a")).toBe(true);
+                expect(result.errors.has("b")).toBe(false);
+            }
+        });
     });
 
     describe("number / boolean / array / date primitives", () => {
