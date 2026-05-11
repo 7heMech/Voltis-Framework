@@ -191,6 +191,29 @@ export class EmailRule implements ValidationRule<string>
     }
 }
 
+/**
+ * `RegExp.prototype.test` is stateful when the pattern carries the
+ * `g` (global) or `y` (sticky) flag — every call mutates `lastIndex`,
+ * and the next call resumes from that position instead of position 0.
+ * Userland is free to hand us such a pattern (`v.string().regex(/foo/g)`)
+ * and the same `RegexRule` instance is reused across every item of an
+ * `ArrayField` (rule entries are spread by reference in
+ * `FieldValidator.copyBaseStateInto`), so without defensive handling
+ * the alternating `lastIndex` would flip the result between pass and
+ * fail on every other call.
+ *
+ * We defuse this two ways:
+ *  1. Clone the supplied pattern at construction so we own the
+ *     `RegExp` instance. The user's own regex object is never mutated
+ *     (important when they share it across multiple call sites).
+ *  2. Reset `lastIndex` before every `test()` so successive calls on
+ *     the cloned instance are provably stateless regardless of flags.
+ */
+function cloneRegexForStatelessMatching(pattern: RegExp): RegExp
+{
+    return new RegExp(pattern.source, pattern.flags);
+}
+
 export class RegexRule implements ValidationRule<string>
 {
     public readonly name: string = "regex";
@@ -199,12 +222,14 @@ export class RegexRule implements ValidationRule<string>
 
     public constructor(pattern: RegExp, fallbackMessage: string = "Format is invalid.")
     {
-        this.pattern = pattern;
+        this.pattern = cloneRegexForStatelessMatching(pattern);
         this.fallbackMessage = fallbackMessage;
     }
 
     public validate(value: string): RuleResult
     {
+        this.pattern.lastIndex = 0;
+
         if (!this.pattern.test(value))
         {
             return this.fallbackMessage;
@@ -221,11 +246,13 @@ export class NotRegexRule implements ValidationRule<string>
 
     public constructor(pattern: RegExp)
     {
-        this.pattern = pattern;
+        this.pattern = cloneRegexForStatelessMatching(pattern);
     }
 
     public validate(value: string): RuleResult
     {
+        this.pattern.lastIndex = 0;
+
         if (this.pattern.test(value))
         {
             return "Format is invalid.";
