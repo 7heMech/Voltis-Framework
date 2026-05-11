@@ -332,8 +332,29 @@ export class MultipleOfRule implements ValidationRule<number>
     public readonly name: string = "multipleOf";
     private readonly divisor: number;
 
+    /**
+     * Guards programmer errors at schema-construction time. A zero,
+     * negative, or non-finite divisor is never meaningful — letting
+     * those slip through to `validate(...)` would surface as a
+     * misleading "Must be a multiple of 0" message on every
+     * incoming request, hours after the schema was actually wired
+     * wrong.
+     *
+     * Negative divisors aren't supported even though "multiple of
+     * -2" and "multiple of 2" describe the same set: the error
+     * message would render an unpleasant negative literal, and
+     * userland that genuinely wants a signed divisor can pass
+     * `Math.abs(...)` explicitly.
+     */
     public constructor(divisor: number)
     {
+        if (!Number.isFinite(divisor) || divisor <= 0)
+        {
+            throw new Error(
+                `MultipleOfRule received an invalid divisor (${divisor}): must be a positive, finite number.`
+            );
+        }
+
         this.divisor = divisor;
     }
 
@@ -342,16 +363,47 @@ export class MultipleOfRule implements ValidationRule<number>
         return { divisor: this.divisor };
     }
 
+    /**
+     * Decimal-multiple checks under IEEE 754 can't be done with a
+     * raw `%` against zero. `0.1` isn't exactly representable, so
+     * `0.3 % 0.1` returns ~0.09999999999999998 — a naive `=== 0`
+     * check would reject 0.3 as a multiple of 0.1 even though it
+     * mathematically is. The same is true for many common decimal
+     * multiples (0.6, 0.9, 0.25, 10 % 0.1, ...).
+     *
+     * The tolerant check below allows two valid floating-point
+     * shapes for a true multiple:
+     *
+     *  - **`absRemainder ≈ 0`** — the rounding error pulled the
+     *    remainder *down* toward zero.
+     *  - **`absRemainder ≈ divisor`** — the rounding error pushed
+     *    the remainder *up* past a whole divisor; e.g.
+     *    `1.2 % 0.1` returns ~0.0999..., which is "almost a full
+     *    divisor" rather than "almost zero".
+     *
+     * The tolerance scales with the larger of `|value|`, `divisor`,
+     * and `1`. One ulp at the relevant magnitude is the unavoidable
+     * floor on rounding error, so `Number.EPSILON * scale` is a
+     * principled (not arbitrary) tolerance — it tracks the
+     * precision of the operands rather than fixing an absolute
+     * value that would be wrong at extremes.
+     *
+     * NaN and Infinity short-circuit to failure because they are
+     * never multiples of any finite divisor — `NaN % d` is `NaN`
+     * and would otherwise slip through the `>` comparisons (every
+     * comparison with NaN is `false`).
+     */
     public validate(value: number): RuleResult
     {
-        if (this.divisor === 0)
+        if (!Number.isFinite(value))
         {
             return "Must be a multiple of :divisor.";
         }
 
-        const remainder = value % this.divisor;
+        const absRemainder = Math.abs(value % this.divisor);
+        const tolerance = Number.EPSILON * Math.max(Math.abs(value), this.divisor, 1);
 
-        if (remainder !== 0)
+        if (absRemainder > tolerance && this.divisor - absRemainder > tolerance)
         {
             return "Must be a multiple of :divisor.";
         }

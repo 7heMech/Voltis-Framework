@@ -66,12 +66,12 @@ describe("countStringLength — unit semantics", () => {
         });
 
         test("combining marks count as separate code points (one base + one combining = 2)", () => {
-            // `e` + U+0301 COMBINING ACUTE ACCENT renders as `é`
-            // but is two code points. Written with an explicit
-            // escape because macOS HFS+ / APFS normalise the
-            // decomposed form to precomposed when saving source
-            // files.
-            expect(countStringLength("é", LengthUnit.CodePoints)).toBe(2);
+            // `e` + U+0301 COMBINING ACUTE ACCENT renders as a single user-perceived
+            // character but is two code points. The input is built via
+            // `String.fromCodePoint(...)` rather than a literal so its byte form is
+            // not at the mercy of source-file Unicode normalisation.
+            const decomposedAcute = "e" + String.fromCodePoint(0x0301);
+            expect(countStringLength(decomposedAcute, LengthUnit.CodePoints)).toBe(2);
         });
 
         test("precomposed forms count as the underlying code points", () => {
@@ -90,14 +90,16 @@ describe("countStringLength — unit semantics", () => {
         });
 
         test("combining marks merge into the base character (one grapheme)", () => {
-            // `e` + U+0301 renders as `é` — one character to a user.
-            expect(countStringLength("é", LengthUnit.Graphemes)).toBe(1);
+            // `e` + U+0301 renders as a single user-perceived character.
+            const decomposedAcute = "e" + String.fromCodePoint(0x0301);
+            expect(countStringLength(decomposedAcute, LengthUnit.Graphemes)).toBe(1);
         });
 
         test("precomposed and decomposed forms count identically", () => {
-            // Explicit escapes — see the decomposed-form note above.
+            // Build the decomposed form programmatically so its byte representation
+            // is independent of source-file Unicode normalisation.
             const precomposed = "café";
-            const decomposed  = "café";
+            const decomposed  = "cafe" + String.fromCodePoint(0x0301);
 
             expect(countStringLength(precomposed, LengthUnit.Graphemes)).toBe(4);
             expect(countStringLength(decomposed,  LengthUnit.Graphemes)).toBe(4);
@@ -142,12 +144,7 @@ describe("countStringLength — unit semantics", () => {
         });
 
         test("decomposed sequences: base + each combining mark counted separately", () => {
-            // 'e' (1 byte) + U+0301 COMBINING ACUTE ACCENT (2 bytes
-            // in UTF-8) = 3 bytes total. Built via string
-            // concatenation rather than a literal because macOS
-            // normalises the decomposed glyph at file-save time
-            // into precomposed `é` (U+00E9, 2 bytes), which would
-            // silently make this test count 2 instead of 3.
+            // 'e' (1 byte) + U+0301 COMBINING ACUTE ACCENT (2 bytes in UTF-8) = 3 bytes.
             const decomposed = "e" + String.fromCodePoint(0x0301);
             expect(countStringLength(decomposed, LengthUnit.Bytes)).toBe(3);
         });
@@ -195,16 +192,12 @@ describe("StringField — length rules honour the options-object unit", () => {
 
     describe("{ lengthUnit: LengthUnit.Graphemes } — user-perceived characters", () => {
         test("decomposed 'café' passes .max(4, { lengthUnit: LengthUnit.Graphemes }) — code points would reject", async () => {
-            // Pre-fix this would have rejected (5 code units) and
-            // even with the new code-point default would still
-            // reject (5 code points). Only the grapheme unit
-            // correctly accepts this as 4 user-perceived chars.
-            //
-            // The input MUST be built with explicit `\u` escapes —
-            // macOS normalises decomposed `é` to precomposed when
-            // saving source files, which would silently turn this
-            // into a 4-code-point input and break the assertion.
-            const decomposedCafe = "café";
+            // The pre-fix code rejected this string (5 code units); the new code-point
+            // default still rejects it (5 code points). Only the grapheme unit
+            // correctly accepts it as 4 user-perceived characters. Build the
+            // decomposed form programmatically so its byte representation is
+            // independent of source-file Unicode normalisation.
+            const decomposedCafe = "cafe" + String.fromCodePoint(0x0301);
 
             const schema = v.schema({
                 value: v.string().required().max(4, { lengthUnit: LengthUnit.Graphemes }),
@@ -214,10 +207,8 @@ describe("StringField — length rules honour the options-object unit", () => {
         });
 
         test("decomposed 'café' under default (code points) is 5 — fails .max(4)", async () => {
-            // Pin the default-unit behaviour so users know when they
-            // need to opt into graphemes. Same `\u` escape rationale
-            // as the test above.
-            const decomposedCafe = "café";
+            // Pins the default-unit behaviour so callers know when to opt into graphemes.
+            const decomposedCafe = "cafe" + String.fromCodePoint(0x0301);
 
             const schema = v.schema({ value: v.string().required().max(4) });
             const result = await schema.validateWithoutThrow({ value: decomposedCafe });

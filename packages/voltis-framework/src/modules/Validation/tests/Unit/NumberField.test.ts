@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { v } from "@voltis/modules/Validation/Helpers/v";
+import { MultipleOfRule } from "@voltis/modules/Validation/Rules/NumberRules";
 
 /**
  * Per-rule coverage for `NumberField`. The schema-level happy-path
@@ -158,6 +159,146 @@ describe("NumberField", () => {
             expect((await schema.validateWithoutThrow({ count: 0 })).success).toBe(true);
             expect((await schema.validateWithoutThrow({ count: 25 })).success).toBe(true);
             expect((await schema.validateWithoutThrow({ count: 26 })).success).toBe(false);
+        });
+    });
+
+    describe(".multipleOf — IEEE-754-aware decimal support", () => {
+        // Regression for the original bug: the rule used to check
+        // `value % divisor !== 0`, which rejected every common
+        // decimal multiple because `0.1` (and most decimal
+        // fractions) aren't exactly representable in floating point.
+        // `0.3 % 0.1` returns ~0.09999999999999998, not 0, so the
+        // raw-modulo check wrongly failed nearly every decimal
+        // multipleOf rule in production.
+        //
+        // The fix performs an epsilon-tolerant remainder check that
+        // accepts the two valid floating-point shapes of a true
+        // multiple (`absRemainder ≈ 0` or `absRemainder ≈ divisor`),
+        // scaled by the larger of the operand magnitudes. The
+        // suites below pin:
+        //  1. Decimal multiples are accepted (the original bug).
+        //  2. Negative values are accepted symmetrically.
+        //  3. NaN and Infinity are rejected (never multiples).
+        //  4. Construction-time guards on the divisor itself.
+
+        describe("decimal multiples — accepts mathematically-valid cases that raw `%` rejects", () => {
+            // Each pair is `value === N * divisor` mathematically
+            // but produces a non-zero remainder under raw `%` due
+            // to floating-point representation error.
+            test.each([
+                [0.3,  0.1],
+                [0.6,  0.1],
+                [0.9,  0.1],
+                [0.7,  0.1],
+                [1.2,  0.1],
+                [10.0, 0.1],
+                [0.25, 0.05],
+                [3.6,  1.2],
+                [99.99,0.01],
+                [0.1 + 0.2, 0.1],  // the 0.30000000000000004 case
+            ])("value=%p, divisor=%p is accepted", async function(value, divisor)
+            {
+                const schema = v.schema({ value: v.number().required().multipleOf(divisor) });
+                const result = await schema.validateWithoutThrow({ value });
+                expect(result.success).toBe(true);
+            });
+
+            test("a value that isn't actually a multiple still fails", async () => {
+                // Sanity check that the tolerance hasn't been
+                // widened so far that genuine non-multiples slip
+                // through. Values picked because they sit between
+                // multiples of 0.1 (3.1 × 0.1 and 3.5 × 0.1) rather
+                // than on the 0.1 grid — note that 10.1 IS on the
+                // grid (101 × 0.1) and would correctly pass.
+                const schema = v.schema({ value: v.number().required().multipleOf(0.1) });
+
+                expect((await schema.validateWithoutThrow({ value: 0.31 })).success).toBe(false);
+                expect((await schema.validateWithoutThrow({ value: 0.35 })).success).toBe(false);
+                expect((await schema.validateWithoutThrow({ value: 0.555 })).success).toBe(false);
+            });
+        });
+
+        describe("negative values — symmetric with positive", () => {
+            // The wraparound check compares `divisor - Math.abs(remainder)`
+            // to the tolerance rather than the un-abs'd
+            // `remainder - divisor`. For a negative value like
+            // `-0.3 % 0.1`, JavaScript's `%` returns `-0.0999...`,
+            // and the un-abs'd form would compute
+            // `-0.0999... - 0.1 = -0.1999...` — neither close to
+            // zero nor close to divisor, wrongly failing. Taking the
+            // absolute value before the wraparound check is what
+            // makes the rule symmetric across signs.
+            test("negative integer multiple is accepted", async () => {
+                const schema = v.schema({ value: v.number().required().multipleOf(5) });
+                expect((await schema.validateWithoutThrow({ value: -25 })).success).toBe(true);
+            });
+
+            test("negative decimal multiple with FP-haunted remainder is accepted", async () => {
+                const schema = v.schema({ value: v.number().required().multipleOf(0.1) });
+                expect((await schema.validateWithoutThrow({ value: -0.3 })).success).toBe(true);
+                expect((await schema.validateWithoutThrow({ value: -10  })).success).toBe(true);
+            });
+
+            test("negative non-multiple still fails", async () => {
+                const schema = v.schema({ value: v.number().required().multipleOf(0.1) });
+                expect((await schema.validateWithoutThrow({ value: -0.31 })).success).toBe(false);
+            });
+        });
+
+        describe("non-finite values — never multiples", () => {
+            // NaN and Infinity slip through floating-point comparisons
+            // (every comparison with NaN evaluates to false) so the
+            // rule has to short-circuit them upfront to behave
+            // correctly. Without the guard, `NaN > tolerance` is
+            // false and `divisor - NaN > tolerance` is also false,
+            // which would let NaN masquerade as a valid multiple.
+            test("NaN is rejected", async () => {
+                const schema = v.schema({ value: v.number().required().multipleOf(0.1) });
+                expect((await schema.validateWithoutThrow({ value: Number.NaN })).success).toBe(false);
+            });
+
+            test("+Infinity is rejected", async () => {
+                const schema = v.schema({ value: v.number().required().multipleOf(0.1) });
+                expect((await schema.validateWithoutThrow({ value: Number.POSITIVE_INFINITY })).success).toBe(false);
+            });
+
+            test("-Infinity is rejected", async () => {
+                const schema = v.schema({ value: v.number().required().multipleOf(0.1) });
+                expect((await schema.validateWithoutThrow({ value: Number.NEGATIVE_INFINITY })).success).toBe(false);
+            });
+        });
+
+        describe("construction-time guards on the divisor", () => {
+            // Zero / negative / non-finite divisors are programmer
+            // errors in the schema definition, not validation
+            // failures at request time. Throwing at construction
+            // surfaces them when the schema is wired (loud, early,
+            // pointing at the right line) rather than at every
+            // incoming request (silent rejection of every value).
+            test("zero divisor throws at construction", () => {
+                expect(() => new MultipleOfRule(0)).toThrow(/positive, finite/);
+            });
+
+            test("negative divisor throws at construction", () => {
+                expect(() => new MultipleOfRule(-5)).toThrow(/positive, finite/);
+            });
+
+            test("NaN divisor throws at construction", () => {
+                expect(() => new MultipleOfRule(Number.NaN)).toThrow(/positive, finite/);
+            });
+
+            test("Infinity divisor throws at construction", () => {
+                expect(() => new MultipleOfRule(Number.POSITIVE_INFINITY)).toThrow(/positive, finite/);
+            });
+
+            test("valid positive integer divisor is accepted", () => {
+                expect(() => new MultipleOfRule(5)).not.toThrow();
+            });
+
+            test("valid positive decimal divisor is accepted (the headline new capability)", () => {
+                expect(() => new MultipleOfRule(0.1)).not.toThrow();
+                expect(() => new MultipleOfRule(0.001)).not.toThrow();
+            });
         });
     });
 

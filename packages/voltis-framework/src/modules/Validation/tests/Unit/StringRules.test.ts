@@ -447,10 +447,9 @@ describe("SlugRule — URL slug format", () => {
         // pattern is `^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`, which is
         // linear and concise — and silently allows `foo--bar` and
         // friends because `[a-z0-9-]*` is unconstrained about
-        // consecutive hyphens. A reviewer's first instinct may be to
-        // suggest exactly that form. These tests pin the
-        // "no consecutive hyphens" rule explicitly so any such
-        // rewrite is caught in CI.
+        // consecutive hyphens. The cases below pin the
+        // "no consecutive hyphens" rule explicitly so any future
+        // rewrite of this shape is caught in CI.
         test.each([
             ["foo--bar"],
             ["a--b"],

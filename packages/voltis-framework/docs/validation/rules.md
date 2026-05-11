@@ -241,6 +241,23 @@ Every comparison method accepts `number | FieldReference<number>`.
 
 `Infinity` and `-Infinity` pass the basic type check; reject them with `.finite()` if your domain forbids them. `.positive()` rejects zero; use `.greaterThanOrEqual(0)` for non-negative.
 
+#### `.multipleOf(d)` — IEEE 754 decimal support
+
+The divisor must be a **positive, finite number**. Zero, negative, `NaN`, and `Infinity` divisors throw at schema-construction time so the misconfiguration surfaces when the schema is wired, not on every incoming request.
+
+Decimal divisors are fully supported:
+
+```typescript
+v.number().multipleOf(5);     // integer step
+v.number().multipleOf(0.1);   // accepts 0.3, 0.6, 0.9, 10.0, -0.3, ...
+v.number().multipleOf(0.05);  // accepts 0.25, 1.05, ...
+v.number().multipleOf(0.01);  // currency-style two-decimal step
+```
+
+A naïve `value % divisor === 0` check is incorrect for decimal divisors because `0.1` (and most decimal fractions) aren't exactly representable in IEEE 754 — `0.3 % 0.1` is `0.09999999999999998`, not `0`. The rule performs an epsilon-tolerant check that accepts the two valid floating-point shapes of a true multiple (remainder near zero, or remainder near divisor) with a tolerance scaled to the operand magnitudes. The check is symmetric for negative values, so `(-0.3)` validates correctly against `multipleOf(0.1)`.
+
+`NaN` and `Infinity` are rejected — they are never multiples of any finite divisor.
+
 ---
 
 ## `BooleanField`
