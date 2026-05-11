@@ -9,13 +9,13 @@ export class PhoneField<IsOptional extends boolean = false, IsNullable extends b
 {
     public required(): PhoneField<false, IsNullable>
     {
-        this.optionalField = false;
+        this.markRequired();
         return this as unknown as PhoneField<false, IsNullable>;
     }
 
     public optional(): PhoneField<true, IsNullable>
     {
-        this.optionalField = true;
+        this.markOptional();
         return this as unknown as PhoneField<true, IsNullable>;
     }
 

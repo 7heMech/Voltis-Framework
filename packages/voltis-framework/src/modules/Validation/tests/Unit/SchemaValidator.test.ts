@@ -495,4 +495,70 @@ describe("SchemaValidator", () => {
             }
         });
     });
+
+    describe("presence-state coherence across .required() / .optional() / .default() chain ordering", () => {
+        // Regression: previously `required()` and `optional()` only flipped
+        // `optionalField` and left `hasDefaultValue` set, so chains like
+        // `.default(x).required()` type-promised "user must provide" while
+        // the runtime silently fell back to the default. The fix routes
+        // every presence-state mutation through coherent helpers
+        // (`markRequired` / `markOptional` / `markDefault`) so the latest
+        // chain call always wins and type + runtime stay aligned.
+
+        test(".default(x).required() — missing value reports a required error (default does NOT apply)", async () => {
+            const schema = v.schema({
+                role: v.string().default("guest").required(),
+            });
+
+            const fail = await schema.validateSafe({});
+
+            expect(fail.success).toBe(false);
+            if (!fail.success)
+            {
+                expect(fail.errors.first().role).toBe("The role field is required.");
+            }
+        });
+
+        test(".default(x).optional() — missing value is absent in output (default does NOT apply)", async () => {
+            const schema = v.schema({
+                role: v.string().default("guest").optional(),
+            });
+
+            const ok = await schema.validateSafe({});
+
+            expect(ok.success).toBe(true);
+            if (ok.success)
+            {
+                expect(Object.prototype.hasOwnProperty.call(ok.data, "role")).toBe(false);
+            }
+        });
+
+        test(".required().default(x) — default still wins (latest call) and missing value gets the default", async () => {
+            const schema = v.schema({
+                role: v.string().required().default("guest"),
+            });
+
+            const ok = await schema.validateSafe({});
+
+            expect(ok.success).toBe(true);
+            if (ok.success)
+            {
+                expect(ok.data.role).toBe("guest");
+            }
+        });
+
+        test(".optional().default(x) — default still wins (latest call) and missing value gets the default", async () => {
+            const schema = v.schema({
+                role: v.string().optional().default("guest"),
+            });
+
+            const ok = await schema.validateSafe({});
+
+            expect(ok.success).toBe(true);
+            if (ok.success)
+            {
+                expect(ok.data.role).toBe("guest");
+            }
+        });
+    });
 });

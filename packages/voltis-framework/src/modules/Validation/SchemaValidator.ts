@@ -85,13 +85,13 @@ export class SchemaValidator<
 
     public required(): SchemaValidator<Shape, false, IsNullable>
     {
-        this.optionalField = false;
+        this.markRequired();
         return this as unknown as SchemaValidator<Shape, false, IsNullable>;
     }
 
     public optional(): SchemaValidator<Shape, true, IsNullable>
     {
-        this.optionalField = true;
+        this.markOptional();
         return this as unknown as SchemaValidator<Shape, true, IsNullable>;
     }
 
@@ -103,9 +103,7 @@ export class SchemaValidator<
 
     public default(value: InferSchema<Shape>): SchemaValidator<Shape, false, IsNullable>
     {
-        this.defaultValue = value;
-        this.hasDefaultValue = true;
-        this.optionalField = false;
+        this.markDefault(value);
         return this as unknown as SchemaValidator<Shape, false, IsNullable>;
     }
 

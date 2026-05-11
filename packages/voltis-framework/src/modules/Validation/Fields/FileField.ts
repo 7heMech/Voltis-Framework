@@ -25,13 +25,13 @@ export class FileField<IsOptional extends boolean = false, IsNullable extends bo
 {
     public required(): FileField<false, IsNullable>
     {
-        this.optionalField = false;
+        this.markRequired();
         return this as unknown as FileField<false, IsNullable>;
     }
 
     public optional(): FileField<true, IsNullable>
     {
-        this.optionalField = true;
+        this.markOptional();
         return this as unknown as FileField<true, IsNullable>;
     }
 

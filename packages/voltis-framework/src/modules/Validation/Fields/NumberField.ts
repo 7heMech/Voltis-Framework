@@ -29,13 +29,13 @@ export class NumberField<IsOptional extends boolean = false, IsNullable extends 
 {
     public required(): NumberField<false, IsNullable>
     {
-        this.optionalField = false;
+        this.markRequired();
         return this as unknown as NumberField<false, IsNullable>;
     }
 
     public optional(): NumberField<true, IsNullable>
     {
-        this.optionalField = true;
+        this.markOptional();
         return this as unknown as NumberField<true, IsNullable>;
     }
 
@@ -47,9 +47,7 @@ export class NumberField<IsOptional extends boolean = false, IsNullable extends 
 
     public default(value: number): NumberField<false, IsNullable>
     {
-        this.defaultValue = value;
-        this.hasDefaultValue = true;
-        this.optionalField = false;
+        this.markDefault(value);
         return this as unknown as NumberField<false, IsNullable>;
     }
 

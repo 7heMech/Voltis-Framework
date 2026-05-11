@@ -19,13 +19,13 @@ export class PasswordField<IsOptional extends boolean = false, IsNullable extend
 {
     public required(): PasswordField<false, IsNullable>
     {
-        this.optionalField = false;
+        this.markRequired();
         return this as unknown as PasswordField<false, IsNullable>;
     }
 
     public optional(): PasswordField<true, IsNullable>
     {
-        this.optionalField = true;
+        this.markOptional();
         return this as unknown as PasswordField<true, IsNullable>;
     }
 
@@ -37,9 +37,7 @@ export class PasswordField<IsOptional extends boolean = false, IsNullable extend
 
     public default(value: string): PasswordField<false, IsNullable>
     {
-        this.defaultValue = value;
-        this.hasDefaultValue = true;
-        this.optionalField = false;
+        this.markDefault(value);
         return this as unknown as PasswordField<false, IsNullable>;
     }
 

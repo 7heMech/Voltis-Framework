@@ -93,6 +93,49 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
     }
 
     /**
+     * Coherent presence-state mutators. Every subclass's `.required()`,
+     * `.optional()`, and `.default()` chain method routes through these
+     * so the three flags (`optionalField`, `hasDefaultValue`,
+     * `defaultValue`) always move together.
+     *
+     * Without this, `.default(x).required()` would type-promise
+     * "user must provide" while runtime silently fell back to the
+     * default. The latest-call-wins convention enforced here keeps
+     * type and runtime behaviour aligned for every order:
+     *
+     *   .required()                  → required, no default
+     *   .optional()                  → optional, no default
+     *   .default(x)                  → required, default = x
+     *   .default(x).required()       → required, no default
+     *   .default(x).optional()       → optional, no default
+     *   .required().default(x)       → required, default = x
+     *   .optional().default(x)       → required, default = x
+     *
+     * `nullable()` is deliberately not in this set — it's orthogonal
+     * to presence/default and just toggles whether `null` is accepted.
+     */
+    protected markRequired(): void
+    {
+        this.optionalField = false;
+        this.hasDefaultValue = false;
+        this.defaultValue = undefined;
+    }
+
+    protected markOptional(): void
+    {
+        this.optionalField = true;
+        this.hasDefaultValue = false;
+        this.defaultValue = undefined;
+    }
+
+    protected markDefault(value: Output): void
+    {
+        this.optionalField = false;
+        this.hasDefaultValue = true;
+        this.defaultValue = value;
+    }
+
+    /**
      * Override the failure message of the most-recently-pushed rule.
      * Must be called immediately after the rule's chain method.
      */

@@ -23,13 +23,13 @@ export class EnumField<Allowed extends string, IsOptional extends boolean = fals
 
     public required(): EnumField<Allowed, false, IsNullable>
     {
-        this.optionalField = false;
+        this.markRequired();
         return this as unknown as EnumField<Allowed, false, IsNullable>;
     }
 
     public optional(): EnumField<Allowed, true, IsNullable>
     {
-        this.optionalField = true;
+        this.markOptional();
         return this as unknown as EnumField<Allowed, true, IsNullable>;
     }
 
@@ -41,9 +41,7 @@ export class EnumField<Allowed extends string, IsOptional extends boolean = fals
 
     public default(value: Allowed): EnumField<Allowed, false, IsNullable>
     {
-        this.defaultValue = value;
-        this.hasDefaultValue = true;
-        this.optionalField = false;
+        this.markDefault(value);
         return this as unknown as EnumField<Allowed, false, IsNullable>;
     }
 

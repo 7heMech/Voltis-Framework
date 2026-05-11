@@ -12,13 +12,13 @@ export class BooleanField<IsOptional extends boolean = false, IsNullable extends
 {
     public required(): BooleanField<false, IsNullable>
     {
-        this.optionalField = false;
+        this.markRequired();
         return this as unknown as BooleanField<false, IsNullable>;
     }
 
     public optional(): BooleanField<true, IsNullable>
     {
-        this.optionalField = true;
+        this.markOptional();
         return this as unknown as BooleanField<true, IsNullable>;
     }
 
@@ -30,9 +30,7 @@ export class BooleanField<IsOptional extends boolean = false, IsNullable extends
 
     public default(value: boolean): BooleanField<false, IsNullable>
     {
-        this.defaultValue = value;
-        this.hasDefaultValue = true;
-        this.optionalField = false;
+        this.markDefault(value);
         return this as unknown as BooleanField<false, IsNullable>;
     }
 

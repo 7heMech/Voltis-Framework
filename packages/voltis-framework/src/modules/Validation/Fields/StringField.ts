@@ -40,13 +40,13 @@ export class StringField<IsOptional extends boolean = false, IsNullable extends 
 {
     public required(): StringField<false, IsNullable>
     {
-        this.optionalField = false;
+        this.markRequired();
         return this as unknown as StringField<false, IsNullable>;
     }
 
     public optional(): StringField<true, IsNullable>
     {
-        this.optionalField = true;
+        this.markOptional();
         return this as unknown as StringField<true, IsNullable>;
     }
 
@@ -58,9 +58,7 @@ export class StringField<IsOptional extends boolean = false, IsNullable extends 
 
     public default(value: string): StringField<false, IsNullable>
     {
-        this.defaultValue = value;
-        this.hasDefaultValue = true;
-        this.optionalField = false;
+        this.markDefault(value);
         return this as unknown as StringField<false, IsNullable>;
     }
 

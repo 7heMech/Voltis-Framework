@@ -44,13 +44,13 @@ export class ArrayField<
 
     public required(): ArrayField<Item, false, IsNullable>
     {
-        this.optionalField = false;
+        this.markRequired();
         return this as unknown as ArrayField<Item, false, IsNullable>;
     }
 
     public optional(): ArrayField<Item, true, IsNullable>
     {
-        this.optionalField = true;
+        this.markOptional();
         return this as unknown as ArrayField<Item, true, IsNullable>;
     }
 
@@ -62,9 +62,7 @@ export class ArrayField<
 
     public default(value: Array<InferFieldOutput<Item>>): ArrayField<Item, false, IsNullable>
     {
-        this.defaultValue = value;
-        this.hasDefaultValue = true;
-        this.optionalField = false;
+        this.markDefault(value);
         return this as unknown as ArrayField<Item, false, IsNullable>;
     }
 

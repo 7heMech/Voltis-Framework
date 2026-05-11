@@ -29,13 +29,13 @@ export class DateField<IsOptional extends boolean = false, IsNullable extends bo
 
     public required(): DateField<false, IsNullable>
     {
-        this.optionalField = false;
+        this.markRequired();
         return this as unknown as DateField<false, IsNullable>;
     }
 
     public optional(): DateField<true, IsNullable>
     {
-        this.optionalField = true;
+        this.markOptional();
         return this as unknown as DateField<true, IsNullable>;
     }
 
@@ -47,9 +47,7 @@ export class DateField<IsOptional extends boolean = false, IsNullable extends bo
 
     public default(value: Date): DateField<false, IsNullable>
     {
-        this.defaultValue = value;
-        this.hasDefaultValue = true;
-        this.optionalField = false;
+        this.markDefault(value);
         return this as unknown as DateField<false, IsNullable>;
     }
 
