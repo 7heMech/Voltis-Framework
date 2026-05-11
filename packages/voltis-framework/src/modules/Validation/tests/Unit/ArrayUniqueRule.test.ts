@@ -333,4 +333,44 @@ describe("canonicalKey internals", () => {
 
         expect(() => canonicalKey(value)).not.toThrow();
     });
+
+    test("the same function reference hashes consistently with itself", () => {
+        // Identity-based dedup floor: the same function passed twice
+        // must produce the same key, otherwise `UniqueItemsRule` could
+        // never detect a duplicate function reference in an array.
+        const callable = function() { return 1; };
+
+        expect(canonicalKey(callable)).toBe(canonicalKey(callable));
+    });
+
+    test("two distinct anonymous functions hash to DIFFERENT keys", () => {
+        // Regression: the previous implementation read
+        // `Function.prototype.name`, which is the empty string for both
+        // of these — collapsing them into the same key (`fn:anon`) and
+        // surfacing them as false-positive duplicates. The identity
+        // registry now keys by the function object itself, so distinct
+        // closures hash distinctly.
+        const left  = function() { return 1; };
+        const right = function() { return 2; };
+
+        expect(canonicalKey(left)).not.toBe(canonicalKey(right));
+    });
+
+    test("two distinct functions sharing the same `.name` hash to DIFFERENT keys (minification safety)", () => {
+        // Regression guard for the `--minify` failure mode: production
+        // bundlers mangle every function `.name` down to a single
+        // letter, so two unrelated functions in a minified build would
+        // both report `.name === "a"`. The previous implementation
+        // would then treat them as duplicates. This test simulates the
+        // post-minification world by giving two distinct functions the
+        // same `.name` via `Object.defineProperty` and pins that the
+        // helper still hashes them distinctly via reference identity.
+        const left  = function() { return 1; };
+        const right = function() { return 2; };
+
+        Object.defineProperty(left,  "name", { value: "a" });
+        Object.defineProperty(right, "name", { value: "a" });
+
+        expect(canonicalKey(left)).not.toBe(canonicalKey(right));
+    });
 });

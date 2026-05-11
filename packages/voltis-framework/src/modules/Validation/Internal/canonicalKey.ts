@@ -84,11 +84,20 @@ function computeKey(value: unknown, seen: WeakSet<object>): string
 
     if (valueType === "function")
     {
-        // Functions in validated data are unusual but tolerated —
-        // dedup by identity via the function's `name` for diagnostic
-        // clarity. Anonymous functions all collide; userland that
-        // genuinely needs function-typed items should pass a selector.
-        return "fn:" + ((value as { name?: string }).name ?? "anon");
+        // Functions in validated data are unusual but tolerated.
+        // Dedup by **reference identity**, not by `Function.prototype.name`:
+        // minifiers collapse every function name to a single letter, so
+        // two unrelated functions would otherwise hash to the same key
+        // under a production `--minify` build and trigger false-positive
+        // `UniqueItemsRule` failures. The same access also folds every
+        // anonymous function into a single bucket even before minification.
+        //
+        // The identity registry below assigns each distinct function
+        // object a monotonically-increasing opaque ID on first sight,
+        // keyed by the function reference itself (which the minifier
+        // cannot mangle). Same reference → same key. Distinct functions
+        // → distinct keys. No reliance on `.name` whatsoever.
+        return functionIdentityKey(value as Function);
     }
 
     if (value instanceof Date)
@@ -134,4 +143,34 @@ function computeKey(value: unknown, seen: WeakSet<object>): string
         // tree isn't mistaken for a cycle.
         seen.delete(value as object);
     }
+}
+
+/**
+ * Process-wide registry that assigns each function object a stable,
+ * opaque numeric identity on first sight. The function reference is
+ * the key — minifiers don't mangle object identity, only the `.name`
+ * property — so two distinct functions always receive distinct IDs
+ * and the same reference always recovers the same ID, regardless of
+ * whether the build was minified.
+ *
+ * The map is a `WeakMap` so a function GC'd by userland frees its
+ * registry slot automatically; the counter is monotonically
+ * increasing and safely supports up to `Number.MAX_SAFE_INTEGER`
+ * unique functions per process, which is far beyond any realistic
+ * validation workload.
+ */
+const functionIdentities = new WeakMap<Function, number>();
+let nextFunctionIdentity = 0;
+
+function functionIdentityKey(callable: Function): string
+{
+    let identity = functionIdentities.get(callable);
+
+    if (identity === undefined)
+    {
+        identity = nextFunctionIdentity++;
+        functionIdentities.set(callable, identity);
+    }
+
+    return "fn:" + identity;
 }
