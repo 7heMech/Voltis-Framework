@@ -1,5 +1,21 @@
-// Public entry point — userland imports validation primitives via
-// `voltis/validation`. Internals (ValidationFrameworkModule, RuleRunner,
+// Public entry point for the Voltis validation module — userland imports
+// every validation primitive from `voltis/validation`. Everything
+// re-exported here is part of the supported public API; nothing missing
+// from this list should be reached for via deep imports into
+// `@voltis/modules/Validation/...`.
+//
+// Deliberately NOT re-exported here:
+//  - Framework plumbing: `ValidationFrameworkModule`, `RuleRunner`, the
+//    global rule-resolver / rule-registry accessors, the `Internal/`
+//    directory (`canonicalKey`, `StringPatterns`, `DateTimeAdapter`).
+//    Exporting these would lock the framework into supporting them as
+//    stable userland surface.
+//  - Result-factory helpers (`success`, `failure` from `ValidationResult`).
+//    Validation results are produced by the framework via `validateSafe(...)`,
+//    never constructed by userland.
+//  - Shape-testers like `isFieldReference`. Userland that needs to
+//    discriminate uses `instanceof FieldReference` instead — narrower
+//    public surface, same expressiveness.
 
 // The `v` namespace — primary userland entry point
 export { v } from "@voltis/modules/Validation/Helpers/v";
@@ -7,10 +23,9 @@ export { v } from "@voltis/modules/Validation/Helpers/v";
 // Form Request base class
 export { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
 
-// Result types and ErrorBag — needed for consuming `validateSafe` results
+// Result types — what userland sees from `validateSafe(...)`
 export { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 export type { NestedErrors } from "@voltis/modules/Validation/ErrorBag";
-export { success, failure } from "@voltis/modules/Validation/ValidationResult";
 export type {
     ValidationResult,
     ValidationSuccess,
@@ -31,7 +46,9 @@ export type { FieldValidationOutcome, NamedRuleResolver } from "@voltis/modules/
 export { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 export type { SchemaShape } from "@voltis/modules/Validation/SchemaValidator";
 
-// Field types
+// Concrete field types — typically obtained via the `v` namespace, but
+// re-exported here so userland can name them in type annotations and
+// helper signatures
 export { StringField } from "@voltis/modules/Validation/Fields/StringField";
 export { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
 export { BooleanField } from "@voltis/modules/Validation/Fields/BooleanField";
@@ -43,8 +60,9 @@ export { FileField } from "@voltis/modules/Validation/Fields/FileField";
 export type { UploadedFile } from "@voltis/modules/Validation/Fields/FileField";
 export { PhoneField } from "@voltis/modules/Validation/Fields/PhoneField";
 
-// Field references for cross-field comparisons
-export { FieldReference, isFieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
+// Field references for cross-field comparisons — userland uses
+// `instanceof FieldReference` to discriminate when needed
+export { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
 
 // Conditional and refinement types — exported so userland can type
 // helpers around `.when()` and `.refine()`
@@ -61,6 +79,6 @@ export type { ValidationContext } from "@voltis/modules/Validation/Contracts/Val
 export { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
 export type { RuleClass } from "@voltis/modules/Validation/Registry/RuleRegistry";
 
-// Email options — re-exported as a type for userland that wants to
-// build helpers around `.email(...)`
+// Per-field option types — exported for userland helpers that build
+// `.email(options)` calls programmatically
 export type { EmailOptions } from "@voltis/modules/Validation/Rules/StringRules";
