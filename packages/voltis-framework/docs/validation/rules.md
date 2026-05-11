@@ -1,0 +1,350 @@
+# Rules reference
+
+Every rule available on every field type, with default failure messages and async-or-not. Custom messages can override any default — see [Messages and errors](./messages-and-errors.md) for the lookup order and `:placeholder` substitution syntax.
+
+Most rules are synchronous. Async rules are flagged in the **Async?** column — they make the whole pipeline await (still safe because every entry point is `async`).
+
+---
+
+## Rule index
+
+A condensed lookup table for every rule, grouped by field type. The **Universal** chain is inherited by every field — list it once.
+
+| Field type            | Available rules / methods                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+|-----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Universal** (every field) — [jump](#universal-field-methods) | `.required()`, `.optional()`, `.nullable()`, `.default(v)`, `.bail()`, `.when(path, spec)`, `.message(text)`, `.rule(name, params?)`, `.custom(fn)`, `.equalTo(v / ref)`, `.notEqualTo(v / ref)`                                                                                                                                                                                                                  |
+| **Built-in errors** — [jump](#built-in-field-level-errors)     | `required`, `null`, `type` (overridable via `<fieldPath>.<key>` in `messages()`)                                                                                                                                                                                                                                                                                                                                  |
+| **`StringField`** — [jump](#stringfield)                       | `.min(n)`, `.max(n)`, `.size(n)`, `.email(options?)`, `.alpha()`, `.alphaNumeric()`, `.alphaDash()`, `.lowercase()`, `.uppercase()`, `.startsWith(prefix)`, `.endsWith(suffix)`, `.contains(needle)`, `.in(values)`, `.notIn(values)`, `.regex(pattern, msg?)`, `.notRegex(pattern)`, `.matches(pattern, msg?)`, `.ulid()`, `.uuid()`, `.url()`, `.ip()`, `.ipv4()`, `.ipv6()`, `.macAddress()`, `.json()`, `.slug()` |
+| **`NumberField`** — [jump](#numberfield)                       | `.min(v / ref)`, `.max(v / ref)`, `.between(low / ref, high / ref)`, `.greaterThan(v / ref)`, `.lessThan(v / ref)`, `.greaterThanOrEqual(v / ref)`, `.lessThanOrEqual(v / ref)`, `.integer()`, `.finite()`, `.positive()`, `.negative()`, `.multipleOf(d)`                                                                                                                                                          |
+| **`BooleanField`** — [jump](#booleanfield)                     | Universal chain only — no extra rules.                                                                                                                                                                                                                                                                                                                                                                            |
+| **`ArrayField`** — [jump](#arrayfield)                         | `.min(n)`, `.max(n)`, `.between(low, high)`, `.size(n)`, `.unique(selector?)`                                                                                                                                                                                                                                                                                                                                     |
+| **`EnumField`** — [jump](#enumfield)                           | Universal chain only — the allowed-values check is built into `v.enum(values)` itself.                                                                                                                                                                                                                                                                                                                            |
+| **`DateField`** — [jump](#datefield)                           | `.format(token)`, `.after(d / ref)`, `.before(d / ref)`, `.afterOrEqual(d / ref)`, `.beforeOrEqual(d / ref)`, `.between(low / ref, high / ref)`                                                                                                                                                                                                                                                                    |
+| **`PasswordField`** — [jump](#passwordfield)                   | `.min(n)`, `.letters()`, `.mixedCase()`, `.numbers()`, `.symbols()`                                                                                                                                                                                                                                                                                                                                               |
+| **Stubs (coming soon)** — [jump](#stub-rules-coming-soon)      | Database: `unique`, `exists` · File: `image`, `mimes`, `mimeTypes`, `dimensions`, `fileSize`, `extensions` · Phone: `phone`                                                                                                                                                                                                                                                                                       |
+
+> `v / ref` means the parameter accepts either a literal value or a `v.ref('path')` — see [Cross-field constraints](./cross-field.md).
+
+---
+
+## Universal field methods
+
+These are inherited from `FieldValidator` and work on every field type — `StringField`, `NumberField`, `BooleanField`, `ArrayField`, `EnumField`, `DateField`, `PasswordField`, and on `SchemaValidator` (since schemas are fields too).
+
+### Presence and shape
+
+| Method                | Behaviour                                                                                          |
+|-----------------------|----------------------------------------------------------------------------------------------------|
+| `.required()`         | Field must be present on input. Resets any prior `.default()`. Missing → required error.           |
+| `.optional()`         | Field may be absent. Key is omitted from output. Resets any prior `.default()`.                    |
+| `.nullable()`         | Accept `null` as a valid input value. Orthogonal to required/optional.                             |
+| `.default(value)`     | If field is missing on input, fill in `value`. Output always contains the key.                     |
+| `.bail()`             | Positional — every rule pushed AFTER `.bail()` short-circuits the field on first failure.          |
+| `.when(path, spec)`   | Conditionally apply rules based on another field's value. See [Cross-field](./cross-field.md).     |
+| `.message(text)`      | Override the failure message of the immediately-preceding rule. Supports `:placeholder` syntax.    |
+| `.rule(name, params?)`| Reference a named custom rule registered on the framework's `RuleRegistry`.                        |
+| `.custom(fn)`         | Inline custom check. `fn` returns `true` or a string message. Sync or async.                       |
+
+### Universal comparison rules
+
+| Method                       | Default message            | Async? | Accepts `v.ref(...)` |
+|------------------------------|----------------------------|--------|----------------------|
+| `.equalTo(value\|ref)`       | `Must equal :reference.`   | No     | Yes                  |
+| `.notEqualTo(value\|ref)`    | `Must not equal :reference.` | No   | Yes                  |
+
+Comparison semantics: `===` for primitives, `Date.getTime()` equality for `Date` instances. Objects and arrays compare by reference identity (`===`), which is rarely what you want — use `.custom(...)` or `.refine(...)` for deep equality.
+
+The `:reference` placeholder renders as the path name when a `v.ref(...)` is used, or the literal value otherwise. So `equalTo(v.ref('password'))` produces `"Must equal password."` by default.
+
+---
+
+## Built-in field-level errors
+
+These fire from the framework itself (not from a rule class), but you can override their messages using the `<fieldPath>.<key>` convention.
+
+| Key         | Fires when                                                  | Default message                          |
+|-------------|-------------------------------------------------------------|------------------------------------------|
+| `required`  | Field is `undefined` and `.required()` / no default.        | `The :attribute field is required.`      |
+| `null`      | Field is `null` and the field is not `.nullable()`.         | `This :attribute must not be null.`      |
+| `type`      | Field is the wrong runtime type (e.g. number on a string).  | Per-field — see each field's section.    |
+
+Example override in `RequestValidation.messages()`:
+
+```typescript
+return {
+    'email.required': 'Email is required to sign up.',
+    'email.type':     'Email must be text.',
+    'email.null':     'Email cannot be null.',
+};
+```
+
+---
+
+## `StringField`
+
+Type check rejects non-strings with `The :attribute field must be a string.`
+
+### Length
+
+| Method            | Default message                              | Async? |
+|-------------------|----------------------------------------------|--------|
+| `.min(n)`         | `Must be at least :min characters.`          | No     |
+| `.max(n)`         | `Must be no more than :max characters.`      | No     |
+| `.size(n)`        | `Must be exactly :size characters.`          | No     |
+
+### Email
+
+```typescript
+v.string().email();                       // basic HTML5/WHATWG-style pattern
+v.string().email({ strict: true });       // RFC-style strict parsing
+v.string().email({ noWarnings: true });   // RFC, plus rejects leading/trailing/double dots
+v.string().email({ dns: true });          // verifies MX records (async)
+v.string().email({ spoof: true });        // rejects mixed Latin + non-Latin scripts
+v.string().email({ strict: true, dns: true, spoof: true }); // combine
+```
+
+| Option        | Behaviour                                                                              |
+|---------------|----------------------------------------------------------------------------------------|
+| `strict`      | RFC 5321-ish structural check — at least one dot in the domain, no IP-literal hosts.   |
+| `noWarnings`  | Like `strict`, but additionally rejects double dots and leading/trailing dots in the local part. |
+| `dns`         | Async — issues a DNS MX lookup against the email's domain. Fails if no MX records.     |
+| `spoof`       | Detects Latin + non-Latin character mixing in the local part (homograph protection).   |
+
+Default failure message in all cases: `Must be a valid email address.` (or `Email domain has no mail server.` for `dns`, or `Email contains characters from mixed scripts.` for `spoof`).
+
+### Character class
+
+| Method               | Default message                                                          |
+|----------------------|--------------------------------------------------------------------------|
+| `.alpha()`           | `Must contain only letters.`                                             |
+| `.alphaNumeric()`    | `Must contain only letters and numbers.`                                 |
+| `.alphaDash()`       | `Must contain only letters, numbers, dashes, and underscores.`           |
+| `.lowercase()`       | `Must be lowercase.`                                                     |
+| `.uppercase()`       | `Must be uppercase.`                                                     |
+
+### Substring
+
+| Method                       | Default message                  |
+|------------------------------|----------------------------------|
+| `.startsWith(prefix)`        | `Must start with ":prefix".`     |
+| `.endsWith(suffix)`          | `Must end with ":suffix".`       |
+| `.contains(needle)`          | `Must contain ":needle".`        |
+
+### Allowed values
+
+| Method                       | Default message                  |
+|------------------------------|----------------------------------|
+| `.in(values)`                | `Must be one of: :values.`       |
+| `.notIn(values)`             | `Must not be one of: :values.`   |
+
+`values` is `readonly string[]`. `:values` renders as a comma-separated list.
+
+### Regex
+
+| Method                              | Default message              |
+|-------------------------------------|------------------------------|
+| `.regex(pattern, fallbackMessage?)` | `Format is invalid.`         |
+| `.notRegex(pattern)`                | `Format is invalid.`         |
+| `.matches(pattern, fallbackMessage?)` | `Format is invalid.`       |
+
+`.matches(...)` and `.regex(...)` are the same rule under different names. Use whichever reads better at the call site.
+
+### Identifiers and well-known formats
+
+| Method        | Default message                  |
+|---------------|----------------------------------|
+| `.ulid()`     | `Must be a valid ULID.`          |
+| `.uuid()`     | `Must be a valid UUID.`          |
+| `.url()`      | `Must be a valid URL.`           |
+| `.ip()`       | `Must be a valid IP address.`    |
+| `.ipv4()`     | `Must be a valid IPv4 address.`  |
+| `.ipv6()`     | `Must be a valid IPv6 address.`  |
+| `.macAddress()` | `Must be a valid MAC address.` |
+| `.json()`     | `Must be valid JSON.`            |
+| `.slug()`     | `Must be a valid slug.`          |
+
+A "slug" is `^[a-z0-9]+(?:-[a-z0-9]+)*$` — lowercase alphanumeric segments joined by single hyphens. `.url()` accepts only `http:` and `https:` schemes.
+
+---
+
+## `NumberField`
+
+Type check rejects non-numbers and NaN with `The :attribute field must be a number.`
+
+### Value comparisons
+
+Every comparison method accepts `number | FieldReference<number>`.
+
+| Method                                   | Default message                                  |
+|------------------------------------------|--------------------------------------------------|
+| `.min(value\|ref)`                       | `Must be at least :min.`                         |
+| `.max(value\|ref)`                       | `Must be no more than :max.`                     |
+| `.between(low\|ref, high\|ref)`          | `Must be between :min and :max.`                 |
+| `.greaterThan(value\|ref)`               | `Must be greater than :reference.`               |
+| `.lessThan(value\|ref)`                  | `Must be less than :reference.`                  |
+| `.greaterThanOrEqual(value\|ref)`        | `Must be greater than or equal to :reference.`   |
+| `.lessThanOrEqual(value\|ref)`           | `Must be less than or equal to :reference.`      |
+
+### Shape
+
+| Method              | Default message                 |
+|---------------------|---------------------------------|
+| `.integer()`        | `Must be an integer.`           |
+| `.finite()`         | `Must be a finite number.`      |
+| `.positive()`       | `Must be a positive number.`    |
+| `.negative()`       | `Must be a negative number.`    |
+| `.multipleOf(d)`    | `Must be a multiple of :divisor.` |
+
+`Infinity` and `-Infinity` pass the basic type check; reject them with `.finite()` if your domain forbids them. `.positive()` rejects zero; use `.greaterThanOrEqual(0)` for non-negative.
+
+---
+
+## `BooleanField`
+
+Type check rejects non-booleans with `The :attribute field must be a boolean.` No coercion — `"true"` or `1` are rejected. Normalise in `RequestValidation.prepare()` if your client sends strings.
+
+No rules beyond the universal chain.
+
+---
+
+## `ArrayField`
+
+Type check rejects non-arrays with `The :attribute field must be an array.`
+
+Each item is validated against the inner field (or schema) supplied to `v.array(...)`. Item errors emit at indexed paths (`tags.0`, `tags.1`, etc.). Custom messages can target indices directly or use wildcards (`tags.*.name`) — see [Messages and errors](./messages-and-errors.md#wildcard-matching).
+
+### Array-level rules
+
+| Method                   | Default message                          |
+|--------------------------|------------------------------------------|
+| `.min(n)`                | `Must have at least :min items.`         |
+| `.max(n)`                | `Must have no more than :max items.`     |
+| `.between(low, high)`    | `Must have between :min and :max items.` |
+| `.size(n)`               | `Must contain exactly :size items.`      |
+| `.unique(selector?)`     | `Items must be unique.`                  |
+
+`.unique(selector)` accepts an optional selector to de-duplicate by a derived key:
+
+```typescript
+v.array({ id: v.string(), name: v.string() }).unique(item => item.id);
+```
+
+Without a selector, items are compared with `===` (so two distinct objects with equal contents would not collide). Use a selector when you want value-based de-duplication.
+
+---
+
+## `EnumField`
+
+`v.enum(values)` validates against an explicit list of allowed values supplied to the constructor. The type check rejects anything not in the list:
+
+```
+Must be one of: <comma-separated allowed values>.
+```
+
+Pass the array `as const` for the inferred output type to narrow to the literal union (e.g. `'admin' | 'user'`) rather than widening to `string`.
+
+No rules beyond the universal chain — the allowed-values check happens at type-check time, before any rule runs.
+
+---
+
+## `DateField`
+
+Type check accepts `Date | string` and parses strings to `Date` via the framework's internal date parser. Invalid input fails with `The :attribute field must be a valid date.`
+
+The output is always a native `Date`.
+
+### Parsing options
+
+| Method                  | Behaviour                                                        |
+|-------------------------|------------------------------------------------------------------|
+| (default)               | Parse strings as ISO 8601.                                       |
+| `.format(token)`        | Switch string parsing to a format token string. Affects field input AND comparison-rule bounds. |
+
+```typescript
+v.date().format('yyyy-MM-dd');                 // '2026-06-01'
+v.date().format('dd/MM/yyyy HH:mm');           // '01/06/2026 14:30'
+```
+
+Tokens use the conventional shorthand — `yyyy` for 4-digit year, `MM` for 2-digit month, `dd` for 2-digit day, `HH`/`mm`/`ss` for time. The underlying parser is an internal implementation detail.
+
+### Date comparisons
+
+Every comparison rule accepts `Date | string | FieldReference<Date | string>`. Strings are parsed with the same parser as the field's input.
+
+| Method                          | Default message                       |
+|---------------------------------|---------------------------------------|
+| `.after(boundary)`              | `Must be after :reference.`           |
+| `.before(boundary)`             | `Must be before :reference.`          |
+| `.afterOrEqual(boundary)`       | `Must be on or after :reference.`     |
+| `.beforeOrEqual(boundary)`      | `Must be on or before :reference.`    |
+| `.between(low, high)`           | `Must be between :min and :max.`      |
+
+`:reference` renders as the path name (for refs) or the ISO-formatted date (for literal `Date` bounds).
+
+---
+
+## `PasswordField`
+
+A string field with extra composition rules. Type check rejects non-strings with `The :attribute field must be a string.`
+
+`.min(n)` (length) reuses `StringField`'s implementation under the hood — `.min` here is the string-length minimum, not a numeric minimum.
+
+| Method            | Default message                                              |
+|-------------------|--------------------------------------------------------------|
+| `.min(n)`         | `Must be at least :min characters.`                          |
+| `.letters()`      | `Must contain at least one letter.`                          |
+| `.mixedCase()`    | `Must contain both upper and lower case letters.`            |
+| `.numbers()`      | `Must contain at least one digit.`                           |
+| `.symbols()`      | `Must contain at least one symbol.` (non-alphanumeric, non-whitespace) |
+
+The full standard combo:
+
+```typescript
+v.password().required().min(12).letters().mixedCase().numbers().symbols();
+```
+
+No "breached password" / remote API check is shipped — that's intentionally out of scope.
+
+---
+
+## Stub rules (coming soon)
+
+The following rule names are registered in the framework's `RuleRegistry` and accessible via `.rule(name, parameters)` — but they currently throw at runtime because the work to implement them is still ahead. The chain-time API (`v.string().rule('unique', { table: 'users' })`) is stable, so only the rule body needs implementing once each one ships.
+
+### Database rules (coming soon)
+
+| Name      | Purpose                                                                                |
+|-----------|----------------------------------------------------------------------------------------|
+| `unique`  | The value is not already present in a database table column.                           |
+| `exists`  | The value matches an existing row in a database table column.                          |
+
+### File rules (coming soon)
+
+| Name         | Purpose                                                              |
+|--------------|----------------------------------------------------------------------|
+| `image`      | The uploaded file is a recognised image format.                      |
+| `mimes`      | The uploaded file has one of the specified MIME types.               |
+| `mimeTypes`  | Alias of `mimes` with explicit MIME-type strings.                    |
+| `dimensions` | The uploaded image has specified width/height constraints.           |
+| `fileSize`   | The uploaded file is within the specified byte-size range.           |
+| `extensions` | The uploaded file has one of the specified filename extensions.      |
+
+### Phone rules (coming soon)
+
+| Name     | Purpose                                                  |
+|----------|----------------------------------------------------------|
+| `phone`  | The value is a valid phone number (format TBD).          |
+
+These names will not change. Once each implementation ships, the stubs become real rules with no userland API change.
+
+---
+
+## Custom rules
+
+For domain-specific validation, define a rule class and register it under a name:
+
+```typescript
+v.string().required().email().rule('uniqueEmail', { table: 'users', column: 'email' });
+```
+
+See [Custom rules](./custom-rules.md) for the full pattern (class definition, DI injection, service-provider registration).

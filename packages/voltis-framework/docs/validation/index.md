@@ -1,0 +1,153 @@
+# Validation
+
+Voltis ships a first-party validation module designed around three principles:
+
+- **Schema-first** — you declare the shape of valid input as data, not as imperative checks scattered through controllers.
+- **Fully type-inferred** — every schema produces a TypeScript output type automatically, so your controller receives a typed payload with zero casts.
+- **Chainable and async by default** — every field's rules read like a fluent sentence, every entry point returns a `Promise`, and async rules (DNS lookups, database `unique` checks, etc.) compose cleanly into the same pipeline.
+
+It is designed for the common modern shape: a Form Request class describes the schema and any overrides, the controller calls `await context.request.validate(MyRequest)`, and the framework either hands the controller a typed validated payload or throws a `ValidationException` that the HTTP layer renders as a 422 response automatically.
+
+---
+
+## At a glance
+
+- Define a schema as data: `v.schema({ email: v.string().required().email() })`.
+- Drop a schema inside a `RequestValidation` subclass for HTTP form-request validation.
+- Or call `v.validate(data, schema)` / `v.validateSafe(data, schema)` directly for ad-hoc use.
+- Every entry point is async. Userland always `await`s.
+- Errors land in a structured `ErrorBag` with flat (`all()`) and nested (`nested()`) views — the flat shape is what the framework's `ValidationException` carries to the 422 response.
+- Cross-field constraints are first-class via `v.ref('path')` for comparison rules. `.refine(...)` is reserved for whole-shape predicates that can't be expressed as a single comparison.
+- Custom rules are class-based and resolved through the DI container so they can constructor-inject framework services (database connection, mailer, etc.).
+
+---
+
+## A quick tour
+
+```typescript
+// modules/User/Interface/Requests/CreateUserRequest.ts
+import { RequestValidation, v } from 'voltis/validation';
+
+export class CreateUserRequest extends RequestValidation
+{
+    public override schema()
+    {
+        return v.schema({
+            email:           v.string().required().email(),
+            password:        v.string().required().min(12),
+            passwordConfirm: v.string().required().equalTo(v.ref('password')),
+            role:            v.enum(['admin', 'user'] as const).default('user'),
+            tags:            v.array(v.string().required().min(2)).optional().max(10).unique(),
+        });
+    }
+
+    public override messages(): Record<string, string>
+    {
+        return {
+            'passwordConfirm.equalTo': 'Password confirmation does not match.',
+        };
+    }
+}
+```
+
+In a controller:
+
+```typescript
+// modules/User/Interface/Controllers/UserController.ts
+import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
+import { CreateUserRequest } from '@modules/User/Interface/Requests/CreateUserRequest';
+
+export class UserControllerDefinition extends Controller
+{
+    public async store(context: Context): Promise<HttpResponse>
+    {
+        // `data` is typed as { email, password, passwordConfirm, role, tags? }
+        // automatically — no casts, no schemas duplicated in TypeScript.
+        const data = await context.request.validate(CreateUserRequest);
+
+        await this.userService.create(data);
+
+        return context.response.json({ created: true });
+    }
+}
+
+export const UserController = bindController(UserControllerDefinition);
+```
+
+Response on a valid payload — `data` flows straight to your service.
+
+Response on an invalid payload (422 Unprocessable Entity):
+
+```json
+{
+    "code": "validation_failed",
+    "message": "The given data was invalid.",
+    "fields": {
+        "email":           ["The email field is required."],
+        "passwordConfirm": ["Password confirmation does not match."],
+        "tags.2":          ["Must be at least 2 characters."]
+    }
+}
+```
+
+The 422 shape is produced by the framework's `DefaultExceptionHandler` — you do not write any rendering code.
+
+---
+
+## The `v` namespace
+
+`v` is the userland entry point. Every field type and every top-level helper hangs off it.
+
+```typescript
+import { v } from 'voltis/validation';
+```
+
+| Member              | Returns                          | Notes                                                |
+|---------------------|----------------------------------|------------------------------------------------------|
+| `v.string()`        | `StringField`                    | See [Schemas and fields](./schemas-and-fields.md).   |
+| `v.number()`        | `NumberField`                    |                                                      |
+| `v.boolean()`       | `BooleanField`                   |                                                      |
+| `v.array(item)`     | `ArrayField`                     | `item` can be a field validator OR a plain shape object (auto-wrapped in `v.schema()`). |
+| `v.enum(values)`    | `EnumField`                      | Pass `as const` for literal-union narrowing.         |
+| `v.date()`          | `DateField`                      | ISO 8601 input by default. Returns a native `Date`.  |
+| `v.password()`      | `PasswordField`                  | String field plus composition checks.                |
+| `v.file()`          | `FileField` *(stub)*             | Coming soon — file-upload validation is planned.     |
+| `v.phone()`         | `PhoneField` *(stub)*            | Deferred.                                            |
+| `v.schema(shape)`   | `SchemaValidator`                | Composes fields into a schema (which is itself a field). |
+| `v.ref(path)`       | `FieldReference`                 | Cross-field reference. See [Cross-field constraints](./cross-field.md). |
+| `v.validate(data, schema)`     | `Promise<TypedData>`  | Throws `ValidationException` on failure.             |
+| `v.validateSafe(data, schema)` | `Promise<ValidationResult>` | Non-throwing; returns a discriminated union.   |
+| `v.extend(name, RuleClass)`    | `void`                | Register a named custom rule on the global registry. |
+
+---
+
+## Where to next
+
+- **[Form Requests](./form-requests.md)** — the `RequestValidation` pattern, `schema()` / `messages()` / `attributes()` / `prepare()` overrides, and the controller integration.
+- **[Schemas and fields](./schemas-and-fields.md)** — every field type, `.required()` / `.optional()` / `.nullable()` / `.default()` semantics, nested schemas, and arrays of objects.
+- **[Rules reference](./rules.md)** — the complete list of every rule on every field type with default messages and async-or-not.
+- **[Cross-field constraints](./cross-field.md)** — `v.ref(...)`, `.when(...)`, and `.refine(...)` (last-resort escape hatch).
+- **[Messages and errors](./messages-and-errors.md)** — custom messages, placeholder substitution, the `ErrorBag`, and bail mechanics.
+- **[Custom rules](./custom-rules.md)** — defining rule classes, registering them, and DI-injected dependencies.
+
+---
+
+## Design notes
+
+### Async by default
+
+Every entry point returns a `Promise`. Sync rules just don't `await` anything internally, so the runtime overhead is negligible — but the single async API means an `email({ dns: true })` rule, a future database `unique` check, and a sync `.min(5)` all compose into the same pipeline with no API split.
+
+### `RequestValidation` vs `v.validate()`
+
+Use `RequestValidation` for HTTP form requests — the `messages()` / `attributes()` / `prepare()` overrides exist precisely for that flow, and `request.validate(MyRequest)` returns a fully typed payload with the framework's exception handler chain catching failures and rendering 422 automatically.
+
+Use `v.validate(data, schema)` / `v.validateSafe(data, schema)` for ad-hoc validation outside the HTTP layer (CLI commands, internal jobs, value-object factories, etc.).
+
+### Translations and i18n
+
+Validation messages are clean English by default and can be overridden with custom strings (per request, per chain method, or per rule). A first-party i18n layer is on the roadmap but not yet prioritised — it'll be added once there's demand for it. Until then, messages are plain strings and you can do locale switching yourself inside `RequestValidation.messages()` if you need it.
+
+### No decorators
+
+Voltis does not provide a `@ValidatesWith(MyRequest)` decorator for controllers. The `await context.request.validate(MyRequest)` call site is the single supported binding mechanism. This keeps the validation flow visible at the call site and avoids hidden control flow.

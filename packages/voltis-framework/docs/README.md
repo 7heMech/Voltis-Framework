@@ -64,6 +64,18 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## Validation
+
+- [Overview](./validation/index.md) — the `v` namespace, schema-first principles, the async pipeline, and a quick tour
+- [Form Requests](./validation/form-requests.md) — the `RequestValidation` pattern, `schema()` / `messages()` / `attributes()` / `prepare()`, and controller integration
+- [Schemas and fields](./validation/schemas-and-fields.md) — every field type, presence semantics, nested schemas, and arrays of objects (including the `v.array({})` shorthand)
+- [Rules reference](./validation/rules.md) — complete list of every rule on every field type with default messages and async-or-not
+- [Cross-field constraints](./validation/cross-field.md) — `v.ref(...)` for comparisons, `.when(...)` for conditionals, and `.refine(...)` as the last-resort escape hatch
+- [Messages and errors](./validation/messages-and-errors.md) — custom messages, `:placeholder` substitution, the `ErrorBag` (flat and nested views), and bail mechanics
+- [Custom rules](./validation/custom-rules.md) — defining rule classes, registering names, and DI-injected dependencies
+
+---
+
 ## Deployment
 
 - [Production builds](./deployment/production-builds.md) — `voltis compile`, `voltis build`, the compiled class registry, and dev vs prod differences
