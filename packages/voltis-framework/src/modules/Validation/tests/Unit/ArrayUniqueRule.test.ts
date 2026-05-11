@@ -356,6 +356,45 @@ describe("canonicalKey internals", () => {
         expect(canonicalKey(left)).not.toBe(canonicalKey(right));
     });
 
+    test("array of [\"a,s:b\"] does NOT collide with array of [\"a\", \"b\"] (delimiter-injection regression)", () => {
+        // Regression: the previous encoding joined child keys with a
+        // bare comma, so a string element whose canonical form
+        // contained a comma (e.g. `"a,s:b"` → `s:a,s:b`) hashed
+        // identically to two adjacent string elements (`"a"`, `"b"` →
+        // `s:a`, `s:b`). Both produced `a[s:a,s:b]`, causing
+        // `UniqueItemsRule` to report false-positive duplicates. The
+        // length-prefix encoding makes that impossible by construction.
+        expect(canonicalKey(["a,s:b"])).not.toBe(canonicalKey(["a", "b"]));
+    });
+
+    test("object { x: 'a,\"y\":s:b' } does NOT collide with object { x: 'a', y: 'b' } (delimiter-injection regression)", () => {
+        // Same delimiter-injection class of bug as the array case, on
+        // the object branch. The previous encoding joined entries with
+        // a bare comma, so a string value whose canonical form
+        // contained `,"y":s:b` could synthesise a fake second entry
+        // when joined onto a key starting with `"y":...`. The example
+        // here is the minimal pair that demonstrates it.
+        expect(canonicalKey({ x: 'a,"y":s:b' })).not.toBe(canonicalKey({ x: 'a', y: 'b' }));
+    });
+
+    test("UniqueItemsRule correctly distinguishes [\"a,s:b\"] from [\"a\", \"b\"] under .unique()", async () => {
+        // End-to-end form of the regression: two arrays whose contents
+        // differ but used to hash identically must now be observed as
+        // distinct items by the rule. Pre-fix `nestedArrays: [["a,s:b"], ["a", "b"]]`
+        // would surface a spurious "Items must be unique." failure;
+        // post-fix it validates cleanly because the two inner arrays
+        // genuinely have different content.
+        const schema = v.schema({
+            nestedArrays: v.array(v.array(v.string().required())).unique(),
+        });
+
+        const result = await schema.validateWithoutThrow({
+            nestedArrays: [["a,s:b"], ["a", "b"]],
+        });
+
+        expect(result.success).toBe(true);
+    });
+
     test("two distinct functions sharing the same `.name` hash to DIFFERENT keys (minification safety)", () => {
         // Regression guard for the `--minify` failure mode: production
         // bundlers mangle every function `.name` down to a single

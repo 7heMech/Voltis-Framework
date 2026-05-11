@@ -121,20 +121,34 @@ function computeKey(value: unknown, seen: WeakSet<object>): string
     {
         if (Array.isArray(value))
         {
+            // Length-prefix every child key and concatenate without a
+            // separator. A naive `join(",")` was previously ambiguous:
+            // a string element whose canonical form happened to contain
+            // a comma (e.g. `"a,s:b"`) would collide with two adjacent
+            // string elements (`"a"`, `"b"`), since both produce the
+            // joined fragment `s:a,s:b`. The `<length>:<key>` framing
+            // makes that impossible — the length tells the encoding
+            // exactly how many bytes the child occupies, so adjacent
+            // children can't bleed into each other regardless of what
+            // characters they contain.
             const elementKeys = value.map(function(element) { return computeKey(element, seen); });
-            return "a[" + elementKeys.join(",") + "]";
+            return "a[" + elementKeys.map(lengthPrefix).join("") + "]";
         }
 
         // Plain object (or any non-Date object) — sort keys so the
         // order in which the userland constructed the object doesn't
-        // affect the hash.
+        // affect the hash. Same length-prefix discipline as the array
+        // branch: protects against a string value whose canonical form
+        // contains the entry separator (or the `<key>:<value>` colon)
+        // from colliding with the framing of an adjacent entry.
         const objectKeys = Object.keys(value as Record<string, unknown>).sort();
         const entries = objectKeys.map(function(key)
         {
+            const encodedKey = JSON.stringify(key);
             const childKey = computeKey((value as Record<string, unknown>)[key], seen);
-            return JSON.stringify(key) + ":" + childKey;
+            return lengthPrefix(encodedKey) + lengthPrefix(childKey);
         });
-        return "o{" + entries.join(",") + "}";
+        return "o{" + entries.join("") + "}";
     }
     finally
     {
@@ -143,6 +157,25 @@ function computeKey(value: unknown, seen: WeakSet<object>): string
         // tree isn't mistaken for a cycle.
         seen.delete(value as object);
     }
+}
+
+/**
+ * Frames an arbitrary string with a leading byte-length so that
+ * concatenated frames can be parsed back into their original parts
+ * unambiguously. Used by the array and object encoding branches to
+ * avoid the classic delimiter-injection problem: a child key may
+ * contain any character (commas from nested strings, brackets from
+ * nested arrays, colons from anywhere), and a simple `join(",")`
+ * would let those characters masquerade as framing punctuation.
+ *
+ * The `<length>:<part>` form is unambiguous because the digit run
+ * terminates at the first `:` — any colons inside the part itself
+ * are skipped by virtue of the length cap. Two distinct inputs can
+ * never produce the same length-prefixed encoding.
+ */
+function lengthPrefix(part: string): string
+{
+    return part.length + ":" + part;
 }
 
 /**
