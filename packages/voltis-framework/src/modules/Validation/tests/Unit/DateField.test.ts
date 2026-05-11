@@ -236,4 +236,105 @@ describe("DateField", () => {
             }
         });
     });
+
+    describe("Invalid Date bound — construction-time guard", () => {
+        // Regression: passing `new Date("not-a-date")` as a literal
+        // bound used to wire the schema cleanly, then crash with an
+        // unhandled `RangeError: Invalid Date` on the first incoming
+        // request — `placeholders()` on the rule called
+        // `describeComparand(bound)`, which called `toISOString()`
+        // on the Invalid Date instance, which throws. The crash
+        // surfaced as a 500 rather than a clean validation failure
+        // and didn't point at the actual mistake (the schema
+        // definition).
+        //
+        // The fix moves the check to the rule constructor, where
+        // every comparison rule now throws a descriptive error at
+        // chain time — the error fires the moment the schema is
+        // wired, so the stack points at the calling code, not at
+        // an opaque internal `toISOString` frame.
+        //
+        // String bounds (`"not-a-date"`) and `v.ref(...)` bounds
+        // are deliberately NOT checked at construction — their
+        // effective value isn't known until validation runs, and
+        // the existing `coerceBound` / ref-resolution paths
+        // already surface those as clean "Cannot compare to
+        // :reference" rule failures.
+
+        const invalidDate = new Date("not-a-date");
+        const validDate   = new Date("2024-01-01T00:00:00Z");
+
+        test(".after(Invalid Date) throws at construction", () => {
+            expect(() => v.date().after(invalidDate)).toThrow(/AfterRule received an Invalid Date/);
+        });
+
+        test(".before(Invalid Date) throws at construction", () => {
+            expect(() => v.date().before(invalidDate)).toThrow(/BeforeRule received an Invalid Date/);
+        });
+
+        test(".afterOrEqual(Invalid Date) throws at construction", () => {
+            expect(() => v.date().afterOrEqual(invalidDate)).toThrow(/AfterOrEqualRule received an Invalid Date/);
+        });
+
+        test(".beforeOrEqual(Invalid Date) throws at construction", () => {
+            expect(() => v.date().beforeOrEqual(invalidDate)).toThrow(/BeforeOrEqualRule received an Invalid Date/);
+        });
+
+        test(".between(Invalid Date, valid) throws at construction", () => {
+            expect(() => v.date().between(invalidDate, validDate)).toThrow(/BetweenDatesRule received an Invalid Date/);
+        });
+
+        test(".between(valid, Invalid Date) throws at construction", () => {
+            expect(() => v.date().between(validDate, invalidDate)).toThrow(/BetweenDatesRule received an Invalid Date/);
+        });
+
+        test("error message names the offending getTime()/NaN and points at the escape hatches", () => {
+            // The error is the only signal the developer gets, so
+            // it has to name (a) what's wrong, (b) why it's wrong
+            // (NaN-time), and (c) how to fix it (parseable Date,
+            // ISO string, or `v.ref(...)`). All three pieces are
+            // pinned so a future refactor doesn't silently
+            // shorten the message.
+            try
+            {
+                v.date().afterOrEqual(invalidDate);
+                throw new Error("expected the chain method to throw");
+            }
+            catch (error)
+            {
+                const message = (error as Error).message;
+                expect(message).toContain("Invalid Date");
+                expect(message).toContain("NaN");
+                expect(message).toContain("v.ref");
+            }
+        });
+
+        test("valid Date bound still wires and validates correctly (regression for non-Invalid case)", async () => {
+            const schema = v.schema({
+                when: v.date().required().afterOrEqual(validDate),
+            });
+
+            const ok   = await schema.validateWithoutThrow({ when: new Date("2024-06-01T00:00:00Z") });
+            const fail = await schema.validateWithoutThrow({ when: new Date("2023-01-01T00:00:00Z") });
+
+            expect(ok.success).toBe(true);
+            expect(fail.success).toBe(false);
+        });
+
+        test("string bounds with bad ISO are still deferred to runtime as a rule failure (not a construction error)", async () => {
+            // The fix is scoped to Date instances. A string bound
+            // that happens to be unparseable continues to follow
+            // the existing graceful path — wire the schema, then
+            // produce a clean "Cannot compare..." failure on the
+            // first request. This test pins that the new
+            // construction guard didn't accidentally widen to
+            // string inputs.
+            expect(() => v.date().afterOrEqual("not-a-date")).not.toThrow();
+
+            const schema = v.schema({ when: v.date().required().afterOrEqual("not-a-date") });
+            const result = await schema.validateWithoutThrow({ when: new Date("2024-06-01T00:00:00Z") });
+
+            expect(result.success).toBe(false);
+        });
+    });
 });

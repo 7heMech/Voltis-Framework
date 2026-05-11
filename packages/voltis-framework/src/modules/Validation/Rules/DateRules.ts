@@ -16,6 +16,38 @@ import { DateTimeAdapter } from "@voltis/modules/Validation/Internal/DateTimeAda
 
 type DateOrRef = Date | string | FieldReference<Date | string>;
 
+/**
+ * Rejects an Invalid Date passed as a literal bound at
+ * schema-construction time. An Invalid Date (`new Date("not-a-date")`,
+ * `new Date(NaN)`) has `getTime() === NaN`, which propagates into
+ * downstream consumers in two ways:
+ *
+ *  1. `Date.prototype.toISOString()` throws `RangeError` on an
+ *     Invalid Date — which is exactly what `describeComparand`
+ *     calls from `placeholders()`. Without this guard, the schema
+ *     wires fine and then every incoming request crashes with an
+ *     unhandled RangeError when the rule's placeholders are
+ *     collected (surfaced as a 500, not a clean validation error).
+ *  2. `NaN` comparisons silently report "equal" — see
+ *     `DateTimeAdapter.compare`'s own NaN guard for the same family
+ *     of bug at the comparison layer.
+ *
+ * String bounds (`"not-a-date"`) and `FieldReference` bounds are
+ * intentionally skipped — their effective value isn't known until
+ * runtime, and the existing `coerceBound` / `resolveDate` path
+ * already surfaces an unparseable string as a clean
+ * "Cannot compare to :reference" rule failure.
+ */
+function assertValidDateBound(bound: DateOrRef, ruleName: string): void
+{
+    if (bound instanceof Date && Number.isNaN(bound.getTime()))
+    {
+        throw new Error(
+            `${ruleName} received an Invalid Date bound — \`getTime()\` returned NaN. Pass a parseable Date instance, an ISO string, or a \`v.ref('path')\` reference.`
+        );
+    }
+}
+
 function coerceBound(input: Date | string): Date | null
 {
     const result = DateTimeAdapter.fromValue(input);
@@ -47,6 +79,7 @@ export class AfterRule implements ValidationRule<Date>
 
     public constructor(bound: DateOrRef)
     {
+        assertValidDateBound(bound, "AfterRule");
         this.bound = bound;
     }
 
@@ -80,6 +113,7 @@ export class BeforeRule implements ValidationRule<Date>
 
     public constructor(bound: DateOrRef)
     {
+        assertValidDateBound(bound, "BeforeRule");
         this.bound = bound;
     }
 
@@ -113,6 +147,7 @@ export class AfterOrEqualRule implements ValidationRule<Date>
 
     public constructor(bound: DateOrRef)
     {
+        assertValidDateBound(bound, "AfterOrEqualRule");
         this.bound = bound;
     }
 
@@ -146,6 +181,7 @@ export class BeforeOrEqualRule implements ValidationRule<Date>
 
     public constructor(bound: DateOrRef)
     {
+        assertValidDateBound(bound, "BeforeOrEqualRule");
         this.bound = bound;
     }
 
@@ -190,6 +226,13 @@ export class BetweenDatesRule implements ValidationRule<Date>
      */
     public constructor(low: DateOrRef, high: DateOrRef)
     {
+        // Run the Invalid-Date guard FIRST so a NaN-time bound is
+        // reported as exactly that, rather than slipping through the
+        // inverted-range check (NaN comparisons return false) and
+        // later crashing in `placeholders()` via `toISOString()`.
+        assertValidDateBound(low,  "BetweenDatesRule");
+        assertValidDateBound(high, "BetweenDatesRule");
+
         if (low instanceof Date && high instanceof Date && low.getTime() > high.getTime())
         {
             throw new Error(

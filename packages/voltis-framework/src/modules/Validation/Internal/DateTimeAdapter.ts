@@ -117,6 +117,29 @@ export const DateTimeAdapter = {
     /**
      * Three-way comparison between two `Date` values. Returns -1/0/1
      * with the obvious semantics. Used by every Date comparison rule.
+     *
+     * **Precondition: both inputs must be valid `Date` instances** —
+     * that is, `getTime()` must return a finite number, not `NaN`.
+     * Invalid `Date` objects (e.g. `new Date("not-a-date")`) produce
+     * `NaN` from `getTime()`, and IEEE 754 makes every `<` and `>`
+     * comparison against `NaN` return `false`. A naive
+     * `if (a < b)` / `if (a > b)` ladder would fall through to
+     * `return 0`, silently reporting every invalid date as "equal"
+     * to every bound — which would cause `AfterOrEqualRule`
+     * (`< 0` is the failure condition) and `BeforeOrEqualRule`
+     * (`> 0`) to wrongly accept invalid input that should never
+     * have reached them.
+     *
+     * The validation pipeline already filters invalid dates upstream
+     * at three layers — `assertValidDateBound` in each Date rule's
+     * constructor (catches literal `Date` bounds at schema-build
+     * time), `DateField.coerceInput` for the value at runtime, and
+     * `coerceBound` for runtime-resolved bounds (both via
+     * `fromValue`). This throw is the final trip-wire for any
+     * future caller that slips past all three rather than a
+     * surface a user normally trips. Failing loud here is the right
+     * trade — a 500 with a clear stack pointing at the bypass is
+     * easier to diagnose than a 200 with silently wrong validation.
      */
     compare: function(left: Date, right: Date): -1 | 0 | 1
     {

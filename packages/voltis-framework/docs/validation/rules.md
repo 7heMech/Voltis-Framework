@@ -367,6 +367,8 @@ Every comparison rule accepts `Date | string | FieldReference<Date | string>`. S
 
 `:reference` renders as the path name (for refs) or the ISO-formatted date (for literal `Date` bounds).
 
+**Invalid Date bounds are rejected at schema-construction time.** Passing `new Date("not-a-date")` (or any `Date` with `getTime() === NaN`) to `.after / .before / .afterOrEqual / .beforeOrEqual / .between` throws a descriptive error the moment the schema is built. This catches what would otherwise be a runtime crash when the rule's failure message is formatted (`toISOString()` throws on Invalid Date), surfacing the misconfiguration at the schema-definition line instead of as a 500 on the first request. String bounds (`"not-a-date"`) and `v.ref(...)` bounds are exempt — their value isn't known until validation runs, so an unparseable string still produces a clean `Cannot compare to :reference` rule failure at request time.
+
 ---
 
 ## `PasswordField`
