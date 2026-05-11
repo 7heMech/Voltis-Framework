@@ -94,8 +94,25 @@ export type EmailOptions = {
     readonly strict?: boolean;
     readonly noWarnings?: boolean;
     readonly dns?: boolean;
+    readonly dnsTimeoutMs?: number;
     readonly spoof?: boolean;
 };
+
+/**
+ * Default deadline for the `dns: true` MX lookup. Without a deadline,
+ * `dns.resolveMx` inherits the OS-level resolver timeout — typically
+ * tens of seconds — which lets a slow or unresponsive authoritative
+ * name server stall the validating request for the full window. A
+ * caller submitting a string of unresolvable-but-syntactically-valid
+ * addresses could exhaust server concurrency before any error
+ * surfaces. 8 seconds is a pragmatic balance: long enough for
+ * healthy resolvers under load, short enough that a hostile or
+ * broken domain can't be used as a request-stalling primitive.
+ * Userland can tune this per call via `EmailOptions.dnsTimeoutMs`.
+ */
+const DEFAULT_DNS_TIMEOUT_MS = 8000;
+
+type MxRecord = { readonly exchange: string; readonly priority: number };
 
 /**
  * Email validation with several intensity levels:
@@ -108,7 +125,11 @@ export type EmailOptions = {
  *   dots, leading/trailing dots in the local part, and other RFC
  *   "warning" cases that are technically legal but rarely intentional.
  * - **`dns: true`**: verifies the domain has at least one MX record.
- *   This makes the rule async.
+ *   This makes the rule async. The lookup is bounded by
+ *   `dnsTimeoutMs` (default 8000 ms) so a slow or unresponsive name
+ *   server can't stall the request.
+ * - **`dnsTimeoutMs: number`**: override the DNS deadline in
+ *   milliseconds. Only meaningful in combination with `dns: true`.
  * - **`spoof: true`**: rejects mixed-script local parts (Latin +
  *   non-Latin) to defeat homograph attacks.
  *
@@ -169,13 +190,40 @@ export class EmailRule implements ValidationRule<string>
         return true;
     }
 
+    /**
+     * Resolve MX records for `domain`. Extracted as a protected method
+     * so test subclasses can replace the network call with a
+     * deterministic fixture without monkey-patching the `node:dns`
+     * module. Production code never overrides this.
+     */
+    protected async resolveMx(domain: string): Promise<readonly MxRecord[]>
+    {
+        return await dns.resolveMx(domain);
+    }
+
     private async validateDomainMx(value: string): Promise<RuleResult>
     {
         const domain = value.slice(value.lastIndexOf("@") + 1);
+        const timeoutMs = this.options.dnsTimeoutMs ?? DEFAULT_DNS_TIMEOUT_MS;
+
+        // Race the resolver call against a deadline. On timeout we emit
+        // the same "no mail server" failure that an empty / errored
+        // lookup produces — userland (and any attacker) sees one
+        // outcome for "domain doesn't accept mail", regardless of
+        // whether the cause was no MX record, a refused lookup, or a
+        // resolver that exceeded its deadline.
+        let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+        const timeoutPromise = new Promise<never>(function(_resolve, reject)
+        {
+            timeoutHandle = setTimeout(function()
+            {
+                reject(new Error("DNS lookup timed out."));
+            }, timeoutMs);
+        });
 
         try
         {
-            const records = await dns.resolveMx(domain);
+            const records = await Promise.race([this.resolveMx(domain), timeoutPromise]);
 
             if (records.length === 0)
             {
@@ -187,6 +235,17 @@ export class EmailRule implements ValidationRule<string>
         catch
         {
             return "Email domain has no mail server.";
+        }
+        finally
+        {
+            // Always clear the pending timer so a fast DNS response
+            // doesn't leave the event loop with stale handles. Without
+            // this, a long `dnsTimeoutMs` (or many parallel validations)
+            // would keep the process alive past its useful work.
+            if (timeoutHandle !== undefined)
+            {
+                clearTimeout(timeoutHandle);
+            }
         }
     }
 }

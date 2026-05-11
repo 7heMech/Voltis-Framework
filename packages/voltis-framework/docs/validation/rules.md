@@ -98,19 +98,23 @@ Type check rejects non-strings with `The :attribute field must be a string.`
 v.string().email();                       // basic HTML5/WHATWG-style pattern
 v.string().email({ strict: true });       // RFC-style strict parsing
 v.string().email({ noWarnings: true });   // RFC, plus rejects leading/trailing/double dots
-v.string().email({ dns: true });          // verifies MX records (async)
+v.string().email({ dns: true });          // verifies MX records (async, 8s timeout)
+v.string().email({ dns: true, dnsTimeoutMs: 3000 });  // tighten the DNS deadline
 v.string().email({ spoof: true });        // rejects mixed Latin + non-Latin scripts
 v.string().email({ strict: true, dns: true, spoof: true }); // combine
 ```
 
-| Option        | Behaviour                                                                              |
-|---------------|----------------------------------------------------------------------------------------|
-| `strict`      | RFC 5321-ish structural check — at least one dot in the domain, no IP-literal hosts.   |
-| `noWarnings`  | Like `strict`, but additionally rejects double dots and leading/trailing dots in the local part. |
-| `dns`         | Async — issues a DNS MX lookup against the email's domain. Fails if no MX records.     |
-| `spoof`       | Detects Latin + non-Latin character mixing in the local part (homograph protection).   |
+| Option         | Behaviour                                                                              |
+|----------------|----------------------------------------------------------------------------------------|
+| `strict`       | RFC 5321-ish structural check — at least one dot in the domain, no IP-literal hosts.   |
+| `noWarnings`   | Like `strict`, but additionally rejects double dots and leading/trailing dots in the local part. |
+| `dns`          | Async — issues a DNS MX lookup against the email's domain. Fails if no MX records.     |
+| `dnsTimeoutMs` | Override the MX lookup deadline in milliseconds. Default `8000`. Only meaningful with `dns: true`. |
+| `spoof`        | Detects Latin + non-Latin character mixing in the local part (homograph protection).   |
 
-Default failure message in all cases: `Must be a valid email address.` (or `Email domain has no mail server.` for `dns`, or `Email contains characters from mixed scripts.` for `spoof`).
+Default failure message in all cases: `Must be a valid email address.` (or `Email domain has no mail server.` for `dns`, or `Email contains characters from mixed scripts.` for `spoof`). A timed-out DNS lookup produces the same `Email domain has no mail server.` message as an empty MX record set — userland (and any attacker) cannot distinguish a slow resolver from a domain that genuinely doesn't accept mail.
+
+The DNS deadline exists to defend against request-stalling: without it, a submitted domain whose authoritative name server is slow or unresponsive would block the validating request for the full OS-level resolver timeout (typically 30+ seconds), letting hostile input exhaust server concurrency. 8 seconds is long enough for healthy resolvers under load and short enough that a broken or hostile domain can't be weaponised. Tune `dnsTimeoutMs` down for latency-sensitive endpoints, or up if you're talking to known-slow internal DNS infrastructure.
 
 ### Character class
 
