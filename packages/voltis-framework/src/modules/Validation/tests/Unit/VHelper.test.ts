@@ -1,0 +1,178 @@
+import { describe, expect, test } from "bun:test";
+
+import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { FieldReference, isFieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
+import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
+import { v } from "@voltis/modules/Validation/Helpers/v";
+
+/**
+ * The `v` namespace is userland's primary entry point. Most of its
+ * behaviour is exercised indirectly through schema tests; these tests
+ * pin the namespace-level methods themselves so a regression in
+ * `v.validate`, `v.validateWithoutThrow`, or `v.ref` is caught
+ * independently.
+ */
+describe("v namespace", () => {
+    describe("v.validate(data, shape) — throwing entry point", () => {
+        test("returns the typed payload on success", async () => {
+            const data = await v.validate({ name: "Luke" }, {
+                name: v.string().required(),
+            });
+
+            expect(data).toEqual({ name: "Luke" });
+        });
+
+        test("throws ValidationException on failure with the flat errors map attached", async () => {
+            try
+            {
+                await v.validate({}, { name: v.string().required() });
+                throw new Error("Expected ValidationException to be thrown.");
+            }
+            catch (caught: unknown)
+            {
+                expect(caught).toBeInstanceOf(ValidationException);
+                expect((caught as ValidationException).errors).toEqual({
+                    name: ["The name field is required."],
+                });
+            }
+        });
+
+        test("accepts either a SchemaValidator instance or a raw shape object", async () => {
+            const explicitSchema = v.schema({ name: v.string().required() });
+
+            const dataA = await v.validate({ name: "Luke" }, explicitSchema);
+            const dataB = await v.validate({ name: "Luke" }, { name: v.string().required() });
+
+            expect(dataA).toEqual({ name: "Luke" });
+            expect(dataB).toEqual({ name: "Luke" });
+        });
+    });
+
+    describe("v.validateWithoutThrow(data, shape) — non-throwing entry point", () => {
+        test("returns a success result with the typed data", async () => {
+            const result = await v.validateWithoutThrow({ name: "Luke" }, {
+                name: v.string().required(),
+            });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.name).toBe("Luke");
+            }
+        });
+
+        test("returns a failure result with the ErrorBag on validation failure (no throw)", async () => {
+            const result = await v.validateWithoutThrow({}, {
+                name: v.string().required(),
+            });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.has("name")).toBe(true);
+            }
+        });
+
+        test("the discriminated union narrows correctly with `if (result.success)`", async () => {
+            const result = await v.validateWithoutThrow({ name: "Luke" }, {
+                name: v.string().required(),
+            });
+
+            if (result.success)
+            {
+                // result.data is typed { name: string } here
+                const name: string = result.data.name;
+                expect(name).toBe("Luke");
+            }
+            else
+            {
+                // result.errors exists here
+                throw new Error("Expected success");
+            }
+        });
+    });
+
+    describe("v.ref(path) — field references", () => {
+        test("returns a FieldReference instance carrying the supplied path", () => {
+            const ref = v.ref("password");
+
+            expect(ref).toBeInstanceOf(FieldReference);
+            expect(ref.path).toBe("password");
+        });
+
+        test("references are detectable via the isFieldReference type guard", () => {
+            const ref = v.ref("password");
+            const literal = "password";
+
+            expect(isFieldReference(ref)).toBe(true);
+            expect(isFieldReference(literal)).toBe(false);
+            expect(isFieldReference({ path: "password" })).toBe(false);
+            expect(isFieldReference(null)).toBe(false);
+            expect(isFieldReference(undefined)).toBe(false);
+        });
+
+        test("dot-notation paths are stored as-is (resolution is the rule's job)", () => {
+            const ref = v.ref("address.line1");
+
+            expect(ref.path).toBe("address.line1");
+        });
+    });
+
+    describe("v.schema(shape)", () => {
+        test("returns a SchemaValidator instance", () => {
+            const schema = v.schema({ name: v.string().required() });
+
+            expect(schema).toBeInstanceOf(SchemaValidator);
+        });
+
+        test("the schema's own .validateWithoutThrow() and v.validateWithoutThrow() produce the same result for the same input", async () => {
+            const shape = { name: v.string().required() };
+            const schema = v.schema(shape);
+
+            const direct = await schema.validateWithoutThrow({ name: "Luke" });
+            const viaNamespace = await v.validateWithoutThrow({ name: "Luke" }, shape);
+
+            expect(direct.success).toBe(true);
+            expect(viaNamespace.success).toBe(true);
+            if (direct.success && viaNamespace.success)
+            {
+                expect(direct.data).toEqual(viaNamespace.data);
+            }
+        });
+    });
+
+    describe("field constructors return fresh independent instances", () => {
+        test("two consecutive v.string() calls produce independent fields", () => {
+            const a = v.string().required().min(2);
+            const b = v.string().optional();
+
+            // Asserting `a` and `b` don't share state — the easiest
+            // structural check is that they're not the same reference.
+            expect(a).not.toBe(b);
+        });
+
+        test("v.array() with a FieldValidator argument uses it as the item validator", async () => {
+            const schema = v.schema({
+                tags: v.array(v.string().required()).min(1),
+            });
+
+            const result = await schema.validateWithoutThrow({ tags: ["one", "two"] });
+
+            expect(result.success).toBe(true);
+        });
+
+        test("v.array() with a plain shape object auto-wraps in v.schema (the shorthand)", async () => {
+            const schema = v.schema({
+                items: v.array({
+                    name: v.string().required(),
+                }).min(1),
+            });
+
+            const result = await schema.validateWithoutThrow({
+                items: [{ name: "first" }, { name: "second" }],
+            });
+
+            expect(result.success).toBe(true);
+        });
+    });
+});
