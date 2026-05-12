@@ -179,21 +179,23 @@ public override async prepare(rawData: unknown): Promise<unknown>
 }
 ```
 
-`prepare()` is `async`, so implementations can `await` work that needs IO — decoding a JWT, hitting a lookup table, calling a service from the DI container:
+`prepare()` is `async`, so implementations can `await` work that needs IO — hitting a lookup table, parsing or coercing a particular shape, calling a standalone utility function:
 
 ```typescript
 public override async prepare(rawData: unknown): Promise<unknown>
 {
     const data = rawData as Record<string, unknown>;
-    const claims = await this.jwtDecoder.decode(this.bearerToken());
+    const slug = await generateUniqueSlugFromTitle(data.title);
 
-    return { ...data, ownerId: claims.sub };
+    return { ...data, slug };
 }
 ```
 
 The return value replaces the raw body — the schema sees only the prepared form. Keep transformations defensive (the raw body could be any JSON value) and prefer narrow type checks over assumptions.
 
 `prepare()` runs before the schema, so type errors caught by `prepare()` will not surface as nice validation messages — return cleaned data, not validated data.
+
+> **Note — constructor-injected dependencies are not yet supported on `RequestValidation` subclasses.** `HttpRequest.validate(MyRequest)` instantiates the class via `new RequestClass()` (zero-argument), so a constructor declaring `constructor(private readonly jwtDecoder: JwtDecoder) {}` would receive nothing and crash inside `prepare()` with `TypeError: this.jwtDecoder is not a function`. If your `prepare()` needs framework services today, either pass them as standalone utility functions (as above), read them from a request header / cookie that `rawData` already carries, or resolve them from the controller, do the work there, and dispatch into the request after. DI-injected request classes are a planned future feature.
 
 ---
 

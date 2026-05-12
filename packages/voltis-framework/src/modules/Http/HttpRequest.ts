@@ -362,6 +362,17 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         RequestClass: new () => RequestType
     ): Promise<InferRequest<RequestType>>
     {
+        // TODO: constructor-injected dependencies on RequestValidation
+        // subclasses. Today the instantiation is a zero-arg
+        // `new RequestClass()` with no container involvement, so a
+        // subclass declaring constructor dependencies (e.g. a JwtDecoder
+        // service) would receive `undefined` and crash inside
+        // `prepare()`. Resolving via `serviceContainer.resolve(...)`
+        // would require threading the container and the request-scoped
+        // store into `HttpRequest` — a real feature with its own
+        // design discussion, deferred until prioritised. The docs in
+        // `docs/validation/form-requests.md` explicitly call this out
+        // so userland doesn't assume DI works.
         const requestInstance = new RequestClass();
         const rawBody = this.hasBody ? await this.parseJsonBody() : {};
         return requestInstance.validateAgainst(rawBody);
