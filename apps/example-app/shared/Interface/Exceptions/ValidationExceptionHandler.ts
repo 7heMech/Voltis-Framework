@@ -1,5 +1,5 @@
 import type { Context, HttpResponse } from 'voltis/http';
-import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler, HttpStatus } from 'voltis/http';
 import { ValidationException } from 'voltis/validation';
 
 /**
@@ -32,13 +32,20 @@ export class ValidationExceptionHandler extends HttpExceptionHandler
     {
         if (error instanceof ValidationException)
         {
+            // `ValidationException` is channel-agnostic and lives in
+            // `voltis/validation` (not `voltis/http`), so the response
+            // shape and status code are an HTTP-side decision. The
+            // conventional mapping is 422 Unprocessable Entity — use
+            // the named constant rather than a literal so the
+            // convention is grep-able and a future framework-wide
+            // change to the canonical status surfaces here.
             return context.response.json(
                 {
                     code: 'validation_failed',
                     message: error.message,
                     fields: error.errors,
                 },
-                422
+                HttpStatus.UNPROCESSABLE_ENTITY
             );
         }
 

@@ -349,7 +349,7 @@ Global HTTP handlers extend the `HttpExceptionHandler` class from `voltis/http`.
 // shared/Interface/Exceptions/ValidationExceptionHandler.ts
 
 import type { Context, HttpResponse } from 'voltis/http';
-import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler, HttpStatus } from 'voltis/http';
 import { ValidationException } from 'voltis/validation';
 
 export class ValidationExceptionHandler extends HttpExceptionHandler
@@ -366,13 +366,18 @@ export class ValidationExceptionHandler extends HttpExceptionHandler
     {
         if (error instanceof ValidationException)
         {
+            // `ValidationException` is channel-agnostic and lives in
+            // `voltis/validation`. The conventional HTTP mapping is
+            // 422 Unprocessable Entity — prefer the named constant
+            // over a literal `422` so the convention is grep-able
+            // and stays consistent if the framework default changes.
             return context.response.json(
                 {
                     code: "validation_failed",
                     message: error.message,
                     fields: error.errors,
                 },
-                422
+                HttpStatus.UNPROCESSABLE_ENTITY
             );
         }
 
@@ -930,9 +935,10 @@ import {
     ControllerExceptionHandler,
     ExceptionReport,
     HttpResponse,
+    HttpStatus,
     NotFoundException,
-    ValidationException,
 } from "voltis/http";
+import { ValidationException } from "voltis/validation";
 import { CalendarErrorReporter } from "@modules/Calendar/Infrastructure/Services/CalendarErrorReporter";
 
 export class CalendarControllerExceptionHandler extends ControllerExceptionHandler
@@ -966,7 +972,7 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
                     code: "calendar_event_not_found",
                     message: error.message,
                 },
-                404
+                HttpStatus.NOT_FOUND
             );
         }
 
@@ -978,7 +984,7 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
                     message: error.message,
                     fields: error.errors,
                 },
-                422
+                HttpStatus.UNPROCESSABLE_ENTITY
             );
         }
 
