@@ -15,6 +15,7 @@ The :attribute field is required.
 Must be at least :min characters.
 Must be between :min and :max.
 Must equal :reference.
+Must deep-equal :reference.
 Must be a valid email address.
 ```
 
@@ -45,7 +46,7 @@ public override messages(): Record<string, string>
 Keys follow `<fieldPath>.<ruleName>`:
 
 - `<fieldPath>` is the dot-notation path. Wildcards (`*`) match a single segment — see [Wildcard matching](#wildcard-matching).
-- `<ruleName>` is the rule's `name` property (`required`, `min`, `email`, `equalTo`, `after`, etc.). Built-in field-level errors use the names `required`, `null`, `type`, `custom`, and (on `ArrayField` only) `maxArrayItems` for the framework-level item cap described in [Rules reference → ArrayField](./rules.md#framework-level-item-cap).
+- `<ruleName>` is the rule's `name` property (`required`, `min`, `email`, `equalTo`, `notEqualTo`, `deepEquals`, `notDeepEquals`, `after`, etc.). Built-in field-level errors use the names `required`, `null`, `type`, `custom`, and (on `ArrayField` only) `maxArrayItems` for the framework-level item cap described in [Rules reference → ArrayField](./rules.md#framework-level-item-cap).
 
 Messages can include placeholder tokens — the framework substitutes them per failing rule.
 

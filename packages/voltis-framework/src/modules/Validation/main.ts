@@ -99,6 +99,7 @@ export type { RuleClass } from "@voltis/modules/Validation/Registry/RuleRegistry
 // Per-field option types — exported for userland helpers that build
 // `.email(options)` calls programmatically
 export type { EmailOptions } from "@voltis/modules/Validation/Rules/StringRules";
+export type { DeepEqualOptions } from "@voltis/modules/Validation/Rules/ComparisonRules";
 
 // String length-counting unit — supplied per-rule as the second
 // argument to `StringField.min/.max/.size` and `PasswordField.min`.

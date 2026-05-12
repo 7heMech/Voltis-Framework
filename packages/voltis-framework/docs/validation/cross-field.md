@@ -33,13 +33,47 @@ v.schema({
 
 Every comparison-style rule accepts `T | FieldReference<T>` for its operand:
 
-| Rule type          | Methods                                                                                         |
-|--------------------|-------------------------------------------------------------------------------------------------|
-| Universal          | `equalTo`, `notEqualTo`                                                                          |
-| Number             | `min`, `max`, `between` (both bounds), `greaterThan`, `lessThan`, `greaterThanOrEqual`, `lessThanOrEqual` |
-| Date               | `after`, `before`, `afterOrEqual`, `beforeOrEqual`, `between` (both bounds)                      |
+| Rule type          | Methods                                                                                                                  |
+|--------------------|--------------------------------------------------------------------------------------------------------------------------|
+| Universal          | `equalTo`, `notEqualTo`, `deepEquals`, `notDeepEquals`                                                                   |
+| Number             | `min`, `max`, `between` (both bounds), `greaterThan`, `lessThan`, `greaterThanOrEqual`, `lessThanOrEqual`                |
+| Date               | `after`, `before`, `afterOrEqual`, `beforeOrEqual`, `between` (both bounds)                                              |
 
 Length rules on `StringField` and `ArrayField` (`.min(n)`, `.max(n)`) accept only literal numbers — they don't accept refs in this release.
+
+#### Structural comparison: `.deepEquals(...)` and `.notDeepEquals(...)`
+
+`.equalTo` uses `===` (and `Date.getTime()` for `Date`s), so two distinct objects with identical content compare as **not equal**. That's almost never what you want when one of the operands is an object, array, `Map`, `Set`, or any other reference type. The deep counterparts compare structurally:
+
+```typescript
+v.schema({
+    original: v.schema({
+        title:   v.string().required(),
+        attendees: v.array(v.string()).required(),
+    }),
+    // "Did the user actually change anything?" — fails if the
+    // proposed payload is structurally identical to the original.
+    proposed: v.schema({
+        title:     v.string().required(),
+        attendees: v.array(v.string()).required(),
+    }).notDeepEquals(v.ref('original')),
+});
+```
+
+The comparison handles plain objects, arrays, `Date`, `Map`, `Set`, `RegExp`, typed arrays (`Uint8Array`, `Buffer`, etc.), cycles, and `NaN` natively. By default it runs in **non-strict** mode — `{a:1}` and `{a:1, b:undefined}` are equal, and a class instance compares equal to a plain object literal with the same own properties.
+
+Pass `{ strict: true }` to opt into **strict** mode, where `undefined` keys count, sparse vs. dense arrays differ, and class instances are unequal to plain object literals:
+
+```typescript
+v.schema({
+    snapshot: v.schema({...}).deepEquals(v.ref('storedSnapshot'), { strict: true }),
+    //                                                            ^^^^^^^^^^^^^^
+    //   `undefined` keys count, sparse vs. dense arrays differ,
+    //   class instances are unequal to plain object literals.
+});
+```
+
+When the reference resolves to `undefined`/`null` (e.g. the referenced field is absent), `.deepEquals` fails with the same `Cannot compare to :reference because it is not provided.` message used by `.equalTo`. `.notDeepEquals` passes in the same situation — there is no value to collide with — matching the asymmetry of `.notEqualTo`.
 
 ### Path resolution
 

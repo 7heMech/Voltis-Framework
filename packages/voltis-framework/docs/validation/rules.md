@@ -12,7 +12,7 @@ A condensed lookup table for every rule, grouped by field type. The **Universal*
 
 | Field type            | Available rules / methods                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 |-----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Universal** (every field) — [jump](#universal-field-methods) | `.required()`, `.optional()`, `.nullable()`, `.default(v)`, `.bail()`, `.when(path, spec)`, `.message(text)`, `.rule(name, params?)`, `.custom(fn)`, `.equalTo(v / ref)`, `.notEqualTo(v / ref)`                                                                                                                                                                                                                  |
+| **Universal** (every field) — [jump](#universal-field-methods) | `.required()`, `.optional()`, `.nullable()`, `.default(v)`, `.bail()`, `.when(path, spec)`, `.message(text)`, `.rule(name, params?)`, `.custom(fn)`, `.equalTo(v / ref)`, `.notEqualTo(v / ref)`, `.deepEquals(v / ref, options?)`, `.notDeepEquals(v / ref, options?)`                                                                                                                                          |
 | **Built-in errors** — [jump](#built-in-field-level-errors)     | `required`, `null`, `type` (overridable via `<fieldPath>.<key>` in `messages()`)                                                                                                                                                                                                                                                                                                                                  |
 | **`StringField`** — [jump](#stringfield)                       | `.min(n, options?)`, `.max(n, options?)`, `.size(n, options?)`, `.email(options?)`, `.alpha()`, `.alphaNumeric()`, `.alphaDash()`, `.lowercase()`, `.uppercase()`, `.startsWith(prefix)`, `.endsWith(suffix)`, `.contains(needle)`, `.in(values)`, `.notIn(values)`, `.regex(pattern, msg?)`, `.notRegex(pattern)`, `.matches(pattern, msg?)`, `.ulid()`, `.uuid()`, `.url()`, `.ip()`, `.ipv4()`, `.ipv6()`, `.macAddress()`, `.json()`, `.slug()` |
 | **`NumberField`** — [jump](#numberfield)                       | `.min(v / ref)`, `.max(v / ref)`, `.between(low / ref, high / ref)`, `.greaterThan(v / ref)`, `.lessThan(v / ref)`, `.greaterThanOrEqual(v / ref)`, `.lessThanOrEqual(v / ref)`, `.integer()`, `.finite()`, `.positive()`, `.negative()`, `.multipleOf(d)`                                                                                                                                                          |
@@ -47,14 +47,34 @@ These are inherited from `FieldValidator` and work on every field type — `Stri
 
 ### Universal comparison rules
 
-| Method                       | Default message            | Async? | Accepts `v.ref(...)` |
-|------------------------------|----------------------------|--------|----------------------|
-| `.equalTo(value\|ref)`       | `Must equal :reference.`   | No     | Yes                  |
-| `.notEqualTo(value\|ref)`    | `Must not equal :reference.` | No   | Yes                  |
+| Method                                             | Default message                 | Async? | Accepts `v.ref(...)` |
+|----------------------------------------------------|---------------------------------|--------|----------------------|
+| `.equalTo(value\|ref)`                             | `Must equal :reference.`        | No     | Yes                  |
+| `.notEqualTo(value\|ref)`                          | `Must not equal :reference.`    | No     | Yes                  |
+| `.deepEquals(value\|ref, options?)`                | `Must deep-equal :reference.`   | No     | Yes                  |
+| `.notDeepEquals(value\|ref, options?)`             | `Must not deep-equal :reference.` | No   | Yes                  |
 
-Comparison semantics: `===` for primitives, `Date.getTime()` equality for `Date` instances. Objects and arrays compare by reference identity (`===`), which is rarely what you want — use `.custom(...)` or `.refine(...)` for deep equality.
+Comparison semantics for the **shallow** rules (`.equalTo` / `.notEqualTo`): `===` for primitives, `Date.getTime()` equality for `Date` instances. Objects and arrays compare by reference identity — use `.deepEquals` / `.notDeepEquals` for structural comparison.
 
-The `:reference` placeholder renders as the path name when a `v.ref(...)` is used, or the literal value otherwise. So `equalTo(v.ref('password'))` produces `"Must equal password."` by default.
+Comparison semantics for the **deep** rules (`.deepEquals` / `.notDeepEquals`): structural deep equality. The comparison handles plain objects, arrays, `Date`, `Map`, `Set`, `RegExp`, typed arrays (`Uint8Array`, `Buffer`, etc.), cycles, and arbitrary nesting natively. `NaN` compares equal to `NaN`.
+
+The default mode is **non-strict** — `{a:1}` and `{a:1, b:undefined}` are equal, and a class instance compares equal to a plain object literal with the same own properties. Pass `{ strict: true }` to opt into **strict** mode, where `undefined` keys count, sparse vs. dense arrays differ, and class instances are unequal to plain object literals:
+
+```typescript
+v.schema({
+    // Default — `{a:1}` and `{a:1, b:undefined}` are equal; class
+    // instance compares equal to a literal with the same own props.
+    settings: v.schema({...}).deepEquals(v.ref('originalSettings')),
+
+    // Strict — `undefined` keys count, sparse vs. dense arrays
+    // differ, class instances are unequal to literals.
+    auditPayload: v.schema({...}).deepEquals(reference, { strict: true }),
+});
+```
+
+When a `.deepEquals(v.ref('absent'))` reference resolves to `undefined`/`null` the rule fails with `Cannot compare to :reference because it is not provided.` — `.notDeepEquals` passes in the same situation (there is no value to collide with), mirroring the same asymmetry as `.equalTo` / `.notEqualTo`.
+
+The `:reference` placeholder renders as the path name when a `v.ref(...)` is used, or the literal value otherwise. So `equalTo(v.ref('password'))` produces `"Must equal password."` by default, and `deepEquals(v.ref('originalSettings'))` produces `"Must deep-equal originalSettings."`.
 
 ---
 
