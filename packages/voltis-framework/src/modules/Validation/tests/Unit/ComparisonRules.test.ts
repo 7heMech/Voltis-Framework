@@ -523,10 +523,18 @@ describe("Universal deep-equality rules (.deepEquals / .notDeepEquals)", () => {
         });
 
         test("typed arrays with different constructors but identical bytes are NOT equal", async () => {
-            // `Uint8Array` and `Int8Array` happen to encode the same
-            // bytes differently (unsigned vs two's-complement), so
-            // distinguishing them is the right call — this guard
-            // catches subtle "same shape, wrong type" bugs.
+            // For values 0–127 the bit pattern is identical between
+            // unsigned and two's-complement encodings — so the bytes
+            // here are byte-for-byte the same. `Bun.deepEquals` still
+            // reports the two as unequal because they carry different
+            // constructors (`Uint8Array` vs `Int8Array`); the deep-
+            // equality contract treats the typed-array type as part
+            // of the value's identity, not just the underlying bytes.
+            // The encoding divergence only kicks in at values >= 128
+            // — keeping the test inputs small means the comparison
+            // can only fail for the constructor reason, which is the
+            // bug class this guard exists to catch: "same numeric
+            // values, wrong typed-array type".
             const rule = new DeepEqualToRule(new Uint8Array([1, 2, 3]));
 
             const result = await rule.validate(new Int8Array([1, 2, 3]), buildContext());
