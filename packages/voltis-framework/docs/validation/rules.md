@@ -70,7 +70,7 @@ v.schema({
 
     // Strict — `undefined` keys count, sparse vs. dense arrays
     // differ, class instances are unequal to literals.
-    auditPayload: v.schema({...}).deepEquals(reference, { strict: true }),
+    auditPayload: v.schema({...}).deepEquals(v.ref('storedAuditPayload'), { strict: true }),
 });
 ```
 
