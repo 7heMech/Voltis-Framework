@@ -48,6 +48,170 @@ describe("DateTimeAdapter", () => {
 
             expect(result.ok).toBe(false);
         });
+
+        describe("FULL_ISO_DATE_FORM pre-filter — partial ISO forms are rejected before Luxon ever sees them", () => {
+            // The adapter pre-filters input against `FULL_ISO_DATE_FORM`
+            // because Luxon's `DateTime.fromISO` is intentionally
+            // permissive — it accepts reduced-precision forms by
+            // filling in the missing components (e.g. `"2024"` →
+            // `2024-01-01T00:00:00`). Userland calling
+            // `v.date()` almost never wants that coercion, so the
+            // adapter rejects the partial forms before they reach
+            // the parser. The source calls this out as a "key
+            // correctness invariant".
+            //
+            // The cases below pin every partial form the regex
+            // rejects so a future refactor that drops the
+            // pre-filter (or weakens the regex) gets caught
+            // immediately — without these, Luxon would silently
+            // accept all of them with `ok: true` and the regression
+            // would only surface as misbehaviour in production.
+
+            const PARTIAL_FORM_REASON_FRAGMENT = /partial forms/;
+
+            test("rejects a year-only input ('YYYY') — Luxon would otherwise coerce to Jan 1 at midnight", () => {
+                const result = DateTimeAdapter.parseIso("2026");
+
+                expect(result.ok).toBe(false);
+                if (!result.ok)
+                {
+                    // The failure must come from the regex (with
+                    // its specific partial-form reason), not from
+                    // Luxon's generic invalid-date message. Pinning
+                    // the reason locks which code path fired.
+                    expect(result.reason).toMatch(PARTIAL_FORM_REASON_FRAGMENT);
+                }
+            });
+
+            test("rejects a year-month input ('YYYY-MM') — Luxon would otherwise coerce to the 1st at midnight", () => {
+                const result = DateTimeAdapter.parseIso("2026-01");
+
+                expect(result.ok).toBe(false);
+                if (!result.ok)
+                {
+                    expect(result.reason).toMatch(PARTIAL_FORM_REASON_FRAGMENT);
+                }
+            });
+
+            test("rejects a year-week input without weekday ('YYYY-Www', extended form)", () => {
+                // Week dates require the trailing weekday (`-D`) per
+                // the adapter's accepted prefixes. `"2026-W21"`
+                // looks like ISO 8601 to Luxon and would coerce to
+                // the Monday of week 21 at midnight.
+                const result = DateTimeAdapter.parseIso("2026-W21");
+
+                expect(result.ok).toBe(false);
+                if (!result.ok)
+                {
+                    expect(result.reason).toMatch(PARTIAL_FORM_REASON_FRAGMENT);
+                }
+            });
+
+            test("rejects a year-week input without weekday ('YYYYWww', basic form)", () => {
+                // The basic-form sibling of the previous case —
+                // `YYYYWwwD` is accepted (8 chars), but `YYYYWww`
+                // (7 chars total, no trailing weekday) is not.
+                // Luxon would otherwise interpret it the same way.
+                const result = DateTimeAdapter.parseIso("2026W21");
+
+                expect(result.ok).toBe(false);
+                if (!result.ok)
+                {
+                    expect(result.reason).toMatch(PARTIAL_FORM_REASON_FRAGMENT);
+                }
+            });
+
+            test("rejects a time-only input ('HH:mm:ss') — Luxon would otherwise resolve to today @ that time", () => {
+                const result = DateTimeAdapter.parseIso("10:00:00");
+
+                expect(result.ok).toBe(false);
+                if (!result.ok)
+                {
+                    expect(result.reason).toMatch(PARTIAL_FORM_REASON_FRAGMENT);
+                }
+            });
+
+            test("rejects shorter time-only inputs ('HH:mm', 'HH')", () => {
+                // Two extra time-only shapes Luxon accepts. Both
+                // must be rejected the same way to give a
+                // consistent contract: any input without a date
+                // component fails the pre-filter, regardless of
+                // the time precision.
+                const hourMinute = DateTimeAdapter.parseIso("10:00");
+                const hourOnly   = DateTimeAdapter.parseIso("10");
+
+                expect(hourMinute.ok).toBe(false);
+                expect(hourOnly.ok).toBe(false);
+            });
+        });
+
+        describe("FULL_ISO_DATE_FORM pre-filter — accepted ISO forms beyond YYYY-MM-DD", () => {
+            // The regex's accepted-prefix list (per its source
+            // docstring) covers six ISO 8601 date shapes plus an
+            // optional `T`-prefixed time. The two `parseIso` tests
+            // above only exercise extended-calendar (`YYYY-MM-DD`).
+            // These pin the rest so a regex regression that drops
+            // any one of the alternates surfaces immediately, and
+            // anyone reading the test file can see exactly which
+            // forms the adapter promises to support.
+
+            test("accepts an extended ordinal date ('YYYY-DDD' — day of year)", () => {
+                // 2026-130 is the 130th day of 2026 (10 May).
+                const result = DateTimeAdapter.parseIso("2026-130");
+
+                expect(result.ok).toBe(true);
+                if (result.ok)
+                {
+                    expect(result.date.getUTCMonth()).toBe(4);   // May (0-indexed)
+                    expect(result.date.getUTCDate()).toBe(10);
+                }
+            });
+
+            test("accepts an extended week date with weekday ('YYYY-Www-D')", () => {
+                const result = DateTimeAdapter.parseIso("2026-W21-3");
+
+                expect(result.ok).toBe(true);
+                if (result.ok)
+                {
+                    expect(result.date).toBeInstanceOf(Date);
+                }
+            });
+
+            test("accepts a basic calendar date ('YYYYMMDD' — 8 digits)", () => {
+                const result = DateTimeAdapter.parseIso("20260615");
+
+                expect(result.ok).toBe(true);
+                if (result.ok)
+                {
+                    expect(result.date.getUTCFullYear()).toBe(2026);
+                    expect(result.date.getUTCMonth()).toBe(5);  // June (0-indexed)
+                    expect(result.date.getUTCDate()).toBe(15);
+                }
+            });
+
+            test("accepts a basic ordinal date ('YYYYDDD' — 7 digits)", () => {
+                // 2026130 is the basic-form equivalent of
+                // 2026-130 above (10 May 2026).
+                const result = DateTimeAdapter.parseIso("2026130");
+
+                expect(result.ok).toBe(true);
+                if (result.ok)
+                {
+                    expect(result.date.getUTCMonth()).toBe(4);   // May
+                    expect(result.date.getUTCDate()).toBe(10);
+                }
+            });
+
+            test("accepts an accepted date form with an attached time component ('YYYY-MM-DDTHH:mm:ss')", () => {
+                // The first two tests in the parent `describe` already
+                // exercise this with UTC and explicit-offset times;
+                // pin the no-timezone form here so all three time
+                // dressings on the calendar shape are covered.
+                const result = DateTimeAdapter.parseIso("2026-06-15T10:00:00");
+
+                expect(result.ok).toBe(true);
+            });
+        });
     });
 
     describe("parseFormat", () => {
