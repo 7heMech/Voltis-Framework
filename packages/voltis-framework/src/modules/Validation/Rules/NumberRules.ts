@@ -12,6 +12,41 @@ import { describeComparand, resolveRefOrValue } from "@voltis/modules/Validation
 
 type NumberOrRef = number | FieldReference<number>;
 
+/**
+ * Rejects a non-finite literal bound (NaN, Infinity, -Infinity) at
+ * schema-construction time. All three values are valid `number`
+ * runtime types but they silently misconfigure comparison rules:
+ *
+ *  - **NaN bounds**: every IEEE 754 comparison with NaN returns
+ *    `false`, so `value < NaN` and `value > NaN` are always false.
+ *    A `MinValueRule(NaN)` therefore accepts every numeric input,
+ *    and a `MaxValueRule(NaN)` does the same — the rule looks
+ *    configured but does nothing. `BetweenValueRule(NaN, 10)` has
+ *    a half-disabled lower bound (anything ≤ 10 passes, regardless
+ *    of how small).
+ *  - **Infinity / -Infinity bounds**: technically valid as
+ *    "unbounded that side" but almost always a typo or arithmetic
+ *    accident. `MinValueRule(Infinity)` only accepts Infinity
+ *    itself; `MaxValueRule(-Infinity)` rejects every finite input.
+ *    Schema authors that genuinely want an unbounded side should
+ *    drop the rule entirely, not pass an infinite bound — so we
+ *    fail loud here to flag the mistake.
+ *
+ * `FieldReference` bounds are intentionally skipped (their effective
+ * value isn't known until validation runs). The same deferral logic
+ * the inverted-range check uses, mirrored from `DateRules.ts`'
+ * `assertValidDateBound` precedent.
+ */
+function assertFiniteLiteralBound(bound: NumberOrRef, ruleName: string, role: string): void
+{
+    if (typeof bound === "number" && !Number.isFinite(bound))
+    {
+        throw new Error(
+            `${ruleName} received an invalid ${role} bound (${bound}): must be a finite number (NaN and ±Infinity are not allowed).`
+        );
+    }
+}
+
 export class MinValueRule implements ValidationRule<number>
 {
     public readonly name: string = "min";
@@ -19,6 +54,7 @@ export class MinValueRule implements ValidationRule<number>
 
     public constructor(minimum: NumberOrRef)
     {
+        assertFiniteLiteralBound(minimum, "MinValueRule", "minimum");
         this.minimum = minimum;
     }
 
@@ -52,6 +88,7 @@ export class MaxValueRule implements ValidationRule<number>
 
     public constructor(maximum: NumberOrRef)
     {
+        assertFiniteLiteralBound(maximum, "MaxValueRule", "maximum");
         this.maximum = maximum;
     }
 
@@ -85,21 +122,37 @@ export class BetweenValueRule implements ValidationRule<number>
     private readonly high: NumberOrRef;
 
     /**
-     * Guards against inverted bounds (`low > high`). When both bounds
-     * are literal numbers we can prove the range is impossible at
-     * construction time — failing loud here surfaces the mistake when
-     * the schema is built (typically during dev / module import)
-     * instead of producing mysterious "always invalid" failures at
-     * request time.
+     * Guards against two classes of programmer error at schema-
+     * construction time:
      *
-     * `FieldReference` bounds are deferred: their values aren't
-     * resolved until validation runs, so an inversion check there
-     * would have to live alongside the runtime resolution and could
-     * legitimately depend on user input. The runtime path already
-     * surfaces a comparison failure in that case.
+     *  1. **Non-finite literal bounds** (`NaN`, `±Infinity`). NaN
+     *     bounds disable the comparison silently — every IEEE 754
+     *     comparison with NaN returns false, so a `BetweenValueRule(NaN, 10)`
+     *     accepts every value ≤ 10 (the lower bound is gone but
+     *     the rule looks configured). Infinity bounds technically
+     *     work but almost always indicate a typo or arithmetic
+     *     accident. Caught by `assertFiniteLiteralBound` before the
+     *     inversion check runs (which itself returns `false` for
+     *     any comparison involving NaN, so it would silently miss
+     *     the misconfiguration).
+     *
+     *  2. **Inverted ranges** (`low > high`) when both bounds are
+     *     literal numbers. Failing loud here surfaces the mistake
+     *     when the schema is built (typically during dev / module
+     *     import) instead of producing mysterious "always invalid"
+     *     failures at request time.
+     *
+     * `FieldReference` bounds are deferred for both checks: their
+     * values aren't resolved until validation runs, so any
+     * compile-time check there could legitimately depend on user
+     * input. The runtime path surfaces a clean comparison failure
+     * in that case.
      */
     public constructor(low: NumberOrRef, high: NumberOrRef)
     {
+        assertFiniteLiteralBound(low, "BetweenValueRule", "low");
+        assertFiniteLiteralBound(high, "BetweenValueRule", "high");
+
         if (typeof low === "number" && typeof high === "number" && low > high)
         {
             throw new Error(

@@ -229,6 +229,8 @@ Every comparison method accepts `number | FieldReference<number>`.
 
 `.between(low, high)` rejects an inverted range (`low > high`) at construction time when both bounds are literal numbers — a schema with `.between(10, 1)` throws the moment it's built rather than producing mysterious always-invalid failures at request time. The same guard runs on `ArrayField.between(low, high)` (always literal) and on `DateField.between(low, high)` when both bounds are literal `Date` instances. Bounds expressed via `v.ref(...)` (or string-typed Date bounds parsed at runtime) are intentionally exempt — their values aren't known until validation runs, and a deferred inversion can legitimately depend on user input.
 
+**Non-finite literal bounds are also rejected at construction time.** `.min(NaN)`, `.max(NaN)`, and `.between(NaN, _)` / `.between(_, NaN)` would otherwise silently misconfigure the rule — every IEEE 754 comparison with `NaN` returns `false`, so the bound becomes a no-op and the schema accepts inputs it was never meant to. `Infinity` and `-Infinity` bounds are rejected for the same reason: they almost always indicate a typo or arithmetic accident (use `.finite()` to reject infinite *inputs*, but never as a *bound*; drop the rule entirely if you genuinely want one side unbounded). `v.ref(...)` bounds are exempt — their effective value is resolved at validation time, where a missing or invalid reference produces a clean `Cannot compare to :reference` failure.
+
 ### Shape
 
 | Method              | Default message                 |
