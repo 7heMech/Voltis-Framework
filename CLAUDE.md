@@ -91,3 +91,24 @@ The following rule files are automatically loaded and apply to all work in this 
 
 **Userland app structure** — MVC+DDD hybrid layout, module structure, dependency direction, and import aliases.
 @.claude/rules/voltis-userland-app-structure.md
+
+## Behavioral Guidelines
+
+These guidelines bias toward caution over speed. For trivial tasks, use your own judgment.
+
+### Read before you write
+Before adding code in a file, read the file's exports, the immediate caller, and any obvious shared utilities.
+If you don't understand why existing code is structured the way it is, ask before adding to it.
+"Looks orthogonal to me" is the most dangerous phrase in this codebase.
+
+### Tests should verify intent, not just behavior
+Every test must encode WHY the behavior matters, not just WHAT it does.
+A test like `expect(getUserName()).toBe('John')` is worthless if the function takes a hardcoded ID.
+If you can't write a test that would fail when business logic changes, the function is wrong.
+
+### Fail loud
+If you can't be sure something worked, say so explicitly.
+"Migration completed" is wrong if 30 records were skipped silently.
+"Tests pass" is wrong if you skipped any.
+"Feature works" is wrong if you didn't verify the edge case I asked about.
+Default to surfacing uncertainty, not hiding it.
