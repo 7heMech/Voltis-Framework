@@ -139,6 +139,151 @@ describe("SchemaValidator", () => {
         });
     });
 
+    describe("unknown-key stripping — mass-assignment & prototype-pollution safety contract", () => {
+        // `SchemaValidator.executeValidation` iterates
+        // `Object.keys(this.fields)` and writes ONLY those keys
+        // into the validated output. Input keys that the schema
+        // didn't declare are silently dropped — this is the right
+        // behaviour and is the framework's mass-assignment
+        // protection: a controller receiving a validated payload
+        // can trust that no extra-and-unvalidated property leaks
+        // through, regardless of what the HTTP client sent. The
+        // contract was previously untested; these cases pin it so
+        // a future refactor that switched to iterating input keys
+        // would surface immediately as test failures rather than
+        // as a silent security regression in production.
+
+        test("extra input keys not declared in the schema are stripped from the validated output", async () => {
+            // The headline case — the contract the controller layer
+            // relies on. A request body carrying an `isAdmin: true`
+            // that the schema never asked for must NEVER reach the
+            // controller through `validate(...)`.
+            const schema = v.schema({ title: v.string().required() });
+
+            const result = await schema.validateWithoutThrow({
+                title:   "Hello",
+                extra:   "unexpected",
+                isAdmin: true,
+            });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data).toEqual({ title: "Hello" });
+                expect(Object.keys(result.data)).not.toContain("extra");
+                expect(Object.keys(result.data)).not.toContain("isAdmin");
+            }
+        });
+
+        test("the validated object has the same key set as the schema's declared fields (modulo optional/absent)", async () => {
+            // Strengthens the previous test: the output's key set
+            // must be EXACTLY the declared fields, not a superset.
+            // If iteration ever drifted to "schema keys ∪ input
+            // keys", this assertion would fail.
+            const schema = v.schema({
+                title:    v.string().required(),
+                location: v.string().optional(),
+            });
+
+            const result = await schema.validateWithoutThrow({
+                title:    "Hello",
+                location: "Studio A",
+                injected: "should not appear",
+                rogue:    42,
+            });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(Object.keys(result.data).sort()).toEqual(["location", "title"]);
+            }
+        });
+
+        test("an input `__proto__` key is not written to the output and does not pollute its prototype chain", async () => {
+            // Defence-in-depth pin. SchemaValidator iterates
+            // declared keys only, so an undeclared `__proto__`
+            // input key is naturally skipped — but if iteration
+            // ever changed to walk input keys (e.g. via `for...in`
+            // or `Object.entries(input)`), an attacker-controlled
+            // `__proto__` value could land on the validated
+            // object's prototype chain. This test makes that
+            // hypothetical regression a hard test failure.
+            const schema = v.schema({ title: v.string().required() });
+
+            const result = await schema.validateWithoutThrow({
+                title:       "Hello",
+                "__proto__": { evil: "should-not-reach-validator-output" },
+            } as unknown as Record<string, unknown>);
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                // No own `__proto__` key on the output dict.
+                expect(Object.prototype.hasOwnProperty.call(result.data, "__proto__")).toBe(false);
+                // The hypothetical pollution value MUST NOT be
+                // reachable on the output via prototype lookup.
+                expect((result.data as Record<string, unknown>)["evil"]).toBeUndefined();
+                // A fresh, unrelated object MUST NOT have inherited
+                // the pollution either — confirming the validator
+                // didn't write to Object.prototype somewhere along
+                // the way.
+                expect(({} as Record<string, unknown>)["evil"]).toBeUndefined();
+            }
+        });
+
+        test("an input `constructor` key is stripped and does not appear in the validated output", async () => {
+            // Same defence-in-depth as `__proto__`, but for the
+            // other commonly-abused inherited slot. `constructor`
+            // is shadowable on plain objects (unlike `__proto__`
+            // which has a setter), so a `for...in` iteration over
+            // input would surface a user-provided `constructor`
+            // value directly. The own-keys-only iteration over
+            // `this.fields` prevents that.
+            const schema = v.schema({ title: v.string().required() });
+
+            const result = await schema.validateWithoutThrow({
+                title:         "Hello",
+                "constructor": "should-not-appear",
+            });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(Object.prototype.hasOwnProperty.call(result.data, "constructor")).toBe(false);
+                // The genuine inherited Object constructor remains
+                // accessible through the prototype chain — pin so
+                // a future "always null-prototype the output"
+                // refactor surfaces as a deliberate choice rather
+                // than a silent breakage.
+                expect((result.data as Record<string, unknown>).constructor).toBe(Object);
+            }
+        });
+
+        test("input keys that overlap with built-in `Object.prototype` methods do not silently shadow them", async () => {
+            // Symmetric case: a schema that declares a field named
+            // `toString` will validate it normally — that's a
+            // legitimate (if unusual) schema authorship choice. But
+            // a payload carrying `toString` that the schema does
+            // NOT declare must not affect the output. Pinned so the
+            // "iterate declared keys only" contract holds for every
+            // hazardous name, not just the two big ones above.
+            const schema = v.schema({ title: v.string().required() });
+
+            const result = await schema.validateWithoutThrow({
+                title:      "Hello",
+                "toString": "should-not-appear",
+            });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(Object.prototype.hasOwnProperty.call(result.data, "toString")).toBe(false);
+                // The inherited toString still works correctly.
+                expect(typeof result.data.toString).toBe("function");
+            }
+        });
+    });
+
     describe("`v.validate(...)` throwing entry point", () => {
         test("on success, returns the validated payload directly", async () => {
             const data = await v.validate({ title: "Standup" }, {
