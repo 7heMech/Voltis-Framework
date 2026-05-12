@@ -1,46 +1,83 @@
 /**
- * Internal accessor for runtime validation tuning values that the
- * `ValidationFrameworkModule` resolves from the global config tree at
- * boot time.
+ * Cross-bundle global slot for runtime validation tuning values
+ * that the `ValidationFrameworkModule` resolves from the global
+ * config tree at boot time.
  *
  * Today the only value stored here is `maxArrayItems` — the
  * framework-level upper bound enforced by `ArrayField` before it
- * iterates a raw input array. It exists separately from the chainable
- * `.max(n)` rule because that rule is a per-schema author-time choice,
- * whereas this cap is an unconditional resource-safety guard that runs
- * even when an `ArrayField` has no explicit `.max(...)` configured.
- * Without it, an optional `v.array(...)` with no size constraint would
- * accept arrays of arbitrary length and burn CPU/memory allocating one
- * `ValidationContext` per item before the HTTP layer could ever
- * reject the request — a practical DoS vector on any public endpoint.
+ * iterates a raw input array. It exists separately from the
+ * chainable `.max(n)` rule because that rule is a per-schema
+ * author-time choice, whereas this cap is a resource-safety guard
+ * that runs even when an `ArrayField` has no explicit `.max(...)`
+ * configured (an explicit `.max(higher)` lifts the cap on a per-
+ * field basis; see `ArrayField.executeValidation` for the
+ * interaction). Without the cap, an optional `v.array(...)` with
+ * no size constraint would accept arrays of arbitrary length and
+ * burn CPU/memory allocating one `ValidationContext` per item
+ * before the HTTP layer could ever reject the request — a
+ * practical DoS vector on any public endpoint.
  *
- * Mirrors the `GlobalRuleResolverAccessor` pattern used elsewhere in
- * the Validation module: the framework module sets the value during
- * `register()` (after `ConfigBootstrapper` has populated the config
- * tree), and field validators read it whenever they need it at
- * validation time.
+ * Mirrors the pattern used elsewhere in the framework
+ * (`GlobalLoggerAccessor`, `GlobalConfigAccessor`,
+ * `GlobalRuleRegistryAccessor`, `GlobalRuleResolverAccessor`):
+ * `globalThis` plus a `Symbol.for(...)` key gives every physical
+ * copy of this file a shared slot, so a bundled framework with
+ * dynamically-imported userland still reads a single value. A
+ * module-scoped `let` would let bundled and dynamic copies drift
+ * — the framework module would write to one slot at boot, and an
+ * `ArrayField` running from the other copy would read the
+ * uninitialised default, silently regressing to the constant
+ * fallback.
  *
- * Unit tests that exercise `ArrayField` directly without booting the
- * framework rely on the documented fallback constant returned by the
- * getter so they don't have to install a config repository just to
- * iterate a small array.
+ * Unit tests that exercise `ArrayField` directly without booting
+ * the framework rely on the documented fallback constant returned
+ * by `getGlobalMaxArrayItems` so they don't have to install a
+ * config repository just to iterate a small array.
+ *
+ * `resetGlobalValidationConfig()` is exported for test isolation —
+ * Bun runs every test in a single worker by default, so a fixture
+ * value set in one test would otherwise leak into the next.
  */
+
+const GLOBAL_VALIDATION_CONFIG_SLOT_KEY = Symbol.for("voltis.framework.ValidationConfigAccessor.slot");
 
 const DEFAULT_MAX_ARRAY_ITEMS = 1000;
 
-let globalMaxArrayItems: number | null = null;
+type GlobalValidationConfigSlot = {
+    boundMaxArrayItems: number | null;
+};
+
+function readSlot(): GlobalValidationConfigSlot
+{
+    const globalRecord = globalThis as Record<PropertyKey, unknown>;
+    const existingSlot = globalRecord[GLOBAL_VALIDATION_CONFIG_SLOT_KEY] as GlobalValidationConfigSlot | undefined;
+
+    if (existingSlot !== undefined)
+    {
+        return existingSlot;
+    }
+
+    const freshSlot: GlobalValidationConfigSlot = {
+        boundMaxArrayItems: null,
+    };
+
+    globalRecord[GLOBAL_VALIDATION_CONFIG_SLOT_KEY] = freshSlot;
+
+    return freshSlot;
+}
 
 export function setGlobalMaxArrayItems(maxArrayItems: number): void
 {
-    globalMaxArrayItems = maxArrayItems;
+    readSlot().boundMaxArrayItems = maxArrayItems;
 }
 
 export function getGlobalMaxArrayItems(): number
 {
-    return globalMaxArrayItems ?? DEFAULT_MAX_ARRAY_ITEMS;
+    return readSlot().boundMaxArrayItems ?? DEFAULT_MAX_ARRAY_ITEMS;
 }
 
 export function resetGlobalValidationConfig(): void
 {
-    globalMaxArrayItems = null;
+    const globalRecord = globalThis as Record<PropertyKey, unknown>;
+    delete globalRecord[GLOBAL_VALIDATION_CONFIG_SLOT_KEY];
 }
