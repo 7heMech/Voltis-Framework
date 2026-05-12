@@ -137,10 +137,18 @@ export class ErrorBag
 
     /**
      * Returns the first error message per field, as a flat object.
+     *
+     * The output is constructed via `Object.create(null)` for the
+     * same reason as `nested()` — a field literally named
+     * `"__proto__"` (or `"constructor"`) would otherwise trigger the
+     * Object.prototype setter on bracket assignment and silently
+     * drop the message rather than landing as a plain key. JSON
+     * serialisation and `Object.entries(...)` iteration of the
+     * returned dictionary are unaffected.
      */
     public first(): Record<string, string>
     {
-        const output: Record<string, string> = {};
+        const output = Object.create(null) as Record<string, string>;
 
         for (const [field, messages] of this.errors.entries())
         {
@@ -157,10 +165,15 @@ export class ErrorBag
      * Returns all error messages per field, keyed by dot-notation path.
      * This shape matches `ValidationException.errors`, so it's what we hand
      * to the HTTP exception.
+     *
+     * Built on a null-prototype dictionary for the same reason as
+     * `first()` and `nested()` — a path segment of `"__proto__"`
+     * must not silently mutate the prototype of the returned record
+     * when it round-trips through the 422 response payload.
      */
     public all(): Record<string, string[]>
     {
-        const output: Record<string, string[]> = {};
+        const output = Object.create(null) as Record<string, string[]>;
 
         for (const [field, messages] of this.errors.entries())
         {
@@ -183,7 +196,7 @@ export class ErrorBag
      */
     public nested(): NestedErrors
     {
-        const output: NestedErrors = {};
+        const output = Object.create(null) as NestedErrors;
 
         for (const [field, messages] of this.errors.entries())
         {
@@ -219,6 +232,29 @@ export class ErrorBag
      *
      * Both directions converge on the same final shape regardless of
      * which order the original `add()` calls happened.
+     *
+     * Every intermediate accumulator is constructed via
+     * `Object.create(null)` so the structure is a pure dictionary
+     * with no inherited keys. Two concrete problems this avoids:
+     *
+     *  - **`__proto__` / `constructor`** as a path segment would
+     *    otherwise hit the corresponding Object.prototype setter
+     *    when bracket-assigned. With a null prototype the segment is
+     *    a plain key, indistinguishable from `'foo'`.
+     *  - **Inherited methods** (`toString`, `hasOwnProperty`, ...)
+     *    on a regular `{}` cursor surface as defined values when
+     *    bracket-read. The descent loop's `next === undefined` check
+     *    would then fall through to the "existing object" branch and
+     *    point `cursor` at e.g. `Object.prototype.toString` — a
+     *    silent corruption that ends with error messages assigned to
+     *    a global function. Null-prototype cursors make `cursor[seg]`
+     *    return `undefined` for any non-own key, restoring the
+     *    intended branch.
+     *
+     * Field segments come from schema-defined paths today (not raw
+     * user input), so this is hardening rather than an active exploit
+     * fix — but `Object.create(null)` costs nothing and removes the
+     * entire bug class.
      */
     private placeNested(target: NestedErrors, segments: string[], messages: string[]): void
     {
@@ -232,7 +268,7 @@ export class ErrorBag
 
             if (next === undefined)
             {
-                const replacement: NestedErrors = {};
+                const replacement = Object.create(null) as NestedErrors;
                 cursor[segment] = replacement;
                 cursor = replacement;
             }
@@ -241,7 +277,8 @@ export class ErrorBag
                 // Existing leaf at a prefix position — promote it to
                 // RESERVED_LEAF_KEY so we don't lose those messages
                 // when descending for the child path.
-                const replacement: NestedErrors = { [ErrorBag.RESERVED_LEAF_KEY]: next };
+                const replacement = Object.create(null) as NestedErrors;
+                replacement[ErrorBag.RESERVED_LEAF_KEY] = next;
                 cursor[segment] = replacement;
                 cursor = replacement;
             }

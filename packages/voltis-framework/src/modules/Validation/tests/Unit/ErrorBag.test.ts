@@ -340,4 +340,161 @@ describe("ErrorBag", () => {
             });
         });
     });
+
+    describe("prototype-safety: null-prototype accumulators in nested()", () => {
+        // `placeNested` walks dot-notation segments and uses each
+        // segment as a bracket index against an accumulator object.
+        // If the accumulator carried Object.prototype's keys, two
+        // separate bugs were reachable:
+        //
+        //  1. A segment of `"__proto__"` or `"constructor"` would
+        //     trigger the corresponding setter rather than producing
+        //     a plain dictionary key, silently rewriting the
+        //     prototype of the accumulator and effectively dropping
+        //     the message on JSON serialisation.
+        //
+        //  2. Inherited methods (`toString`, `hasOwnProperty`, ...)
+        //     read as defined values on a `{}` cursor, so the
+        //     descent loop's `next === undefined` check would fall
+        //     through to the "existing object" branch — leaving
+        //     `cursor` pointing at a Function from Object.prototype
+        //     and subsequent assignments leaking onto a global.
+        //
+        // The fix builds every accumulator via `Object.create(null)`.
+        // These tests exhaust the hazardous keys so the contract is
+        // pinned regardless of future refactors.
+
+        test("a field literally named `__proto__` lands as a plain key, not a prototype mutation", () => {
+            const bag = new ErrorBag();
+            bag.add("__proto__", "Author named a field literally __proto__.");
+
+            const result = bag.nested();
+
+            expect(Object.getPrototypeOf(result)).toBe(null);
+            expect(result["__proto__"]).toEqual(["Author named a field literally __proto__."]);
+        });
+
+        test("a nested path through `__proto__` does not pollute or vanish", () => {
+            const bag = new ErrorBag();
+            bag.add("__proto__.evil", "Should land at __proto__.evil, not on the global prototype.");
+
+            const result = bag.nested();
+
+            // The intermediate accumulator under `__proto__` is the
+            // null-prototype dictionary `{ evil: [...] }`. If it had
+            // been `{}`, the assignment `cursor["__proto__"] = ...`
+            // would have replaced `cursor`'s prototype instead of
+            // setting a key, and the messages would have been lost
+            // from the JSON shape entirely.
+            const proto = result["__proto__"] as Record<string, string[]>;
+            expect(proto).toBeDefined();
+            expect(proto["evil"]).toEqual(["Should land at __proto__.evil, not on the global prototype."]);
+
+            // Global prototype untouched.
+            expect(({} as Record<string, unknown>)["evil"]).toBeUndefined();
+        });
+
+        test("a field literally named `toString` doesn't collide with Object.prototype.toString during descent", () => {
+            // Before the fix, the descent loop read
+            // `cursor["toString"]` and got `Object.prototype.toString`,
+            // a function — neither `undefined` nor an Array. The loop
+            // then fell into the "existing nested object" branch and
+            // pointed `cursor` at the global toString function for
+            // subsequent assignments. With null-prototype accumulators
+            // the bracket read returns `undefined`, and a fresh
+            // dictionary is created at the correct position.
+            const bag = new ErrorBag();
+            bag.add("toString.message", "Nested key under a toString prefix.");
+
+            const result = bag.nested();
+            const toStringNode = result["toString"] as Record<string, string[]>;
+
+            expect(toStringNode).toBeDefined();
+            expect(toStringNode["message"]).toEqual(["Nested key under a toString prefix."]);
+
+            // The real Object.prototype.toString must still be the
+            // unmodified function — no error array sneaked onto it.
+            expect(typeof Object.prototype.toString).toBe("function");
+        });
+
+        test("a field literally named `hasOwnProperty` survives the descent without aliasing the inherited method", () => {
+            const bag = new ErrorBag();
+            bag.add("hasOwnProperty.inner", "Nested key under a hasOwnProperty prefix.");
+
+            const result = bag.nested();
+            const node = result["hasOwnProperty"] as Record<string, string[]>;
+
+            expect(node).toBeDefined();
+            expect(node["inner"]).toEqual(["Nested key under a hasOwnProperty prefix."]);
+        });
+    });
+
+    describe("prototype-safety: null-prototype accumulators in first() and all()", () => {
+        // `first()` and `all()` use the full dot-notation path as a
+        // flat key. The hazardous case is therefore a single
+        // segment-as-whole-path collision — a field literally
+        // named `"__proto__"` produces `output["__proto__"] = ...`,
+        // which on a regular `{}` triggers the prototype setter and
+        // drops the message on JSON serialisation. Same
+        // null-prototype hardening as nested() covers the flat
+        // outputs too — these tests pin the contract end-to-end so
+        // the 422 response payload built from `all()` can never
+        // silently lose a message because of a hazardous field name.
+
+        test("first() preserves a `__proto__` field as a plain key without mutating the dictionary's prototype", () => {
+            const bag = new ErrorBag();
+            bag.add("__proto__", "Author named a field literally __proto__.");
+            bag.add("normal",    "An ordinary field error.");
+
+            const result = bag.first();
+
+            expect(Object.getPrototypeOf(result)).toBe(null);
+            expect(result["__proto__"]).toBe("Author named a field literally __proto__.");
+            expect(result["normal"]).toBe("An ordinary field error.");
+
+            // The message survives a JSON round-trip — pre-fix the
+            // setter would have hidden it from the serialised shape.
+            const roundTripped = JSON.parse(JSON.stringify(result)) as Record<string, string>;
+            expect(roundTripped["__proto__"]).toBe("Author named a field literally __proto__.");
+        });
+
+        test("all() preserves a `__proto__` field as a plain key without mutating the dictionary's prototype", () => {
+            // `all()` is the payload that `ValidationException`
+            // carries to the 422 response. If a hazardous field name
+            // erased the message here, the API caller would see an
+            // empty `errors` object even though the validation
+            // failed — a real footgun. The null-prototype guarantee
+            // is end-to-end: the message survives, and the
+            // dictionary stays JSON-safe.
+            const bag = new ErrorBag();
+            bag.add("__proto__", "First proto error.");
+            bag.add("__proto__", "Second proto error.");
+            bag.add("normal",    "Ordinary error.");
+
+            const result = bag.all();
+
+            expect(Object.getPrototypeOf(result)).toBe(null);
+            expect(result["__proto__"]).toEqual(["First proto error.", "Second proto error."]);
+            expect(result["normal"]).toEqual(["Ordinary error."]);
+
+            const roundTripped = JSON.parse(JSON.stringify(result)) as Record<string, string[]>;
+            expect(roundTripped["__proto__"]).toEqual(["First proto error.", "Second proto error."]);
+        });
+
+        test("first() and all() leave Object.prototype untouched even when a `__proto__` field is added", () => {
+            const bag = new ErrorBag();
+            bag.add("__proto__", "Should not pollute globals.");
+
+            bag.first();
+            bag.all();
+
+            // A fresh, unrelated object must not have inherited
+            // anything from the bag's processing.
+            const probe = {} as Record<string, unknown>;
+            expect(probe["__proto__"]).toBe(Object.prototype);
+            // No `"evil"`-style leak — neither output mutates the
+            // shared prototype chain.
+            expect(Object.prototype.hasOwnProperty.call(Object.prototype, "Should not pollute globals.")).toBe(false);
+        });
+    });
 });
