@@ -4,6 +4,10 @@ import { BetweenLengthArrayRule } from "@voltis/modules/Validation/Rules/ArrayRu
 import { BetweenDatesRule } from "@voltis/modules/Validation/Rules/DateRules";
 import {
     BetweenValueRule,
+    GreaterThanOrEqualRule,
+    GreaterThanRule,
+    LessThanOrEqualRule,
+    LessThanRule,
     MaxValueRule,
     MinValueRule,
 } from "@voltis/modules/Validation/Rules/NumberRules";
@@ -227,6 +231,95 @@ describe("Between* rules — construction-time inverted-bounds guard", () => {
                     /MaxValueRule received an invalid maximum bound \(Infinity\)/
                 );
             });
+        });
+    });
+
+    describe("Strict comparison rules — non-finite literal threshold guard", () => {
+        // `GreaterThanRule`, `LessThanRule`, `GreaterThanOrEqualRule`,
+        // and `LessThanOrEqualRule` share the same NaN/non-finite
+        // bug class as Min/Max/Between. A `GreaterThanRule(NaN)`
+        // evaluates `value <= NaN` which is always false → the rule
+        // silently passes every input. `Infinity` thresholds either
+        // reject everything finite (`GreaterThanRule(Infinity)`) or
+        // accept everything finite (`LessThanRule(Infinity)`) — both
+        // outcomes are almost certainly a typo, not a deliberate
+        // choice. The construction-time guard catches all four
+        // shapes the same way it does for the inclusive bounds.
+
+        const ruleCases: ReadonlyArray<{
+            readonly name: string;
+            readonly construct: (threshold: number) => unknown;
+            readonly chain: (schemaThreshold: number) => unknown;
+        }> = [
+            {
+                name: "GreaterThanRule",
+                construct: (threshold) => new GreaterThanRule(threshold),
+                chain: (threshold) => v.schema({ age: v.number().greaterThan(threshold) }),
+            },
+            {
+                name: "LessThanRule",
+                construct: (threshold) => new LessThanRule(threshold),
+                chain: (threshold) => v.schema({ age: v.number().lessThan(threshold) }),
+            },
+            {
+                name: "GreaterThanOrEqualRule",
+                construct: (threshold) => new GreaterThanOrEqualRule(threshold),
+                chain: (threshold) => v.schema({ age: v.number().greaterThanOrEqual(threshold) }),
+            },
+            {
+                name: "LessThanOrEqualRule",
+                construct: (threshold) => new LessThanOrEqualRule(threshold),
+                chain: (threshold) => v.schema({ age: v.number().lessThanOrEqual(threshold) }),
+            },
+        ];
+
+        for (const ruleCase of ruleCases)
+        {
+            describe(ruleCase.name, () => {
+                test("throws when the threshold is NaN", () => {
+                    expect(() => ruleCase.construct(NaN)).toThrow(
+                        new RegExp(`${ruleCase.name} received an invalid threshold bound \\(NaN\\)`)
+                    );
+                });
+
+                test("throws when the threshold is Infinity", () => {
+                    expect(() => ruleCase.construct(Infinity)).toThrow(
+                        new RegExp(`${ruleCase.name} received an invalid threshold bound \\(Infinity\\)`)
+                    );
+                });
+
+                test("throws when the threshold is -Infinity", () => {
+                    expect(() => ruleCase.construct(-Infinity)).toThrow(
+                        new RegExp(`${ruleCase.name} received an invalid threshold bound \\(-Infinity\\)`)
+                    );
+                });
+
+                test("accepts finite numeric thresholds (including 0 and negatives)", () => {
+                    expect(() => ruleCase.construct(0)).not.toThrow();
+                    expect(() => ruleCase.construct(-1)).not.toThrow();
+                    expect(() => ruleCase.construct(42.5)).not.toThrow();
+                });
+
+                test("the chain method surfaces the throw at schema build time", () => {
+                    expect(() => ruleCase.chain(NaN)).toThrow(
+                        new RegExp(`${ruleCase.name} received an invalid threshold bound \\(NaN\\)`)
+                    );
+                });
+            });
+        }
+
+        test("FieldReference thresholds are exempt across all four rules (deferred to runtime)", () => {
+            // Single test for the ref-exemption since the helper's
+            // dispatch is the same for every rule that uses it —
+            // pinning it once is enough to guarantee the property,
+            // and a per-rule test would just clone the assertion
+            // without adding signal.
+            const ref = new FieldReference<number>("threshold");
+
+            expect(() => new GreaterThanRule(ref)).not.toThrow();
+            expect(() => new LessThanRule(ref)).not.toThrow();
+            expect(() => new GreaterThanOrEqualRule(ref)).not.toThrow();
+            expect(() => new LessThanOrEqualRule(ref)).not.toThrow();
         });
     });
 

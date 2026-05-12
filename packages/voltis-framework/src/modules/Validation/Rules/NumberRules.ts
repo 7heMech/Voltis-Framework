@@ -195,6 +195,7 @@ export class GreaterThanRule implements ValidationRule<number>
 
     public constructor(threshold: NumberOrRef)
     {
+        assertFiniteLiteralBound(threshold, "GreaterThanRule", "threshold");
         this.threshold = threshold;
     }
 
@@ -228,6 +229,7 @@ export class LessThanRule implements ValidationRule<number>
 
     public constructor(threshold: NumberOrRef)
     {
+        assertFiniteLiteralBound(threshold, "LessThanRule", "threshold");
         this.threshold = threshold;
     }
 
@@ -261,6 +263,7 @@ export class GreaterThanOrEqualRule implements ValidationRule<number>
 
     public constructor(threshold: NumberOrRef)
     {
+        assertFiniteLiteralBound(threshold, "GreaterThanOrEqualRule", "threshold");
         this.threshold = threshold;
     }
 
@@ -294,6 +297,7 @@ export class LessThanOrEqualRule implements ValidationRule<number>
 
     public constructor(threshold: NumberOrRef)
     {
+        assertFiniteLiteralBound(threshold, "LessThanOrEqualRule", "threshold");
         this.threshold = threshold;
     }
 
