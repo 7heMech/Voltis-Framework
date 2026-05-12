@@ -70,6 +70,15 @@ export class NotEqualToRule<Input> implements ValidationRule<Input>
 
         if (resolved === undefined || resolved === null)
         {
+            // Intentional asymmetry with `EqualToRule`: an absent
+            // reference means there is no value to collide with,
+            // so the inequality constraint is vacuously satisfied
+            // — pass. `EqualToRule` fails in the same situation
+            // because "equal to a missing reference" is never
+            // satisfiable. The two rules answer different
+            // questions; the asymmetry is the right behaviour, not
+            // a bug to "fix" symmetrically. The regression test in
+            // `ComparisonRules.test.ts` pins this contract.
             return true;
         }
 

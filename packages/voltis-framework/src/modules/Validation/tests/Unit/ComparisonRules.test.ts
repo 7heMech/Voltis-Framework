@@ -169,6 +169,62 @@ describe("Universal comparison rules (.equalTo / .notEqualTo)", () => {
             }
             expect(ok.success).toBe(true);
         });
+
+        test("passes when the referenced field is absent — asymmetric with .equalTo by design", async () => {
+            // The two rules answer different questions when the
+            // reference resolves to undefined/null:
+            //
+            //  - `.equalTo(v.ref('x'))` fails — "equal to a missing
+            //    reference" is never satisfiable, so we surface a
+            //    clear "Cannot compare to :reference" message.
+            //  - `.notEqualTo(v.ref('x'))` passes — there is no
+            //    value to collide with, so the inequality is
+            //    vacuously satisfied.
+            //
+            // This test pins the asymmetry so a future maintainer
+            // can't silently "fix" `NotEqualToRule` to mirror
+            // `EqualToRule`'s pattern. The inline comment in
+            // `ComparisonRules.ts` explains the intent; this test
+            // is the executable backstop.
+            const schema = v.schema({
+                oldPassword: v.string().optional(),
+                newPassword: v.string().required().notEqualTo(v.ref("oldPassword")),
+            });
+
+            // `oldPassword` omitted entirely — the ref resolves to
+            // undefined. `.notEqualTo` should pass without erroring,
+            // because the inequality has nothing to collide with.
+            const result = await schema.validateWithoutThrow({
+                newPassword: "any-value",
+            });
+
+            expect(result.success).toBe(true);
+        });
+
+        test("companion contract — .equalTo(v.ref('absent')) fails with the documented message (pinned alongside the asymmetry)", async () => {
+            // Mirror pin for the OTHER half of the contract. If a
+            // future change accidentally symmetrised both rules
+            // toward "pass on absent ref", this test would catch
+            // the EqualToRule side; the test above would catch the
+            // NotEqualToRule side. The two tests together lock in
+            // the documented asymmetry from both directions.
+            const schema = v.schema({
+                password:        v.string().optional(),
+                passwordConfirm: v.string().required().equalTo(v.ref("password")),
+            });
+
+            const result = await schema.validateWithoutThrow({
+                passwordConfirm: "any-value",
+            });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().passwordConfirm).toBe(
+                    "Cannot compare to password because it is not provided."
+                );
+            }
+        });
     });
 
     describe("custom messages on comparison rules", () => {
