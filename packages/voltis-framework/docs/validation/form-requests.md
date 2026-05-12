@@ -195,7 +195,34 @@ The return value replaces the raw body — the schema sees only the prepared for
 
 `prepare()` runs before the schema, so type errors caught by `prepare()` will not surface as nice validation messages — return cleaned data, not validated data.
 
-> **Note — constructor-injected dependencies are not yet supported on `RequestValidation` subclasses.** `HttpRequest.validate(MyRequest)` instantiates the class via `new RequestClass()` (zero-argument), so a constructor declaring `constructor(private readonly jwtDecoder: JwtDecoder) {}` would receive nothing and crash inside `prepare()` with `TypeError: this.jwtDecoder is not a function`. If your `prepare()` needs framework services today, either pass them as standalone utility functions (as above), read them from a request header / cookie that `rawData` already carries, or resolve them from the controller, do the work there, and dispatch into the request after. DI-injected request classes are a planned future feature.
+### Using framework services inside `prepare()`
+
+Constructor-injected dependencies are **not** supported on `RequestValidation` subclasses today — `HttpRequest.validate(MyRequest)` instantiates the class via `new RequestClass()` with no container involvement, so a constructor declaring `constructor(private readonly jwtDecoder: JwtDecoder) {}` would receive `undefined` and crash inside `prepare()`.
+
+Resolve services from the container via the global `app()` helper instead:
+
+```typescript
+import { app } from 'voltis/system';
+import { JwtDecoder } from '@modules/Auth/Infrastructure/Services/JwtDecoder';
+
+public override async prepare(rawData: unknown): Promise<unknown>
+{
+    const data = rawData as Record<string, unknown>;
+    const jwtDecoder = await app().container.resolve(JwtDecoder);
+    const claims = await jwtDecoder.decode(data.token as string);
+
+    return { ...data, ownerId: claims.sub };
+}
+```
+
+This is the **service-locator** pattern. It's a deliberate trade-off:
+
+- ✅ Works today, no framework wiring required, every framework-registered service is reachable.
+- ⚠️ Dependencies are implicit — they don't appear in the class signature, so a reader has to walk `prepare()`'s body to discover what the request class depends on.
+- ⚠️ Tests need to bootstrap a container fixture rather than passing mocks via constructor.
+- ⚠️ **Request-scoped services resolve fresh on every call.** The per-request instance store is held in the HTTP kernel's call frame and threaded explicitly to controllers — it isn't reachable from `app().container.resolve(...)`. A request-scoped service resolved here is a *different instance* from the one the controller resolves for the same request. For request-scoped dependencies, prefer resolving in the controller and passing the result into the request indirectly (or stick to singletons / transients inside `prepare()`).
+
+Constructor-injected `RequestValidation` (proper DI with request-scope sharing) is on the roadmap as a future enhancement.
 
 ---
 
