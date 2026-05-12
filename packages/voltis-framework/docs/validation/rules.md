@@ -317,6 +317,20 @@ v.array(v.schema({ id: v.number() })).uniqueByReference();
 
 Cyclic items aren't supported on the deep path; the canonical-hash helper throws a clear error pointing the user at a selector or a custom comparator. Validation payloads are almost always acyclic JSON so this rarely matters in practice.
 
+### Framework-level item cap
+
+Independent of `.max(n)`, every `v.array(...)` field is also subject to a framework-level cap on the number of items it will iterate. The cap runs before per-item validation, so an oversized input is rejected without allocating per-item validation state.
+
+The cap is configured in `config/validation.ts` via `maxArrayItems` (default `1000`) and emits a single error at the field path, with the configured limit inlined into the message:
+
+```
+The :attribute field cannot contain more than 1000 items.
+```
+
+Like the other built-in messages (`required`, `type`, `null`), only `:attribute` is substituted. Override the whole message via the custom-message key `<path>.maxArrayItems` — matching the config key so the two names are easy to remember together.
+
+An explicit `.max(n)`, `.between(_, n)`, or `.size(n)` higher than the framework default lifts the iteration cap for that field on a per-route basis — no global config change required. The cap is lifted upward but never lowered. See [Schemas and fields → Framework-level item cap](./schemas-and-fields.md#framework-level-item-cap) for the full rationale and interaction with the chainable rules.
+
 ---
 
 ## `EnumField`

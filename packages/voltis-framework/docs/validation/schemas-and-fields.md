@@ -306,6 +306,47 @@ v.array(v.string()).unique({
 
 `.uniqueByReference()` opts into the underlying `Set`'s reference-equality semantics — useful when uniqueness is genuinely defined by instance identity (framework-owned service instances, DOM nodes, etc.). For plain JSON arrays you almost always want `.unique()`. See [Rules reference](./rules.md#arrayfield) for the full breakdown including cycle handling and complexity notes.
 
+### Framework-level item cap
+
+Every `v.array(...)` field is also subject to a framework-level cap on the number of items it will iterate. The cap runs **before** per-item validation begins, so an oversized input is rejected with a single error rather than allocating a `ValidationContext` and awaiting the inner validator for every entry.
+
+This is a separate concern from the chainable `.max(n)` rule:
+
+- `.max(n)` is a **per-schema author-time choice** that produces a regular validation error when the array is longer than the configured maximum. It runs **after** per-item validation.
+- The framework cap is a **resource-safety guard** that applies to every array field — including optional `v.array(...)` fields with no explicit `.max(...)` — to prevent an unbounded per-item loop on a public endpoint from exhausting heap or saturating the event loop before the HTTP layer can respond.
+
+The cap is configured via `config/validation.ts` and defaults to **1 000 items**:
+
+```typescript
+// config/validation.ts
+export const validationConfig = {
+    maxArrayItems: 1_000,
+};
+```
+
+When the cap is exceeded the field emits a single error at its own path:
+
+```json
+{ "tags": ["The tags field cannot contain more than 1000 items."] }
+```
+
+Override the message per request via the `<path>.maxArrayItems` custom-message key (mirrors the config key, same convention as `<path>.required`, `<path>.type`, `<path>.null`).
+
+#### `.max(n)` lifts the cap on a per-field basis
+
+An explicit `.max(n)`, `.between(_, n)`, or `.size(n)` on the array field **lifts the iteration cap** for that field when `n` is higher than the framework default. The route author has explicitly declared the upper bound they want to accept, so the safety net steps aside:
+
+```typescript
+// Endpoint that legitimately accepts up to 5 000 IDs.
+v.schema({
+    bulkIds: v.array(v.string()).max(5_000),
+});
+```
+
+With the default `validation.maxArrayItems: 1000`, this endpoint accepts payloads of up to 5 000 items even though the framework default is lower. No global config change required.
+
+The cap is lifted **upward** but never lowered. `.max(50)` against a framework cap of 1 000 keeps the cap at 1 000 — the schema's chainable rule still rejects arrays of 51-1 000 with its own `"Must have no more than 50 items."` message, so existing wording is preserved.
+
 ---
 
 ## Strings

@@ -7,6 +7,7 @@ import {
     resolveAttributeName,
 } from "@voltis/modules/Validation/FieldValidator";
 import type { InferFieldOutput } from "@voltis/modules/Validation/Types/InferSchema";
+import { getGlobalMaxArrayItems } from "@voltis/modules/Validation/Internal/ValidationConfigAccessor";
 import {
     BetweenLengthArrayRule,
     MaxLengthArrayRule,
@@ -35,6 +36,25 @@ export class ArrayField<
 > extends FieldValidator<Array<InferFieldOutput<Item>>, IsOptional, IsNullable>
 {
     private readonly itemValidator: Item;
+
+    /**
+     * The highest explicit upper-length bound declared by a chain
+     * method on this field — `null` if none has been set. Updated by
+     * `.max(n)`, `.between(_, n)`, and `.size(n)` (last call wins so
+     * the semantics match the existing rule-stack convention).
+     *
+     * Read by the iteration cap to decide whether to lift the
+     * framework-level default `validation.maxArrayItems` for this
+     * specific field. The cap is lifted upward but never lowered:
+     * if the schema author has explicitly said "this endpoint
+     * accepts up to N items", they've taken ownership of bounding
+     * the array and the framework cap steps aside. If the author's
+     * declared maximum is lower than the framework cap, the
+     * framework cap continues to apply as a safety floor — the
+     * normal `.max(n)` rule will fail the request inside that
+     * window without changing the cap-exceeded error wording.
+     */
+    private explicitMaxLength: number | null = null;
 
     public constructor(itemValidator: Item)
     {
@@ -74,18 +94,21 @@ export class ArrayField<
 
     public max(maximum: number): this
     {
+        this.explicitMaxLength = maximum;
         this.pushRule(new MaxLengthArrayRule(maximum) as never);
         return this;
     }
 
     public between(low: number, high: number): this
     {
+        this.explicitMaxLength = high;
         this.pushRule(new BetweenLengthArrayRule(low, high) as never);
         return this;
     }
 
     public size(exact: number): this
     {
+        this.explicitMaxLength = exact;
         this.pushRule(new SizeArrayRule(exact) as never);
         return this;
     }
@@ -186,6 +209,33 @@ export class ArrayField<
         if (!Array.isArray(rawValue))
         {
             errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "type", "The :attribute field must be an array."));
+            return { kind: "error" };
+        }
+
+        // Resource-safety guard: refuse to iterate before the framework-level
+        // cap. The chainable `.max(n)` / `.between(_, n)` / `.size(n)` rules
+        // are per-schema author-time choices that run AFTER per-item
+        // validation, so they don't protect against an oversized input on
+        // their own. This cap runs BEFORE the loop and applies even to
+        // optional `v.array(...)` fields with no explicit upper bound.
+        //
+        // The cap is lifted (but never lowered) by an explicit declared
+        // maximum: a route that legitimately needs to accept up to 5 000
+        // items can chain `.max(5_000)` and the iteration cap rises to
+        // match. The schema author has taken ownership of bounding the
+        // array, so the framework default steps aside. A `.max(50)` on a
+        // 1 000-cap default does NOT lower the cap — the existing `.max`
+        // rule will reject inside that window without changing the
+        // cap-exceeded error wording.
+        const frameworkCap = getGlobalMaxArrayItems();
+        const effectiveCap = this.explicitMaxLength === null
+            ? frameworkCap
+            : Math.max(frameworkCap, this.explicitMaxLength);
+
+        if (rawValue.length > effectiveCap)
+        {
+            const overLimitFallback = `The :attribute field cannot contain more than ${effectiveCap} items.`;
+            errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "maxArrayItems", overLimitFallback));
             return { kind: "error" };
         }
 
@@ -337,5 +387,24 @@ export class ArrayField<
     protected override cloneEmpty(): ArrayField<Item, IsOptional, IsNullable>
     {
         return new ArrayField<Item, IsOptional, IsNullable>(this.itemValidator);
+    }
+
+    /**
+     * Carry `explicitMaxLength` onto a `.when(...)` clone so the
+     * iteration-cap behaviour matches the original field even after
+     * conditional re-shaping. Without this override, `.when()` would
+     * silently drop the lifted cap and a 5 000-item endpoint would
+     * regress to the framework default the moment a `.when(...)`
+     * branch is taken — a hidden footgun that surfaces only in
+     * production traffic.
+     */
+    protected override copyBaseStateInto(target: FieldValidator<Array<InferFieldOutput<Item>>, IsOptional, IsNullable>): void
+    {
+        super.copyBaseStateInto(target);
+
+        if (target instanceof ArrayField)
+        {
+            target.explicitMaxLength = this.explicitMaxLength;
+        }
     }
 }
