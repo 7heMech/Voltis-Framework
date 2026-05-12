@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { FieldReference, isFieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
 import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 import { v } from "@voltis/modules/Validation/Helpers/v";

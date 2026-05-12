@@ -16,7 +16,6 @@ export { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenExc
 export { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 export { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
 export { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
-export { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
 export { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 export { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
 export { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";

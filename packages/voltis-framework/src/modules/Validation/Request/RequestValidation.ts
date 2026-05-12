@@ -1,4 +1,4 @@
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
 import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 import type { InferRequest } from "@voltis/modules/Validation/Types/InferSchema";

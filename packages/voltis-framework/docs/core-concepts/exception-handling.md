@@ -349,7 +349,8 @@ Global HTTP handlers extend the `HttpExceptionHandler` class from `voltis/http`.
 // shared/Interface/Exceptions/ValidationExceptionHandler.ts
 
 import type { Context, HttpResponse } from 'voltis/http';
-import { ExceptionReport, HttpExceptionHandler, ValidationException } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
+import { ValidationException } from 'voltis/validation';
 
 export class ValidationExceptionHandler extends HttpExceptionHandler
 {
@@ -388,7 +389,8 @@ Global exception handlers live on the `exceptionHandlers` field of your userland
 // bootstrap/HttpKernel.ts
 
 import type { ExceptionHandlerMapping, MiddlewareReference } from 'voltis/http';
-import { HttpKernelDefinition, ValidationException } from 'voltis/http';
+import { HttpKernelDefinition } from 'voltis/http';
+import { ValidationException } from 'voltis/validation';
 import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
 
 export class HttpKernel extends HttpKernelDefinition
@@ -442,7 +444,7 @@ export class HttpKernel extends HttpKernelDefinition
 }
 ```
 
-Throw `ValidationException` (which extends `HttpException`): the prototype walk hits `ValidationException` first and dispatches to `ValidationExceptionHandler`. `GenericHttpErrorHandler` never sees it.
+Throw `ValidationException`: the prototype walk hits `ValidationException` first and dispatches to `ValidationExceptionHandler`. `GenericHttpErrorHandler` never sees it. (Note: `ValidationException` is channel-agnostic and lives in `voltis/validation` — it does not extend `HttpException`. The HTTP layer's `DefaultExceptionHandler` translates it to a 422 response at the boundary.)
 
 Throw `BadRequestException` (which extends `HttpException` but is not registered directly): the walk skips past `BadRequestException` (not registered), reaches `HttpException`, and dispatches to `GenericHttpErrorHandler`.
 
@@ -708,7 +710,8 @@ Registered the same way — by importing it into `bootstrap/HttpKernel.ts` and a
 // bootstrap/HttpKernel.ts
 
 import type { ExceptionHandlerMapping } from 'voltis/http';
-import { HttpKernelDefinition, ValidationException } from 'voltis/http';
+import { HttpKernelDefinition } from 'voltis/http';
+import { ValidationException } from 'voltis/validation';
 import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
 import { CalendarSyncException } from '@modules/Calendar/Domain/Exceptions/CalendarSyncException';
 import { CalendarSyncExceptionHandler } from '@modules/Calendar/Interface/Exceptions/CalendarSyncExceptionHandler';

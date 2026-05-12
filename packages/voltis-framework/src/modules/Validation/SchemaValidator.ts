@@ -1,4 +1,4 @@
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 import {

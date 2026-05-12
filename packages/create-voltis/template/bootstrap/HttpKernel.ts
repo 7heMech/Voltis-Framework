@@ -45,7 +45,7 @@ export class HttpKernel extends HttpKernelDefinition
      *
      * Example:
      *
-     *   import { ValidationException } from 'voltis/http';
+     *   import { ValidationException } from 'voltis/validation';
      *   import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
      *
      *   protected override readonly exceptionHandlers: readonly ExceptionHandlerMapping[] = [

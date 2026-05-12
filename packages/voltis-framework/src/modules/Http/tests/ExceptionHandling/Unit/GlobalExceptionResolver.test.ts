@@ -12,7 +12,7 @@ import { DuplicateExceptionMappingError } from "@voltis/modules/ExceptionHandlin
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
 import {
     ensureTestLoggerBootstrapped,

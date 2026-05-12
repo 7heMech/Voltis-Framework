@@ -115,9 +115,17 @@ import { v } from 'voltis/validation';
 | `v.phone()`         | `PhoneField` *(stub)*            | Deferred.                                            |
 | `v.schema(shape)`   | `SchemaValidator`                | Composes fields into a schema (which is itself a field). |
 | `v.ref(path)`       | `FieldReference`                 | Cross-field reference. See [Cross-field constraints](./cross-field.md). |
-| `v.validate(data, schema)`     | `Promise<TypedData>`  | Throws `ValidationException` on failure.             |
+| `v.validate(data, schema)`     | `Promise<TypedData>`  | Throws `ValidationException` (channel-agnostic) on failure. |
 | `v.validateWithoutThrow(data, schema)` | `Promise<ValidationResult>` | Non-throwing; returns a discriminated union.   |
 | `v.extend(name, RuleClass)`    | `void`                | Register a named custom rule on the global registry. |
+
+`ValidationException` itself is also re-exported from `voltis/validation` for handler classes and `instanceof` checks:
+
+```typescript
+import { ValidationException } from 'voltis/validation';
+```
+
+It lives in the Validation module — not in `voltis/http` — so non-HTTP code (CLI commands, queued jobs) can throw and catch it without dragging in HTTP semantics. The HTTP layer's `DefaultExceptionHandler` translates it to a 422 response at the boundary; other channels translate it however their transport requires.
 
 ---
 

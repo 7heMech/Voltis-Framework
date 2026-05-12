@@ -1,5 +1,6 @@
 import type { Context, HttpResponse } from 'voltis/http';
-import { ExceptionReport, HttpExceptionHandler, ValidationException } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
+import { ValidationException } from 'voltis/validation';
 
 /**
  * Global exception handler for `ValidationException` — produces a custom

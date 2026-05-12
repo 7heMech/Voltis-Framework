@@ -376,7 +376,7 @@ For most controllers, the default (transient) behaviour is correct.
 
 ## Error Handling
 
-If an action throws, the framework catches it and converts it into an appropriate JSON response. Typed exception classes — `NotFoundException`, `ForbiddenException`, `ValidationException`, and others — are rendered with the matching HTTP status and a machine-readable `code`:
+If an action throws, the framework catches it and converts it into an appropriate JSON response. Typed exception classes — `NotFoundException`, `ForbiddenException`, and others from `voltis/http`, plus `ValidationException` from `voltis/validation` — are rendered with the matching HTTP status and a machine-readable `code`:
 
 ```typescript
 public async show(context: Context): Promise<HttpResponse>

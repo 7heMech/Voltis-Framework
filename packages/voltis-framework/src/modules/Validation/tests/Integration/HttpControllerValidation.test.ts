@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
 import { v } from "@voltis/modules/Validation/Helpers/v";
@@ -189,7 +189,10 @@ describe("HTTP controller flow — failure paths", () => {
         expect(caught).toBeInstanceOf(ValidationException);
         if (caught instanceof ValidationException)
         {
-            expect(caught.statusCode).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+            // The exception itself is channel-agnostic — no
+            // `statusCode` field. The 422 + JSON shape is added by
+            // `DefaultExceptionHandler.render` at the HTTP boundary;
+            // a separate integration test exercises that path.
             expect(caught.code).toBe("validation_failed");
             // The custom override for title.required fires here.
             expect(caught.errors.title).toEqual(["Please provide a title for the event."]);

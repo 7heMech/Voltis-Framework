@@ -10,7 +10,7 @@ import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictExcep
 import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import type { Context } from "@voltis/modules/Http/Context";
@@ -322,7 +322,14 @@ describe("Controller", () => {
     });
 
     describe("validationFailed()", () => {
-        test("throws a ValidationException with 422 status code", () => {
+        test("throws a channel-agnostic ValidationException (no statusCode on the exception itself)", () => {
+            // The 422 mapping lives at the HTTP boundary in
+            // `DefaultExceptionHandler.render` — see the integration
+            // tests for the end-to-end response shape. The exception
+            // class itself stays channel-agnostic so non-HTTP
+            // callers (CLI commands, jobs) can use the same
+            // controller helper indirectly without dragging in HTTP
+            // status codes.
             const controller = new TestController();
 
             expect(() => controller.callValidationFailed({ email: ["required"] })).toThrow(ValidationException);
@@ -330,7 +337,8 @@ describe("Controller", () => {
             try { controller.callValidationFailed({ email: ["required"] }); }
             catch (error)
             {
-                expect((error as ValidationException).statusCode).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+                expect((error as ValidationException).code).toBe("validation_failed");
+                expect((error as unknown as { statusCode?: unknown }).statusCode).toBeUndefined();
             }
         });
 

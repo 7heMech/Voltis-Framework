@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
 import { v } from "@voltis/modules/Validation/Helpers/v";

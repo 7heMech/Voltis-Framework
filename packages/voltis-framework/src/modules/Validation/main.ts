@@ -26,6 +26,14 @@ export { RequestValidation } from "@voltis/modules/Validation/Request/RequestVal
 // Result types — what userland sees from `validateWithoutThrow(...)`
 export { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 export type { NestedErrors } from "@voltis/modules/Validation/ErrorBag";
+
+// Channel-agnostic exception thrown by `v.validate(...)` and
+// `RequestValidation.validateAgainst(...)`. Lives in the Validation
+// module (not Http) so non-HTTP channels — CLI commands, queued jobs
+// — can use the validator without dragging in HTTP semantics. The
+// HTTP layer translates this exception into a 422 response via the
+// framework's default exception handler chain.
+export { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 export type {
     ValidationResult,
     ValidationSuccess,

@@ -1,4 +1,4 @@
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { ArrayField } from "@voltis/modules/Validation/Fields/ArrayField";
 import { BooleanField } from "@voltis/modules/Validation/Fields/BooleanField";
 import { DateField } from "@voltis/modules/Validation/Fields/DateField";
