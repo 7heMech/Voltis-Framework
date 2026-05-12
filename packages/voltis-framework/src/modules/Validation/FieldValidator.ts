@@ -7,7 +7,13 @@ import type { FieldReference } from "@voltis/modules/Validation/Refs/FieldRefere
 import { walkPath } from "@voltis/modules/Validation/Helpers/resolveRefOrValue";
 import { formatMessage } from "@voltis/modules/Validation/Helpers/messageFormatter";
 import { findCustomMessage } from "@voltis/modules/Validation/Helpers/wildcardMatcher";
-import { EqualToRule, NotEqualToRule } from "@voltis/modules/Validation/Rules/ComparisonRules";
+import {
+    type DeepEqualOptions,
+    DeepEqualToRule,
+    EqualToRule,
+    NotDeepEqualToRule,
+    NotEqualToRule,
+} from "@voltis/modules/Validation/Rules/ComparisonRules";
 
 /**
  * The outcome of validating a single field. `SchemaValidator` reads this to
@@ -212,6 +218,42 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
     public notEqualTo(comparand: Output | FieldReference<Output>): this
     {
         this.pushRule(new NotEqualToRule<Output>(comparand) as unknown as ValidationRule<Output>);
+        return this;
+    }
+
+    /**
+     * Structural deep-equality comparison. Accepts either a literal
+     * value or a `FieldReference` (from `v.ref(...)`).
+     *
+     * The comparison handles plain objects, arrays, `Date`, `Map`,
+     * `Set`, `RegExp`, typed arrays, cycles, and arbitrary nesting
+     * natively.
+     *
+     * `options.strict` (default `false`) toggles strict-equality
+     * semantics — see `DeepEqualOptions` for the precise difference.
+     * Use the default for "did the user change anything?" style
+     * comparisons; opt into strict mode when `undefined` keys and
+     * class-vs-literal distinctions matter to the contract.
+     */
+    public deepEquals(
+        comparand: Output | FieldReference<Output>,
+        options: DeepEqualOptions = {}
+    ): this
+    {
+        this.pushRule(new DeepEqualToRule<Output>(comparand, options) as unknown as ValidationRule<Output>);
+        return this;
+    }
+
+    /**
+     * Inverse of `.deepEquals(...)`. Passes when the value is NOT
+     * structurally equal to the comparand.
+     */
+    public notDeepEquals(
+        comparand: Output | FieldReference<Output>,
+        options: DeepEqualOptions = {}
+    ): this
+    {
+        this.pushRule(new NotDeepEqualToRule<Output>(comparand, options) as unknown as ValidationRule<Output>);
         return this;
     }
 
