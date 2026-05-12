@@ -858,7 +858,7 @@ describe("Universal deep-equality rules (.deepEquals / .notDeepEquals)", () => {
         });
     });
 
-    describe("NaN handling", () => {
+    describe("numeric special-case semantics (NaN and signed zero)", () => {
         test("NaN deep-equals NaN (intentional divergence from `===`)", async () => {
             // Deep equality treats `NaN` as equal to itself, which is
             // the intuitive behaviour for "did the user submit the
@@ -871,6 +871,46 @@ describe("Universal deep-equality rules (.deepEquals / .notDeepEquals)", () => {
             const result = await rule.validate({ value: NaN }, buildContext());
 
             expect(result).toBe(true);
+        });
+
+        test("`0` and `-0` are NOT deep-equal (Object.is semantics, not ===)", async () => {
+            // `Bun.deepEquals` follows `Object.is` for primitives, so
+            // `0` and `-0` are reported as distinct in both non-strict
+            // and strict modes. This diverges from `===` (which treats
+            // them equal) — and therefore from `.equalTo`, which is
+            // backed by `===`. Userland that needs the `===` behaviour
+            // for numbers should reach for `.equalTo`; this test pins
+            // the divergence so a future Bun release silently swapping
+            // to `===` semantics would be caught here rather than as a
+            // mysterious behaviour shift in userland validation.
+            const literalRule = new DeepEqualToRule(0);
+            const literalStrictRule = new DeepEqualToRule(0, { strict: true });
+
+            expect(await literalRule.validate(-0, buildContext())).not.toBe(true);
+            expect(await literalStrictRule.validate(-0, buildContext())).not.toBe(true);
+
+            // The same distinction propagates through nested
+            // structures — a `-0` buried inside an object or array
+            // still trips the comparison.
+            const nestedRule = new DeepEqualToRule({ amount: 0 });
+
+            expect(await nestedRule.validate({ amount: -0 }, buildContext())).not.toBe(true);
+        });
+
+        test(".equalTo treats `0` and `-0` as equal — the documented divergence from .deepEquals", async () => {
+            // The mirror of the above: `.equalTo` is backed by `===`
+            // and therefore reports `0 === -0` as true. Pinning the
+            // two rules' opposite behaviour from both directions is
+            // the only way to lock the contract: a future maintainer
+            // can't accidentally "fix" one side to match the other
+            // without breaking this pair.
+            const schema = v.schema({
+                amount: v.number().required().equalTo(0),
+            });
+
+            const result = await schema.validateWithoutThrow({ amount: -0 });
+
+            expect(result.success).toBe(true);
         });
     });
 

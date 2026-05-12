@@ -56,7 +56,9 @@ These are inherited from `FieldValidator` and work on every field type — `Stri
 
 Comparison semantics for the **shallow** rules (`.equalTo` / `.notEqualTo`): `===` for primitives, `Date.getTime()` equality for `Date` instances. Objects and arrays compare by reference identity — use `.deepEquals` / `.notDeepEquals` for structural comparison.
 
-Comparison semantics for the **deep** rules (`.deepEquals` / `.notDeepEquals`): structural deep equality. The comparison handles plain objects, arrays, `Date`, `Map`, `Set`, `RegExp`, typed arrays (`Uint8Array`, `Buffer`, etc.), cycles, and arbitrary nesting natively. `NaN` compares equal to `NaN`.
+Comparison semantics for the **deep** rules (`.deepEquals` / `.notDeepEquals`): structural deep equality. The comparison handles plain objects, arrays, `Date`, `Map`, `Set`, `RegExp`, typed arrays (`Uint8Array`, `Buffer`, etc.), cycles, and arbitrary nesting natively.
+
+Primitives follow `Object.is` semantics, which diverges from `===` (and therefore from `.equalTo`) in two specific places: `NaN` compares equal to `NaN`, and `0` does **not** deep-equal `-0`. The first is almost always what you want; the second is worth knowing — `.equalTo(0)` accepts `-0` but `.deepEquals(0)` rejects it. Reach for `.equalTo` when you want the `===` behaviour for numbers, and `.deepEquals` when you want signed-zero precision (e.g. financial calculations that distinguish positive and negative zero).
 
 The default mode is **non-strict** — `{a:1}` and `{a:1, b:undefined}` are equal, and a class instance compares equal to a plain object literal with the same own properties. Pass `{ strict: true }` to opt into **strict** mode, where `undefined` keys count, sparse vs. dense arrays differ, and class instances are unequal to plain object literals:
 
