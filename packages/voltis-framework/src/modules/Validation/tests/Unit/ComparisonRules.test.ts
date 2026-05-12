@@ -801,6 +801,12 @@ describe("Universal deep-equality rules (.deepEquals / .notDeepEquals)", () => {
         });
 
         test("fails with 'Must not deep-equal :reference.' when the value is structurally equal", async () => {
+            // The `:reference` placeholder renders the literal
+            // comparand as JSON so the user can see what the rule
+            // expected to differ from — historically this rendered
+            // as the useless `[object Object]`, which left the
+            // primary deep-equality use case (object comparison)
+            // with an unactionable default message.
             const schema = v.schema({
                 proposed: v.schema({
                     theme: v.string().required(),
@@ -814,7 +820,7 @@ describe("Universal deep-equality rules (.deepEquals / .notDeepEquals)", () => {
             expect(result.success).toBe(false);
             if (!result.success)
             {
-                expect(result.errors.first().proposed).toBe("Must not deep-equal [object Object].");
+                expect(result.errors.first().proposed).toBe('Must not deep-equal {"theme":"dark"}.');
             }
         });
     });

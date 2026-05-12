@@ -110,8 +110,12 @@ Refs render as their `path` in default error messages via the `:reference` place
 When you supply a literal value instead of a ref, the placeholder renders the value:
 
 ```typescript
-v.number().required().greaterThan(0);   // → "Must be greater than 0."
+v.number().required().greaterThan(0);                          // → "Must be greater than 0."
+v.schema({...}).deepEquals({ theme: 'dark' });                 // → 'Must deep-equal {"theme":"dark"}.'
+v.string().required().matches(/^[a-z]+$/i);                    // → "Must match /^[a-z]+$/i."
 ```
+
+Objects and arrays are rendered as their `JSON.stringify` form, truncated at ~80 characters with an `…` suffix to keep the message on one line. Cyclic structures and `BigInt`-containing values fall back to `[object]` rather than throwing. If the JSON form is too noisy for your error UI, override the message via `.message(text)` or a `<fieldPath>.<ruleName>` entry on `messages()`.
 
 Custom messages can re-use `:reference` (or just write the field name directly):
 

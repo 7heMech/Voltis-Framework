@@ -93,7 +93,7 @@ Each rule exposes its own placeholders via a `placeholders()` method. Common one
 | `:min`           | Length / value minimums.                                        |
 | `:max`           | Length / value maximums.                                        |
 | `:size`          | Exact size/length checks.                                       |
-| `:reference`     | Comparison rules — renders as a ref's path or a literal value.  |
+| `:reference`     | Comparison rules — renders as a ref's path, a `Date`'s ISO string, a `RegExp`'s source-and-flags, the `JSON.stringify` form of a plain object or array (truncated at ~80 chars with `…`), or `String(value)` for primitives. Cyclic / `BigInt`-containing values fall back to `[object]`. |
 | `:divisor`       | `multipleOf` rule.                                              |
 | `:prefix`, `:suffix`, `:needle` | `startsWith`, `endsWith`, `contains`.            |
 | `:values`        | `in` / `notIn` — renders as a comma-separated list.            |

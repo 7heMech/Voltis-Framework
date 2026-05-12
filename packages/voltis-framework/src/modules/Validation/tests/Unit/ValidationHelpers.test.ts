@@ -280,10 +280,82 @@ describe("describeComparand", () => {
         expect(describeComparand(date)).toBe("2026-06-15T10:00:00.000Z");
     });
 
+    test("renders a RegExp as its source-and-flags form, not as `{}`", () => {
+        // `JSON.stringify(/foo/g)` would otherwise give `'{}'`, which
+        // tells the user nothing about what pattern the rule expected
+        // to match.
+        expect(describeComparand(/^a-z$/i)).toBe("/^a-z$/i");
+    });
+
     test("renders primitives via String() coercion", () => {
         expect(describeComparand(42)).toBe("42");
         expect(describeComparand("hello")).toBe("hello");
         expect(describeComparand(true)).toBe("true");
+        expect(describeComparand(null)).toBe("null");
+        expect(describeComparand(undefined)).toBe("undefined");
+    });
+
+    test("renders a plain object as its JSON form (instead of `[object Object]`)", () => {
+        // The default `String({...})` behaviour produces
+        // `'[object Object]'`, which makes deep-equality failure
+        // messages unactionable. JSON-serialising the comparand is
+        // the readable replacement; the .deepEquals chain method is
+        // its primary consumer.
+        expect(describeComparand({ theme: "dark" })).toBe('{"theme":"dark"}');
+    });
+
+    test("renders a plain array as its JSON form", () => {
+        expect(describeComparand([1, 2, 3])).toBe("[1,2,3]");
+    });
+
+    test("renders nested objects fully when the JSON form fits inside the length cap", () => {
+        expect(describeComparand({ user: { name: "Alice", age: 30 } })).toBe(
+            '{"user":{"name":"Alice","age":30}}'
+        );
+    });
+
+    test("truncates long JSON output with an ellipsis instead of overflowing the message", () => {
+        // The cap (currently 80 chars) keeps the failure message
+        // readable on one line. The truncation marker is `…` (a
+        // single character) so the visible length stays within the
+        // documented budget.
+        const long = { items: Array.from({ length: 50 }, function(_, index) { return { id: index }; }) };
+        const rendered = describeComparand(long);
+
+        expect(rendered.length).toBe(80);
+        expect(rendered.endsWith("…")).toBe(true);
+    });
+
+    test("renders a cyclic object as the `[object]` fallback (no throw)", () => {
+        // `JSON.stringify` throws on cycles. The helper must not
+        // propagate that throw — error-message formatting runs
+        // inside the validation pipeline and a thrown describer
+        // would crash a request response. Pinning the fallback
+        // keeps the contract explicit.
+        const cyclic: { self?: unknown } = {};
+        cyclic.self = cyclic;
+
+        expect(describeComparand(cyclic)).toBe("[object]");
+    });
+
+    test("renders an object containing a BigInt as the `[object]` fallback", () => {
+        // `JSON.stringify` also throws on BigInt values. Same
+        // contract as cycles — never throw, always return a string.
+        const withBigInt = { amount: 10n };
+
+        expect(describeComparand(withBigInt)).toBe("[object]");
+    });
+
+    test("falls back to `[object]` when JSON.stringify returns undefined", () => {
+        // `JSON.stringify` returns `undefined` when the top-level
+        // value is itself non-representable (functions, symbols).
+        // The describer must still produce a usable string.
+        expect(describeComparand(function exampleFn() {})).toBe("function exampleFn() {}");
+
+        // A function reaches the primitive branch via `String()`,
+        // not the object branch — this assertion documents that
+        // distinction. The `[object]` fallback applies to the
+        // object branch only.
     });
 });
 

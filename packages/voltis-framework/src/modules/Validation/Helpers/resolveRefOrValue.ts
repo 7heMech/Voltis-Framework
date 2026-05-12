@@ -25,8 +25,35 @@ export function resolveRefOrValue<TargetType>(
 }
 
 /**
- * Describe a comparand for use in error messages. References render as
- * their path (e.g. `password`); literals render via String coercion.
+ * Maximum byte length of a JSON-serialised object/array comparand before
+ * it gets truncated with an `…` suffix. 80 keeps the typical failure
+ * message under one terminal line while leaving enough room for a small
+ * literal (`{"theme":"dark"}`, `[1,2,3]`, etc.) to render in full.
+ */
+const MAX_JSON_DESCRIPTION_LENGTH = 80;
+
+/**
+ * Describe a comparand for use in error messages.
+ *
+ * Resolution order:
+ *  - `FieldReference` → the dot-path (so messages read like
+ *    `Must equal password.` instead of leaking the reference's internals).
+ *  - `Date` → ISO 8601 string (`2026-06-15T10:00:00.000Z`).
+ *  - `RegExp` → its source-and-flags form (`/^a-z$/i`). `JSON.stringify`
+ *    would otherwise serialise these as `{}`.
+ *  - Any other object or array → `JSON.stringify(input)`, capped at
+ *    `MAX_JSON_DESCRIPTION_LENGTH` with an `…` suffix. Cycles, `BigInt`
+ *    values, and other JSON-incompatible inputs fall back to
+ *    `'[object]'` rather than throwing — `describeComparand` runs
+ *    inside error-message formatting and must never crash the
+ *    response.
+ *  - Primitives → `String(input)`.
+ *
+ * The object branch matters most for `.deepEquals(...)` /
+ * `.notDeepEquals(...)`, where the comparand is almost always a literal
+ * object: rendering it as `[object Object]` (the legacy `String({})`
+ * behaviour) made the failure message useless because the user could
+ * not tell what the rule expected to match.
  */
 export function describeComparand(input: unknown): string
 {
@@ -38,6 +65,43 @@ export function describeComparand(input: unknown): string
     if (input instanceof Date)
     {
         return input.toISOString();
+    }
+
+    if (input instanceof RegExp)
+    {
+        return input.toString();
+    }
+
+    if (typeof input === "object" && input !== null)
+    {
+        try
+        {
+            const json = JSON.stringify(input);
+
+            // `JSON.stringify` returns `undefined` when the top-level
+            // value isn't JSON-representable (functions, symbols).
+            // Those are unusual in a validation comparand but we still
+            // need a sensible string here.
+            if (json === undefined)
+            {
+                return "[object]";
+            }
+
+            if (json.length > MAX_JSON_DESCRIPTION_LENGTH)
+            {
+                return json.slice(0, MAX_JSON_DESCRIPTION_LENGTH - 1) + "…";
+            }
+
+            return json;
+        }
+        catch
+        {
+            // `JSON.stringify` throws on cycles and on objects
+            // containing `BigInt` values. The fallback is intentional
+            // — error-message formatting must never propagate an
+            // exception up to the validation pipeline.
+            return "[object]";
+        }
     }
 
     return String(input);
