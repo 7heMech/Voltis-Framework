@@ -1,0 +1,551 @@
+# Schemas and fields
+
+A schema is a record of fields. A field is a typed validator with a chainable rule set. Everything in the validation module composes from these two ideas — `v.schema(...)` builds a schema from a shape of fields, and every field type (`v.string()`, `v.number()`, etc.) is a `FieldValidator` subclass with its own chain methods.
+
+Schemas are themselves fields. That's how nested objects and arrays-of-objects work: you can drop a schema directly into another schema's shape, or hand it to `v.array(...)`.
+
+---
+
+## Building a schema
+
+```typescript
+import { v } from 'voltis/validation';
+
+const schema = v.schema({
+    name:  v.string().required().min(2).max(100),
+    age:   v.number().integer().between(0, 120),
+    email: v.string().required().email(),
+});
+```
+
+The shape is a plain object whose values are field validators. Order is preserved in the output — the validated payload's keys come back in the order they were declared.
+
+### Running a schema directly
+
+```typescript
+const result = await schema.validateWithoutThrow({ name: 'Luke', age: 30, email: 'luke@example.com' });
+
+if (result.success)
+{
+    result.data; // typed { name: string; age: number; email: string }
+}
+else
+{
+    result.errors.all(); // Record<string, string[]>
+}
+```
+
+- `schema.validate(data)` — throws `ValidationException` on failure, returns the typed payload on success.
+- `schema.validateWithoutThrow(data)` — returns a discriminated `ValidationResult<TypedData>` (narrow with `result.success`).
+
+Both are `async` — schemas can contain async rules (like `email({ dns: true })` or a custom database `unique` check) so the public API is always Promise-returning. For sync-only schemas the overhead is just a microtask.
+
+---
+
+## Field types
+
+Every field type lives on the `v` namespace and returns a chainable validator.
+
+| Constructor   | Field class      | Output type                     | Notes                                                |
+|---------------|------------------|---------------------------------|------------------------------------------------------|
+| `v.string()`  | `StringField`    | `string`                        | The largest rule surface — formats, lengths, character classes, networks. |
+| `v.number()`  | `NumberField`    | `number`                        | NaN is rejected at the type check. `Infinity` allowed unless `.finite()` is added. No string-to-number coercion. |
+| `v.boolean()` | `BooleanField`   | `boolean`                       | Strictly checks for raw `boolean`. No truthy/falsy or `"true"` coercion — normalise in `prepare()` if you need it. |
+| `v.array(item)` | `ArrayField`   | `Array<InferFieldOutput<Item>>` | `item` can be a field validator OR a `SchemaShape` (auto-wraps in `v.schema()` for the array-of-objects case). |
+| `v.enum(values)` | `EnumField`   | union of the literal values     | Pass the array `as const` for literal-union narrowing. |
+| `v.date()`    | `DateField`      | `Date`                          | Coerces ISO 8601 strings to `Date` by default. The parser is an internal implementation detail — userland always receives a native `Date`. |
+| `v.password()` | `PasswordField` | `string`                        | String field plus password-composition checks. |
+| `v.file()`    | `FileField` *(stub)* | `UploadedFile`              | Coming soon — file-upload validation is planned. Calling chain methods throws today. |
+| `v.phone()`   | `PhoneField` *(stub)* | `string`                   | Deferred. `country()` / `e164()` throw today.       |
+| `v.schema(shape)` | `SchemaValidator` | `InferSchema<Shape>`        | A schema **is** a field, so it nests anywhere a field is accepted. |
+
+See [Rules reference](./rules.md) for every rule on every field type.
+
+---
+
+## Universal chain methods
+
+Every field type inherits these from `FieldValidator`. They work the same way on every field.
+
+| Method                       | Purpose                                                                                                |
+|------------------------------|--------------------------------------------------------------------------------------------------------|
+| `.required()`                | Field must be provided. Resets any prior `.default()`.                                                 |
+| `.optional()`                | Field may be absent — the key is omitted from the output. Resets any prior `.default()`.               |
+| `.nullable()`                | Accept `null` as a valid value (otherwise null is a rejection). Orthogonal to required/optional/default. |
+| `.default(value)`            | If the field is absent on input, fill in `value`. The output always contains the key.                  |
+| `.equalTo(value\|ref)`       | Compare value with `===` (or `Date.getTime()` for dates). Accepts a literal or `v.ref(path)`.         |
+| `.notEqualTo(value\|ref)`    | Inverse of `.equalTo`.                                                                                 |
+| `.bail()`                    | Positional — every rule pushed AFTER `.bail()` short-circuits **this field** on first failure. Other fields keep validating. |
+| `.when(path, spec)`          | Apply different rules based on another field's value. See [Cross-field constraints](./cross-field.md). |
+| `.message(text)`             | Override the failure message of the immediately-preceding rule. Supports `:placeholder` substitution.  |
+| `.rule(name, parameters?)`   | Reference a named custom rule registered on the framework's `RuleRegistry`. See [Custom rules](./custom-rules.md). |
+| `.custom(predicate)`         | Inline custom check. `predicate` returns `true` or a string message. Sync or async.                    |
+
+---
+
+## Presence semantics: `.required()` / `.optional()` / `.default()`
+
+These three methods all mutate a coherent triple of state (`optionalField`, `hasDefaultValue`, `defaultValue`). The latest chain call always wins:
+
+| Chain                          | Effect                                                                |
+|--------------------------------|-----------------------------------------------------------------------|
+| `.required()`                  | Required. No default. Missing → required error.                       |
+| `.optional()`                  | Optional. No default. Missing → key omitted from output.              |
+| `.default(x)`                  | Required output. Missing → default `x` is filled in and emitted.      |
+| `.default(x).required()`       | Required. No default. (`.required()` clears the default.)             |
+| `.default(x).optional()`       | Optional. No default. (`.optional()` clears the default.)             |
+| `.required().default(x)`       | Required output. Missing → default `x` is emitted.                    |
+| `.optional().default(x)`       | Required output. Missing → default `x` is emitted.                    |
+
+The "latest call wins" rule means there is no surprising silent fallback to a default after `.required()` — the chain you wrote is what runs.
+
+### `.optional()` and `.nullable()` are orthogonal
+
+`.optional()` controls whether the **key** may be absent from the input. `.nullable()` controls whether `null` is an accepted **value**. They never substitute for each other — `.optional()` does not also accept `null`, and `.nullable()` does not also make the key absent.
+
+| Modifier                  | Explicit `null` input                       | Absent key (`undefined`)                                  |
+|---------------------------|---------------------------------------------|-----------------------------------------------------------|
+| `.required()` (default)   | Validation error (null rejection)           | Validation error (required)                               |
+| `.nullable()`             | Preserved as `null` in the output           | Validation error (required)                               |
+| `.optional()`             | Validation error (null rejection)           | Key omitted from the output                               |
+| `.optional().nullable()`  | Preserved as `null` in the output           | Key omitted from the output                               |
+
+This matters for PATCH-style APIs where `null` is the explicit "clear this value" signal — a `.optional()` field that silently treated `null` as absent would drop the caller's intent. If your field can be cleared by `null` and omitted by absence, use `.optional().nullable()`.
+
+The same matrix applies to nested schemas (`v.schema({...}).optional()` dropped inside another schema's shape), array items (`v.array(v.string().optional())`), and every other field type.
+
+### Top-level schema presence
+
+The same modifiers work when applied to the **whole schema**, not just to its fields:
+
+| Schema chain                      | Input               | Result                                           |
+|-----------------------------------|---------------------|--------------------------------------------------|
+| `v.schema({ ... })`               | `undefined` or `null` | `{ success: false }` with an "expected payload" error |
+| `v.schema({ ... }).optional()`    | `undefined` (or `null`) | `{ success: true, data: undefined }`             |
+| `v.schema({ ... }).nullable()`    | `null`              | `{ success: true, data: null }`                  |
+| `v.schema({ ... }).optional().nullable()` | `undefined`   | `{ success: true, data: undefined }`             |
+| `v.schema({ ... }).optional().nullable()` | `null`        | `{ success: true, data: null }`                  |
+
+A top-level optional schema treats absent input as a clean pass — the caller gets `success` with an `undefined` data field, not a failure with an empty errors bag. Pair this with a default if you want a shaped value even on absent input:
+
+```typescript
+const schema = v.schema({ title: v.string().required() }).optional();
+const result = await schema.validateWithoutThrow(undefined);
+// result.success === true, result.data === undefined
+```
+
+> **Note** — the `(or null)` row for `v.schema().optional()` is a **request-boundary special case**: when a top-level schema receives `null`, the framework treats it the same as an absent body (an HTTP client sending `null` as the JSON body is conventionally "no payload"). This conflation only applies to the top-level schema and does not extend to nested fields or nested schemas — those follow the strict matrix in the previous section. If you want a top-level schema to surface `null` as a distinct value, use `.nullable()` instead of (or alongside) `.optional()`.
+
+---
+
+## Type inference
+
+The validation module is fully type-inferred. You declare a schema as data, and TypeScript reads the resulting types directly off the chain:
+
+```typescript
+const schema = v.schema({
+    title:    v.string().required().min(2),
+    location: v.string().optional(),
+    capacity: v.number().integer().between(1, 1000),
+    tags:     v.array(v.string()).min(1),
+});
+
+type Input = InferSchema<typeof schema['shape']>;
+// {
+//   title: string;
+//   location?: string;
+//   capacity: number;
+//   tags: string[];
+// }
+```
+
+Userland rarely needs to write `InferSchema<...>` by hand — the controller call `await context.request.validate(MyRequest)` already returns the inferred type. When you do need to name the validated payload type — typically to type a service or domain function that consumes it — use **`InferRequest<MyRequest>`**:
+
+```typescript
+import type { InferRequest } from 'voltis/validation';
+import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
+
+export async function createEvent(data: InferRequest<CreateEventRequest>): Promise<void>
+{
+    // `data` is fully typed — every field declared in
+    // CreateEventRequest.schema() is reflected here.
+}
+```
+
+`InferRequest<MyRequest>` is the type-level companion of `request.validate(MyRequest)`: same input class, same output payload type. Note that `InferRequest` takes the **instance** type of the request class (`InferRequest<MyRequest>`), not the constructor type (`typeof MyRequest`) — the constraint is `extends RequestValidation`, which references the instance. Use it wherever a function needs to accept the validated shape that a `RequestValidation` produces.
+
+For the rarer case of typing a function against a raw schema shape (not tied to a `RequestValidation` class), the lower-level `InferSchema<Shape>` is also exported:
+
+```typescript
+import type { InferSchema } from 'voltis/validation';
+
+const eventShape = {
+    title:    v.string().required().min(2),
+    capacity: v.number().integer().between(1, 1000),
+} as const;
+
+export async function processEvent(data: InferSchema<typeof eventShape>): Promise<void>
+{
+    // `data` is { title: string; capacity: number }
+}
+```
+
+### Inferring the error shape too
+
+The validation module also exposes the *error side* of the pipeline as a type, so client code consuming a 422 response gets autocomplete for every possible error key:
+
+```typescript
+import type { InferErrors, InferRequestErrors, SchemaErrorPath } from 'voltis/validation';
+
+type Errors = InferErrors<typeof schema['shape']>;
+// {
+//   ''?: string[];                   // schema-root refinements (`.refine(...)`)
+//   title?: string[];
+//   location?: string[];
+//   capacity?: string[];
+//   tags?: string[];                 // array-level rules (`.min`, `.unique`, ...)
+//   [`tags.${number}`]?: string[];   // per-item rules on each tag
+// }
+```
+
+For a `RequestValidation` subclass, use `InferRequestErrors<RequestType>` to get the same shape directly from the request class:
+
+```typescript
+import type { InferRequestErrors } from 'voltis/validation';
+
+type Errors = InferRequestErrors<typeof CreateEventRequest>;
+```
+
+`SchemaErrorPath<Shape>` exposes the path union as a standalone type if you need narrowing helpers — `'title' | 'endsAt' | \`tags.${number}\` | ''` and so on.
+
+These types are most valuable for cross-side TS sharing: the same `CreateEventRequest` class drives the server runtime, and a frontend hook (when the frontend module lands) reads `InferRequestErrors<CreateEventRequest>` to type its error state with zero duplication. Today the integration is via an `as` cast on the runtime `ErrorBag`:
+
+```typescript
+const result = await schema.validateWithoutThrow(data);
+
+if (!result.success)
+{
+    const errors = result.errors.all() as InferErrors<typeof schema['shape']>;
+    errors.title;                   // typed: string[] | undefined
+    errors['tags.0'];               // typed
+    errors[''];                     // typed — root-refinement key
+}
+```
+
+A future ticket will parameterise `ErrorBag` itself so the cast isn't needed. The types are stable now.
+
+---
+
+## Nested schemas
+
+A schema is a `FieldValidator`, so it nests directly inside another schema:
+
+```typescript
+const userSchema = v.schema({
+    name: v.string().required(),
+    address: v.schema({
+        line1:    v.string().required(),
+        postcode: v.string().required(),
+    }),
+});
+
+// Validated output:
+//   { name: string;
+//     address: { line1: string; postcode: string } }
+```
+
+Nested schemas can carry their own messages and attributes, and the framework will prefix them with the mount path automatically — `'line1.required'` declared on the inner schema becomes `'address.line1.required'` when looked up against the actual failure path.
+
+Refinements (`.refine(...)`) on a nested schema also fire relative to the mount path. See [Cross-field constraints](./cross-field.md).
+
+---
+
+## Arrays
+
+`v.array(item)` accepts two forms.
+
+### Arrays of primitives
+
+```typescript
+v.schema({
+    tags: v.array(v.string().required().min(2)).optional().max(10).unique(),
+});
+```
+
+The validated output is `string[]`. Errors land at indexed paths:
+
+```json
+{ "tags.0": ["Must be at least 2 characters."] }
+```
+
+### Arrays of objects — explicit form
+
+```typescript
+v.schema({
+    attendees: v.array(v.schema({
+        name:  v.string().required(),
+        email: v.string().required().email(),
+    })),
+});
+```
+
+### Arrays of objects — shorthand
+
+Same result, less typing:
+
+```typescript
+v.schema({
+    attendees: v.array({
+        name:  v.string().required(),
+        email: v.string().required().email(),
+    }),
+});
+```
+
+When `v.array(...)` receives a plain object (not a `FieldValidator`), it auto-wraps the shape in `v.schema()`. The two forms produce identical runtime behaviour and identical error paths (e.g. `attendees.0.email`).
+
+### Inner item presence semantics
+
+`.required()`, `.optional()`, and `.nullable()` on the **inner item** validator behave as follows:
+
+| Inner-item modifier   | `null` input slot                  | `undefined` input slot                                        |
+|-----------------------|------------------------------------|---------------------------------------------------------------|
+| `.required()` (default) | Validation error at the indexed path | Validation error at the indexed path                          |
+| `.nullable()`         | Preserved as `null` in the output  | Validation error at the indexed path                          |
+| `.optional()`         | Validation error at the indexed path | Preserved as `undefined` in the output (positions stay aligned) |
+| `.optional().nullable()` | Preserved as `null` in the output | Preserved as `undefined` in the output                       |
+
+Absent (`undefined`) and null (`null`) slots are **positional** — the validated output array has the same length as the input, and `output[i]` always corresponds to `input[i]`. Errors emitted at indexed paths likewise align with input positions, so a caller can iterate the two arrays in lockstep without re-mapping indices.
+
+### Array rules
+
+| Method                            | Default message                          |
+|-----------------------------------|------------------------------------------|
+| `.min(n)`                         | `Must have at least :min items.`         |
+| `.max(n)`                         | `Must have no more than :max items.`     |
+| `.between(low, high)`             | `Must have between :min and :max items.` |
+| `.size(n)`                        | `Must contain exactly :size items.`      |
+| `.unique()`                       | `Items must be unique.`                  |
+| `.unique(selector)`               | `Items must be unique.`                  |
+| `.unique({ compare })`            | `Items must be unique.`                  |
+| `.uniqueByReference()`            | `Items must be unique.`                  |
+
+`.unique()` defaults to **deep structural equality** — so two object instances with the same shape are treated as duplicates, which is the right behaviour for the common case of arrays of JSON-shaped objects. Optionally take a selector to dedup by a projected key, or pass `{ compare }` for a fully custom pairwise predicate (case-insensitive strings, fuzzy numeric tolerance, locale-aware comparison, ...).
+
+```typescript
+v.array({ id: v.string().required(), value: v.string() }).unique(item => item.id);
+
+v.array(v.string()).unique({
+    compare: (left, right) => left.toLowerCase() === right.toLowerCase(),
+});
+```
+
+`.uniqueByReference()` opts into the underlying `Set`'s reference-equality semantics — useful when uniqueness is genuinely defined by instance identity (framework-owned service instances, DOM nodes, etc.). For plain JSON arrays you almost always want `.unique()`. See [Rules reference](./rules.md#arrayfield) for the full breakdown including cycle handling and complexity notes.
+
+### Framework-level item cap
+
+Every `v.array(...)` field is also subject to a framework-level cap on the number of items it will iterate. The cap runs **before** per-item validation begins, so an oversized input is rejected with a single error rather than allocating a `ValidationContext` and awaiting the inner validator for every entry.
+
+This is a separate concern from the chainable `.max(n)` rule:
+
+- `.max(n)` is a **per-schema author-time choice** that produces a regular validation error when the array is longer than the configured maximum. It runs **after** per-item validation.
+- The framework cap is a **resource-safety guard** that applies to every array field — including optional `v.array(...)` fields with no explicit `.max(...)` — to prevent an unbounded per-item loop on a public endpoint from exhausting heap or saturating the event loop before the HTTP layer can respond.
+
+The cap is configured via `config/validation.ts` and defaults to **1 000 items**:
+
+```typescript
+// config/validation.ts
+export const validationConfig = {
+    maxArrayItems: 1_000,
+};
+```
+
+When the cap is exceeded the field emits a single error at its own path:
+
+```json
+{ "tags": ["The tags field cannot contain more than 1000 items."] }
+```
+
+Override the message per request via the `<path>.maxArrayItems` custom-message key (mirrors the config key, same convention as `<path>.required`, `<path>.type`, `<path>.null`).
+
+#### `.max(n)` lifts the cap on a per-field basis
+
+An explicit `.max(n)`, `.between(_, n)`, or `.size(n)` on the array field **lifts the iteration cap** for that field when `n` is higher than the framework default. The route author has explicitly declared the upper bound they want to accept, so the safety net steps aside:
+
+```typescript
+// Endpoint that legitimately accepts up to 5 000 IDs.
+v.schema({
+    bulkIds: v.array(v.string()).max(5_000),
+});
+```
+
+With the default `validation.maxArrayItems: 1000`, this endpoint accepts payloads of up to 5 000 items even though the framework default is lower. No global config change required.
+
+The cap is lifted **upward** but never lowered. `.max(50)` against a framework cap of 1 000 keeps the cap at 1 000 — the schema's chainable rule still rejects arrays of 51-1 000 with its own `"Must have no more than 50 items."` message, so existing wording is preserved.
+
+---
+
+## Strings
+
+The most expansive field type. See [Rules reference](./rules.md#stringfield) for the full list — highlights:
+
+```typescript
+v.string()
+    .required()
+    .min(2).max(255)
+    .email({ strict: true, dns: true, spoof: true })  // dns: true makes this async
+    .startsWith('https://')
+    .uuid()
+    .url()
+    .ip().ipv4().ipv6()
+    .json()
+    .slug()
+    .alpha().alphaNumeric().alphaDash()
+    .lowercase().uppercase()
+    .in(['admin', 'user'])
+    .regex(/pattern/)
+    .matches(/pattern/, 'Optional fallback message');
+```
+
+---
+
+## Numbers
+
+```typescript
+v.number()
+    .required()
+    .integer()
+    .finite()
+    .positive().negative()
+    .min(0).max(100).between(0, 100)
+    .greaterThan(0).lessThan(100)
+    .greaterThanOrEqual(0).lessThanOrEqual(100)
+    .multipleOf(5);
+```
+
+Every comparison rule accepts either a literal `number` or a `v.ref(path)` for cross-field comparisons:
+
+```typescript
+v.schema({
+    min: v.number().required(),
+    max: v.number().required().greaterThan(v.ref('min')),
+});
+```
+
+No string-to-number coercion: `"42"` is a type error, not a number that happens to be encoded as a string. Use `prepare()` on a Form Request if you need to coerce string-typed inputs (e.g. from query strings).
+
+---
+
+## Dates
+
+`v.date()` accepts a `Date` instance or an ISO 8601 string with at least day-level precision. The string parser is an internal implementation detail; userland always receives a native JavaScript `Date` on the output.
+
+```typescript
+v.schema({
+    startsAt: v.date().required(),
+    endsAt:   v.date().required().after(v.ref('startsAt')),
+});
+```
+
+Partial ISO forms — `"2024"`, `"2024-01"`, `"2024-W21"`, time-only strings like `"09:24:15"` — are deliberately rejected, even though the underlying parser would otherwise accept them by filling in the missing components. If your input only carries part of a date (e.g. a year and a month), parse it explicitly with `.format(token)` instead of relying on the ISO default.
+
+Every ISO 8601 form that carries at least a full date is accepted: extended (`YYYY-MM-DD`), basic (`YYYYMMDD`), ordinal (`YYYY-DDD`, `YYYYDDD`), week dates with weekday (`YYYY-Www-D`, `YYYYWwwD`), extended-year notation, and any of those followed by a `T`-prefixed time component.
+
+To parse a non-ISO format, use `.format(token)`:
+
+```typescript
+v.date().required().format('yyyy-MM-dd');                 // expects '2026-06-01'
+v.date().required().format('dd/MM/yyyy HH:mm');           // expects '01/06/2026 14:30'
+```
+
+`.format(...)` takes a format token string using the conventional tokens — `yyyy` for 4-digit year, `MM` for 2-digit month, `dd` for 2-digit day, `HH`/`mm`/`ss` for time. The chain methods (`.after`, `.before`, etc.) always work on the resulting `Date` regardless of how it was parsed.
+
+### Date comparisons
+
+```typescript
+.after(boundary)
+.before(boundary)
+.afterOrEqual(boundary)
+.beforeOrEqual(boundary)
+.between(low, high)
+```
+
+`boundary` accepts `Date | string | FieldReference<Date | string>` — strings are parsed with the same parser as the field's own input (ISO by default, or whatever `.format()` is set).
+
+---
+
+## Enums
+
+`v.enum(values)` validates against an explicit list of allowed values. Pass the array `as const` for TypeScript to infer the literal union rather than `string[]`:
+
+```typescript
+const schema = v.schema({
+    role: v.enum(['admin', 'user', 'guest'] as const).required(),
+});
+
+const result = await schema.validateWithoutThrow({ role: 'admin' });
+if (result.success)
+{
+    const role: 'admin' | 'user' | 'guest' = result.data.role;
+}
+```
+
+Without `as const`, the TypeScript type widens to `string` and the literal union narrowing is lost.
+
+---
+
+## Booleans
+
+```typescript
+v.schema({
+    accepted: v.boolean().required(),
+});
+```
+
+Strict — only accepts raw `true` or `false`. If your client sends `"true"` or `"1"` strings (e.g. from a form-encoded payload), normalise them in `RequestValidation.prepare()`:
+
+```typescript
+public override async prepare(rawData: unknown): Promise<unknown>
+{
+    const data = (rawData ?? {}) as Record<string, unknown>;
+    return {
+        ...data,
+        accepted: data.accepted === 'true' || data.accepted === true,
+    };
+}
+```
+
+---
+
+## Passwords
+
+`v.password()` is a string field plus the standard password-composition rules. The `.min(n)` chain method enforces length; the composition rules check character classes:
+
+```typescript
+v.schema({
+    password: v.password().required()
+        .min(12)
+        .letters()
+        .mixedCase()
+        .numbers()
+        .symbols(),
+});
+```
+
+Each composition rule checks that the password contains AT LEAST ONE character of that class. See [Rules reference](./rules.md#passwordfield) for default messages.
+
+---
+
+## File and phone — coming soon
+
+`v.file()` and `v.phone()` exist as namespace entries but their chain methods throw at construction time today. They are stubs reserving the public surface for when file-upload validation and a focused phone-validation pass land in a future release.
+
+You can declare a field of either type — `checkType()` does a basic shape check — but adding chain methods like `.image()`, `.mimes(...)`, `.country(...)`, or `.e164()` will throw until the implementations ship.
+
+---
+
+## What's next
+
+- **[Rules reference](./rules.md)** — every rule on every field type, including default messages and async-or-not.
+- **[Cross-field constraints](./cross-field.md)** — `v.ref(...)`, `.when(...)`, and `.refine(...)`.
+- **[Messages and errors](./messages-and-errors.md)** — customising failure messages, the `ErrorBag`, and bail mechanics.

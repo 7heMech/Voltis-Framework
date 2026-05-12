@@ -1,0 +1,422 @@
+# Form Requests
+
+A Form Request is a class that describes the schema, custom messages, attribute names, and any pre-validation data shaping for a single HTTP endpoint. The controller calls `await context.request.validate(MyRequest)` to run it; the framework either hands back a typed validated payload or throws a `ValidationException` that the exception handler chain renders as a 422 response.
+
+The class-based pattern keeps validation off the controller and makes the schema reusable, while the typed return makes the call site read like dependency injection rather than parsing.
+
+---
+
+## Where Form Requests live
+
+By convention, request classes live alongside the controller they serve, inside the module's `Interface` layer:
+
+```
+modules/
+  Calendar/
+    Interface/
+      Controllers/
+        CalendarController.ts
+      Requests/
+        CreateEventRequest.ts
+        UpdateEventRequest.ts
+```
+
+This mirrors the canonical structure in `packages/create-voltis/template/` and the example app — see [userland app structure](../core-concepts/modules.md) for the broader layout.
+
+---
+
+## Basic shape
+
+```typescript
+// modules/Calendar/Interface/Requests/CreateEventRequest.ts
+import { RequestValidation, v } from 'voltis/validation';
+
+export class CreateEventRequest extends RequestValidation
+{
+    public override schema()
+    {
+        return v.schema({
+            title:    v.string().required().min(2).max(255),
+            location: v.string().optional().max(255),
+            startsAt: v.date().required(),
+            endsAt:   v.date().required().after(v.ref('startsAt')),
+        });
+    }
+}
+```
+
+The only required override is `schema()`. Everything else is optional.
+
+---
+
+## Using it from a controller
+
+```typescript
+import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
+import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
+
+export class CalendarControllerDefinition extends Controller
+{
+    public async store(context: Context): Promise<HttpResponse>
+    {
+        const data = await context.request.validate(CreateEventRequest);
+        // data is typed as:
+        //   { title: string;
+        //     location?: string;
+        //     startsAt: Date;
+        //     endsAt: Date }
+
+        const event = await this.eventService.create(data);
+        return context.response.json(event);
+    }
+}
+
+export const CalendarController = bindController(CalendarControllerDefinition);
+```
+
+`context.request.validate(...)`:
+
+1. Instantiates the request class.
+2. Reads the request body (`await this.json<unknown>()`) — empty body becomes `{}`.
+3. Runs `prepare()` over the raw body (default: identity).
+4. Runs the schema with the merged `messages()` / `attributes()` overrides.
+5. Returns the typed validated payload, or throws `ValidationException`.
+
+When `ValidationException` is thrown, the framework's `DefaultExceptionHandler` renders a 422 response with the field-keyed errors — no rendering code in the controller.
+
+---
+
+## The `schema()` override
+
+The only override every subclass must implement. Returns a `SchemaValidator` built with `v.schema(...)`.
+
+```typescript
+public override schema()
+{
+    return v.schema({
+        // field declarations
+    });
+}
+```
+
+The inferred return type is what drives the typed payload at the call site. Declare it without an explicit return annotation so TypeScript can infer the narrow `SchemaValidator<{...}>` shape — adding `: SchemaValidator<any>` erases the inference and the controller will receive `any` instead of a typed payload.
+
+---
+
+## The `messages()` override
+
+Overrides the default English failure messages for specific `<fieldPath>.<ruleName>` combinations. Returns a flat record:
+
+```typescript
+public override messages(): Record<string, string>
+{
+    return {
+        'title.required':           'Please provide a title for the event.',
+        'endsAt.after':             'The :attribute must come after the start date.',
+        'tags.*.min':               'Each tag must be at least :min characters long.',
+        'attendees.*.email.email':  'Each attendee needs a valid email address.',
+    };
+}
+```
+
+Keys follow the convention `<fieldPath>.<ruleName>`:
+
+- `<fieldPath>` is the dot-notation path to the field (matches what appears in the `ErrorBag`).
+- `<ruleName>` is the rule's `name` property — e.g. `required`, `min`, `email`, `equalTo`, `null`, `type`.
+- Wildcards (`*`) match array indices, so `tags.*.min` covers every `tags.0.min`, `tags.1.min`, etc.
+
+Built-in field-level errors (presence / null / type) also accept custom messages under the same convention:
+
+```typescript
+'email.required': 'Email is required to sign up.',
+'email.type':     'Email must be text.',
+'email.null':     'Email cannot be null.',
+```
+
+See [Messages and errors](./messages-and-errors.md) for the full lookup order and the `:placeholder` substitution syntax.
+
+---
+
+## The `attributes()` override
+
+Maps field paths to human-readable display names. Substituted into every `:attribute` token in messages — including built-in defaults like `"The :attribute field is required."`.
+
+```typescript
+public override attributes(): Record<string, string>
+{
+    return {
+        startsAt: 'start date',
+        endsAt:   'end date',
+    };
+}
+```
+
+Without this, the framework humanises the field path (`startsAt` → `starts at`). With it, the default required message renders as `"The start date field is required."` instead.
+
+This affects:
+
+- Every default message that contains `:attribute` (presence, null, type, every rule with `:attribute` in its template).
+- Every custom message in `messages()` that uses `:attribute`.
+
+If a message doesn't reference `:attribute`, the override has no effect on it.
+
+---
+
+## The `prepare()` override
+
+Massages the raw request body before validation runs. Mirrors Laravel's `prepareForValidation()`. Common uses: lowercase email addresses, trim whitespace, parse JSON-encoded string fields, normalise enum casings.
+
+```typescript
+public override async prepare(rawData: unknown): Promise<unknown>
+{
+    const data = rawData as Record<string, unknown>;
+
+    return {
+        ...data,
+        email: typeof data.email === 'string' ? data.email.toLowerCase().trim() : data.email,
+        tags:  typeof data.tags  === 'string' ? data.tags.split(',').map(t => t.trim()) : data.tags,
+    };
+}
+```
+
+`prepare()` is `async`, so implementations can `await` work that needs IO — hitting a lookup table, parsing or coercing a particular shape, calling a standalone utility function:
+
+```typescript
+public override async prepare(rawData: unknown): Promise<unknown>
+{
+    const data = rawData as Record<string, unknown>;
+    const slug = await generateUniqueSlugFromTitle(data.title);
+
+    return { ...data, slug };
+}
+```
+
+The return value replaces the raw body — the schema sees only the prepared form. Keep transformations defensive (the raw body could be any JSON value) and prefer narrow type checks over assumptions.
+
+`prepare()` runs before the schema, so type errors caught by `prepare()` will not surface as nice validation messages — return cleaned data, not validated data.
+
+### Using framework services inside `prepare()`
+
+Constructor-injected dependencies are **not** supported on `RequestValidation` subclasses today — `HttpRequest.validate(MyRequest)` instantiates the class via `new RequestClass()` with no container involvement, so a constructor declaring `constructor(private readonly jwtDecoder: JwtDecoder) {}` would receive `undefined` and crash inside `prepare()`.
+
+Resolve services from the container via the global `app()` helper instead:
+
+```typescript
+import { app } from 'voltis/system';
+import { JwtDecoder } from '@modules/Auth/Infrastructure/Services/JwtDecoder';
+
+public override async prepare(rawData: unknown): Promise<unknown>
+{
+    const data = rawData as Record<string, unknown>;
+    const jwtDecoder = await app().container.resolve(JwtDecoder);
+    const claims = await jwtDecoder.decode(data.token as string);
+
+    return { ...data, ownerId: claims.sub };
+}
+```
+
+This is the **service-locator** pattern. It's a deliberate trade-off:
+
+- ✅ Works today, no framework wiring required, every framework-registered service is reachable.
+- ⚠️ Dependencies are implicit — they don't appear in the class signature, so a reader has to walk `prepare()`'s body to discover what the request class depends on.
+- ⚠️ Tests need to bootstrap a container fixture rather than passing mocks via constructor.
+- ⚠️ **Request-scoped services resolve fresh on every call.** The per-request instance store is held in the HTTP kernel's call frame and threaded explicitly to controllers — it isn't reachable from `app().container.resolve(...)`. A request-scoped service resolved here is a *different instance* from the one the controller resolves for the same request. For request-scoped dependencies, prefer resolving in the controller and passing the result into the request indirectly (or stick to singletons / transients inside `prepare()`).
+
+Constructor-injected `RequestValidation` (proper DI with request-scope sharing) is on the roadmap as a future enhancement.
+
+---
+
+## The full request shape
+
+A complete Form Request with every override:
+
+```typescript
+import { RequestValidation, v } from 'voltis/validation';
+
+export class CreateEventRequest extends RequestValidation
+{
+    public override schema()
+    {
+        return v.schema({
+            title:    v.string().required().min(2).max(255),
+            location: v.string().optional().max(255),
+            status:   v.enum(['draft', 'published', 'cancelled'] as const).default('draft'),
+            capacity: v.number().optional().integer().between(1, 1000),
+            startsAt: v.date().required(),
+            endsAt:   v.date().required().after(v.ref('startsAt')),
+            tags:     v.array(v.string().required().min(2).max(40)).optional().max(10).unique(),
+        });
+    }
+
+    public override messages(): Record<string, string>
+    {
+        return {
+            'title.required': 'Please provide a title for the event.',
+            'endsAt.after':   'The :attribute must come after the start date.',
+            'tags.*.min':     'Each tag must be at least :min characters long.',
+        };
+    }
+
+    public override attributes(): Record<string, string>
+    {
+        return {
+            startsAt: 'start date',
+            endsAt:   'end date',
+        };
+    }
+
+    public override async prepare(rawData: unknown): Promise<unknown>
+    {
+        const data = (rawData ?? {}) as Record<string, unknown>;
+        return {
+            ...data,
+            title: typeof data.title === 'string' ? data.title.trim() : data.title,
+        };
+    }
+}
+```
+
+---
+
+## The 422 response shape
+
+When `request.validate(...)` throws `ValidationException`, the framework's `DefaultExceptionHandler` renders this JSON shape with status `422 Unprocessable Entity`:
+
+```json
+{
+    "code": "validation_failed",
+    "message": "The given data was invalid.",
+    "fields": {
+        "title":      ["Please provide a title for the event."],
+        "endsAt":     ["The end date must come after the start date."],
+        "tags.0":     ["Each tag must be at least 2 characters long."],
+        "tags.1":     ["Each tag must be at least 2 characters long."]
+    }
+}
+```
+
+Keys are concrete dot-notation paths (array items use indices, not `*`). Multiple errors per field are returned as a string array.
+
+The `code` field is stable (`"validation_failed"`) so API clients can branch on error type without parsing the human-readable message.
+
+---
+
+## Malformed request bodies (400)
+
+`request.validate(...)` is the JSON entry point. Before the schema runs, the body has to actually parse — and the framework distinguishes two distinct failure modes:
+
+| Failure                                              | Exception                  | Status |
+|------------------------------------------------------|----------------------------|--------|
+| Body parses cleanly, contents fail validation rules. | `ValidationException`      | 422    |
+| Body cannot be parsed at all.                        | `MalformedBodyException`   | 400    |
+
+`MalformedBodyException` fires when either:
+
+- The `Content-Type` header advertises a non-JSON media type (`multipart/form-data`, `application/x-www-form-urlencoded`, `text/plain`, ...). JSON-suffixed media types (`application/vnd.api+json`, `application/ld+json`, `application/hal+json`) per RFC 6839 are accepted as first-class JSON.
+- The body cannot be parsed as JSON (a syntactically broken document, or a request that declared JSON but sent something else).
+
+A missing `Content-Type` is permitted and the body is parsed as JSON — this matches what most ad-hoc clients (curl with `--data`, casual `fetch` calls) actually send.
+
+The rendered response is:
+
+```json
+{
+    "code": "malformed_body",
+    "message": "400 The request body could not be parsed."
+}
+```
+
+The `code` is stable (`"malformed_body"`); API clients can branch on it to distinguish "the client sent garbage" (400) from "the client sent well-formed data that didn't pass our rules" (422). The original parser error (typically a `SyntaxError`) is preserved on the exception's `cause` for server-side diagnostics and never leaks into the response.
+
+---
+
+## Type inference at the call site
+
+`request.validate(MyRequest)` returns `Promise<InferRequest<MyRequest>>`. The `InferRequest` type extracts the schema's output type from the subclass's `schema()` return type.
+
+For this to produce a useful narrow type, the subclass's `schema()` method should rely on inferred return types — not be annotated as `SchemaValidator<any>`:
+
+```typescript
+// ✅ GOOD — the inferred return type carries the narrow shape
+public override schema()
+{
+    return v.schema({ name: v.string().required() });
+}
+// InferRequest<this> resolves to { name: string }
+
+// ❌ BAD — the explicit return type erases the inference
+public override schema(): SchemaValidator<any>
+{
+    return v.schema({ name: v.string().required() });
+}
+// InferRequest<this> resolves to any
+```
+
+The base abstract method intentionally uses `SchemaValidator<any>` precisely so subclasses can return narrower types without TypeScript variance complaints — leave the inference alone.
+
+### Inferring the error shape
+
+The same inference pipeline produces the *error envelope* type — useful when typing client code that consumes a 422 response (or server code that calls `validateWithoutThrow` and reads the bag directly):
+
+```typescript
+import type { InferRequest, InferRequestErrors } from 'voltis/validation';
+import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
+
+type Payload = InferRequest<typeof CreateEventRequest>;
+// { title: string; location?: string; ... }
+
+type Errors  = InferRequestErrors<typeof CreateEventRequest>;
+// {
+//   ''?: string[];                              // schema-root refinements
+//   title?: string[];
+//   endsAt?: string[];
+//   [`tags.${number}`]?: string[];              // per-item tag errors
+//   [`attendees.${number}.email`]?: string[];   // deeply-nested per-field
+//   ...
+// }
+```
+
+Single source of truth: the request class. The same `CreateEventRequest` drives the server runtime, and a frontend hook (when the frontend module lands) will read `InferRequestErrors<typeof CreateEventRequest>` to type its error state — zero duplication, autocomplete on every possible error path, compile-time catch when the schema gains or loses a field.
+
+`SchemaErrorPath<Shape>` is also exported if you want the path union as a standalone type for narrowing helpers.
+
+---
+
+## Validating without a Form Request
+
+For one-off validation that doesn't warrant a dedicated class, use the top-level helpers from the `v` namespace:
+
+```typescript
+import { v } from 'voltis/validation';
+
+public async store(context: Context): Promise<HttpResponse>
+{
+    const body = await context.request.json<unknown>();
+
+    // Throws ValidationException on failure
+    const data = await v.validate(body, {
+        title:    v.string().required().min(2),
+        location: v.string().optional(),
+    });
+
+    // ... use data
+}
+```
+
+Or the non-throwing variant:
+
+```typescript
+const result = await v.validateWithoutThrow(body, {
+    title:    v.string().required(),
+    location: v.string().optional(),
+});
+
+if (!result.success)
+{
+    return context.response.json({ errors: result.errors.all() }, 422);
+}
+
+// result.data is typed
+```
+
+Use Form Requests when the schema is reused, when you want custom messages/attributes/prepare, or when you want the cleanest controller code. Use the top-level helpers for ad-hoc cases.

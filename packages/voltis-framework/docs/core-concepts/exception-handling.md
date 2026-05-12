@@ -349,7 +349,8 @@ Global HTTP handlers extend the `HttpExceptionHandler` class from `voltis/http`.
 // shared/Interface/Exceptions/ValidationExceptionHandler.ts
 
 import type { Context, HttpResponse } from 'voltis/http';
-import { ExceptionReport, HttpExceptionHandler, ValidationException } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler, HttpStatus } from 'voltis/http';
+import { ValidationException } from 'voltis/validation';
 
 export class ValidationExceptionHandler extends HttpExceptionHandler
 {
@@ -365,13 +366,18 @@ export class ValidationExceptionHandler extends HttpExceptionHandler
     {
         if (error instanceof ValidationException)
         {
+            // `ValidationException` is channel-agnostic and lives in
+            // `voltis/validation`. The conventional HTTP mapping is
+            // 422 Unprocessable Entity — prefer the named constant
+            // over a literal `422` so the convention is grep-able
+            // and stays consistent if the framework default changes.
             return context.response.json(
                 {
                     code: "validation_failed",
                     message: error.message,
                     fields: error.errors,
                 },
-                422
+                HttpStatus.UNPROCESSABLE_ENTITY
             );
         }
 
@@ -388,7 +394,8 @@ Global exception handlers live on the `exceptionHandlers` field of your userland
 // bootstrap/HttpKernel.ts
 
 import type { ExceptionHandlerMapping, MiddlewareReference } from 'voltis/http';
-import { HttpKernelDefinition, ValidationException } from 'voltis/http';
+import { HttpKernelDefinition } from 'voltis/http';
+import { ValidationException } from 'voltis/validation';
 import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
 
 export class HttpKernel extends HttpKernelDefinition
@@ -442,7 +449,7 @@ export class HttpKernel extends HttpKernelDefinition
 }
 ```
 
-Throw `ValidationException` (which extends `HttpException`): the prototype walk hits `ValidationException` first and dispatches to `ValidationExceptionHandler`. `GenericHttpErrorHandler` never sees it.
+Throw `ValidationException`: the prototype walk hits `ValidationException` first and dispatches to `ValidationExceptionHandler`. `GenericHttpErrorHandler` never sees it. (Note: `ValidationException` is channel-agnostic and lives in `voltis/validation` — it does not extend `HttpException`. The HTTP layer's `DefaultExceptionHandler` translates it to a 422 response at the boundary.)
 
 Throw `BadRequestException` (which extends `HttpException` but is not registered directly): the walk skips past `BadRequestException` (not registered), reaches `HttpException`, and dispatches to `GenericHttpErrorHandler`.
 
@@ -708,7 +715,8 @@ Registered the same way — by importing it into `bootstrap/HttpKernel.ts` and a
 // bootstrap/HttpKernel.ts
 
 import type { ExceptionHandlerMapping } from 'voltis/http';
-import { HttpKernelDefinition, ValidationException } from 'voltis/http';
+import { HttpKernelDefinition } from 'voltis/http';
+import { ValidationException } from 'voltis/validation';
 import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
 import { CalendarSyncException } from '@modules/Calendar/Domain/Exceptions/CalendarSyncException';
 import { CalendarSyncExceptionHandler } from '@modules/Calendar/Interface/Exceptions/CalendarSyncExceptionHandler';
@@ -927,9 +935,10 @@ import {
     ControllerExceptionHandler,
     ExceptionReport,
     HttpResponse,
+    HttpStatus,
     NotFoundException,
-    ValidationException,
 } from "voltis/http";
+import { ValidationException } from "voltis/validation";
 import { CalendarErrorReporter } from "@modules/Calendar/Infrastructure/Services/CalendarErrorReporter";
 
 export class CalendarControllerExceptionHandler extends ControllerExceptionHandler
@@ -963,7 +972,7 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
                     code: "calendar_event_not_found",
                     message: error.message,
                 },
-                404
+                HttpStatus.NOT_FOUND
             );
         }
 
@@ -975,7 +984,7 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
                     message: error.message,
                     fields: error.errors,
                 },
-                422
+                HttpStatus.UNPROCESSABLE_ENTITY
             );
         }
 

@@ -9,7 +9,7 @@ import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenExc
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
 import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
@@ -165,6 +165,106 @@ describe("DefaultExceptionHandler", () => {
                 const body = await readResponseBody(context);
                 expect(body.message).toBe("422 Please fix errors.");
             });
+
+            // The block below pins the contract introduced by the
+            // Validation→Http decoupling refactor. `ValidationException`
+            // no longer extends `HttpException` and no longer carries a
+            // `statusCode` of its own — the 422 mapping is now this
+            // handler's responsibility, set at the boundary. Without a
+            // focused test, a future maintainer could regress the
+            // hardcoded `HttpStatus.UNPROCESSABLE_ENTITY` without
+            // breaking any existing assertion.
+
+            test("ValidationException with an empty errors object still renders a 422 with an empty `errors` field", async () => {
+                // Edge case: the exception is theoretically constructible
+                // with no per-field entries (e.g. a schema-root refinement
+                // failure surfaced via empty bag). The handler must still
+                // produce a structurally-correct response shape rather
+                // than omitting the `errors` key.
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/test");
+
+                handler.render(new ValidationException({}), context);
+
+                const body = await readResponseBody(context);
+                expect(context.response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+                expect(body.code).toBe("validation_failed");
+                expect(body.errors).toEqual({});
+            });
+
+            test("the 422 status is decided at the handler, NOT read off the exception (channel-agnostic contract pin)", async () => {
+                // Regression guard for the Validation→Http decoupling.
+                // The exception itself MUST NOT advertise a status code
+                // (that would re-couple it to HTTP). The handler MUST
+                // hardcode 422 at the boundary. If a future change
+                // re-attached `statusCode` to the exception and the
+                // handler started reading from `error.statusCode`
+                // instead of `HttpStatus.UNPROCESSABLE_ENTITY`, this
+                // test surfaces the regression by inspecting both
+                // sides explicitly.
+                const exception = new ValidationException({ email: ["required"] });
+
+                // Sanity floor: the exception is channel-agnostic and
+                // carries no status code itself.
+                expect((exception as unknown as { statusCode?: unknown }).statusCode).toBeUndefined();
+
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/test");
+                handler.render(exception, context);
+
+                // The handler still produced 422 — the mapping lives at
+                // the boundary, not on the exception.
+                expect(context.response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+            });
+
+            test("the rendered response body is the exact shape `{ code, message, errors }` — no extra keys leak through", async () => {
+                // The response contract is part of the framework's
+                // public API for 422s. Extra keys (e.g. a stray
+                // `statusCode`, `cause`, `name`) would change client
+                // parsing assumptions in production. Pin the exact
+                // shape so a future renderer change can't silently
+                // widen the envelope.
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/test");
+                const errors = { email: ["required"] };
+
+                handler.render(new ValidationException(errors), context);
+
+                const body = await readResponseBody(context);
+                expect(Object.keys(body).sort()).toEqual(["code", "errors", "message"]);
+            });
+
+            test("the rendered response body round-trips through JSON.parse(JSON.stringify(...)) unchanged", async () => {
+                // Defence-in-depth pin against the prototype-safety
+                // hardening in `ErrorBag.nested/first/all`. The
+                // errors map handed to `ValidationException` already
+                // uses null-prototype dictionaries under the new
+                // hardening, but the handler's response body is
+                // built fresh — this round-trip confirms the on-wire
+                // shape is plain-JSON-clean regardless of what the
+                // input errors object's prototype looks like.
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/test");
+
+                // Build an errors object with hazardous field names
+                // to confirm they survive serialisation as plain keys.
+                const errors: Record<string, string[]> = Object.create(null);
+                errors["__proto__"] = ["should-not-pollute"];
+                errors["constructor"] = ["should-not-mutate"];
+                errors["email"] = ["required"];
+
+                handler.render(new ValidationException(errors), context);
+
+                const body = await readResponseBody(context);
+                const responseErrors = body.errors as Record<string, string[]>;
+
+                expect(responseErrors["email"]).toEqual(["required"]);
+                expect(responseErrors["constructor"]).toEqual(["should-not-mutate"]);
+                expect(responseErrors["__proto__"]).toEqual(["should-not-pollute"]);
+                // Globals are untouched — round-tripping the response
+                // can't have polluted `Object.prototype`.
+                expect(({} as Record<string, unknown>)["should-not-pollute"]).toBeUndefined();
+            });
         });
 
         describe("TooManyRequestsException sets Retry-After header", () => {
@@ -263,6 +363,42 @@ describe("DefaultExceptionHandler", () => {
                 const context = createContext("/test");
 
                 handler.report(new NotFoundException(), context);
+                await log().flush();
+
+                const errorRecords = transport.records().filter((r) => r.level === LogLevel.ERROR);
+                expect(errorRecords).toHaveLength(0);
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        test("does not log for ValidationException (channel-agnostic, but 4xx-equivalent in HTTP terms)", async () => {
+            // Dedicated regression pin for the new `report()`
+            // branch added when `ValidationException` was moved
+            // out of `Http/Exceptions/`. Pre-refactor the
+            // exception extended `HttpException` with statusCode
+            // 422, so the existing `instanceof HttpException &&
+            // statusCode < 500` check suppressed it automatically.
+            // Post-refactor the exception is channel-agnostic and
+            // doesn't match that branch — so the handler picked up
+            // a dedicated `instanceof ValidationException` short-
+            // circuit to keep validation failures out of the error
+            // log. Without this dedicated test, the bulk-array
+            // test below covers it implicitly via one element,
+            // but a future reorganisation that splits the array
+            // would risk silently losing the ValidationException
+            // case. Pinning it directly makes the contract grep-able.
+            ensureTestLoggerBootstrapped();
+            const { transport, restore } = installCapturingLogger();
+
+            try
+            {
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/test");
+
+                handler.report(new ValidationException({ email: ["required"] }), context);
                 await log().flush();
 
                 const errorRecords = transport.records().filter((r) => r.level === LogLevel.ERROR);

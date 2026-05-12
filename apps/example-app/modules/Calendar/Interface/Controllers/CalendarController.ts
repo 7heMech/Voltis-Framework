@@ -1,7 +1,8 @@
-import { Context, Controller, HttpResponse, HttpStatus, bindController } from 'voltis/http';
+import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
 
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { CalendarControllerExceptionHandler } from '@modules/Calendar/Interface/Controllers/Exceptions/CalendarControllerExceptionHandler';
+import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
 
 export class CalendarControllerDefinition extends Controller
 {
@@ -45,19 +46,17 @@ export class CalendarControllerDefinition extends Controller
 
     public async store(context: Context): Promise<HttpResponse>
     {
-        // Demonstrates this.abort() with a dynamic status code. report() always fires
-        // first (logging the error). CalendarControllerExceptionHandler.render() returns
-        // null for ForbiddenException, so the framework default renders the plain JSON 403.
-        const body = await context.request.json<{ adminOnly?: boolean }>();
-
-        if (body.adminOnly === true)
-        {
-            this.abort(HttpStatus.FORBIDDEN, 'Only admins may create calendar events.');
-        }
+        // Validates the incoming body against CreateEventRequest. On failure,
+        // ValidationException is thrown and the framework's exception chain
+        // renders a 422 with the field-keyed errors map. On success, `data`
+        // is fully typed from the schema declared inside
+        // `CreateEventRequest.schema()` — no `as` casts at the call site.
+        const data = await context.request.validate(CreateEventRequest);
 
         return context.response.json({
             route: 'calendar.store',
             message: 'Create calendar event — TODO: implement via CreateEventHandler',
+            data: data,
         });
     }
 

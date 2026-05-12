@@ -6,7 +6,6 @@ import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenExc
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
 import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
@@ -226,48 +225,6 @@ describe("GoneException (410)", () => {
     });
 });
 
-describe("ValidationException (422)", () => {
-    const sampleErrors = { email: ["required", "invalid format"], name: ["too short"] };
-
-    test("has 422 status code", () => {
-        expect(new ValidationException(sampleErrors).statusCode).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
-    });
-
-    test("has machine-readable code 'validation_failed'", () => {
-        expect(new ValidationException(sampleErrors).code).toBe("validation_failed");
-    });
-
-    test("uses default message 'The given data was invalid.'", () => {
-        expect(new ValidationException(sampleErrors).message).toBe("The given data was invalid.");
-    });
-
-    test("uses custom message when provided", () => {
-        expect(new ValidationException(sampleErrors, "Validation failed.").message).toBe("Validation failed.");
-    });
-
-    test("stores the errors payload", () => {
-        const exception = new ValidationException(sampleErrors);
-
-        expect(exception.errors).toEqual(sampleErrors);
-    });
-
-    test("errors payload is readonly (frozen)", () => {
-        const exception = new ValidationException(sampleErrors);
-
-        // The type is Readonly<Record<string, string[]>> — verify it is the same object
-        // reference (not a deep clone) so callers can rely on referential equality.
-        expect(exception.errors).toBe(sampleErrors);
-    });
-
-    test("sets name to ValidationException", () => {
-        expect(new ValidationException(sampleErrors).name).toBe("ValidationException");
-    });
-
-    test("is an instanceof HttpException", () => {
-        expect(new ValidationException(sampleErrors)).toBeInstanceOf(HttpException);
-    });
-});
-
 describe("TooManyRequestsException (429)", () => {
     test("has 429 status code", () => {
         expect(new TooManyRequestsException().statusCode).toBe(HttpStatus.TOO_MANY_REQUESTS);
@@ -387,6 +344,12 @@ describe("ServiceUnavailableException (503)", () => {
 
 describe("instanceof hierarchy", () => {
     test("all typed exceptions are instanceof HttpException", () => {
+        // `ValidationException` is intentionally absent from this
+        // list — it lives in the Validation module and is
+        // channel-agnostic, so it is NOT an HttpException. The
+        // HTTP layer translates it to a 422 at the boundary via
+        // `DefaultExceptionHandler.render()` rather than relying
+        // on `instanceof HttpException` dispatch.
         const exceptions = [
             new BadRequestException(),
             new UnauthorisedException(),
@@ -394,7 +357,6 @@ describe("instanceof hierarchy", () => {
             new NotFoundException(),
             new ConflictException(),
             new GoneException(),
-            new ValidationException({}),
             new TooManyRequestsException(),
             new InternalServerErrorException(),
             new ServiceUnavailableException(),

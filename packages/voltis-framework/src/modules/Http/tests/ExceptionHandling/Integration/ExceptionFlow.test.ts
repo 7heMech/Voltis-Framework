@@ -13,7 +13,7 @@ import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenExc
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
 import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";

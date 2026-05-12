@@ -33,8 +33,9 @@ The HTTP kernel definition declares three things:
 // bootstrap/HttpKernel.ts
 
 import type { ExceptionHandlerMapping, MiddlewareReference } from 'voltis/http';
-import { HttpKernelDefinition, ValidationException } from 'voltis/http';
+import { HttpKernelDefinition } from 'voltis/http';
 import { RequestLoggingMiddleware } from 'voltis/logging';
+import { ValidationException } from 'voltis/validation';
 import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
 
 export class HttpKernel extends HttpKernelDefinition

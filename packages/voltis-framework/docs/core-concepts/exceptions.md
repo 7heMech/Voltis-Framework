@@ -59,12 +59,13 @@ All exception classes are imported from `voltis/http`.
 | `NotFoundException` | 404 | `Not Found.` | `not_found` |
 | `ConflictException` | 409 | `Conflict.` | `conflict` |
 | `GoneException` | 410 | `Gone.` | `gone` |
-| `ValidationException` | 422 | `The given data was invalid.` | `validation_failed` |
 | `TooManyRequestsException` | 429 | `Too Many Requests.` | `too_many_requests` |
 | `InternalServerErrorException` | 500 | `Internal Server Error.` | `internal_server_error` |
 | `ServiceUnavailableException` | 503 | `Service Unavailable.` | `service_unavailable` |
 
 All of these extend `HttpException`, which in turn extends the native `Error` class.
+
+> **`ValidationException` is intentionally not in this list.** It lives in the Validation module (`voltis/validation`) and is channel-agnostic — it does not extend `HttpException`, carries no `statusCode`, and has no import from `voltis/http`. The HTTP layer's `DefaultExceptionHandler` translates it to a 422 response at the boundary, and other channels (CLI commands, queued jobs) can translate the same exception however their transport requires. See the [Validation module docs](../validation/index.md) for details and the 422 response shape below for the rendered form.
 
 ---
 
@@ -74,8 +75,8 @@ All of these extend `HttpException`, which in turn extends the native `Error` cl
 import {
     NotFoundException,
     ForbiddenException,
-    ValidationException,
 } from "voltis/http";
+import { ValidationException } from "voltis/validation";
 
 // Throw with the default message
 throw new NotFoundException();
@@ -83,7 +84,8 @@ throw new NotFoundException();
 // Throw with a custom message
 throw new NotFoundException("Calendar event not found.");
 
-// Throw with validation errors
+// Throw with validation errors (channel-agnostic — comes from voltis/validation,
+// rendered as 422 by the HTTP layer's default exception handler)
 throw new ValidationException({
     email: ["required", "must be a valid email address"],
     name:  ["too short"],
@@ -176,7 +178,9 @@ this.abort(HttpStatus.PAYMENT_REQUIRED, "Please subscribe to continue.");
 
 ### ValidationException
 
-`ValidationException` carries an `errors` payload — a map of field names to arrays of validation messages. The framework includes this payload in the JSON response body under the `errors` key:
+`ValidationException` lives in `voltis/validation` (NOT `voltis/http`) and is channel-agnostic — it carries no `statusCode` of its own. It exists outside the HTTP exception hierarchy so non-HTTP code (CLI commands, queued jobs, internal services) can throw and catch it without dragging in HTTP semantics. The HTTP layer's `DefaultExceptionHandler` translates it to the 422 response shape shown below at the boundary; other channels translate it however their transport requires.
+
+`ValidationException` carries an `errors` payload — a map of field names to arrays of validation messages. The framework's HTTP handler includes this payload in the JSON response body under the `errors` key:
 
 ```typescript
 throw new ValidationException({
@@ -355,11 +359,13 @@ import {
     NotFoundException,
     ConflictException,
     GoneException,
-    ValidationException,
     TooManyRequestsException,
     InternalServerErrorException,
     ServiceUnavailableException,
 } from "voltis/http";
+
+// ValidationException is channel-agnostic and lives in the Validation module:
+import { ValidationException } from "voltis/validation";
 ```
 
 ---

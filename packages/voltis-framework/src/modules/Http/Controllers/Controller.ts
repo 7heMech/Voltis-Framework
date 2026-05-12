@@ -9,7 +9,7 @@ import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictExcep
 import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 
 export type ControllerExceptionHandlerConstructor = ServiceConstructor<ControllerExceptionHandler>;

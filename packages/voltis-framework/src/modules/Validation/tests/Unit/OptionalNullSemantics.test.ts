@@ -1,0 +1,274 @@
+import { describe, expect, test } from "bun:test";
+
+import { v } from "@voltis/modules/Validation/Helpers/v";
+
+/**
+ * Pins the contract that `.optional()` and `.nullable()` are
+ * orthogonal — `.optional()` controls whether the KEY may be absent
+ * from the input, `.nullable()` controls whether `null` is an
+ * accepted VALUE. The two never substitute for each other.
+ *
+ * Regression: an earlier implementation conflated null with absent
+ * on `.optional()` (not `.nullable()`) fields and silently dropped
+ * the value from the validated payload. That was a real footgun for
+ * PATCH-style APIs where `null` typically means "clear this value"
+ * — clients sending `{ field: null }` would get back `{}` and never
+ * know their intent had been thrown away.
+ *
+ * The matrix this file exhausts (mirrors the docs):
+ *
+ *   Modifier            | `null` input           | `undefined` input
+ *   -----------------------------------------------------------------
+ *   `.required()`       | validation error       | validation error
+ *   `.nullable()`       | preserved as `null`    | validation error
+ *   `.optional()`       | validation error       | key omitted from output
+ *   `.optional().nullable()` | preserved as `null` | key omitted from output
+ *
+ * The top-level "null body equals no body" conflation
+ * (`v.schema().optional()` accepting `null` as `undefined`) is a
+ * deliberate request-boundary special case implemented in
+ * `SchemaValidator.runWithMessages` — pinned separately so the
+ * boundary and the per-field semantics can never drift apart.
+ */
+describe("`.optional()` and `.nullable()` are orthogonal — null semantics", () => {
+    describe("nested field receives explicit null", () => {
+        test(".required() rejects null with the null-rejection error", async () => {
+            const schema = v.schema({ note: v.string().required() });
+            const result = await schema.validateWithoutThrow({ note: null });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().note).toBe("This note must not be null.");
+            }
+        });
+
+        test(".nullable() (no .optional()) accepts null and writes it to the output", async () => {
+            const schema = v.schema({ note: v.string().nullable() });
+            const result = await schema.validateWithoutThrow({ note: null });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.note).toBe(null);
+            }
+        });
+
+        test(".optional() (no .nullable()) REJECTS null — does NOT silently treat it as absent", async () => {
+            // The headline regression. Pre-fix, this returned
+            // `{ success: true, data: {} }` — the explicit `null`
+            // was silently dropped from the validated payload, which
+            // broke any caller using `null` to mean "clear this
+            // value" (PATCH semantics, optional-but-explicit
+            // intents). Post-fix, the contract documented in
+            // `schemas-and-fields.md` is enforced: `null` requires
+            // `.nullable()` regardless of `.optional()`.
+            const schema = v.schema({ note: v.string().optional() });
+            const result = await schema.validateWithoutThrow({ note: null });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().note).toBe("This note must not be null.");
+            }
+        });
+
+        test(".optional().nullable() accepts null and writes it to the output", async () => {
+            const schema = v.schema({ note: v.string().optional().nullable() });
+            const result = await schema.validateWithoutThrow({ note: null });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.note).toBe(null);
+            }
+        });
+    });
+
+    describe("nested field receives undefined / missing key", () => {
+        test(".required() rejects with the required error", async () => {
+            const schema = v.schema({ note: v.string().required() });
+            const result = await schema.validateWithoutThrow({});
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().note).toBe("The note field is required.");
+            }
+        });
+
+        test(".nullable() (no .optional()) rejects with the required error — absence is still absence", async () => {
+            // `.nullable()` only loosens the value side; the key is
+            // still required to be present (the `.required()` default).
+            const schema = v.schema({ note: v.string().nullable() });
+            const result = await schema.validateWithoutThrow({});
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().note).toBe("The note field is required.");
+            }
+        });
+
+        test(".optional() omits the key from the output", async () => {
+            const schema = v.schema({ note: v.string().optional() });
+            const result = await schema.validateWithoutThrow({});
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(Object.prototype.hasOwnProperty.call(result.data, "note")).toBe(false);
+            }
+        });
+
+        test(".optional().nullable() omits the key from the output", async () => {
+            const schema = v.schema({ note: v.string().optional().nullable() });
+            const result = await schema.validateWithoutThrow({});
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(Object.prototype.hasOwnProperty.call(result.data, "note")).toBe(false);
+            }
+        });
+    });
+
+    describe("nested schema-as-field receives explicit null", () => {
+        // Same matrix applied to `v.schema({...}).optional()` used
+        // inside a parent schema. The earlier null→absent conflation
+        // lived in `SchemaValidator.executeValidation` too, so a
+        // nested optional schema silently dropped explicit nulls.
+
+        test(".optional() nested schema REJECTS null", async () => {
+            const schema = v.schema({
+                name:    v.string().required(),
+                profile: v.schema({ bio: v.string().required() }).optional(),
+            });
+
+            const result = await schema.validateWithoutThrow({ name: "Luke", profile: null });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().profile).toBe("This profile must not be null.");
+            }
+        });
+
+        test(".optional().nullable() nested schema accepts null and writes it to the output", async () => {
+            const schema = v.schema({
+                name:    v.string().required(),
+                profile: v.schema({ bio: v.string().required() }).optional().nullable(),
+            });
+
+            const result = await schema.validateWithoutThrow({ name: "Luke", profile: null });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.profile).toBe(null);
+            }
+        });
+    });
+
+    describe("array item validators receive explicit null", () => {
+        // The inner-item presence matrix documented in
+        // `schemas-and-fields.md`:
+        //
+        //   `.optional()` item + null input → validation error at indexed path
+        //   `.optional().nullable()` item + null input → preserved
+        //
+        // Pre-fix the `.optional()` row produced a silent
+        // `undefined` slot in the output array — the explicit `null`
+        // input position was dropped and replaced with the absent
+        // sentinel. Now it emits an indexed validation error.
+
+        test(".optional() inner item rejects null at the indexed path", async () => {
+            const schema = v.schema({
+                tags: v.array(v.string().optional()),
+            });
+
+            const result = await schema.validateWithoutThrow({ tags: ["ok", null, "also-ok"] });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.has("tags.1")).toBe(true);
+                // The default `:attribute` placeholder is the
+                // humanised field path (`tags.1` → `tags 1`), so the
+                // emitted message reads naturally for the caller.
+                expect(result.errors.first()["tags.1"]).toBe("This tags 1 must not be null.");
+            }
+        });
+
+        test(".optional().nullable() inner item preserves null in the validated output array", async () => {
+            const schema = v.schema({
+                tags: v.array(v.string().optional().nullable()),
+            });
+
+            const result = await schema.validateWithoutThrow({ tags: ["ok", null, "also-ok"] });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.tags).toEqual(["ok", null, "also-ok"]);
+            }
+        });
+    });
+
+    describe("top-level schema receives null (request-boundary special case)", () => {
+        // The one place the conflation IS intended: an
+        // `v.schema().optional()` at the request boundary treats a
+        // null body the same as a missing body. Implemented in
+        // `runWithMessages` so it never leaks down to nested fields.
+        // These tests pin the documented top-level contract end-to-
+        // end against the public entry point.
+
+        test("v.schema().optional() with null input returns success(undefined)", async () => {
+            const schema = v.schema({ title: v.string().required() }).optional();
+            const result = await schema.validateWithoutThrow(null);
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data).toBeUndefined();
+            }
+        });
+
+        test("v.schema().optional() with undefined input returns success(undefined)", async () => {
+            const schema = v.schema({ title: v.string().required() }).optional();
+            const result = await schema.validateWithoutThrow(undefined);
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data).toBeUndefined();
+            }
+        });
+
+        test("v.schema().nullable() with null input returns success(null) — null is a real value", async () => {
+            // `.nullable()` is the modifier that says "null is a
+            // valid value for this schema." The top-level conflation
+            // is OFF when nullable is set, so the standard pipeline
+            // surfaces `success(null)` rather than `success(undefined)`.
+            const schema = v.schema({ title: v.string().required() }).nullable();
+            const result = await schema.validateWithoutThrow(null);
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data).toBe(null);
+            }
+        });
+
+        test("v.schema() (required, default) with null input fails — pre-existing contract", async () => {
+            // The default-required top-level schema treats null as
+            // an invalid payload. Pinned alongside the optional and
+            // nullable cases so the three behaviours are documented
+            // together.
+            const schema = v.schema({ title: v.string().required() });
+            const result = await schema.validateWithoutThrow(null);
+
+            expect(result.success).toBe(false);
+        });
+    });
+});

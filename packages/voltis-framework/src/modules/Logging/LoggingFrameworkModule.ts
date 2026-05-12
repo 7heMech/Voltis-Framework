@@ -25,12 +25,15 @@ export class LoggingFrameworkModule extends FrameworkModule
 {
     public override register(container: ServiceContainer): void
     {
-        // `Logger`'s constructor takes a specific `LoggerOptions` argument and so
-        // does not satisfy `ServiceConstructor`'s permissive `(...args: unknown[])`
-        // signature under strict variance. The cast is safe: the container only
-        // ever needs the class as a token identity and never instantiates
-        // framework-registered singletons itself. Same pattern as Kernel uses
-        // for `Application`.
+        // We hand `registerFrameworkSingleton` the already-built Logger
+        // instance returned by `getGlobalLogger()` — it was constructed
+        // earlier by `LoggerBootstrapper` and configured by
+        // `LoggerConfigurator`. With this third arg-position pattern
+        // (`Class, instance, "Name"`), the container only uses `Logger`
+        // as a lookup token and never calls `new Logger(...)` itself.
+        // That's why the strict-variance mismatch on the constructor
+        // signature doesn't matter here, and the cast is safe. Same
+        // trick `Kernel` uses for `Application`.
         container.registerFrameworkSingleton(
             Logger as unknown as ServiceConstructor<Logger>,
             getGlobalLogger(),

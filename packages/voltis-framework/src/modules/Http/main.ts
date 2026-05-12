@@ -10,12 +10,12 @@ export { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionRepo
 // HTTP exceptions
 export { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 export { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
+export { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 export { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
 export { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
 export { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 export { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
 export { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
-export { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
 export { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 export { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
 export { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";

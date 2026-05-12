@@ -2,6 +2,36 @@ import { describe, expect, test } from "bun:test";
 
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
+import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
+import { v } from "@voltis/modules/Validation/Helpers/v";
+import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
+
+class EchoTitleRequest extends RequestValidation
+{
+    public override schema(): SchemaValidator<{ title: ReturnType<typeof v.string> }>
+    {
+        return v.schema({
+            title: v.string().required().min(2),
+        });
+    }
+}
+
+function jsonRequest(body: string, contentType: string | null = "application/json"): HttpRequest
+{
+    const headers: Record<string, string> = {};
+    if (contentType !== null)
+    {
+        headers["Content-Type"] = contentType;
+    }
+    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+        method:  "POST",
+        headers: headers,
+        body:    body,
+    }));
+}
 
 describe("HttpRequest", () => {
     describe("ip getter", () => {
@@ -56,6 +86,165 @@ describe("HttpRequest", () => {
             const context = Context.create(new Request("https://voltis.test/orders"), null);
 
             expect(context.request.ip).toBeNull();
+        });
+    });
+
+    describe("validate() body parsing", () => {
+        // Regression: `HttpRequest.validate()` previously delegated straight
+        // to `this.json()` without any try/catch and without checking
+        // Content-Type. A malformed JSON body (or any non-JSON body sent to
+        // a JSON endpoint) caused `JSON.parse` to throw a `SyntaxError`
+        // synchronously inside `validate()`, escape the validation
+        // pipeline, and land in `DefaultExceptionHandler` as an unclaimed
+        // exception → 500 Internal Server Error. That hid a clear 400-class
+        // client error behind a generic server-error response. The fix
+        // introduces `MalformedBodyException` (HTTP 400) and pre-checks the
+        // Content-Type so a non-JSON request never reaches the JSON parser
+        // in the first place.
+
+        test("a well-formed JSON body with the correct Content-Type validates successfully", async () => {
+            const request = jsonRequest(JSON.stringify({ title: "Standup" }));
+
+            const validated = await request.validate(EchoTitleRequest);
+
+            expect(validated).toEqual({ title: "Standup" });
+        });
+
+        test("a malformed JSON body raises MalformedBodyException with status 400 and the SyntaxError preserved as cause", async () => {
+            // The exact regression: pre-fix this threw a SyntaxError that
+            // escaped as a 500. Post-fix it surfaces as MalformedBodyException
+            // — HTTP 400, `code: 'malformed_body'`, original parser error
+            // preserved on `cause` for diagnostics.
+            const request = jsonRequest("{ this is not json");
+
+            let caught: unknown = null;
+            try
+            {
+                await request.validate(EchoTitleRequest);
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            if (caught instanceof MalformedBodyException)
+            {
+                expect(caught.statusCode).toBe(HttpStatus.BAD_REQUEST);
+                expect(caught.code).toBe("malformed_body");
+                expect(caught.cause).toBeDefined();
+            }
+        });
+
+        test("an empty body with a JSON Content-Type also surfaces as MalformedBodyException, not a 500", async () => {
+            // `HttpRequestBody.parseJson` throws for empty bodies because
+            // an empty string is not a valid JSON document. That throw
+            // used to escape as a 500 — the fix routes it through the
+            // same MalformedBodyException path.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+                method:  "POST",
+                headers: { "Content-Type": "application/json", "Content-Length": "0" },
+                // Bun's Request constructor treats an empty string body
+                // the same as no body; we therefore force `hasBody` to be
+                // true by sending whitespace only, which still fails JSON
+                // parsing for the same reason.
+                body:    " ",
+            }));
+
+            await expect(request.validate(EchoTitleRequest)).rejects.toBeInstanceOf(MalformedBodyException);
+        });
+
+        test("a non-JSON Content-Type raises MalformedBodyException before the body is parsed", async () => {
+            // The Content-Type guard: previously a form-encoded body sent
+            // to a JSON endpoint blew up inside `JSON.parse` (since the
+            // first character was `f` from `field=value`). Post-fix it
+            // fails earlier with a 400 and an actionable message naming
+            // the rejected media type.
+            const request = jsonRequest("title=Standup", "application/x-www-form-urlencoded");
+
+            let caught: unknown = null;
+            try
+            {
+                await request.validate(EchoTitleRequest);
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            if (caught instanceof MalformedBodyException)
+            {
+                expect(caught.statusCode).toBe(HttpStatus.BAD_REQUEST);
+                expect(caught.message).toContain("application/x-www-form-urlencoded");
+            }
+        });
+
+        test("a multipart/form-data Content-Type is rejected by the same guard", async () => {
+            // Same scenario as above with the other common form encoding —
+            // pinned separately so a future refactor that special-cases
+            // only one of the two would be caught.
+            const request = jsonRequest("--boundary\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nx\r\n--boundary--", "multipart/form-data; boundary=boundary");
+
+            await expect(request.validate(EchoTitleRequest)).rejects.toBeInstanceOf(MalformedBodyException);
+        });
+
+        test("a Content-Type with a `+json` structured suffix is accepted (RFC 6839)", async () => {
+            // JSON-API, JSON-LD, HAL and other JSON-family media types all
+            // carry a `+json` suffix. The guard must accept these as
+            // first-class JSON content types so the framework plays
+            // nicely with hypermedia APIs.
+            const request = jsonRequest(JSON.stringify({ title: "Standup" }), "application/vnd.api+json");
+
+            const validated = await request.validate(EchoTitleRequest);
+
+            expect(validated).toEqual({ title: "Standup" });
+        });
+
+        test("a charset parameter on the Content-Type does not change the guard's decision", async () => {
+            // `application/json; charset=utf-8` is the most common
+            // production Content-Type — the guard must recognise the base
+            // media type and ignore the parameter section.
+            const request = jsonRequest(JSON.stringify({ title: "Standup" }), "application/json; charset=utf-8");
+
+            const validated = await request.validate(EchoTitleRequest);
+
+            expect(validated).toEqual({ title: "Standup" });
+        });
+
+        test("a missing Content-Type is permitted and the body is parsed as JSON for backward compatibility", async () => {
+            // A great many simple clients (curl with `--data`, ad-hoc
+            // fetch calls) omit the header. Rejecting them outright would
+            // be too aggressive — we permit it and rely on the JSON
+            // parser to fail if the body genuinely isn't JSON. This
+            // preserves pragmatic compatibility while still failing loud
+            // on malformed input.
+            const request = jsonRequest(JSON.stringify({ title: "Standup" }), null);
+
+            const validated = await request.validate(EchoTitleRequest);
+
+            expect(validated).toEqual({ title: "Standup" });
+        });
+
+        test("a body-less request (e.g. GET) skips the JSON parse entirely and feeds an empty object to the schema", async () => {
+            // The empty-body branch — the previous behaviour we don't
+            // want to regress. `hasBody === false` means no Content-Type
+            // guard runs and no `json()` call is made. A schema that
+            // requires fields will then surface a normal
+            // ValidationException (422), not a MalformedBodyException.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", { method: "GET" }));
+
+            await expect(request.validate(EchoTitleRequest)).rejects.toBeInstanceOf(ValidationException);
+        });
+
+        test("a valid JSON body that fails the schema still produces ValidationException (422), not MalformedBodyException (400)", async () => {
+            // The two exception classes must not bleed into each other.
+            // Parseable JSON whose contents fail validation is the
+            // canonical 422 case — MalformedBodyException must only fire
+            // when the body itself cannot be parsed.
+            const request = jsonRequest(JSON.stringify({ title: "x" }));  // fails min(2)
+
+            await expect(request.validate(EchoTitleRequest)).rejects.toBeInstanceOf(ValidationException);
         });
     });
 });

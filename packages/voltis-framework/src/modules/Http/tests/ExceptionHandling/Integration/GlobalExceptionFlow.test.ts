@@ -10,7 +10,7 @@ import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHand
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";

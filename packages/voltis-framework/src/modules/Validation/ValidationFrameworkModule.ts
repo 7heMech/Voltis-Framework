@@ -1,0 +1,85 @@
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { config } from "@voltis/modules/Config/Helpers/config";
+import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import { setGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
+import { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
+import { RuleResolver } from "@voltis/modules/Validation/Registry/RuleResolver";
+import { setGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
+import { setGlobalMaxArrayItems } from "@voltis/modules/Validation/Internal/ValidationConfigAccessor";
+
+/**
+ * Wires the validation module's framework-owned services into the DI
+ * container and publishes the framework-singleton named-rule resolver
+ * onto the global accessor that `RequestValidation` reads.
+ *
+ * Two services are registered:
+ *  - `RuleRegistry` (singleton) — name → class map for userland rules.
+ *  - `RuleResolver` (singleton) — pairs the registry with the container
+ *    so `request.validate(...)` can materialise `.rule(name, params)`
+ *    chain entries with full DI applied.
+ *
+ * The global accessor is set as a side effect so userland never has
+ * to thread the resolver through controllers or service providers —
+ * it's always available wherever a `RequestValidation` runs.
+ */
+export class ValidationFrameworkModule extends FrameworkModule
+{
+    public override register(container: ServiceContainer): void
+    {
+        const registry = new RuleRegistry();
+        const resolver = new RuleResolver(registry, container);
+
+        container.registerFrameworkSingleton(
+            RuleRegistry,
+            registry,
+            "RuleRegistry"
+        );
+
+        // We construct `resolver` eagerly (line above) because the
+        // global accessor below needs a direct reference to it — the
+        // closure captures `resolver` so `request.validate(...)` can
+        // read it at zero container-roundtrip cost.
+        //
+        // Because we hand `registerFrameworkSingleton` an already-built
+        // instance (third arg-position pattern: `Class, instance, "Name"`),
+        // the container only uses `RuleResolver` as a lookup token — it
+        // never calls `new RuleResolver(...)` itself. That's why the
+        // strict-variance mismatch on the constructor signature doesn't
+        // matter here, and the cast is safe. Same trick the Logging
+        // module uses for `Logger`.
+        //
+        // (If we wanted lazy construction we'd use
+        // `registerFrameworkSingletonFactory`, but that would force
+        // the global accessor to round-trip through the container on
+        // every `request.validate(...)` call — pointless overhead for
+        // a singleton this cheap that we already need a direct
+        // reference to.)
+        container.registerFrameworkSingleton(
+            RuleResolver as unknown as ServiceConstructor<RuleResolver>,
+            resolver,
+            "RuleResolver"
+        );
+
+        setGlobalRuleRegistry(registry);
+        setGlobalNamedRuleResolver(async function(name, parameters)
+        {
+            return await resolver.resolve(name, parameters);
+        });
+
+        // Publish the framework-level array iteration cap from the
+        // config tree once at boot so `ArrayField` doesn't pay a
+        // config lookup per request. When the userland app supplies
+        // no `validation.maxArrayItems` value (or has no
+        // `config/validation.ts` at all) we leave the accessor at
+        // its internal default — there is no second copy of the
+        // constant here, the accessor module is the single source
+        // of truth.
+        const configuredMaxArrayItems = config<number>("validation.maxArrayItems");
+
+        if (configuredMaxArrayItems !== undefined)
+        {
+            setGlobalMaxArrayItems(configuredMaxArrayItems);
+        }
+    }
+}

@@ -33,6 +33,12 @@ export class HttpServer
 
     public start(hostname: string = "0.0.0.0", port: number = 80): void
     {
+        // TODO(VOLT-266): forward `config('http.maxBodySize')` to
+        // `maxRequestBodySize` on this `Bun.serve(...)` options
+        // object (and consider a sensible default e.g. 1 MiB for
+        // JSON APIs). Today, Bun's 128 MiB default applies
+        // silently — a large valid-JSON payload is fully buffered
+        // and parsed before any schema rule can reject it.
         this.server = Bun.serve({
             hostname: hostname,
             port: port,

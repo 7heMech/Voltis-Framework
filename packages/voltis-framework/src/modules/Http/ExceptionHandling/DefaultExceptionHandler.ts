@@ -1,10 +1,10 @@
 import type { Context } from "@voltis/modules/Http/Context";
 import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
-import { ValidationException } from "@voltis/modules/Http/Exceptions/ValidationException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
 export class DefaultExceptionHandler extends FallbackExceptionHandler
@@ -12,6 +12,17 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
     public report(error: unknown, context: Context): void
     {
         if (error instanceof HttpException && error.statusCode < 500)
+        {
+            return;
+        }
+
+        // `ValidationException` is no longer an `HttpException`
+        // (it's channel-agnostic), but it still represents a
+        // 4xx-equivalent client error in HTTP terms — a normal
+        // 422 response. Suppress logging the same way we
+        // suppress every other 4xx so validation failures don't
+        // flood production logs.
+        if (error instanceof ValidationException)
         {
             return;
         }
@@ -37,13 +48,20 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
     {
         if (error instanceof ValidationException)
         {
+            // `ValidationException` is channel-agnostic — it does
+            // not carry a status code. The HTTP boundary is the
+            // right place to map it to 422 Unprocessable Entity,
+            // which is the documented contract for the validation
+            // pipeline's HTTP response shape. Other channels (CLI,
+            // jobs) have their own handler chains that translate
+            // the same exception however their transport requires.
             context.response.json(
                 {
                     code: error.code,
-                    message: this.prefixStatus(error.statusCode, error.message),
+                    message: this.prefixStatus(HttpStatus.UNPROCESSABLE_ENTITY, error.message),
                     errors: error.errors,
                 },
-                error.statusCode
+                HttpStatus.UNPROCESSABLE_ENTITY
             );
             return;
         }
