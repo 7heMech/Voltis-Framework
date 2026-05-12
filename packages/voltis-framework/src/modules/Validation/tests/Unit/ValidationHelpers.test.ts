@@ -156,6 +156,117 @@ describe("walkPath", () => {
         expect(walkPath({ tags: ["a", "b", "c"] }, "tags.1")).toBe("b");
         expect(walkPath({ items: [{ id: 1 }, { id: 2 }] }, "items.1.id")).toBe(2);
     });
+
+    describe("own-properties-only semantic", () => {
+        // `walkPath` gates each segment with `Object.hasOwn(...)`,
+        // so the traversal never crosses the prototype chain.
+        // Validation payloads are JSON-shaped — the right semantic
+        // is "follow keys the payload actually owns". Pre-fix,
+        // bracket access traversed `__proto__` (returning the
+        // prototype) and any prototype-polluted keys silently
+        // leaked through as resolved comparand values.
+
+        test("`__proto__` segment returns undefined instead of Object.prototype", () => {
+            // Pre-fix: `({}).__proto__` is `Object.prototype` (via
+            // the prototype getter), and `typeof Object.prototype
+            // === "object"` passed the existing guard — so the
+            // walker returned the prototype itself as a resolved
+            // comparand. Post-fix: `Object.hasOwn(plain, "__proto__")`
+            // is false, the segment short-circuits to undefined,
+            // and downstream comparison rules treat the reference
+            // as "missing" exactly like any other unknown path.
+            expect(walkPath({ a: 1 }, "__proto__")).toBeUndefined();
+        });
+
+        test("`__proto__` as an intermediate segment also returns undefined", () => {
+            // The risk vector when prototype is polluted: a path
+            // like `__proto__.isAdmin` would otherwise traverse to
+            // Object.prototype, then read `isAdmin` (which doesn't
+            // exist unless the prototype is polluted). The own-
+            // property gate severs the traversal at the first
+            // segment regardless of what the prototype carries.
+            expect(walkPath({ a: 1 }, "__proto__.isAdmin")).toBeUndefined();
+        });
+
+        test("inherited methods on plain objects are not reachable", () => {
+            // `({}).toString` is `Object.prototype.toString` (a
+            // function). The pre-existing `typeof !== "object"`
+            // guard would catch this on a top-level `walkPath(...,
+            // "toString")` call, but only AFTER the bracket read
+            // already crossed the prototype boundary. The hasOwn
+            // gate makes it impossible to cross in the first place
+            // — surfaces undefined directly without relying on the
+            // typeof fallback.
+            expect(walkPath({ a: 1 }, "toString")).toBeUndefined();
+            expect(walkPath({ a: 1 }, "hasOwnProperty")).toBeUndefined();
+            expect(walkPath({ a: 1 }, "constructor")).toBeUndefined();
+        });
+
+        test("prototype-polluted keys do not surface through walkPath", () => {
+            // The defence-in-depth motivation: any upstream
+            // prototype-pollution sink (a buggy deep-merge, an
+            // un-guarded `target[userKey] = value`, etc.) must not
+            // leak a resolved comparand value into the validator.
+            // Test pollutes the prototype, asserts walkPath stays
+            // undefined, and restores the prototype before
+            // returning.
+            const POLLUTION_KEY = "voltisWalkPathPollutionProbe";
+
+            try
+            {
+                (Object.prototype as Record<string, unknown>)[POLLUTION_KEY] = "polluted-value";
+
+                // Plain object that doesn't own the key — the
+                // value must NOT surface even though it's reachable
+                // through the prototype chain.
+                expect(walkPath({ a: 1 }, POLLUTION_KEY)).toBeUndefined();
+
+                // A payload that legitimately owns the key returns
+                // its own value, unaffected by the pollution. The
+                // own-property gate is precisely what makes this
+                // result depend only on the payload.
+                expect(walkPath({ [POLLUTION_KEY]: "own-value" }, POLLUTION_KEY)).toBe("own-value");
+            }
+            finally
+            {
+                delete (Object.prototype as Record<string, unknown>)[POLLUTION_KEY];
+            }
+        });
+
+        test("a deeply-nested polluted segment in the middle of a real path is severed", () => {
+            // Realistic ref-resolution case: a developer writes
+            // `v.ref('settings.toString')` (an honest typo or
+            // refactor leftover). Pre-fix, `settings.toString`
+            // would resolve to the inherited
+            // `Object.prototype.toString` function — a non-null,
+            // typeof === "function" value — and the comparison
+            // rule would compare against a function reference,
+            // producing a confusing "values are not equal"
+            // outcome with no indication the path crossed the
+            // prototype. Post-fix, the hasOwn gate stops at
+            // `toString` and the comparand resolves to undefined,
+            // which every comparison rule handles cleanly via
+            // their existing "missing reference" branch.
+            const root = { settings: { theme: "dark", language: "en" } };
+
+            expect(walkPath(root, "settings.toString")).toBeUndefined();
+            expect(walkPath(root, "settings.theme")).toBe("dark");
+        });
+
+        test("array indices keep working — array elements are own properties", () => {
+            // Regression guard: `Array.prototype.push`, `length`,
+            // etc. are inherited, but element indices (`"0"`, `"1"`,
+            // ...) are OWN properties of the array. The hasOwn gate
+            // therefore must not break legitimate indexed access.
+            expect(walkPath({ tags: ["a", "b", "c"] }, "tags.0")).toBe("a");
+            expect(walkPath({ tags: ["a", "b", "c"] }, "tags.2")).toBe("c");
+            expect(walkPath({ tags: ["a", "b"] }, "tags.5")).toBeUndefined();
+
+            // Inherited array methods, however, must NOT be
+            // reachable — `tags.push` is on Array.prototype.
+            expect(walkPath({ tags: ["a", "b"] }, "tags.push")).toBeUndefined();
+        });
+    });
 });
 
 describe("describeComparand", () => {
