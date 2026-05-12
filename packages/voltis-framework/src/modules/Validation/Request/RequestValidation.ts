@@ -108,10 +108,19 @@ export abstract class RequestValidation
     }
 
     /**
-     * Internal entry point used by `HttpRequest.validate` and
-     * `v.validate`. Runs `prepare()` → `schema()` → schema validation,
+     * Internal entry point used by `HttpRequest.validate(MyRequest)`
+     * (the controller-side `await context.request.validate(...)`
+     * call site). Runs `prepare()` → `schema()` → schema validation,
      * either returning the typed payload or throwing
      * `ValidationException`.
+     *
+     * `v.validate(data, shape)` does NOT route through here — it
+     * builds its own `SchemaValidator` from the supplied shape and
+     * calls `validateWithoutThrow` directly, bypassing
+     * `RequestValidation` entirely. That's by design: `v.validate`
+     * is the ad-hoc top-level helper, while `RequestValidation` is
+     * the form-request abstraction layered on top of the same
+     * schema machinery for HTTP requests.
      *
      * `resolveNamedRule` defaults to the framework-global resolver
      * (set during `ValidationFrameworkModule.register`). Pass an
