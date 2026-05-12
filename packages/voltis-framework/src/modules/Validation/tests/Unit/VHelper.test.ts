@@ -139,6 +139,114 @@ describe("v namespace", () => {
                 expect(direct.data).toEqual(viaNamespace.data);
             }
         });
+
+        test("forwards the optional custom-messages map to SchemaValidator", async () => {
+            // The helper used to drop the second/third constructor
+            // arguments, leaving `v.schema(shape, messages)` calls
+            // silently no-ops. Now the maps thread through and userland
+            // can attach schema-local overrides via the
+            // `<fieldPath>.<ruleName>` convention without subclassing
+            // `RequestValidation`.
+            const schema = v.schema(
+                {
+                    name: v.string().required(),
+                },
+                {
+                    "name.required": "Please tell us your name.",
+                },
+            );
+
+            const result = await schema.validateWithoutThrow({});
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().name).toBe("Please tell us your name.");
+            }
+        });
+
+        test("forwards the optional attribute-overrides map to SchemaValidator", async () => {
+            // Attribute overrides substitute the `:attribute`
+            // placeholder in any message — built-in or custom — so a
+            // top-level helper that drops the map would silently strip
+            // a userland-facing display name from every failure
+            // message.
+            const schema = v.schema(
+                {
+                    dob: v.string().required(),
+                },
+                {},
+                {
+                    dob: "date of birth",
+                },
+            );
+
+            const result = await schema.validateWithoutThrow({});
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().dob).toBe("The date of birth field is required.");
+            }
+        });
+
+        test("schema-local messages and attribute overrides can be supplied together", async () => {
+            // Belt-and-braces: both maps used at once, proving they
+            // don't interfere with one another. The custom message
+            // references `:attribute` so the attribute override is
+            // also exercised through the same failure.
+            const schema = v.schema(
+                {
+                    dob: v.string().required(),
+                },
+                {
+                    "dob.required": "We need your :attribute to verify your account.",
+                },
+                {
+                    dob: "date of birth",
+                },
+            );
+
+            const result = await schema.validateWithoutThrow({});
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().dob).toBe(
+                    "We need your date of birth to verify your account."
+                );
+            }
+        });
+
+        test("nested schemas inherit their parent schema's local messages by field path", async () => {
+            // A schema-local message attached to a nested-path key
+            // (`address.line1.required`) on the OUTER schema's
+            // messages map must still apply when the INNER schema's
+            // field walk emits at that concrete path. This proves
+            // the helper-forwarded messages flow through the same
+            // schema-wide prefixing mechanism that
+            // `RequestValidation.messages()` relies on.
+            const schema = v.schema(
+                {
+                    address: v.schema({
+                        line1: v.string().required(),
+                    }),
+                },
+                {
+                    "address.line1.required": "Please provide a street address.",
+                },
+            );
+
+            const result = await schema.validateWithoutThrow({ address: {} });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first()["address.line1"]).toBe(
+                    "Please provide a street address."
+                );
+            }
+        });
     });
 
     describe("field constructors return fresh independent instances", () => {

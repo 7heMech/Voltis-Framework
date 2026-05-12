@@ -6,7 +6,6 @@ import {
     DeepEqualToRule,
     NotDeepEqualToRule,
 } from "@voltis/modules/Validation/Rules/ComparisonRules";
-import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 
 /**
  * `.equalTo(...)` and `.notEqualTo(...)` are universal — inherited from
@@ -899,15 +898,12 @@ describe("Universal deep-equality rules (.deepEquals / .notDeepEquals)", () => {
         });
 
         test("a `<fieldPath>.deepEquals` key in the schema messages map overrides the default", async () => {
-            // `v.schema(shape)` is the userland-facing helper and only
-            // takes the shape today; the messages-map third argument
-            // lives on `SchemaValidator`'s constructor. Test against
-            // the constructor directly so we lock in the
-            // `<fieldPath>.deepEquals` lookup-key convention regardless
-            // of whether the helper later starts forwarding the
-            // map. The same convention applies to userland callers
-            // who reach for `RequestValidation.messages()`.
-            const schema = new SchemaValidator(
+            // Schema-local messages flow through the
+            // `<fieldPath>.<ruleName>` convention the same way
+            // `RequestValidation.messages()` does — pinning this here
+            // also pins the helper-level forwarding into
+            // `SchemaValidator`.
+            const schema = v.schema(
                 {
                     settings: v.schema({
                         theme: v.string().required(),
@@ -930,7 +926,7 @@ describe("Universal deep-equality rules (.deepEquals / .notDeepEquals)", () => {
         });
 
         test("a `<fieldPath>.notDeepEquals` key in the schema messages map overrides the default", async () => {
-            const schema = new SchemaValidator(
+            const schema = v.schema(
                 {
                     settings: v.schema({
                         theme: v.string().required(),

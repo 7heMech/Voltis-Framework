@@ -79,9 +79,28 @@ export const v = {
         return new PhoneField();
     },
 
-    schema: function<Shape extends SchemaShape>(shape: Shape): SchemaValidator<Shape>
+    /**
+     * Compose a record of field validators into a schema.
+     *
+     * The optional second and third arguments supply schema-local
+     * custom messages and attribute overrides without needing to
+     * subclass `RequestValidation`. Keys follow the same
+     * `<fieldPath>.<ruleName>` convention used by
+     * `RequestValidation.messages()` — see
+     * [docs/validation/messages-and-errors.md](../../../docs/validation/messages-and-errors.md)
+     * for the lookup order and wildcard rules. Both maps are passed
+     * straight through to `SchemaValidator`, which prefixes any keys
+     * with the schema's mount path when used as a nested field, so
+     * the same entries work whether the schema is the top-level
+     * validator or dropped inside another schema.
+     */
+    schema: function<Shape extends SchemaShape>(
+        shape: Shape,
+        customMessages: Readonly<Record<string, string>> = {},
+        attributeOverrides: Readonly<Record<string, string>> = {}
+    ): SchemaValidator<Shape>
     {
-        return new SchemaValidator(shape);
+        return new SchemaValidator(shape, customMessages, attributeOverrides);
     },
 
     /**
