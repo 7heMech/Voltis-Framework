@@ -159,15 +159,36 @@ type Input = InferSchema<typeof schema['shape']>;
 // }
 ```
 
-Userland rarely needs to write `InferSchema<...>` by hand — the controller call `await context.request.validate(MyRequest)` already returns the inferred type. The `InferSchema` type is exported for cases where you want to type a function that accepts the same shape:
+Userland rarely needs to write `InferSchema<...>` by hand — the controller call `await context.request.validate(MyRequest)` already returns the inferred type. When you do need to name the validated payload type — typically to type a service or domain function that consumes it — use **`InferRequest<MyRequest>`**:
+
+```typescript
+import type { InferRequest } from 'voltis/validation';
+import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
+
+export async function createEvent(data: InferRequest<CreateEventRequest>): Promise<void>
+{
+    // `data` is fully typed — every field declared in
+    // CreateEventRequest.schema() is reflected here.
+}
+```
+
+`InferRequest<MyRequest>` is the type-level companion of `request.validate(MyRequest)`: same input class, same output payload type. Note that `InferRequest` takes the **instance** type of the request class (`InferRequest<MyRequest>`), not the constructor type (`typeof MyRequest`) — the constraint is `extends RequestValidation`, which references the instance. Use it wherever a function needs to accept the validated shape that a `RequestValidation` produces.
+
+For the rarer case of typing a function against a raw schema shape (not tied to a `RequestValidation` class), the lower-level `InferSchema<Shape>` is also exported:
 
 ```typescript
 import type { InferSchema } from 'voltis/validation';
 
-export async function createEvent(data: InferSchema<typeof CreateEventRequest.prototype.schema extends () => infer S ? S extends { shape: infer Shape } ? Shape : never : never>) { ... }
-```
+const eventShape = {
+    title:    v.string().required().min(2),
+    capacity: v.number().integer().between(1, 1000),
+} as const;
 
-For most cases the simpler `InferRequest<MyRequest>` (also exported) is what you want.
+export async function processEvent(data: InferSchema<typeof eventShape>): Promise<void>
+{
+    // `data` is { title: string; capacity: number }
+}
+```
 
 ### Inferring the error shape too
 
