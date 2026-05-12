@@ -331,11 +331,26 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
                 return { kind: "null" };
             }
 
-            if (this.optionalField && !this.hasDefaultValue)
-            {
-                return { kind: "absent" };
-            }
-
+            // `.optional()` and `.nullable()` are orthogonal — see the
+            // contract in `docs/validation/schemas-and-fields.md`.
+            // `.optional()` is about KEY PRESENCE (whether the input
+            // may omit the field), not about VALUE NULLABILITY. An
+            // explicit `null` on a `.optional()` (not `.nullable()`)
+            // field is a real value choice by the caller and must
+            // produce a rejection, not be silently coerced to absent.
+            //
+            // Treating null as absent here was a real bug: PATCH-style
+            // APIs that use null to mean "clear this value" were
+            // silently dropping the intent from the validated payload.
+            // The fix is the simplest one — null is null, only
+            // `.nullable()` accepts it.
+            //
+            // The matching top-level-schema behaviour ("a null POST
+            // body is the same as no body for `v.schema().optional()`")
+            // is preserved by `SchemaValidator.runWithMessages`, which
+            // coerces `null` to `undefined` at the public entry point
+            // before this method ever sees it. That conflation belongs
+            // at the request boundary, not on every nested field.
             errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "null", "This :attribute must not be null."));
             return { kind: "error" };
         }

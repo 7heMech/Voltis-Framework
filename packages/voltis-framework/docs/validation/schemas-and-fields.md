@@ -99,7 +99,20 @@ These three methods all mutate a coherent triple of state (`optionalField`, `has
 
 The "latest call wins" rule means there is no surprising silent fallback to a default after `.required()` — the chain you wrote is what runs.
 
-`.nullable()` is orthogonal: it just toggles whether `null` is an accepted value. It doesn't interact with the required/optional/default triple.
+### `.optional()` and `.nullable()` are orthogonal
+
+`.optional()` controls whether the **key** may be absent from the input. `.nullable()` controls whether `null` is an accepted **value**. They never substitute for each other — `.optional()` does not also accept `null`, and `.nullable()` does not also make the key absent.
+
+| Modifier                  | Explicit `null` input                       | Absent key (`undefined`)                                  |
+|---------------------------|---------------------------------------------|-----------------------------------------------------------|
+| `.required()` (default)   | Validation error (null rejection)           | Validation error (required)                               |
+| `.nullable()`             | Preserved as `null` in the output           | Validation error (required)                               |
+| `.optional()`             | Validation error (null rejection)           | Key omitted from the output                               |
+| `.optional().nullable()`  | Preserved as `null` in the output           | Key omitted from the output                               |
+
+This matters for PATCH-style APIs where `null` is the explicit "clear this value" signal — a `.optional()` field that silently treated `null` as absent would drop the caller's intent. If your field can be cleared by `null` and omitted by absence, use `.optional().nullable()`.
+
+The same matrix applies to nested schemas (`v.schema({...}).optional()` dropped inside another schema's shape), array items (`v.array(v.string().optional())`), and every other field type.
 
 ### Top-level schema presence
 
@@ -120,6 +133,8 @@ const schema = v.schema({ title: v.string().required() }).optional();
 const result = await schema.validateWithoutThrow(undefined);
 // result.success === true, result.data === undefined
 ```
+
+> **Note** — the `(or null)` row for `v.schema().optional()` is a **request-boundary special case**: when a top-level schema receives `null`, the framework treats it the same as an absent body (an HTTP client sending `null` as the JSON body is conventionally "no payload"). This conflation only applies to the top-level schema and does not extend to nested fields or nested schemas — those follow the strict matrix in the previous section. If you want a top-level schema to surface `null` as a distinct value, use `.nullable()` instead of (or alongside) `.optional()`.
 
 ---
 

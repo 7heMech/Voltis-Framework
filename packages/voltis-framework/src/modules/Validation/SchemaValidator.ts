@@ -198,16 +198,41 @@ export class SchemaValidator<
         resolveNamedRule: NamedRuleResolver | null
     ): Promise<ValidationResult<InferSchema<Shape>>>
     {
+        // Top-level "null body equals no body" coercion: when an
+        // optional-but-not-nullable schema is used as the root of a
+        // form-request, an HTTP client that posts a JSON `null` body
+        // (or a CLI caller that hands us `null` directly) should be
+        // treated the same as if no payload arrived — this is the
+        // documented top-level contract.
+        //
+        // The conflation lives here rather than in
+        // `executeValidation` so nested fields and nested schemas
+        // keep strict, predictable null semantics: a nested
+        // `.optional()` (not `.nullable()`) field that receives an
+        // explicit `null` produces a real validation error, which is
+        // what PATCH-style APIs need to distinguish "clear this
+        // value" from "leave it alone".
+        //
+        // `.nullable()` is intentionally not handled here — a
+        // `.nullable()` schema means the caller IS allowed to send
+        // `null` as a meaningful value, and the standard pipeline
+        // emits `kind:"null"` for it. We only swap `null` for
+        // `undefined` when nullable is OFF, which is the only case
+        // where the top-level conflation could legitimately apply.
+        const coercedData = (data === null && this.optionalField && !this.nullableField)
+            ? undefined
+            : data;
+
         const errors = new ErrorBag();
         const rootContext: ValidationContext = {
             fieldPath: "",
-            rootData: data,
+            rootData: coercedData,
             attributeName: "",
             attributeOverrides: attributeOverrides,
             customMessages: customMessages,
         };
 
-        const outcome = await this.runValidation(data, rootContext, errors, resolveNamedRule);
+        const outcome = await this.runValidation(coercedData, rootContext, errors, resolveNamedRule);
 
         if (outcome.kind === "value")
         {
@@ -303,11 +328,14 @@ export class SchemaValidator<
                 return { kind: "null" };
             }
 
-            if (this.optionalField && !this.hasDefaultValue)
-            {
-                return { kind: "absent" };
-            }
-
+            // The top-level "a null POST body equals no body" case for
+            // `v.schema().optional()` is handled at the request
+            // boundary by `runWithMessages` before this code path
+            // runs. Keeping the conflation out of `executeValidation`
+            // means nested schemas and top-level schemas no longer
+            // share a footgun: nested `null` on a non-nullable schema
+            // produces a clean validation error instead of being
+            // silently dropped.
             errors.add(context.fieldPath, this.resolveBuiltInMessage(context, "null", "This :attribute must not be null."));
             return { kind: "error" };
         }

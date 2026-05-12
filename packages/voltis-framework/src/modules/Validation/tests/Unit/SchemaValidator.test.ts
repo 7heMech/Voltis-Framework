@@ -943,11 +943,16 @@ describe("SchemaValidator", () => {
         });
 
         test("a top-level optional schema also passes cleanly when input is null (no value, no errors)", async () => {
-            // `FieldValidator.executeValidation` emits `kind:"absent"`
-            // for a null input on an optional-but-not-nullable field
-            // with no default. The same `absent` branch that handles
-            // undefined catches this case and surfaces a clean
-            // success(undefined).
+            // The documented "null body equals no body" top-level
+            // special case: `v.schema().optional()` (not `.nullable()`)
+            // treats a null input the same as `undefined`. This is
+            // implemented at the request boundary by `runWithMessages`
+            // which coerces `null` to `undefined` before the standard
+            // pipeline runs, so the rest of the validator (nested
+            // fields, nested schemas) keeps strict `null != absent`
+            // semantics. The coercion only applies when nullable is
+            // OFF — `.nullable()` schemas legitimately want to see a
+            // real null and produce `success(null)` instead.
             const schema = v.schema({
                 title: v.string().required(),
             }).optional();
