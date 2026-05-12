@@ -23,6 +23,8 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
  */
 export class MalformedBodyException extends HttpException
 {
+    public static override readonly displayName: string = "MalformedBodyException";
+
     public constructor(message?: string, options?: { cause?: unknown })
     {
         super(

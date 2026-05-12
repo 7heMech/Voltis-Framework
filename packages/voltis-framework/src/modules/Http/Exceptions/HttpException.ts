@@ -2,6 +2,18 @@ import type { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 
 export class HttpException extends Error
 {
+    /**
+     * Minification-safe display name. Read by
+     * `readConstructorName(...)` for diagnostic messages
+     * (duplicate-mapping errors, log entries, exception-handler
+     * dispatch traces). Without this, a minified production
+     * bundle would surface the mangled single-letter class name
+     * in error output. Subclasses each declare their own — the
+     * subclass declaration shadows this one so `readConstructorName`
+     * always picks the concrete class's readable identifier.
+     */
+    public static readonly displayName: string = "HttpException";
+
     public readonly statusCode: HttpStatus;
     public readonly code: string;
 

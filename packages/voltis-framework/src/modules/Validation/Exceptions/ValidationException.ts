@@ -29,6 +29,15 @@
  */
 export class ValidationException extends Error
 {
+    /**
+     * Minification-safe display name. Read by
+     * `readConstructorName(...)` so diagnostic messages (duplicate-
+     * mapping rejections, exception-handler dispatch traces, log
+     * entries) stay readable in minified production bundles where
+     * `class.name` collapses to a single letter.
+     */
+    public static readonly displayName: string = "ValidationException";
+
     public readonly code: string;
     public readonly errors: Readonly<Record<string, string[]>>;
 
