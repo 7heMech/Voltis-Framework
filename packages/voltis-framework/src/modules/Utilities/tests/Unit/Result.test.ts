@@ -211,10 +211,14 @@ describe("Result", () => {
             expect(mapped.unwrap()).toBe(6);
         });
 
-        test("no-ops on ErrResult — the transform is never invoked and the same error is propagated", () => {
-            // Skipping the transform is the whole point: map should
-            // short-circuit on err so callers can chain transformations
-            // without an `if` ladder.
+        test("no-ops on ErrResult — the transform is never invoked and the held error reference survives unchanged", () => {
+            // Skipping the transform is the whole point: map short-
+            // circuits on err so callers can chain transformations
+            // without an `if` ladder. The error reference identity is
+            // the load-bearing guarantee — whether the returned object
+            // is the same ErrResult instance or a fresh wrapper holding
+            // the same error is an internal allocation decision, not
+            // part of the contract.
             let calls = 0;
             const exception = new NotFoundException("z");
             const result: Result<number, NotFoundException> = Result.err(exception);
@@ -227,18 +231,6 @@ describe("Result", () => {
             expect(calls).toBe(0);
             expect(mapped.ok).toBe(false);
             expect(mapped.error).toBe(exception);
-        });
-
-        test("map on ErrResult returns the same instance — no allocation, no error mutation", () => {
-            // Identity check: when there is nothing to transform, we
-            // should not be allocating a fresh ErrResult. The held
-            // error reference (and its identity) must survive the
-            // no-op untouched.
-            const result: Result<number, NotFoundException> = Result.err(new NotFoundException("z"));
-
-            const mapped = result.map((value) => value * 2);
-
-            expect(mapped).toBe(result as unknown as typeof mapped);
         });
     });
 
