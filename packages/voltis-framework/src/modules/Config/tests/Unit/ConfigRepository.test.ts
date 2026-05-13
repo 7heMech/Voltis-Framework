@@ -3,7 +3,7 @@ import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingEr
 import { ConfigNamespaceCollisionError } from "@voltis/modules/Config/ConfigNamespaceCollisionError";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
-import { ErrResult, OkResult } from "@voltis/modules/Utilities/Result";
+import { ErrorResult, OkResult } from "@voltis/modules/Utilities/Result";
 
 function createPopulatedRepository(): ConfigRepository
 {
@@ -247,12 +247,12 @@ describe("ConfigRepository", () => {
             expect(result.unwrap()).toBe(3000);
         });
 
-        test("returns Result.err carrying ConfigKeyMissingError when the key does not exist", () => {
+        test("returns Result.error carrying ConfigKeyMissingError when the key does not exist", () => {
             const repository = createPopulatedRepository();
 
             const result = repository.tryGet("database.connections.mysql");
 
-            expect(result).toBeInstanceOf(ErrResult);
+            expect(result).toBeInstanceOf(ErrorResult);
             expect(result.ok).toBe(false);
             expect(result.error).toBeInstanceOf(ConfigKeyMissingError);
         });
@@ -269,7 +269,7 @@ describe("ConfigRepository", () => {
             expect(result.error?.key).toBe("database.connections.mysql");
         });
 
-        test("calling .unwrap() on the err result re-throws the held ConfigKeyMissingError — reproducing getOrFail exactly", () => {
+        test("calling .unwrap() on the error result re-throws the held ConfigKeyMissingError — reproducing getOrFail exactly", () => {
             const repository = createPopulatedRepository();
 
             const result = repository.tryGet("database.connections.mysql");
@@ -286,7 +286,7 @@ describe("ConfigRepository", () => {
             expect(result.unwrap()).toBe("reached");
         });
 
-        test("returns Result.err for an empty key — consistent with getOrFail rejecting empty paths", () => {
+        test("returns Result.error for an empty key — consistent with getOrFail rejecting empty paths", () => {
             const repository = createPopulatedRepository();
 
             const result = repository.tryGet("");

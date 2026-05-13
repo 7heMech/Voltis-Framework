@@ -64,7 +64,7 @@ export class ConfigRepository
      * to handle the missing-key case inline rather than via try/catch.
      *
      * Returns `Result.ok(value)` when the key resolves and
-     * `Result.err(new ConfigKeyMissingError(key))` when it does not —
+     * `Result.error(new ConfigKeyMissingError(key))` when it does not —
      * the same exception `getOrFail` would have thrown, so calling
      * `.unwrap()` on the result reproduces `getOrFail` exactly.
      */
@@ -74,7 +74,7 @@ export class ConfigRepository
 
         if (!lookupResult.found)
         {
-            return Result.err(new ConfigKeyMissingError(key));
+            return Result.error(new ConfigKeyMissingError(key));
         }
 
         return Result.ok(lookupResult.value as ValueType);

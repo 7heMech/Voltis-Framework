@@ -50,7 +50,7 @@ Construct via the static factories:
 
 ```typescript
 const success = Result.ok("payload");
-const failure = Result.err(new ConfigKeyMissingError("app.port"));
+const failure = Result.error(new ConfigKeyMissingError("app.port"));
 ```
 
 Branch via the `ok` property:
@@ -68,7 +68,7 @@ else
 }
 ```
 
-Or via the `isOk()` / `isErr()` type predicates — equivalent narrowing, chainable form:
+Or via the `isOk()` / `isError()` type predicates — equivalent narrowing, chainable form:
 
 ```typescript
 if (result.isOk())
@@ -97,7 +97,7 @@ const port: number = configRepository.tryGet<number>("app.port").unwrap();
 
 ### `unwrapOr(fallback)`
 
-Returns the held value on ok, or the fallback on err. The fallback is **always evaluated** (passed as a value, not a thunk).
+Returns the held value on ok, or the fallback on error. The fallback is **always evaluated** (passed as a value, not a thunk).
 
 ```typescript
 const port = configRepository.tryGet<number>("app.port").unwrapOr(80);
@@ -105,7 +105,7 @@ const port = configRepository.tryGet<number>("app.port").unwrapOr(80);
 
 ### `unwrapOrElse(recover)`
 
-Returns the held value on ok, or invokes the recover function with the held error on err. Useful when the fallback depends on the error or is expensive to compute.
+Returns the held value on ok, or invokes the recover function with the held error on error. Useful when the fallback depends on the error or is expensive to compute.
 
 ```typescript
 const port = configRepository.tryGet<number>("app.port").unwrapOrElse((error) => {
@@ -116,7 +116,7 @@ const port = configRepository.tryGet<number>("app.port").unwrapOrElse((error) =>
 
 ### `map(transform)`
 
-Transforms the held value on ok. No-op on err (the original error flows through).
+Transforms the held value on ok. No-op on error (the original error flows through).
 
 ```typescript
 const portString = configRepository
@@ -126,7 +126,7 @@ const portString = configRepository
 
 ### `mapError(transform)`
 
-Transforms the held error on err. No-op on ok.
+Transforms the held error on error. No-op on ok.
 
 ```typescript
 const result = configRepository
@@ -141,7 +141,7 @@ Pattern-match style: exactly one handler runs, depending on the variant.
 ```typescript
 const message = configRepository.tryGet<number>("app.port").match({
     ok: (port) => `Server will listen on :${port}`,
-    err: (error) => `Cannot start server: ${error.message}`,
+    error: (error) => `Cannot start server: ${error.message}`,
 });
 ```
 
@@ -167,7 +167,7 @@ class CalendarEventRepository
 
         if (event === null)
         {
-            return Result.err(new CalendarEventNotFoundException(id));
+            return Result.error(new CalendarEventNotFoundException(id));
         }
 
         return Result.ok(event);
@@ -234,7 +234,7 @@ The canonical demonstration of `Result` in the framework. `ConfigRepository` has
 |---|---|---|
 | `get(key, defaultValue?)` | `T \| undefined` (or the default) | Silent — returns the default |
 | `getOrFail(key)` | `T` | Throws `ConfigKeyMissingError` |
-| `tryGet(key)` | `Result<T, ConfigKeyMissingError>` | Returns `Result.err(new ConfigKeyMissingError(key))` |
+| `tryGet(key)` | `Result<T, ConfigKeyMissingError>` | Returns `Result.error(new ConfigKeyMissingError(key))` |
 
 The three coexist. Pick the one that matches the call site:
 
@@ -266,7 +266,7 @@ The key invariant: **`tryGet` returns the same exception class `getOrFail` would
 
 ### Chaining transformations
 
-`map`, `mapError`, and `unwrapOr` chain cleanly. The whole pipeline short-circuits on err.
+`map`, `mapError`, and `unwrapOr` chain cleanly. The whole pipeline short-circuits on error.
 
 ```typescript
 const portLabel = config
@@ -283,7 +283,7 @@ Use `match` when both branches compute a single value of the same shape and you 
 ```typescript
 const portMessage = config.tryGet<number>("app.port").match({
     ok: (port) => `Listening on :${port}`,
-    err: (error) => `Port not configured (${error.message}) — defaulting to :80`,
+    error: (error) => `Port not configured (${error.message}) — defaulting to :80`,
 });
 
 log.info(portMessage);
@@ -305,7 +305,7 @@ const result = inner.mapError((cause) => new BookingPreconditionException("Event
 - **Not a replacement for exceptions.** Throw for unexpected, return `Result` for expected. The two coexist.
 - **Not a transport type.** Do not return `Result<HttpResponse, …>` from a controller. Let the framework's exception handlers render the response.
 - **Not an `Option<T>` substitute.** TypeScript already handles nullability via `T | null`, optional chaining (`?.`), and nullish coalescing (`??`). Voltis does not ship an `Option` type because the language already covers it.
-- **Not a service.** `Result` is a value type. It is constructed via `Result.ok(...)` / `Result.err(...)` and never registered with the DI container.
+- **Not a service.** `Result` is a value type. It is constructed via `Result.ok(...)` / `Result.error(...)` and never registered with the DI container.
 
 ---
 

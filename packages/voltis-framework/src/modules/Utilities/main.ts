@@ -6,4 +6,4 @@
 // `docs/utilities/result.md` for when to reach for `Result` versus when
 // to throw.
 
-export { Result, OkResult, ErrResult } from "@voltis/modules/Utilities/Result";
+export { Result, OkResult, ErrorResult } from "@voltis/modules/Utilities/Result";

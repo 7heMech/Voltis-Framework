@@ -59,7 +59,7 @@ class ConfigRepository
     {
         if (!this.has(key))
         {
-            return Result.err(new ConfigKeyMissingError(key));
+            return Result.error(new ConfigKeyMissingError(key));
         }
 
         return Result.ok(this.get<ValueType>(key) as ValueType);
@@ -93,7 +93,7 @@ async show(context: Context): Promise<Result<HttpResponse, NotFoundException>>
 
     if (!user)
     {
-        return Result.err(new NotFoundException(context.request.params.id));
+        return Result.error(new NotFoundException(context.request.params.id));
     }
 
     return Result.ok(context.response.json(user));
@@ -125,7 +125,7 @@ This forks the error taxonomy. Existing handlers, `report()` logging, and `insta
 
 ## Minification safety
 
-`Result`, `OkResult`, and `ErrResult` have no `.name`-based dispatch, no runtime registry, and no class-name reflection. They are minification-safe by default — no special discipline is required when using them. See `packages/voltis-framework/docs/deployment/production-builds.md` for the broader minification rules that apply across the framework.
+`Result`, `OkResult`, and `ErrorResult` have no `.name`-based dispatch, no runtime registry, and no class-name reflection. They are minification-safe by default — no special discipline is required when using them. See `packages/voltis-framework/docs/deployment/production-builds.md` for the broader minification rules that apply across the framework.
 
 ## Bridging back to exceptions
 

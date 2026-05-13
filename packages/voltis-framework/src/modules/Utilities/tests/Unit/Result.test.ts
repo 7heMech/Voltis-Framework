@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DomainException } from "@voltis/modules/ExceptionHandling/DomainException";
-import { ErrResult, OkResult, Result } from "@voltis/modules/Utilities/Result";
+import { ErrorResult, OkResult, Result } from "@voltis/modules/Utilities/Result";
 
 // A representative Exception subclass — the documented convention is that
 // Result.error holds an Exception (DomainException / AppException family),
@@ -19,7 +19,7 @@ class NotFoundException extends DomainException
 }
 
 describe("Result", () => {
-    describe("construction via Result.ok / Result.err", () => {
+    describe("construction via Result.ok / Result.error", () => {
         test("Result.ok(value) produces an OkResult that exposes the value and a discriminant of true", () => {
             const result = Result.ok("hello");
 
@@ -29,23 +29,23 @@ describe("Result", () => {
             expect(result.error).toBeUndefined();
         });
 
-        test("Result.err(error) produces an ErrResult that exposes the error and a discriminant of false", () => {
+        test("Result.error(error) produces an ErrorResult that exposes the error and a discriminant of false", () => {
             const exception = new NotFoundException("user-42");
-            const result = Result.err(exception);
+            const result = Result.error(exception);
 
-            expect(result).toBeInstanceOf(ErrResult);
+            expect(result).toBeInstanceOf(ErrorResult);
             expect(result.ok).toBe(false);
             expect(result.value).toBeUndefined();
             expect(result.error).toBe(exception);
         });
 
-        test("the held exception is the exact same instance — Result.err must not clone or wrap", () => {
+        test("the held exception is the exact same instance — Result.error must not clone or wrap", () => {
             // Identity matters: re-throwing via unwrap() must preserve the
             // stack trace and any framework metadata (displayName,
             // cause chain) so existing exception handlers see the
             // unmodified original.
             const exception = new NotFoundException("user-42");
-            const result = Result.err(exception);
+            const result = Result.error(exception);
 
             expect(result.error).toBe(exception);
             expect(Object.is(result.error, exception)).toBe(true);
@@ -62,14 +62,14 @@ describe("Result", () => {
             return Result.ok(value);
         }
 
-        function lookupErr(id: string): Result<string, NotFoundException>
+        function lookupError(id: string): Result<string, NotFoundException>
         {
-            return Result.err(new NotFoundException(id));
+            return Result.error(new NotFoundException(id));
         }
 
         test("the `ok` discriminant narrows `.value` to the parameterised OkType on the ok branch", () => {
             // The `ok` field is a `true` / `false` literal on each
-            // subclass — TS treats Result<O, E> = OkResult | ErrResult
+            // subclass — TS treats Result<O, E> = OkResult | ErrorResult
             // as a discriminated union, so the assignment below would
             // fail to compile if narrowing was broken.
             const result = lookupOk("hello");
@@ -85,8 +85,8 @@ describe("Result", () => {
             }
         });
 
-        test("the `ok` discriminant narrows `.error` to the parameterised ErrorType on the err branch", () => {
-            const result = lookupErr("x");
+        test("the `ok` discriminant narrows `.error` to the parameterised ErrorType on the error branch", () => {
+            const result = lookupError("x");
 
             if (!result.ok)
             {
@@ -95,17 +95,17 @@ describe("Result", () => {
             }
             else
             {
-                throw new Error("expected err branch to be taken");
+                throw new Error("expected error branch to be taken");
             }
         });
     });
 
-    describe("type predicates — isOk() / isErr()", () => {
+    describe("type predicates — isOk() / isError()", () => {
         test("isOk() returns true on OkResult and narrows the type to OkResult", () => {
             const result: Result<number, NotFoundException> = Result.ok(42);
 
             expect(result.isOk()).toBe(true);
-            expect(result.isErr()).toBe(false);
+            expect(result.isError()).toBe(false);
 
             if (result.isOk())
             {
@@ -114,14 +114,14 @@ describe("Result", () => {
             }
         });
 
-        test("isErr() returns true on ErrResult and narrows the type to ErrResult", () => {
+        test("isError() returns true on ErrorResult and narrows the type to ErrorResult", () => {
             const exception = new NotFoundException("y");
-            const result: Result<number, NotFoundException> = Result.err(exception);
+            const result: Result<number, NotFoundException> = Result.error(exception);
 
-            expect(result.isErr()).toBe(true);
+            expect(result.isError()).toBe(true);
             expect(result.isOk()).toBe(false);
 
-            if (result.isErr())
+            if (result.isError())
             {
                 const narrowed: NotFoundException = result.error;
                 expect(narrowed).toBe(exception);
@@ -136,20 +136,20 @@ describe("Result", () => {
             expect(result.unwrap()).toBe("payload");
         });
 
-        test("re-throws the held exception on ErrResult — bridging back into the framework exception system", () => {
+        test("re-throws the held exception on ErrorResult — bridging back into the framework exception system", () => {
             // This is the key integration point: a caller that doesn't
             // want Result semantics can call .unwrap() and the existing
             // exception handler dispatch will handle the throw exactly
             // as if the function had thrown directly.
             const exception = new NotFoundException("user-42");
-            const result: Result<string, NotFoundException> = Result.err(exception);
+            const result: Result<string, NotFoundException> = Result.error(exception);
 
             expect(() => result.unwrap()).toThrow(exception);
         });
 
         test("the thrown exception is the same identity, preserving stack and metadata", () => {
             const exception = new NotFoundException("user-42");
-            const result: Result<string, NotFoundException> = Result.err(exception);
+            const result: Result<string, NotFoundException> = Result.error(exception);
 
             try
             {
@@ -172,8 +172,8 @@ describe("Result", () => {
             expect(result.unwrapOr("fallback")).toBe("payload");
         });
 
-        test("unwrapOr returns the fallback on ErrResult", () => {
-            const result: Result<string, NotFoundException> = Result.err(new NotFoundException("z"));
+        test("unwrapOr returns the fallback on ErrorResult", () => {
+            const result: Result<string, NotFoundException> = Result.error(new NotFoundException("z"));
 
             expect(result.unwrapOr("fallback")).toBe("fallback");
         });
@@ -191,9 +191,9 @@ describe("Result", () => {
             expect(recovered).toBe(false);
         });
 
-        test("unwrapOrElse invokes the recover function with the held error on ErrResult", () => {
+        test("unwrapOrElse invokes the recover function with the held error on ErrorResult", () => {
             const exception = new NotFoundException("z");
-            const result: Result<string, NotFoundException> = Result.err(exception);
+            const result: Result<string, NotFoundException> = Result.error(exception);
 
             const output = result.unwrapOrElse((error) => `recovered:${error.resourceId}`);
 
@@ -211,17 +211,17 @@ describe("Result", () => {
             expect(mapped.unwrap()).toBe(6);
         });
 
-        test("no-ops on ErrResult — the transform is never invoked and the held error reference survives unchanged", () => {
+        test("no-ops on ErrorResult — the transform is never invoked and the held error reference survives unchanged", () => {
             // Skipping the transform is the whole point: map short-
-            // circuits on err so callers can chain transformations
+            // circuits on error so callers can chain transformations
             // without an `if` ladder. The error reference identity is
             // the load-bearing guarantee — whether the returned object
-            // is the same ErrResult instance or a fresh wrapper holding
+            // is the same ErrorResult instance or a fresh wrapper holding
             // the same error is an internal allocation decision, not
             // part of the contract.
             let calls = 0;
             const exception = new NotFoundException("z");
-            const result: Result<number, NotFoundException> = Result.err(exception);
+            const result: Result<number, NotFoundException> = Result.error(exception);
 
             const mapped = result.map((value) => {
                 calls += 1;
@@ -235,7 +235,7 @@ describe("Result", () => {
     });
 
     describe("mapError()", () => {
-        test("transforms the held error on ErrResult", () => {
+        test("transforms the held error on ErrorResult", () => {
             class WrappedException extends DomainException
             {
                 public readonly inner: NotFoundException;
@@ -249,7 +249,7 @@ describe("Result", () => {
             }
 
             const inner = new NotFoundException("z");
-            const result: Result<number, NotFoundException> = Result.err(inner);
+            const result: Result<number, NotFoundException> = Result.error(inner);
 
             const remapped = result.mapError((error) => new WrappedException(error));
 
@@ -278,21 +278,21 @@ describe("Result", () => {
 
             const output = result.match({
                 ok: (value) => `ok:${value}`,
-                err: (error) => `err:${error.resourceId}`,
+                error: (error) => `error:${error.resourceId}`,
             });
 
             expect(output).toBe("ok:7");
         });
 
-        test("dispatches to the err handler with the held error on ErrResult", () => {
-            const result: Result<number, NotFoundException> = Result.err(new NotFoundException("z"));
+        test("dispatches to the error handler with the held error on ErrorResult", () => {
+            const result: Result<number, NotFoundException> = Result.error(new NotFoundException("z"));
 
             const output = result.match({
                 ok: (value) => `ok:${value}`,
-                err: (error) => `err:${error.resourceId}`,
+                error: (error) => `error:${error.resourceId}`,
             });
 
-            expect(output).toBe("err:z");
+            expect(output).toBe("error:z");
         });
     });
 
@@ -303,7 +303,7 @@ describe("Result", () => {
 
         test("Result.ok(undefined) is a valid OkResult — undefined is a legitimate held value, not an absent one", () => {
             // It would be a real bug to conflate "ok holding undefined"
-            // with "err". The Ok/Err distinction is the discriminant;
+            // with "error". The Ok/Error distinction is the discriminant;
             // the value's runtime shape is irrelevant.
             const result = Result.ok(undefined);
 
@@ -321,9 +321,9 @@ describe("Result", () => {
             expect(result.unwrap()).toBeNull();
         });
 
-        test("Result.ok(0) and Result.ok(false) — falsy primitives must not be confused with err", () => {
+        test("Result.ok(0) and Result.ok(false) — falsy primitives must not be confused with error", () => {
             // A naive `if (result.value)` would mistakenly route falsy
-            // values to the err path. The discriminant must always be
+            // values to the error path. The discriminant must always be
             // `result.ok`, never `result.value` truthiness.
             const zeroResult = Result.ok(0);
             const falseResult = Result.ok(false);
@@ -334,13 +334,13 @@ describe("Result", () => {
             expect(falseResult.value).toBe(false);
         });
 
-        test("Result.err accepts the base Error class — but the convention (documented in the rule file) is to use Exception subclasses", () => {
+        test("Result.error accepts the base Error class — but the convention is to use Exception subclasses", () => {
             // The constraint is `ErrorType extends Error` rather than
             // `extends DomainException` to allow gradual adoption and
             // interop with third-party libraries that throw plain
-            // Error instances. The rule file documents that this
+            // Error instances. The documented convention is that this
             // is the lower bound, not the recommended shape.
-            const result = Result.err(new Error("plain"));
+            const result = Result.error(new Error("plain"));
 
             expect(result.ok).toBe(false);
             expect(result.error.message).toBe("plain");
@@ -361,9 +361,9 @@ describe("Result", () => {
             expect(final.unwrap()).toBe("value=20");
         });
 
-        test("map().map().mapError() on an err short-circuits all maps and applies mapError exactly once", () => {
+        test("map().map().mapError() on an error short-circuits all maps and applies mapError exactly once", () => {
             let mapCalls = 0;
-            const result: Result<number, NotFoundException> = Result.err(new NotFoundException("origin"));
+            const result: Result<number, NotFoundException> = Result.error(new NotFoundException("origin"));
 
             const final = result
                 .map((value) => { mapCalls += 1; return value * 10; })

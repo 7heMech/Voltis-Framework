@@ -40,7 +40,7 @@ export class OkResult<OkType, ErrorType extends Error>
         return true;
     }
 
-    public isErr(): this is ErrResult<OkType, ErrorType>
+    public isError(): this is ErrorResult<OkType, ErrorType>
     {
         return false;
     }
@@ -65,18 +65,18 @@ export class OkResult<OkType, ErrorType extends Error>
         return new OkResult(transform(this.value));
     }
 
-    public mapError<NewErr extends Error>(_transform: (error: ErrorType) => NewErr): OkResult<OkType, NewErr>
+    public mapError<NewError extends Error>(_transform: (error: ErrorType) => NewError): OkResult<OkType, NewError>
     {
-        return this as unknown as OkResult<OkType, NewErr>;
+        return this as unknown as OkResult<OkType, NewError>;
     }
 
-    public match<MatchOutput>(handlers: { ok: (value: OkType) => MatchOutput; err: (error: ErrorType) => MatchOutput }): MatchOutput
+    public match<MatchOutput>(handlers: { ok: (value: OkType) => MatchOutput; error: (error: ErrorType) => MatchOutput }): MatchOutput
     {
         return handlers.ok(this.value);
     }
 }
 
-export class ErrResult<OkType, ErrorType extends Error>
+export class ErrorResult<OkType, ErrorType extends Error>
 {
     public readonly ok = false as const;
     public readonly value: undefined = undefined;
@@ -92,7 +92,7 @@ export class ErrResult<OkType, ErrorType extends Error>
         return false;
     }
 
-    public isErr(): this is ErrResult<OkType, ErrorType>
+    public isError(): this is ErrorResult<OkType, ErrorType>
     {
         return true;
     }
@@ -123,28 +123,28 @@ export class ErrResult<OkType, ErrorType extends Error>
         return recover(this.error);
     }
 
-    public map<NewOk>(_transform: (value: OkType) => NewOk): ErrResult<NewOk, ErrorType>
+    public map<NewOk>(_transform: (value: OkType) => NewOk): ErrorResult<NewOk, ErrorType>
     {
-        return this as unknown as ErrResult<NewOk, ErrorType>;
+        return this as unknown as ErrorResult<NewOk, ErrorType>;
     }
 
-    public mapError<NewErr extends Error>(transform: (error: ErrorType) => NewErr): ErrResult<OkType, NewErr>
+    public mapError<NewError extends Error>(transform: (error: ErrorType) => NewError): ErrorResult<OkType, NewError>
     {
-        return new ErrResult(transform(this.error));
+        return new ErrorResult(transform(this.error));
     }
 
-    public match<MatchOutput>(handlers: { ok: (value: OkType) => MatchOutput; err: (error: ErrorType) => MatchOutput }): MatchOutput
+    public match<MatchOutput>(handlers: { ok: (value: OkType) => MatchOutput; error: (error: ErrorType) => MatchOutput }): MatchOutput
     {
-        return handlers.err(this.error);
+        return handlers.error(this.error);
     }
 }
 
-export type Result<OkType, ErrorType extends Error> = OkResult<OkType, ErrorType> | ErrResult<OkType, ErrorType>;
+export type Result<OkType, ErrorType extends Error> = OkResult<OkType, ErrorType> | ErrorResult<OkType, ErrorType>;
 
 // Static factories live on a const value that shares the `Result` name
 // with the discriminated-union type alias above. TypeScript permits a
 // type and a value to share a name; the type carries `Result<O, E>` for
-// annotations while the const carries `Result.ok` / `Result.err` for
+// annotations while the const carries `Result.ok` / `Result.error` for
 // construction. The union (not an abstract class hierarchy) is what
 // makes `if (result.ok)` narrow `.value` / `.error` correctly.
 export const Result = {
@@ -153,8 +153,8 @@ export const Result = {
         return new OkResult(value);
     },
 
-    err: function<ErrorType extends Error>(error: ErrorType): ErrResult<never, ErrorType>
+    error: function<ErrorType extends Error>(error: ErrorType): ErrorResult<never, ErrorType>
     {
-        return new ErrResult(error);
+        return new ErrorResult(error);
     },
 } as const;
