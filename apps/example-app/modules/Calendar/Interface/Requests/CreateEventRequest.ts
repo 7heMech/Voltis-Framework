@@ -82,35 +82,26 @@ export class CreateEventRequest extends RequestValidation
      * Massage the raw request body before validation runs. `prepare()`
      * is async so production hooks can `await` IO — decoding a JWT,
      * hitting a lookup table, calling a service from the DI container —
-     * without fighting the type system. Pure synchronous transforms
-     * also work: `async` wraps a plain return value in a `Promise`
-     * automatically, so the only cost is an awaited microtask.
+     * without fighting the type system.
      *
-     * The return value REPLACES the raw body; the schema sees only the
-     * prepared form. Keep transforms defensive — the raw body could be
-     * any JSON value — and prefer narrow type checks over assumptions.
+     * `this.normalise(rawData)` returns a fluent builder for the common
+     * shape-changing operations (trim, lowercase, default, rename,
+     * etc.) with built-in wildcard support. The chain here trims the
+     * top-level strings and lowercases every attendee email so the
+     * schema's `.unique(attendee => attendee.email)` projection treats
+     * varied-case duplicates as the same identity. The builder is
+     * thenable, so returning it directly from this async method
+     * resolves to the prepared payload.
+     *
+     * The hand-written approach (returning a manually-built object
+     * from `prepare()`) is still fully supported — `normalise()` is a
+     * convenience for the chains that fit its grammar, not a
+     * replacement.
      */
     public override async prepare(rawData: unknown): Promise<unknown>
     {
-        const data = (rawData ?? {}) as Record<string, unknown>;
-
-        return {
-            ...data,
-            title:    typeof data.title === 'string' ? data.title.trim() : data.title,
-            location: typeof data.location === 'string' ? data.location.trim() : data.location,
-            // Lowercase + trim attendee emails so the schema's
-            // `.unique(attendee => attendee.email)` projection treats
-            // varied-case duplicates as the same identity.
-            attendees: Array.isArray(data.attendees)
-                ? data.attendees.map(attendee =>
-                {
-                    if (attendee !== null && typeof attendee === 'object' && 'email' in attendee && typeof attendee.email === 'string')
-                    {
-                        return { ...attendee, email: attendee.email.trim().toLowerCase() };
-                    }
-                    return attendee;
-                })
-                : data.attendees,
-        };
+        return this.normalise(rawData)
+            .trim('title', 'location', 'attendees.*.email')
+            .toLowerCase('attendees.*.email');
     }
 }
