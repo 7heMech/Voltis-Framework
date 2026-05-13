@@ -165,9 +165,17 @@ export class DataNormaliser implements PromiseLike<unknown>
     /**
      * Dedupe the array at `path` using `Set`-style identity equality
      * (`NaN` is deduped with itself, distinct object references are
-     * preserved). For deep structural equality on object/array
-     * elements, fall back to `.transform(path, fn)`. No-op on
-     * non-arrays.
+     * preserved). Intended for primitive arrays — tags, ids, strings
+     * split out of a CSV — where set identity is the right semantic
+     * and the operation stays O(n). No-op on non-arrays.
+     *
+     * For arrays of **objects** prefer the schema-side
+     * `v.array(...).unique()` (deep equality by default, plus
+     * `.unique(selector)` for projection and `.unique({ compare })`
+     * for a custom predicate). Schema-side dedupe raises a
+     * `ValidationException` on duplicates rather than silently
+     * dropping them, which is the safer default when you can't tell
+     * which duplicate the client meant to keep.
      */
     public unique(path: string): this
     {

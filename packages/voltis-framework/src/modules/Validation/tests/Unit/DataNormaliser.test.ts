@@ -417,12 +417,16 @@ describe("DataNormaliser", () =>
             expect(values[1]).toBe(1);
         });
 
-        test("preserves distinct object references (identity-based equality for MVP)", async () =>
+        test("preserves distinct object references — object dedupe belongs on the schema chain", async () =>
         {
-            // Documented limitation: structural equality is out of
-            // scope for MVP. Two structurally-equal but distinct
-            // object references both survive the dedupe. Userland
-            // that wants deep equality can drop into .transform().
+            // Deliberate design split: `normalise().unique()` is for
+            // primitive arrays only and uses Set identity equality.
+            // Object arrays should be deduped on the schema chain
+            // (`v.array(...).unique()` — supports deep equality,
+            // projection, custom comparators, and raises a proper
+            // ValidationException on duplicates instead of silently
+            // dropping them, which is the right "fail loud" behaviour
+            // for ambiguous input).
             const result = await new DataNormaliser({
                 items: [{ id: 1 }, { id: 1 }, { id: 2 }],
             }).unique("items");

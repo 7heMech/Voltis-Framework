@@ -229,12 +229,21 @@ A `*` segment expands to every index of the array at that position, and only spa
 | `.toInteger(...paths)` | Like `.toNumber()` but truncates floats and parses with `parseInt(value, 10)`. |
 | `.toBoolean(...paths)` | Conservative coercion: `"true"/"1"/"yes"/"on"` → `true`, `"false"/"0"/"no"/"off"/""` → `false` (case-insensitive). Anything else passes through. |
 | `.toDate(...paths)` | Coerce strings to `Date` only when `new Date(value)` produces a valid date. |
-| `.unique(path)` | Dedupe the array at `path` using `Set`-style identity equality. No-op on non-arrays. |
+| `.unique(path)` | Dedupe the array at `path` using `Set`-style identity equality. Intended for primitive arrays (tags, ids); for arrays of objects prefer the schema-side `v.array(...).unique()` — see note below. No-op on non-arrays. |
 | `.default(path, value)` | Set `value` only when the current value is strictly `undefined` AND the parent object exists. Does not auto-create containers, does not overwrite `null`, `0`, `""`, or `false`. |
 | `.set(path, value)` | Overwrite the value unconditionally. Auto-creates intermediate plain-object segments; never auto-creates arrays. |
 | `.remove(...paths)` | Delete the key at each path. Silently no-ops on already-absent keys. |
 | `.rename(fromPath, toPath)` | Move the value from one path to another. `toPath` follows `.set()` semantics. No wildcards. |
 | `.transform(path, fn)` | Escape hatch. `fn` receives the current value, returns the replacement (async allowed). Skipped when the value is `undefined`. |
+
+#### Choosing where to dedupe arrays
+
+The framework exposes two `unique()` helpers and they're deliberately not the same:
+
+- **`normalise().unique(path)`** runs before validation, uses `Set` identity equality, and is intended for primitive arrays (tags, ids, CSV-split strings). It silently collapses duplicates so the schema sees a clean array.
+- **`v.array(...).unique()`** on the schema chain handles **objects** properly — deep equality by default, plus `.unique(selector)` for projection (e.g. `.unique(attendee => attendee.email)`) and `.unique({ compare })` for a custom predicate. Crucially, it raises a `ValidationException` on duplicates instead of silently dropping them.
+
+Prefer the schema-side helper for arrays of objects. Silently dropping an object you can't compare structurally hides which entry the client meant to keep — better to fail loudly with a real validation message and let the client resubmit.
 
 #### Side-by-side comparison
 
