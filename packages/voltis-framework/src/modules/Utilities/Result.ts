@@ -141,21 +141,20 @@ export class ErrResult<OkType, ErrorType extends Error>
 
 export type Result<OkType, ErrorType extends Error> = OkResult<OkType, ErrorType> | ErrResult<OkType, ErrorType>;
 
-// Static factories live on a merged namespace so callers can write the
-// natural `Result.ok(value)` / `Result.err(error)` while `Result<O, E>`
-// remains a discriminated union (the union is what makes `if (result.ok)`
-// narrow `.value` / `.error` correctly — an abstract class hierarchy
-// cannot achieve the same narrowing on its `ok` literal).
-// eslint-disable-next-line @typescript-eslint/no-namespace
-export namespace Result
-{
-    export function ok<OkType>(value: OkType): OkResult<OkType, never>
+// Static factories live on a const value that shares the `Result` name
+// with the discriminated-union type alias above. TypeScript permits a
+// type and a value to share a name; the type carries `Result<O, E>` for
+// annotations while the const carries `Result.ok` / `Result.err` for
+// construction. The union (not an abstract class hierarchy) is what
+// makes `if (result.ok)` narrow `.value` / `.error` correctly.
+export const Result = {
+    ok: function<OkType>(value: OkType): OkResult<OkType, never>
     {
         return new OkResult(value);
-    }
+    },
 
-    export function err<ErrorType extends Error>(error: ErrorType): ErrResult<never, ErrorType>
+    err: function<ErrorType extends Error>(error: ErrorType): ErrResult<never, ErrorType>
     {
         return new ErrResult(error);
-    }
-}
+    },
+} as const;
