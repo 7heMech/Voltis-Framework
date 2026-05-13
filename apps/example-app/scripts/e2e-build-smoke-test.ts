@@ -23,6 +23,11 @@
  *      `ControllerExceptionHandler.render()`.
  *   7. Validation schema field discovery + `ValidationException` → 422 mapping
  *      survive minification (asserted by a POST with an invalid body).
+ *   8. Parameterised middleware (`.with(...)`) + nested middleware-group
+ *      composition survive minification — the route-level
+ *      `CalendarThrottleMiddleware.with(5, '1h')` must still receive its
+ *      bound args at `handle()` time, and the composed `CalendarAdmin` group
+ *      must still expand to its constituent middleware.
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
@@ -94,7 +99,7 @@ async function httpRequest(
     method: HttpMethod,
     path: string,
     jsonBody?: unknown
-): Promise<{ status: number; body: unknown }>
+): Promise<{ status: number; body: unknown; headers: Headers }>
 {
     const requestInit: RequestInit = {
         method: method,
@@ -127,7 +132,7 @@ async function httpRequest(
         }
     }
 
-    return { status: response.status, body: body };
+    return { status: response.status, body: body, headers: response.headers };
 }
 
 // ---------------------------------------------------------------------------
@@ -234,6 +239,7 @@ const smokeTests: Array<{
     readonly jsonBody?: unknown;
     readonly expectedStatus: number;
     readonly bodyCheck: (body: unknown) => boolean;
+    readonly headerCheck?: (headers: Headers) => boolean;
 }> = [
     {
         description: "GET /api/calendar/ returns 200 with route and message fields",
@@ -388,6 +394,50 @@ const smokeTests: Array<{
                 && Array.isArray(endsAtErrors) && endsAtErrors.length > 0;
         },
     },
+
+    // Advanced: proves parameterised middleware (`.with(...)`) AND nested
+    // middleware-group composition both survive minification.
+    //
+    // `GET /api/calendar/export` runs through this stack:
+    //   - group middleware `HttpGroup.Api`        → ApiMiddleware
+    //   - group middleware `CalendarAdmin`        → expands to `[HttpGroup.Web, CalendarAdminMiddleware]`
+    //                                                  → WebMiddleware
+    //                                                  → CalendarAdminMiddleware (sets X-Calendar-Admin)
+    //   - route-level     `CalendarThrottleMiddleware.with(5, '1h')`  → sets X-Calendar-Throttle: 5/1h
+    //
+    // The route-level `.with(5, '1h')` is the genuinely minify-sensitive piece:
+    // it constructs a parameter-bound middleware variant at boot time and binds
+    // (5, '1h') as the runtime args passed to `handle(context, next, limit, window)`.
+    // If the binding were keyed off `.name` (mangled), or the parameterised
+    // subclass identity collapsed onto the base class, the handler would see
+    // the defaults (60, '1m') and emit `X-Calendar-Throttle: 60/1m`. Asserting
+    // the exact `5/1h` value catches that regression.
+    //
+    // The X-Calendar-Admin assertion is the companion proof: it confirms that
+    // the composed group `CalendarAdmin = [HttpGroup.Web, CalendarAdminMiddleware]`
+    // was correctly expanded under minification — if group resolution were
+    // tied to mangled identifiers, CalendarAdminMiddleware would not run and
+    // the header would be absent.
+    {
+        description: "GET /api/calendar/export honours .with(5, '1h') route-level params and composed CalendarAdmin group",
+        method: "GET",
+        path: "/api/calendar/export",
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            return record["route"] === "calendar.index";
+        },
+        headerCheck: (headers) =>
+        {
+            return headers.get("X-Calendar-Throttle") === "5/1h"
+                && headers.get("X-Calendar-Admin") === "true";
+        },
+    },
 ];
 
 let allPassed = true;
@@ -396,7 +446,7 @@ for (const smokeTest of smokeTests)
 {
     try
     {
-        const { status, body } = await httpRequest(smokeTest.method, smokeTest.path, smokeTest.jsonBody);
+        const { status, body, headers } = await httpRequest(smokeTest.method, smokeTest.path, smokeTest.jsonBody);
 
         if (status !== smokeTest.expectedStatus)
         {
@@ -408,6 +458,14 @@ for (const smokeTest of smokeTests)
         if (!smokeTest.bodyCheck(body))
         {
             console.error(`  FAIL [${smokeTest.description}]: body check failed. Body: ${JSON.stringify(body)}`);
+            allPassed = false;
+            continue;
+        }
+
+        if (smokeTest.headerCheck !== undefined && !smokeTest.headerCheck(headers))
+        {
+            const headerSnapshot = Object.fromEntries(headers.entries());
+            console.error(`  FAIL [${smokeTest.description}]: header check failed. Headers: ${JSON.stringify(headerSnapshot)}`);
             allPassed = false;
             continue;
         }
