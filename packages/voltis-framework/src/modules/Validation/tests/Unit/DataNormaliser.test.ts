@@ -302,6 +302,33 @@ describe("DataNormaliser", () =>
             expect(Number.isNaN((result as { bad: number }).bad)).toBe(true);
             expect((result as { infinite: number }).infinite).toBe(Number.POSITIVE_INFINITY);
         });
+
+        test("toInteger leaves partial-numeric strings untouched (regression: parseInt would silently truncate)", async () =>
+        {
+            // Regression for a bug in the original implementation that
+            // used `parseInt(value, 10)`. `parseInt("42abc", 10)` is
+            // `42` — it stops at the first non-digit and discards the
+            // rest. So an input like `{ age: "42abc" }` would silently
+            // coerce to `42`, the schema's `v.integer()` would accept
+            // it, and the original malformed string would never reach
+            // the error message. The fix switched to `Number(value)`,
+            // which is strict: any trailing non-numeric character
+            // produces `NaN`, the defensive guard then returns the
+            // original string, and the schema can reject it cleanly.
+            const result = await new DataNormaliser({
+                age:           "42abc",
+                multiDot:      "1.2.3",
+                purelyAlpha:   "abc",
+                trailingSpace: "42 cm",
+            }).toInteger("age", "multiDot", "purelyAlpha", "trailingSpace");
+
+            expect(result).toEqual({
+                age:           "42abc",
+                multiDot:      "1.2.3",
+                purelyAlpha:   "abc",
+                trailingSpace: "42 cm",
+            });
+        });
     });
 
     describe("toBoolean", () =>

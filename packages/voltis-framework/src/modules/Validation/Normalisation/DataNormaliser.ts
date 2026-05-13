@@ -130,10 +130,14 @@ export class DataNormaliser implements PromiseLike<unknown>
     }
 
     /**
-     * Coerce to integer. Strings go through `parseInt(value, 10)`,
-     * existing numbers are truncated via `Math.trunc`. `NaN` and
-     * `±Infinity` pass through unchanged so the schema can still
-     * reject them; unparseable strings are likewise left alone.
+     * Coerce to integer. Strings go through `Number(value)` and the
+     * result is truncated with `Math.trunc`; existing numbers are
+     * truncated directly. `NaN` and `±Infinity` pass through unchanged,
+     * and strings that do not fully parse (e.g. `"42abc"`) are left
+     * untouched so the schema can produce a clean error referencing
+     * the actual input — `parseInt` would partial-parse those and
+     * silently feed `42` to the schema. Consistent with `.toNumber()`
+     * in strictness.
      */
     public toInteger(...paths: string[]): this
     {

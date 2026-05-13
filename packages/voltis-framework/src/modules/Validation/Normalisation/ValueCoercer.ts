@@ -63,11 +63,21 @@ export class ValueCoercer
     }
 
     /**
-     * Integer coercion. Strings go through `parseInt(value, 10)`,
-     * existing numbers are truncated with `Math.trunc`. `NaN` and
-     * `±Infinity` pass through unchanged so the schema can still
-     * reject them — the alternative (returning some sentinel
-     * integer) would mask the malformed input.
+     * Integer coercion. Strings go through `Number(value)` and the
+     * result is truncated with `Math.trunc`; existing numbers are
+     * truncated directly. `NaN` and `±Infinity` pass through unchanged
+     * so the schema can still reject them.
+     *
+     * Strings that do not fully parse (e.g. `"42abc"`, `"abc"`) are
+     * left untouched. `parseInt` would partially parse those — taking
+     * `"42abc"` as `42` and silently feeding it to the schema, which
+     * would then accept it and the original malformed input would
+     * never surface in the error message. `Number(...)` is strict: it
+     * yields `NaN` for any string that is not entirely numeric (after
+     * trimming and ignoring the leading sign / scientific notation /
+     * hex literal forms that `Number` itself accepts), so the
+     * defensive "leave bad input for the schema" contract holds. This
+     * also keeps `toInteger` consistent with `toNumber`'s strictness.
      */
     public static toInteger(value: unknown): unknown
     {
@@ -78,8 +88,14 @@ export class ValueCoercer
                 return value;
             }
 
-            const parsed = parseInt(value, 10);
-            return Number.isNaN(parsed) ? value : parsed;
+            const asNumber = Number(value);
+
+            if (Number.isNaN(asNumber))
+            {
+                return value;
+            }
+
+            return Math.trunc(asNumber);
         }
 
         if (typeof value === "number")

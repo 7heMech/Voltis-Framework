@@ -226,7 +226,7 @@ A `*` segment expands to every index of the array at that position, and only spa
 | `.toUpperCase(...paths)` | Uppercase the string (matches `String.prototype.toUpperCase`). No-op on non-strings. |
 | `.split(path, separator)` | Split a string into an array; each piece is trimmed, empty pieces dropped. Separator may be a string or `RegExp`. |
 | `.toNumber(...paths)` | Coerce numeric strings to numbers. Leaves unparseable strings and whitespace-only strings untouched so `v.number()` can produce a clean error. |
-| `.toInteger(...paths)` | Like `.toNumber()` but truncates floats and parses with `parseInt(value, 10)`. |
+| `.toInteger(...paths)` | Like `.toNumber()` but the result is truncated with `Math.trunc`. Strings that don't fully parse (e.g. `"42abc"`) are left untouched so the schema can reject them with the original input in the message. |
 | `.toBoolean(...paths)` | Conservative coercion: `"true"/"1"/"yes"/"on"` → `true`, `"false"/"0"/"no"/"off"/""` → `false` (case-insensitive). Anything else passes through. |
 | `.toDate(...paths)` | Coerce strings to `Date` only when `new Date(value)` produces a valid date. |
 | `.unique(path)` | Dedupe the array at `path` using `Set`-style identity equality. Intended for primitive arrays (tags, ids); for arrays of objects prefer the schema-side `v.array(...).unique()` — see note below. No-op on non-arrays. |
