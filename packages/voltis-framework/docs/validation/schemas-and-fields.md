@@ -72,6 +72,7 @@ Every field type inherits these from `FieldValidator`. They work the same way on
 | `.required()`                | Field must be provided. Resets any prior `.default()`.                                                 |
 | `.optional()`                | Field may be absent — the key is omitted from the output. Resets any prior `.default()`.               |
 | `.nullable()`                | Accept `null` as a valid value (otherwise null is a rejection). Orthogonal to required/optional/default. |
+| `.nullish()`                 | Shorthand for `.optional().nullable()` — the key may be absent **and** the value may be `null`. Inferred type becomes `key?: Output \| null`. |
 | `.default(value)`            | If the field is absent on input, fill in `value`. The output always contains the key.                  |
 | `.equalTo(value\|ref)`       | Compare value with `===` (or `Date.getTime()` for dates). Accepts a literal or `v.ref(path)`.         |
 | `.notEqualTo(value\|ref)`    | Inverse of `.equalTo`.                                                                                 |
@@ -109,8 +110,9 @@ The "latest call wins" rule means there is no surprising silent fallback to a de
 | `.nullable()`             | Preserved as `null` in the output           | Validation error (required)                               |
 | `.optional()`             | Validation error (null rejection)           | Key omitted from the output                               |
 | `.optional().nullable()`  | Preserved as `null` in the output           | Key omitted from the output                               |
+| `.nullish()`              | Preserved as `null` in the output           | Key omitted from the output                               |
 
-This matters for PATCH-style APIs where `null` is the explicit "clear this value" signal — a `.optional()` field that silently treated `null` as absent would drop the caller's intent. If your field can be cleared by `null` and omitted by absence, use `.optional().nullable()`.
+This matters for PATCH-style APIs where `null` is the explicit "clear this value" signal — a `.optional()` field that silently treated `null` as absent would drop the caller's intent. If your field can be cleared by `null` and omitted by absence, use `.optional().nullable()` — or its shorthand `.nullish()`, which is exactly equivalent.
 
 The same matrix applies to nested schemas (`v.schema({...}).optional()` dropped inside another schema's shape), array items (`v.array(v.string().optional())`), and every other field type.
 

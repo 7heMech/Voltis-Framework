@@ -80,6 +80,12 @@ export class ArrayField<
         return this as unknown as ArrayField<Item, IsOptional, true>;
     }
 
+    public nullish(): ArrayField<Item, true, true>
+    {
+        this.markNullish();
+        return this as unknown as ArrayField<Item, true, true>;
+    }
+
     public default(value: Array<InferFieldOutput<Item>>): ArrayField<Item, false, IsNullable>
     {
         this.markDefault(value);

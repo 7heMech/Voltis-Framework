@@ -102,6 +102,12 @@ export class SchemaValidator<
         return this as unknown as SchemaValidator<Shape, IsOptional, true>;
     }
 
+    public nullish(): SchemaValidator<Shape, true, true>
+    {
+        this.markNullish();
+        return this as unknown as SchemaValidator<Shape, true, true>;
+    }
+
     public default(value: InferSchema<Shape>): SchemaValidator<Shape, false, IsNullable>
     {
         this.markDefault(value);

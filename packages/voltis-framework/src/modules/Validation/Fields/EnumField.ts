@@ -39,6 +39,12 @@ export class EnumField<Allowed extends string, IsOptional extends boolean = fals
         return this as unknown as EnumField<Allowed, IsOptional, true>;
     }
 
+    public nullish(): EnumField<Allowed, true, true>
+    {
+        this.markNullish();
+        return this as unknown as EnumField<Allowed, true, true>;
+    }
+
     public default(value: Allowed): EnumField<Allowed, false, IsNullable>
     {
         this.markDefault(value);

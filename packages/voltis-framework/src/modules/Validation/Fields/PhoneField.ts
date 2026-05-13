@@ -25,6 +25,12 @@ export class PhoneField<IsOptional extends boolean = false, IsNullable extends b
         return this as unknown as PhoneField<IsOptional, true>;
     }
 
+    public nullish(): PhoneField<true, true>
+    {
+        this.markNullish();
+        return this as unknown as PhoneField<true, true>;
+    }
+
     public country(_isoCountryCode: string): this
     {
         throw new Error("PhoneField.country() is not yet implemented; phone validation is on the deferred list.");

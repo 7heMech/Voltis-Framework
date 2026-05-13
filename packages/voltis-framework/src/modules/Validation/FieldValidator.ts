@@ -142,6 +142,22 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
     }
 
     /**
+     * Convenience for `.optional().nullable()` — the key may be
+     * absent AND the value may be `null`. Inferred type for the
+     * field's key becomes `key?: Output | null`, which is
+     * structurally equivalent to `Output | null | undefined`.
+     *
+     * Routes through `markOptional()` so the presence-state triple
+     * stays coherent (any prior `.default()` is cleared), then
+     * lifts the nullable flag.
+     */
+    protected markNullish(): void
+    {
+        this.markOptional();
+        this.nullableField = true;
+    }
+
+    /**
      * Override the failure message of the most-recently-pushed rule.
      * Must be called immediately after the rule's chain method.
      */

@@ -45,6 +45,12 @@ export class NumberField<IsOptional extends boolean = false, IsNullable extends 
         return this as unknown as NumberField<IsOptional, true>;
     }
 
+    public nullish(): NumberField<true, true>
+    {
+        this.markNullish();
+        return this as unknown as NumberField<true, true>;
+    }
+
     public default(value: number): NumberField<false, IsNullable>
     {
         this.markDefault(value);
