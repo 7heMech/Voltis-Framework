@@ -1,9 +1,9 @@
-import {
-    deleteAtPath,
-    expandWildcardPath,
-    readAtPath,
-    setAtPath,
-} from "@voltis/modules/Validation/Normalisation/pathMutation";
+import { PathMutator } from "@voltis/modules/Validation/Normalisation/PathMutator";
+import type {
+    NormaliseOperation,
+    TransformFunction,
+} from "@voltis/modules/Validation/Normalisation/Types/NormaliseOperation";
+import { ValueCoercer } from "@voltis/modules/Validation/Normalisation/ValueCoercer";
 
 /**
  * Fluent builder for shaping the raw request body inside
@@ -51,14 +51,20 @@ import {
  */
 export class DataNormaliser implements PromiseLike<unknown>
 {
+    /**
+     * Regex shared by `collapseWhitespace`. Kept as a class-level
+     * constant so the runtime can intern it once rather than
+     * recompiling on every chain method invocation.
+     */
+    private static readonly WHITESPACE_RUN_PATTERN: RegExp = /\s+/g;
+
     private readonly initialData: Record<string, unknown>;
     private readonly operations: NormaliseOperation[] = [];
     private result: Promise<unknown> | null = null;
 
     public constructor(rawData: unknown)
     {
-        const coerced = coerceToObject(rawData);
-        this.initialData = structuredClone(coerced);
+        this.initialData = structuredClone(ValueCoercer.toPlainObject(rawData));
     }
 
     /**
@@ -286,31 +292,31 @@ export class DataNormaliser implements PromiseLike<unknown>
         switch (operation.type)
         {
             case "trim":
-                this.applyStringOperation(operation.paths, trimString);
+                this.applyStringOperation(operation.paths, DataNormaliser.trimString);
                 return;
             case "collapseWhitespace":
-                this.applyStringOperation(operation.paths, collapseWhitespace);
+                this.applyStringOperation(operation.paths, DataNormaliser.collapseWhitespaceRuns);
                 return;
             case "toLowerCase":
-                this.applyStringOperation(operation.paths, lowercaseString);
+                this.applyStringOperation(operation.paths, DataNormaliser.lowerCaseString);
                 return;
             case "toUpperCase":
-                this.applyStringOperation(operation.paths, uppercaseString);
+                this.applyStringOperation(operation.paths, DataNormaliser.upperCaseString);
                 return;
             case "split":
                 this.applySplit(operation.path, operation.separator);
                 return;
             case "toNumber":
-                this.applyValueOperation(operation.paths, coerceToNumber);
+                this.applyValueOperation(operation.paths, ValueCoercer.toNumber);
                 return;
             case "toInteger":
-                this.applyValueOperation(operation.paths, coerceToInteger);
+                this.applyValueOperation(operation.paths, ValueCoercer.toInteger);
                 return;
             case "toBoolean":
-                this.applyValueOperation(operation.paths, coerceToBoolean);
+                this.applyValueOperation(operation.paths, ValueCoercer.toBoolean);
                 return;
             case "toDate":
-                this.applyValueOperation(operation.paths, coerceToDate);
+                this.applyValueOperation(operation.paths, ValueCoercer.toDate);
                 return;
             case "unique":
                 this.applyUnique(operation.path);
@@ -340,13 +346,13 @@ export class DataNormaliser implements PromiseLike<unknown>
     {
         for (const pattern of paths)
         {
-            for (const concretePath of expandWildcardPath(this.initialData, pattern))
+            for (const concretePath of PathMutator.expandWildcardPath(this.initialData, pattern))
             {
-                const current = readAtPath(this.initialData, concretePath);
+                const current = PathMutator.readAtPath(this.initialData, concretePath);
 
                 if (typeof current === "string")
                 {
-                    setAtPath(this.initialData, concretePath, operation(current));
+                    PathMutator.setAtPath(this.initialData, concretePath, operation(current));
                 }
             }
         }
@@ -359,14 +365,14 @@ export class DataNormaliser implements PromiseLike<unknown>
     {
         for (const pattern of paths)
         {
-            for (const concretePath of expandWildcardPath(this.initialData, pattern))
+            for (const concretePath of PathMutator.expandWildcardPath(this.initialData, pattern))
             {
-                const current = readAtPath(this.initialData, concretePath);
+                const current = PathMutator.readAtPath(this.initialData, concretePath);
                 const next = operation(current);
 
                 if (!Object.is(current, next))
                 {
-                    setAtPath(this.initialData, concretePath, next);
+                    PathMutator.setAtPath(this.initialData, concretePath, next);
                 }
             }
         }
@@ -374,9 +380,9 @@ export class DataNormaliser implements PromiseLike<unknown>
 
     private applySplit(path: string, separator: string | RegExp): void
     {
-        for (const concretePath of expandWildcardPath(this.initialData, path))
+        for (const concretePath of PathMutator.expandWildcardPath(this.initialData, path))
         {
-            const current = readAtPath(this.initialData, concretePath);
+            const current = PathMutator.readAtPath(this.initialData, concretePath);
 
             if (typeof current !== "string")
             {
@@ -388,22 +394,22 @@ export class DataNormaliser implements PromiseLike<unknown>
                 .map(piece => piece.trim())
                 .filter(piece => piece !== "");
 
-            setAtPath(this.initialData, concretePath, pieces);
+            PathMutator.setAtPath(this.initialData, concretePath, pieces);
         }
     }
 
     private applyUnique(path: string): void
     {
-        for (const concretePath of expandWildcardPath(this.initialData, path))
+        for (const concretePath of PathMutator.expandWildcardPath(this.initialData, path))
         {
-            const current = readAtPath(this.initialData, concretePath);
+            const current = PathMutator.readAtPath(this.initialData, concretePath);
 
             if (!Array.isArray(current))
             {
                 continue;
             }
 
-            setAtPath(this.initialData, concretePath, Array.from(new Set(current)));
+            PathMutator.setAtPath(this.initialData, concretePath, Array.from(new Set(current)));
         }
     }
 
@@ -411,13 +417,13 @@ export class DataNormaliser implements PromiseLike<unknown>
     {
         if (path.includes("*"))
         {
-            for (const concretePath of expandWildcardPath(this.initialData, path))
+            for (const concretePath of PathMutator.expandWildcardPath(this.initialData, path))
             {
-                const current = readAtPath(this.initialData, concretePath);
+                const current = PathMutator.readAtPath(this.initialData, concretePath);
 
                 if (current === undefined)
                 {
-                    setAtPath(this.initialData, concretePath, value);
+                    PathMutator.setAtPath(this.initialData, concretePath, value);
                 }
             }
 
@@ -426,8 +432,8 @@ export class DataNormaliser implements PromiseLike<unknown>
 
         // Non-wildcard path: only fill when the parent object exists.
         // `setAtPath` would otherwise auto-create the prefix, which is
-        // the wrong semantic for `default` (we only want to fill an
-        // explicitly-missing leaf, not invent a container).
+        // the wrong semantic for `default` — we only want to fill an
+        // explicitly-missing leaf, not invent a container.
         const segments = path.split(".");
         const leafKey = segments[segments.length - 1];
 
@@ -439,7 +445,7 @@ export class DataNormaliser implements PromiseLike<unknown>
         const parentPath = segments.slice(0, -1).join(".");
         const parent = parentPath === ""
             ? this.initialData
-            : readAtPath(this.initialData, parentPath);
+            : PathMutator.readAtPath(this.initialData, parentPath);
 
         if (parent === null || typeof parent !== "object" || Array.isArray(parent))
         {
@@ -448,7 +454,7 @@ export class DataNormaliser implements PromiseLike<unknown>
 
         if (!Object.hasOwn(parent, leafKey) || (parent as Record<string, unknown>)[leafKey] === undefined)
         {
-            setAtPath(this.initialData, path, value);
+            PathMutator.setAtPath(this.initialData, path, value);
         }
     }
 
@@ -456,15 +462,15 @@ export class DataNormaliser implements PromiseLike<unknown>
     {
         if (path.includes("*"))
         {
-            for (const concretePath of expandWildcardPath(this.initialData, path))
+            for (const concretePath of PathMutator.expandWildcardPath(this.initialData, path))
             {
-                setAtPath(this.initialData, concretePath, value);
+                PathMutator.setAtPath(this.initialData, concretePath, value);
             }
 
             return;
         }
 
-        setAtPath(this.initialData, path, value);
+        PathMutator.setAtPath(this.initialData, path, value);
     }
 
     private applyRemove(paths: readonly string[]): void
@@ -473,15 +479,15 @@ export class DataNormaliser implements PromiseLike<unknown>
         {
             if (pattern.includes("*"))
             {
-                for (const concretePath of expandWildcardPath(this.initialData, pattern))
+                for (const concretePath of PathMutator.expandWildcardPath(this.initialData, pattern))
                 {
-                    deleteAtPath(this.initialData, concretePath);
+                    PathMutator.deleteAtPath(this.initialData, concretePath);
                 }
 
                 continue;
             }
 
-            deleteAtPath(this.initialData, pattern);
+            PathMutator.deleteAtPath(this.initialData, pattern);
         }
     }
 
@@ -492,26 +498,26 @@ export class DataNormaliser implements PromiseLike<unknown>
             return;
         }
 
-        const current = readAtPath(this.initialData, fromPath);
+        const current = PathMutator.readAtPath(this.initialData, fromPath);
 
         if (current === undefined)
         {
             return;
         }
 
-        const written = setAtPath(this.initialData, toPath, current);
+        const written = PathMutator.setAtPath(this.initialData, toPath, current);
 
         if (written)
         {
-            deleteAtPath(this.initialData, fromPath);
+            PathMutator.deleteAtPath(this.initialData, fromPath);
         }
     }
 
     private async applyTransform(path: string, fn: TransformFunction): Promise<void>
     {
-        for (const concretePath of expandWildcardPath(this.initialData, path))
+        for (const concretePath of PathMutator.expandWildcardPath(this.initialData, path))
         {
-            const current = readAtPath(this.initialData, concretePath);
+            const current = PathMutator.readAtPath(this.initialData, concretePath);
 
             if (current === undefined)
             {
@@ -519,150 +525,27 @@ export class DataNormaliser implements PromiseLike<unknown>
             }
 
             const next = await fn(current);
-            setAtPath(this.initialData, concretePath, next);
+            PathMutator.setAtPath(this.initialData, concretePath, next);
         }
     }
-}
 
-type TransformFunction = (value: unknown) => unknown | Promise<unknown>;
-
-type NormaliseOperation =
-    | { type: "trim";               paths: readonly string[] }
-    | { type: "collapseWhitespace"; paths: readonly string[] }
-    | { type: "toLowerCase";        paths: readonly string[] }
-    | { type: "toUpperCase";        paths: readonly string[] }
-    | { type: "split";              path: string; separator: string | RegExp }
-    | { type: "toNumber";           paths: readonly string[] }
-    | { type: "toInteger";          paths: readonly string[] }
-    | { type: "toBoolean";          paths: readonly string[] }
-    | { type: "toDate";             paths: readonly string[] }
-    | { type: "unique";             path: string }
-    | { type: "default";            path: string; value: unknown }
-    | { type: "set";                path: string; value: unknown }
-    | { type: "remove";             paths: readonly string[] }
-    | { type: "rename";             fromPath: string; toPath: string }
-    | { type: "transform";          path: string; fn: TransformFunction };
-
-function coerceToObject(rawData: unknown): Record<string, unknown>
-{
-    if (rawData === null || rawData === undefined)
+    private static trimString(value: string): string
     {
-        return {};
+        return value.trim();
     }
 
-    if (typeof rawData !== "object" || Array.isArray(rawData))
+    private static collapseWhitespaceRuns(value: string): string
     {
-        return {};
+        return value.replace(DataNormaliser.WHITESPACE_RUN_PATTERN, " ");
     }
 
-    return rawData as Record<string, unknown>;
-}
-
-function trimString(value: string): string
-{
-    return value.trim();
-}
-
-function collapseWhitespace(value: string): string
-{
-    return value.replace(/\s+/g, " ");
-}
-
-function lowercaseString(value: string): string
-{
-    return value.toLowerCase();
-}
-
-function uppercaseString(value: string): string
-{
-    return value.toUpperCase();
-}
-
-function coerceToNumber(value: unknown): unknown
-{
-    if (typeof value !== "string")
+    private static lowerCaseString(value: string): string
     {
-        return value;
+        return value.toLowerCase();
     }
 
-    if (value.trim() === "")
+    private static upperCaseString(value: string): string
     {
-        return value;
+        return value.toUpperCase();
     }
-
-    const parsed = Number(value);
-    return Number.isNaN(parsed) ? value : parsed;
-}
-
-function coerceToInteger(value: unknown): unknown
-{
-    if (typeof value === "string")
-    {
-        if (value.trim() === "")
-        {
-            return value;
-        }
-
-        const parsed = parseInt(value, 10);
-        return Number.isNaN(parsed) ? value : parsed;
-    }
-
-    if (typeof value === "number")
-    {
-        if (Number.isNaN(value) || !Number.isFinite(value))
-        {
-            return value;
-        }
-
-        return Math.trunc(value);
-    }
-
-    return value;
-}
-
-const TRUE_STRINGS = new Set(["true", "1", "yes", "on"]);
-const FALSE_STRINGS = new Set(["false", "0", "no", "off", ""]);
-
-function coerceToBoolean(value: unknown): unknown
-{
-    if (typeof value === "boolean")
-    {
-        return value;
-    }
-
-    if (typeof value !== "string")
-    {
-        return value;
-    }
-
-    const key = value.trim().toLowerCase();
-
-    if (TRUE_STRINGS.has(key))
-    {
-        return true;
-    }
-
-    if (FALSE_STRINGS.has(key))
-    {
-        return false;
-    }
-
-    return value;
-}
-
-function coerceToDate(value: unknown): unknown
-{
-    if (typeof value !== "string")
-    {
-        return value;
-    }
-
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime()))
-    {
-        return value;
-    }
-
-    return date;
 }

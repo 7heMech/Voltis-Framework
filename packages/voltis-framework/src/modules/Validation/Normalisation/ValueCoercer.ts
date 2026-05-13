@@ -1,0 +1,183 @@
+/**
+ * Stateless value-coercion routines used by the `DataNormaliser`
+ * chain's `to*` methods.
+ *
+ * Every routine is **conservative**: when an input cannot be coerced
+ * cleanly (NaN, empty string, `Invalid Date`, etc.) the original
+ * value is returned untouched so the schema layer can produce a
+ * useful error message that references the actual offending input
+ * rather than `NaN` / `Invalid Date`. The chain methods on
+ * `DataNormaliser` rely on this contract — without it, an `Email`
+ * field that received the literal string `"not a number"` for `age`
+ * would surface as "Expected a number" with no clue what the user
+ * actually sent.
+ *
+ * The class exposes its routines as static methods because they hold
+ * no state and the boolean string sets are private to the class. A
+ * stateless utility is the right shape for type coercion: each call
+ * is independent, the routines are pure, and grouping them under one
+ * class name makes "the coercion rules" addressable as a single
+ * concept rather than scattered free functions.
+ */
+export class ValueCoercer
+{
+    /**
+     * Strings that `toBoolean` accepts as `true`. The set is closed —
+     * any extension (e.g. localisation) belongs in a follow-up that
+     * also considers the `false` set, not a one-off addition here.
+     */
+    private static readonly TRUE_STRINGS: ReadonlySet<string> = new Set([
+        "true", "1", "yes", "on",
+    ]);
+
+    /**
+     * Strings that `toBoolean` accepts as `false`. Includes the empty
+     * string because form submissions frequently encode "checkbox not
+     * ticked" as an empty value rather than omitting the field.
+     */
+    private static readonly FALSE_STRINGS: ReadonlySet<string> = new Set([
+        "false", "0", "no", "off", "",
+    ]);
+
+    /**
+     * String → `Number` via `Number(value)`. Returns the input
+     * unchanged for non-strings, whitespace-only strings, and
+     * strings that produce `NaN` — those are the cases the schema
+     * should be allowed to reject with a meaningful message rather
+     * than seeing a synthesised `NaN`.
+     */
+    public static toNumber(value: unknown): unknown
+    {
+        if (typeof value !== "string")
+        {
+            return value;
+        }
+
+        if (value.trim() === "")
+        {
+            return value;
+        }
+
+        const parsed = Number(value);
+        return Number.isNaN(parsed) ? value : parsed;
+    }
+
+    /**
+     * Integer coercion. Strings go through `parseInt(value, 10)`,
+     * existing numbers are truncated with `Math.trunc`. `NaN` and
+     * `±Infinity` pass through unchanged so the schema can still
+     * reject them — the alternative (returning some sentinel
+     * integer) would mask the malformed input.
+     */
+    public static toInteger(value: unknown): unknown
+    {
+        if (typeof value === "string")
+        {
+            if (value.trim() === "")
+            {
+                return value;
+            }
+
+            const parsed = parseInt(value, 10);
+            return Number.isNaN(parsed) ? value : parsed;
+        }
+
+        if (typeof value === "number")
+        {
+            if (Number.isNaN(value) || !Number.isFinite(value))
+            {
+                return value;
+            }
+
+            return Math.trunc(value);
+        }
+
+        return value;
+    }
+
+    /**
+     * Conservative string → boolean coercion using the closed
+     * `TRUE_STRINGS` / `FALSE_STRINGS` sets above. Existing booleans
+     * pass through. Anything outside the recognised sets (including
+     * truthy-looking strings like `"TruE-ish"`) is left as-is, so
+     * the schema's `v.boolean()` can reject it explicitly.
+     */
+    public static toBoolean(value: unknown): unknown
+    {
+        if (typeof value === "boolean")
+        {
+            return value;
+        }
+
+        if (typeof value !== "string")
+        {
+            return value;
+        }
+
+        const key = value.trim().toLowerCase();
+
+        if (ValueCoercer.TRUE_STRINGS.has(key))
+        {
+            return true;
+        }
+
+        if (ValueCoercer.FALSE_STRINGS.has(key))
+        {
+            return false;
+        }
+
+        return value;
+    }
+
+    /**
+     * String → `Date` via `new Date(value)`, but only when the
+     * resulting `Date` is valid (`!isNaN(date.getTime())`). Invalid
+     * date strings pass through so the schema's failure message can
+     * reference the actual input rather than `Invalid Date`. Non-
+     * strings (including existing `Date` instances and timestamps as
+     * numbers) are returned unchanged — coercing a number-as-epoch
+     * is intentional out-of-scope for MVP.
+     */
+    public static toDate(value: unknown): unknown
+    {
+        if (typeof value !== "string")
+        {
+            return value;
+        }
+
+        const date = new Date(value);
+
+        if (Number.isNaN(date.getTime()))
+        {
+            return value;
+        }
+
+        return date;
+    }
+
+    /**
+     * Coerce a raw `prepare()` payload to a plain object the
+     * normaliser can chain over.
+     *
+     * `prepare()` receives the request body as `unknown`. Anything
+     * other than a plain object (null, undefined, primitives, arrays)
+     * is wrapped to `{}` rather than rejected, because the schema
+     * layer downstream is what should produce the actual error when
+     * the shape is wrong. The normaliser staying forgiving here lets
+     * userland call `this.normalise(rawData)` without a pre-guard.
+     */
+    public static toPlainObject(rawData: unknown): Record<string, unknown>
+    {
+        if (rawData === null || rawData === undefined)
+        {
+            return {};
+        }
+
+        if (typeof rawData !== "object" || Array.isArray(rawData))
+        {
+            return {};
+        }
+
+        return rawData as Record<string, unknown>;
+    }
+}
