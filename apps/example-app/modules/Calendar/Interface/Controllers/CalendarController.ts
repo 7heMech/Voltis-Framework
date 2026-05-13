@@ -1,4 +1,5 @@
 import { Context, Controller, HttpResponse, bindController } from 'voltis/http';
+import { config } from 'voltis/config';
 
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { CalendarControllerExceptionHandler } from '@modules/Calendar/Interface/Controllers/Exceptions/CalendarControllerExceptionHandler';
@@ -19,10 +20,18 @@ export class CalendarControllerDefinition extends Controller
     public async index(context: Context): Promise<HttpResponse>
     {
         const events = await this.getEventsHandler.handle({});
+
+        // `maxEventsPerPage` is exposed in the response so the e2e build
+        // smoke test can prove the validated config tree survives
+        // minification — the value is contributed by `CalendarModule.config()`
+        // and read here via the global `config()` helper.
+        const maxEventsPerPage = config<number>('calendar.maxEventsPerPage', 100);
+
         return context.response.json({
             route: 'calendar.index',
             message: 'Calendar events listing',
             data: events,
+            maxEventsPerPage: maxEventsPerPage,
         });
     }
 

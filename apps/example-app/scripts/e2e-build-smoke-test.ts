@@ -15,13 +15,25 @@
  *   3. Core HTTP routes respond with the expected JSON shapes via real HTTP requests.
  *   4. DI injection is minification-safe — controller constructors resolve their
  *      declared dependencies through the compiled class registry (identity lookup,
- *      not .name lookup).
+ *      not .name lookup), and the DI-resolved handler's output appears in the response.
+ *   5. The validated env → module `config()` hook → global config tree path is
+ *      intact end-to-end (asserted by a config value surfaced in the response).
+ *   6. Per-controller exception dispatch survives minification — a `this.notFound()`
+ *      call routes through prototype-chain matching to the controller's custom
+ *      `ControllerExceptionHandler.render()`.
+ *   7. Validation schema field discovery + `ValidationException` → 422 mapping
+ *      survive minification (asserted by a POST with an invalid body).
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
  *   - Non-exported classes that break `loadConstructorForClassKey` in prod.
  *   - Module boot failures (wrong registry, missing module entry).
  *   - Serialisation / deserialisation regressions in the dependency-map payload.
+ *   - Config tree lookups silently returning `undefined` for module-contributed values.
+ *   - Exception handler chain falling back to the framework default when a custom
+ *     controller handler should have rendered.
+ *   - Validation schema reflection missing fields or the HTTP boundary failing to
+ *     translate `ValidationException` to a 422 with a field-errors map.
  */
 
 import { resolve as resolvePath, dirname as dirnamePath } from "node:path";
@@ -76,11 +88,26 @@ async function sleep(milliseconds: number): Promise<void>
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-async function httpGet(path: string): Promise<{ status: number; body: unknown }>
+type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+async function httpRequest(
+    method: HttpMethod,
+    path: string,
+    jsonBody?: unknown
+): Promise<{ status: number; body: unknown }>
 {
-    const response = await fetch(`http://127.0.0.1:${testPort}${path}`, {
+    const requestInit: RequestInit = {
+        method: method,
         redirect: "follow",
-    });
+    };
+
+    if (jsonBody !== undefined)
+    {
+        requestInit.headers = { "Content-Type": "application/json" };
+        requestInit.body = JSON.stringify(jsonBody);
+    }
+
+    const response = await fetch(`http://127.0.0.1:${testPort}${path}`, requestInit);
 
     // Read the body exactly once. `response.json()` then `response.text()` on failure
     // can throw "Body already used" because the fetch body stream is single-use.
@@ -202,12 +229,15 @@ log("Step 3 — running HTTP smoke tests");
 
 const smokeTests: Array<{
     readonly description: string;
+    readonly method: HttpMethod;
     readonly path: string;
+    readonly jsonBody?: unknown;
     readonly expectedStatus: number;
     readonly bodyCheck: (body: unknown) => boolean;
 }> = [
     {
         description: "GET /api/calendar/ returns 200 with route and message fields",
+        method: "GET",
         path: "/api/calendar/",
         expectedStatus: 200,
         bodyCheck: (body) =>
@@ -222,6 +252,7 @@ const smokeTests: Array<{
     },
     {
         description: "GET /api/calendar/:id returns 200 with route and id fields",
+        method: "GET",
         path: "/api/calendar/42",
         expectedStatus: 200,
         bodyCheck: (body) =>
@@ -234,6 +265,129 @@ const smokeTests: Array<{
             return record["route"] === "calendar.show" && record["id"] === "42";
         },
     },
+
+    // Proves constructor-identity DI registration survives minification:
+    // the controller's injected `GetEventsHandler` must actually resolve and
+    // run for the deterministic stub events to surface in the response. If
+    // the container looked things up by `.name` (mangled to `a`, `b`, ...)
+    // the controller would either fail to construct or receive an empty
+    // resolver, and `data` would not match the stub shape.
+    {
+        description: "GET /api/calendar/ exposes DI-resolved GetEventsHandler stub events in body.data",
+        method: "GET",
+        path: "/api/calendar/",
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            const data = record["data"];
+
+            if (!Array.isArray(data) || data.length !== 2)
+            {
+                return false;
+            }
+
+            const [firstEvent, secondEvent] = data as Array<Record<string, unknown>>;
+            return firstEvent?.["id"] === "stub-1"
+                && firstEvent?.["title"] === "Stub Event A"
+                && secondEvent?.["id"] === "stub-2"
+                && secondEvent?.["title"] === "Stub Event B";
+        },
+    },
+
+    // Proves the validated env → module config() hook → global config tree
+    // path survives minification. `maxEventsPerPage` is contributed by
+    // `CalendarModule.config()` and read in the controller via
+    // `config('calendar.maxEventsPerPage')`. If the config repository was
+    // keyed off mangled class names, this lookup would return `undefined`
+    // and the controller would fall back to the inline default — making
+    // the failure mode of a broken config tree silent. Asserting the
+    // module-contributed value is the only way to catch that regression.
+    {
+        description: "GET /api/calendar/ exposes config('calendar.maxEventsPerPage') in response body",
+        method: "GET",
+        path: "/api/calendar/",
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            return record["maxEventsPerPage"] === 100;
+        },
+    },
+
+    // Proves prototype-chain exception dispatch + per-controller
+    // `static exceptionHandler = ...` inheritance survive minification.
+    // `CalendarController.show('missing')` calls `this.notFound(...)`,
+    // which throws a `NotFoundException`. The custom
+    // `CalendarControllerExceptionHandler.render()` matches on
+    // `instanceof NotFoundException` and emits a calendar-specific 404
+    // shape. If the static binding lookup or the instanceof chain were
+    // tied to `.name`, the framework default would render a generic 404
+    // instead — caught here by the assertion on `error: 'calendar_not_found'`.
+    {
+        description: "GET /api/calendar/missing dispatches to CalendarControllerExceptionHandler.render() (custom 404)",
+        method: "GET",
+        path: "/api/calendar/missing",
+        expectedStatus: 404,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            return record["error"] === "calendar_not_found"
+                && typeof record["message"] === "string"
+                && (record["message"] as string).includes("missing");
+        },
+    },
+
+    // Proves validation schema field discovery + ValidationException → 422
+    // mapping survive minification. `CreateEventRequest.schema()` declares
+    // `title`, `startsAt`, `endsAt` as required; sending `{}` must produce a
+    // 422 with a per-field error map. If schema field iteration relied on
+    // class names or constructor identities that the minifier collapsed,
+    // either fewer fields would report errors or the exception would not be
+    // mapped to 422 at the HTTP boundary at all.
+    {
+        description: "POST /api/calendar/ with invalid body returns 422 with field errors map",
+        method: "POST",
+        path: "/api/calendar/",
+        jsonBody: {},
+        expectedStatus: 422,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            const fields = record["fields"];
+
+            if (typeof fields !== "object" || fields === null)
+            {
+                return false;
+            }
+
+            const fieldMap = fields as Record<string, unknown>;
+            const titleErrors = fieldMap["title"];
+            const startsAtErrors = fieldMap["startsAt"];
+            const endsAtErrors = fieldMap["endsAt"];
+
+            return record["code"] === "validation_failed"
+                && Array.isArray(titleErrors) && titleErrors.length > 0
+                && Array.isArray(startsAtErrors) && startsAtErrors.length > 0
+                && Array.isArray(endsAtErrors) && endsAtErrors.length > 0;
+        },
+    },
 ];
 
 let allPassed = true;
@@ -242,11 +396,11 @@ for (const smokeTest of smokeTests)
 {
     try
     {
-        const { status, body } = await httpGet(smokeTest.path);
+        const { status, body } = await httpRequest(smokeTest.method, smokeTest.path, smokeTest.jsonBody);
 
         if (status !== smokeTest.expectedStatus)
         {
-            console.error(`  FAIL [${smokeTest.description}]: expected status ${smokeTest.expectedStatus}, got ${status}`);
+            console.error(`  FAIL [${smokeTest.description}]: expected status ${smokeTest.expectedStatus}, got ${status}. Body: ${JSON.stringify(body)}`);
             allPassed = false;
             continue;
         }

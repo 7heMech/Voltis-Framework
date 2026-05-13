@@ -14,6 +14,13 @@ export class GetEventsHandler
         // TODO: query repository, map entities to DTOs and return
         const events = await this.calendarEventRepository.all();
         void events;
-        return [];
+
+        // Deterministic stub payload until the repository/entity layer lands.
+        // The e2e build smoke test asserts on this shape to prove the
+        // DI-resolved handler is actually invoked under the minified bundle.
+        return [
+            { id: 'stub-1', title: 'Stub Event A', date: '2026-06-01' },
+            { id: 'stub-2', title: 'Stub Event B', date: '2026-06-02' },
+        ];
     }
 }
