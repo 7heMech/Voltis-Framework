@@ -532,9 +532,13 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
      * `null` slot into its result array) can guard on `isNullable()`
      * and have TypeScript prove the cast is sound.
      *
-     * The two states always move together by construction:
-     * `.nullable()` is the only setter for `nullableField`, and it
-     * also lifts `IsNullable` to `true` on the returned type.
+     * The two states always move together by construction. Two
+     * chain methods set `nullableField`: `.nullable()` (lifts
+     * `IsNullable` to `true` while preserving `IsOptional`) and
+     * `.nullish()` (lifts both `IsOptional` and `IsNullable` to
+     * `true` via `markNullish()`). Both promote the returned type
+     * in lockstep with the runtime flag, so the type predicate is
+     * sound regardless of which setter was used.
      */
     public isNullable(): this is FieldValidator<Output, IsOptional, true>
     {

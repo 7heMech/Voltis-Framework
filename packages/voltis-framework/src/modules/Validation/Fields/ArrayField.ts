@@ -322,9 +322,10 @@ export class ArrayField<
      * push cannot widen the array's element type.
      *
      * If the assertion ever fires it means a downstream subclass set
-     * `nullableField` without going through `.nullable()` — a broken
-     * FieldValidator invariant we fail loud on rather than silently
-     * letting a `null` leak into a non-nullable array.
+     * `nullableField` without going through `.nullable()` or
+     * `.nullish()` — a broken FieldValidator invariant we fail loud
+     * on rather than silently letting a `null` leak into a
+     * non-nullable array.
      */
     private pushNullItemSlot(validatedItems: Array<InferFieldOutput<Item>>): void
     {
@@ -332,7 +333,7 @@ export class ArrayField<
         {
             throw new Error(
                 "ArrayField: inner item validator emitted a null outcome but is not marked nullable. " +
-                "FieldValidator invariant violated — `kind:\"null\"` outcomes must only originate from a `.nullable()` field."
+                "FieldValidator invariant violated — `kind:\"null\"` outcomes must only originate from a `.nullable()` or `.nullish()` field."
             );
         }
 
@@ -356,8 +357,10 @@ export class ArrayField<
      * which `FieldValidator.executeValidation` emits exclusively when
      * its own `optionalField` is `true` and no default is configured.
      * `isOptional()` asserts that invariant — if it ever fires, a
-     * subclass set `optionalField` outside `.optional()` and we'd
-     * rather fail loud than silently widen the array.
+     * subclass set `optionalField` outside `.optional()` or
+     * `.nullish()` (the two sanctioned setters, the latter routing
+     * through `markOptional()`) and we'd rather fail loud than
+     * silently widen the array.
      *
      * The cast is type-level only: `InferFieldOutput<Item>` doesn't
      * currently include `| undefined` for `.optional()` items
@@ -373,7 +376,7 @@ export class ArrayField<
         {
             throw new Error(
                 "ArrayField: inner item validator emitted an absent outcome but is not marked optional. " +
-                "FieldValidator invariant violated — `kind:\"absent\"` outcomes must only originate from a `.optional()` field."
+                "FieldValidator invariant violated — `kind:\"absent\"` outcomes must only originate from a `.optional()` or `.nullish()` field."
             );
         }
 
