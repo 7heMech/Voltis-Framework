@@ -41,6 +41,12 @@ export class FileField<IsOptional extends boolean = false, IsNullable extends bo
         return this as unknown as FileField<IsOptional, true>;
     }
 
+    public nullish(): FileField<true, true>
+    {
+        this.markNullish();
+        return this as unknown as FileField<true, true>;
+    }
+
     public image(): this
     {
         throw new Error("FileField.image() is not yet implemented; awaiting the Storage module.");

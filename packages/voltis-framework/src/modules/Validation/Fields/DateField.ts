@@ -45,6 +45,12 @@ export class DateField<IsOptional extends boolean = false, IsNullable extends bo
         return this as unknown as DateField<IsOptional, true>;
     }
 
+    public nullish(): DateField<true, true>
+    {
+        this.markNullish();
+        return this as unknown as DateField<true, true>;
+    }
+
     public default(value: Date): DateField<false, IsNullable>
     {
         this.markDefault(value);

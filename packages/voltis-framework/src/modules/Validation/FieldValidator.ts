@@ -142,6 +142,22 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
     }
 
     /**
+     * Convenience for `.optional().nullable()` — the key may be
+     * absent AND the value may be `null`. Inferred type for the
+     * field's key becomes `key?: Output | null`, which is
+     * structurally equivalent to `Output | null | undefined`.
+     *
+     * Routes through `markOptional()` so the presence-state triple
+     * stays coherent (any prior `.default()` is cleared), then
+     * lifts the nullable flag.
+     */
+    protected markNullish(): void
+    {
+        this.markOptional();
+        this.nullableField = true;
+    }
+
+    /**
      * Override the failure message of the most-recently-pushed rule.
      * Must be called immediately after the rule's chain method.
      */
@@ -516,9 +532,13 @@ export abstract class FieldValidator<Output, IsOptional extends boolean = false,
      * `null` slot into its result array) can guard on `isNullable()`
      * and have TypeScript prove the cast is sound.
      *
-     * The two states always move together by construction:
-     * `.nullable()` is the only setter for `nullableField`, and it
-     * also lifts `IsNullable` to `true` on the returned type.
+     * The two states always move together by construction. Two
+     * chain methods set `nullableField`: `.nullable()` (lifts
+     * `IsNullable` to `true` while preserving `IsOptional`) and
+     * `.nullish()` (lifts both `IsOptional` and `IsNullable` to
+     * `true` via `markNullish()`). Both promote the returned type
+     * in lockstep with the runtime flag, so the type predicate is
+     * sound regardless of which setter was used.
      */
     public isNullable(): this is FieldValidator<Output, IsOptional, true>
     {

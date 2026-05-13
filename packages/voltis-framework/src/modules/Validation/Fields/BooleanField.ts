@@ -28,6 +28,12 @@ export class BooleanField<IsOptional extends boolean = false, IsNullable extends
         return this as unknown as BooleanField<IsOptional, true>;
     }
 
+    public nullish(): BooleanField<true, true>
+    {
+        this.markNullish();
+        return this as unknown as BooleanField<true, true>;
+    }
+
     public default(value: boolean): BooleanField<false, IsNullable>
     {
         this.markDefault(value);

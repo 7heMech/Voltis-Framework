@@ -57,6 +57,12 @@ export class StringField<IsOptional extends boolean = false, IsNullable extends 
         return this as unknown as StringField<IsOptional, true>;
     }
 
+    public nullish(): StringField<true, true>
+    {
+        this.markNullish();
+        return this as unknown as StringField<true, true>;
+    }
+
     public default(value: string): StringField<false, IsNullable>
     {
         this.markDefault(value);

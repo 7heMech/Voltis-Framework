@@ -36,6 +36,12 @@ export class PasswordField<IsOptional extends boolean = false, IsNullable extend
         return this as unknown as PasswordField<IsOptional, true>;
     }
 
+    public nullish(): PasswordField<true, true>
+    {
+        this.markNullish();
+        return this as unknown as PasswordField<true, true>;
+    }
+
     public default(value: string): PasswordField<false, IsNullable>
     {
         this.markDefault(value);
