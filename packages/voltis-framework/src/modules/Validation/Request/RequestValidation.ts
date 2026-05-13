@@ -1,5 +1,6 @@
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
+import { DataNormaliser } from "@voltis/modules/Validation/Normalisation/DataNormaliser";
 import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 import type { InferRequest } from "@voltis/modules/Validation/Types/InferSchema";
 import { getGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
@@ -105,6 +106,35 @@ export abstract class RequestValidation
     public async prepare(rawData: unknown): Promise<unknown>
     {
         return rawData;
+    }
+
+    /**
+     * Open a fluent `DataNormaliser` chain over `rawData`. Intended for
+     * use inside `prepare()` as an opt-in replacement for hand-written
+     * `typeof` / `Array.isArray` plumbing:
+     *
+     * ```ts
+     * public override async prepare(rawData: unknown): Promise<unknown>
+     * {
+     *     return this.normalise(rawData)
+     *         .trim('title', 'location', 'attendees.*.email')
+     *         .toLowerCase('attendees.*.email');
+     * }
+     * ```
+     *
+     * The returned builder is thenable, so returning it directly from
+     * the async `prepare()` resolves to the shaped payload. The manual
+     * approach (returning a hand-built object) remains fully supported
+     * and can be mixed with `normalise()` when the chain isn't
+     * expressive enough — `normalise()` is a convenience, never a
+     * requirement.
+     *
+     * See `DataNormaliser` for the full list of supported chain
+     * methods and their wildcard / defensive semantics.
+     */
+    public normalise(rawData: unknown): DataNormaliser
+    {
+        return new DataNormaliser(rawData);
     }
 
     /**

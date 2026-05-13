@@ -195,6 +195,118 @@ The return value replaces the raw body — the schema sees only the prepared for
 
 `prepare()` runs before the schema, so type errors caught by `prepare()` will not surface as nice validation messages — return cleaned data, not validated data.
 
+### Normalising data with the chain helper
+
+The manual approach above is fine, but the `typeof` / `Array.isArray` plumbing grows fast — especially when you need to walk arrays of nested objects. `this.normalise(rawData)` returns a fluent builder that compresses the common cases down to a few chained calls:
+
+```typescript
+public override async prepare(rawData: unknown): Promise<unknown>
+{
+    return this.normalise(rawData)
+        .trim('title', 'location', 'attendees.*.email')
+        .toLowerCase('attendees.*.email');
+}
+```
+
+The builder is **thenable** — returning it from an `async` method (or `await`-ing it) implicitly resolves the chain. You can also call `.toResult()` explicitly if you need the prepared data mid-method to feed into another step.
+
+`normalise()` is purely optional. The hand-written prepare you saw above remains fully supported, and the two styles can be mixed inside the same override when the chain isn't expressive enough for a particular transform.
+
+#### Wildcard paths
+
+A `*` segment expands to every index of the array at that position, and only spans a single segment — `attendees.*.email` matches `attendees.0.email` but `attendees.*` does NOT match `attendees.0.email`. Wildcards can stack: `groups.*.members.*.name`. The behaviour matches the wildcard syntax already used by `messages()`.
+
+#### Available methods
+
+| Method | What it does |
+|---|---|
+| `.trim(...paths)` | Strip leading and trailing whitespace. No-op on non-strings. |
+| `.collapseWhitespace(...paths)` | Collapse runs of whitespace (tabs, newlines, multiple spaces) into a single space. |
+| `.toLowerCase(...paths)` | Lowercase the string (matches `String.prototype.toLowerCase`). No-op on non-strings. |
+| `.toUpperCase(...paths)` | Uppercase the string (matches `String.prototype.toUpperCase`). No-op on non-strings. |
+| `.split(path, separator)` | Split a string into an array; each piece is trimmed, empty pieces dropped. Separator may be a string or `RegExp`. |
+| `.toNumber(...paths)` | Coerce numeric strings to numbers. Leaves unparseable strings and whitespace-only strings untouched so `v.number()` can produce a clean error. |
+| `.toInteger(...paths)` | Like `.toNumber()` but truncates floats and parses with `parseInt(value, 10)`. |
+| `.toBoolean(...paths)` | Conservative coercion: `"true"/"1"/"yes"/"on"` → `true`, `"false"/"0"/"no"/"off"/""` → `false` (case-insensitive). Anything else passes through. |
+| `.toDate(...paths)` | Coerce strings to `Date` only when `new Date(value)` produces a valid date. |
+| `.unique(path)` | Dedupe the array at `path` using `Set`-style identity equality. No-op on non-arrays. |
+| `.default(path, value)` | Set `value` only when the current value is strictly `undefined` AND the parent object exists. Does not auto-create containers, does not overwrite `null`, `0`, `""`, or `false`. |
+| `.set(path, value)` | Overwrite the value unconditionally. Auto-creates intermediate plain-object segments; never auto-creates arrays. |
+| `.remove(...paths)` | Delete the key at each path. Silently no-ops on already-absent keys. |
+| `.rename(fromPath, toPath)` | Move the value from one path to another. `toPath` follows `.set()` semantics. No wildcards. |
+| `.transform(path, fn)` | Escape hatch. `fn` receives the current value, returns the replacement (async allowed). Skipped when the value is `undefined`. |
+
+#### Side-by-side comparison
+
+The manual prepare from earlier:
+
+```typescript
+public override async prepare(rawData: unknown): Promise<unknown>
+{
+    const data = (rawData ?? {}) as Record<string, unknown>;
+
+    return {
+        ...data,
+        title:    typeof data.title === 'string' ? data.title.trim() : data.title,
+        location: typeof data.location === 'string' ? data.location.trim() : data.location,
+        attendees: Array.isArray(data.attendees)
+            ? data.attendees.map(attendee =>
+            {
+                if (attendee !== null && typeof attendee === 'object' && 'email' in attendee && typeof attendee.email === 'string')
+                {
+                    return { ...attendee, email: attendee.email.trim().toLowerCase() };
+                }
+                return attendee;
+            })
+            : data.attendees,
+    };
+}
+```
+
+The same logic via `normalise()`:
+
+```typescript
+public override async prepare(rawData: unknown): Promise<unknown>
+{
+    return this.normalise(rawData)
+        .trim('title', 'location', 'attendees.*.email')
+        .toLowerCase('attendees.*.email');
+}
+```
+
+#### Defensive defaults
+
+Every chain method follows the same rules so userland never has to pre-guard the payload:
+
+- Missing path or undefined parent → silent no-op.
+- Wildcard target that isn't an array → silent no-op.
+- Path that crosses a primitive → silent no-op.
+- Input to `normalise()` that isn't a plain object → wrapped to `{}`. The original `rawData` reference is never mutated.
+
+#### Async transforms
+
+`.transform()` accepts an `async` callback, so you can mix the chain with IO when you need to:
+
+```typescript
+public override async prepare(rawData: unknown): Promise<unknown>
+{
+    return this.normalise(rawData)
+        .trim('title')
+        .transform('title', async title =>
+        {
+            return await generateUniqueSlugFromTitle(title as string);
+        });
+}
+```
+
+Operations apply in declared order, awaiting any async step before the next runs.
+
+#### Where data normalisation lives
+
+The validation chain (`v.string().email()`, `v.number().integer()`, `v.array().unique()`, and so on) **validates** — it asserts conditions on each field and produces errors when they don't hold. The chain does not transform the input.
+
+All reshaping of the payload — trimming whitespace, lowercasing, coercing types, defaulting missing values, renaming keys — has to happen in `prepare()` before the schema runs. `normalise()` is the convenience helper for the common cases; hand-written `prepare()` logic remains available for anything the chain can't express.
+
 ### Using framework services inside `prepare()`
 
 Constructor-injected dependencies are **not** supported on `RequestValidation` subclasses today — `HttpRequest.validate(MyRequest)` instantiates the class via `new RequestClass()` with no container involvement, so a constructor declaring `constructor(private readonly jwtDecoder: JwtDecoder) {}` would receive `undefined` and crash inside `prepare()`.

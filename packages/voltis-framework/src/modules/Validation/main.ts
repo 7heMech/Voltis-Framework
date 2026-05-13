@@ -23,6 +23,11 @@ export { v } from "@voltis/modules/Validation/Helpers/v";
 // Form Request base class
 export { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
 
+// Fluent data-shaping helper returned by `RequestValidation.normalise(rawData)`.
+// Exported so userland can type variables / helper functions in terms of the
+// builder (`function withDefaults(builder: DataNormaliser): DataNormaliser`).
+export { DataNormaliser } from "@voltis/modules/Validation/Normalisation/DataNormaliser";
+
 // Result types — what userland sees from `validateWithoutThrow(...)`
 export { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 export type { NestedErrors } from "@voltis/modules/Validation/ErrorBag";
