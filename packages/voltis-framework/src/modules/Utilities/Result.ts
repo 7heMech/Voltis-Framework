@@ -70,7 +70,7 @@ export class OkResult<OkType, ErrorType extends Error>
         return this as unknown as OkResult<OkType, NewErr>;
     }
 
-    public match<ReturnType>(handlers: { ok: (value: OkType) => ReturnType; err: (error: ErrorType) => ReturnType }): ReturnType
+    public match<MatchOutput>(handlers: { ok: (value: OkType) => MatchOutput; err: (error: ErrorType) => MatchOutput }): MatchOutput
     {
         return handlers.ok(this.value);
     }
@@ -133,7 +133,7 @@ export class ErrResult<OkType, ErrorType extends Error>
         return new ErrResult(transform(this.error));
     }
 
-    public match<ReturnType>(handlers: { ok: (value: OkType) => ReturnType; err: (error: ErrorType) => ReturnType }): ReturnType
+    public match<MatchOutput>(handlers: { ok: (value: OkType) => MatchOutput; err: (error: ErrorType) => MatchOutput }): MatchOutput
     {
         return handlers.err(this.error);
     }
