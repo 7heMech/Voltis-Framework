@@ -41,6 +41,7 @@
     "./security": "./src/modules/Security/main.ts",
     "./storage": "./src/modules/Storage/main.ts",
     "./system": "./src/modules/System/main.ts",
+    "./utilities": "./src/modules/Utilities/main.ts",
     "./validation": "./src/modules/Validation/main.ts"
   },
   "scripts": {

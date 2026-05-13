@@ -2,6 +2,7 @@ import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingEr
 import { ConfigNamespaceCollisionError } from "@voltis/modules/Config/ConfigNamespaceCollisionError";
 import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
 import type { ConfigTree } from "@voltis/modules/Config/Types/ConfigTree";
+import { Result } from "@voltis/modules/Utilities/Result";
 
 type LookupResult =
     | { readonly found: true; readonly value: unknown }
@@ -56,6 +57,27 @@ export class ConfigRepository
         }
 
         return lookupResult.value as ValueType;
+    }
+
+    /**
+     * Result-returning alternative to `getOrFail` for callers that prefer
+     * to handle the missing-key case inline rather than via try/catch.
+     *
+     * Returns `Result.ok(value)` when the key resolves and
+     * `Result.error(new ConfigKeyMissingError(key))` when it does not —
+     * the same exception `getOrFail` would have thrown, so calling
+     * `.unwrap()` on the result reproduces `getOrFail` exactly.
+     */
+    public tryGet<ValueType = unknown>(key: string): Result<ValueType, ConfigKeyMissingError>
+    {
+        const lookupResult = this.lookup(key);
+
+        if (!lookupResult.found)
+        {
+            return Result.error(new ConfigKeyMissingError(key));
+        }
+
+        return Result.ok(lookupResult.value as ValueType);
     }
 
     public has(key: string): boolean
