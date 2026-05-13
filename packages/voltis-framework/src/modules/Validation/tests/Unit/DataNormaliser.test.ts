@@ -279,6 +279,31 @@ describe("DataNormaliser", () =>
             expect(result).toEqual({ age: 42, active: true });
         });
 
+        test("toNumber leaves the literal strings 'Infinity' and '-Infinity' (and overflowing scientific notation) untouched", async () =>
+        {
+            // Regression: `Number("Infinity") === Infinity` and is not
+            // NaN, so it would otherwise slip past the NaN-only guard
+            // and silently replace the user's string input with the JS
+            // `Infinity` value. That repeats the exact UX failure mode
+            // the strict-parse fix exists to prevent (a string input
+            // becoming a synthesised numeric that the schema's error
+            // message can't reference). The `isFinite` guard catches
+            // both the literal "Infinity" strings and oversized
+            // scientific-notation inputs like "1e1000" that overflow
+            // `Number` to `Infinity` during conversion.
+            const result = await new DataNormaliser({
+                pos:      "Infinity",
+                neg:      "-Infinity",
+                overflow: "1e1000",
+            }).toNumber("pos", "neg", "overflow");
+
+            expect(result).toEqual({
+                pos:      "Infinity",
+                neg:      "-Infinity",
+                overflow: "1e1000",
+            });
+        });
+
         test("toInteger truncates floats and parses integer strings", async () =>
         {
             const result = await new DataNormaliser({
@@ -301,6 +326,29 @@ describe("DataNormaliser", () =>
             // two NaNs as matching by SameValue.
             expect(Number.isNaN((result as { bad: number }).bad)).toBe(true);
             expect((result as { infinite: number }).infinite).toBe(Number.POSITIVE_INFINITY);
+        });
+
+        test("toInteger leaves the literal strings 'Infinity' and '-Infinity' (and overflowing scientific notation) untouched", async () =>
+        {
+            // Same regression as the toNumber sibling test, applied
+            // symmetrically to the integer coercer. Without an
+            // `isFinite` guard on the string branch, `"Infinity"`
+            // would coerce to the JS `Infinity` value (since
+            // `Number("Infinity")` is a real, non-NaN number), and
+            // `Math.trunc(Infinity)` is `Infinity` — handing the
+            // schema a synthesised numeric instead of the original
+            // string.
+            const result = await new DataNormaliser({
+                pos:      "Infinity",
+                neg:      "-Infinity",
+                overflow: "1e1000",
+            }).toInteger("pos", "neg", "overflow");
+
+            expect(result).toEqual({
+                pos:      "Infinity",
+                neg:      "-Infinity",
+                overflow: "1e1000",
+            });
         });
 
         test("toInteger leaves partial-numeric strings untouched (regression: parseInt would silently truncate)", async () =>

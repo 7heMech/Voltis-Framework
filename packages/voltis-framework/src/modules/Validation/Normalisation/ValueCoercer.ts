@@ -41,10 +41,13 @@ export class ValueCoercer
 
     /**
      * String → `Number` via `Number(value)`. Returns the input
-     * unchanged for non-strings, whitespace-only strings, and
-     * strings that produce `NaN` — those are the cases the schema
-     * should be allowed to reject with a meaningful message rather
-     * than seeing a synthesised `NaN`.
+     * unchanged for non-strings, whitespace-only strings, strings
+     * that produce `NaN`, and strings that produce `±Infinity` (e.g.
+     * the literal string `"Infinity"`, or oversized scientific-notation
+     * inputs like `"1e1000"` that overflow `Number`). All of those
+     * are cases the schema should be allowed to reject with a
+     * meaningful message rather than seeing a synthesised
+     * `NaN` / `Infinity` in place of the user's actual input.
      */
     public static toNumber(value: unknown): unknown
     {
@@ -59,7 +62,13 @@ export class ValueCoercer
         }
 
         const parsed = Number(value);
-        return Number.isNaN(parsed) ? value : parsed;
+
+        if (Number.isNaN(parsed) || !Number.isFinite(parsed))
+        {
+            return value;
+        }
+
+        return parsed;
     }
 
     /**
@@ -90,7 +99,15 @@ export class ValueCoercer
 
             const asNumber = Number(value);
 
-            if (Number.isNaN(asNumber))
+            // Reject both `NaN` and `±Infinity` symmetrically with the
+            // number branch below. `Number("Infinity")` is a real,
+            // finite-test-failing number — without the `isFinite` guard
+            // the literal string `"Infinity"` would silently coerce to
+            // the JS `Infinity` value, replicating exactly the class of
+            // bug this routine was switched away from `parseInt` to
+            // avoid (a string input downgrading the schema's error
+            // message to a synthesised numeric).
+            if (Number.isNaN(asNumber) || !Number.isFinite(asNumber))
             {
                 return value;
             }
