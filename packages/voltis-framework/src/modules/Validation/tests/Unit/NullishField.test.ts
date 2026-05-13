@@ -118,6 +118,13 @@ describe(".nullish() — `.optional().nullable()` convenience", () => {
         // Smoke-coverage on each subclass so a future contributor
         // who adds a new field type but forgets to override
         // `.nullish()` gets a failing test that points at the gap.
+        //
+        // `PhoneField` and `FileField` are deliberately excluded:
+        // both are stubs whose rule chain methods throw, and
+        // exercising them here would suggest a level of support
+        // that does not yet exist. When either field becomes real,
+        // add the corresponding smoke test alongside its first
+        // working rule implementation.
         test("NumberField accepts null and absence", async () => {
             const schema = v.schema({ count: v.number().nullish() });
             expect((await schema.validateWithoutThrow({})).success).toBe(true);
@@ -151,6 +158,13 @@ describe(".nullish() — `.optional().nullable()` convenience", () => {
             expect((await schema.validateWithoutThrow({})).success).toBe(true);
             expect((await schema.validateWithoutThrow({ tags: null })).success).toBe(true);
             expect((await schema.validateWithoutThrow({ tags: ["a", "b"] })).success).toBe(true);
+        });
+
+        test("PasswordField accepts null and absence", async () => {
+            const schema = v.schema({ secret: v.password().nullish() });
+            expect((await schema.validateWithoutThrow({})).success).toBe(true);
+            expect((await schema.validateWithoutThrow({ secret: null })).success).toBe(true);
+            expect((await schema.validateWithoutThrow({ secret: "hunter2" })).success).toBe(true);
         });
 
         test("SchemaValidator (nested-as-field) accepts null and absence", async () => {
