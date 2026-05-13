@@ -193,11 +193,24 @@ export class ValueCoercer
      * normaliser can chain over.
      *
      * `prepare()` receives the request body as `unknown`. Anything
-     * other than a plain object (null, undefined, primitives, arrays)
-     * is wrapped to `{}` rather than rejected, because the schema
-     * layer downstream is what should produce the actual error when
-     * the shape is wrong. The normaliser staying forgiving here lets
+     * that is not a **plain** object — `null`, `undefined`, primitives,
+     * arrays, and class instances with a non-`Object.prototype` — is
+     * wrapped to `{}` rather than passed through. The schema layer
+     * downstream is what should produce the actual error when the
+     * shape is wrong; the normaliser staying forgiving here lets
      * userland call `this.normalise(rawData)` without a pre-guard.
+     *
+     * The class-instance guard matters because `DataNormaliser`'s
+     * constructor calls `structuredClone` on whatever this method
+     * returns. `structuredClone` throws `DataCloneError` on values
+     * with non-cloneable internal slots (functions on prototypes,
+     * `WeakMap`, etc.), so letting a class instance slip through here
+     * would crash the chain at construction time rather than fall
+     * back gracefully. The check mirrors `PathMutator.isPlainObject`
+     * — the two places that classify a value as "plain" must agree.
+     * Objects created via `Object.create(null)` are accepted because
+     * a null prototype is the canonical "no inherited surprises"
+     * shape.
      */
     public static toPlainObject(rawData: unknown): Record<string, unknown>
     {
@@ -207,6 +220,13 @@ export class ValueCoercer
         }
 
         if (typeof rawData !== "object" || Array.isArray(rawData))
+        {
+            return {};
+        }
+
+        const prototype = Object.getPrototypeOf(rawData);
+
+        if (prototype !== null && prototype !== Object.prototype)
         {
             return {};
         }

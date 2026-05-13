@@ -53,6 +53,59 @@ describe("DataNormaliser", () =>
             expect(cloned.getTime()).toBe(date.getTime());
             expect(cloned).not.toBe(date);
         });
+
+        test("wraps class instances with a non-Object prototype as an empty object (regression: structuredClone would otherwise crash)", async () =>
+        {
+            // Regression: an earlier version of `toPlainObject` only
+            // rejected `null` / `undefined` / primitives / arrays and
+            // let any class instance through. The constructor then
+            // calls `structuredClone(rawData)`, which throws
+            // `DataCloneError` on values with non-cloneable internal
+            // slots (Map, Set, instances with method-bearing
+            // prototypes in some runtimes). The fix tightens the
+            // guard to "plain object only" — matching
+            // `PathMutator.isPlainObject` — so anything class-shaped
+            // falls back to `{}` and the chain stays usable. The
+            // schema layer downstream is what surfaces the real
+            // "expected object payload" error.
+
+            class CustomPayload
+            {
+                public name: string = "Luke";
+            }
+
+            const result = await new DataNormaliser(new CustomPayload());
+            expect(result).toEqual({});
+        });
+
+        test("wraps Map and Set inputs as an empty object", async () =>
+        {
+            // Same class-instance contract, but for the two built-in
+            // collection types most likely to show up at the prepare()
+            // boundary if an upstream middleware decided to be clever
+            // about decoding form bodies. Both would otherwise reach
+            // `structuredClone` and crash in some runtimes.
+            const map = new Map([["name", "Luke"]]);
+            const set = new Set(["a", "b"]);
+
+            expect(await new DataNormaliser(map)).toEqual({});
+            expect(await new DataNormaliser(set)).toEqual({});
+        });
+
+        test("accepts objects created via Object.create(null) — a null prototype is still 'plain'", async () =>
+        {
+            // The `isPlainObject` contract explicitly accepts null-
+            // prototype objects as plain. They're the canonical "no
+            // inherited surprises" shape, and rejecting them would
+            // make `{ __proto__: null, ... }`-style payloads (used
+            // defensively in some upstream layers to avoid prototype
+            // pollution) fail unnecessarily.
+            const nullProto = Object.create(null) as Record<string, unknown>;
+            nullProto.name = "Luke";
+
+            const result = await new DataNormaliser(nullProto).trim("name");
+            expect(result).toEqual({ name: "Luke" });
+        });
     });
 
     describe("trim", () =>
