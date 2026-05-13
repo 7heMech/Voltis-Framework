@@ -278,25 +278,24 @@ const portLabel = config
 
 ### Match-style branching
 
-For when both branches do meaningful work and you want a single expression:
+Use `match` when both branches compute a single value of the same shape and you want to express that as one expression rather than an `if` / `else` ladder:
 
 ```typescript
-const response = await calendarEvents.tryFindById(id).then((result) => result.match({
-    ok: (event) => context.response.json(event),
-    err: (_error) => context.response.json({ message: "Event not found." }, 404),
-}));
-```
+const portMessage = config.tryGet<number>("app.port").match({
+    ok: (port) => `Listening on :${port}`,
+    err: (error) => `Port not configured (${error.message}) — defaulting to :80`,
+});
 
-(In practice, prefer throwing `CalendarEventNotFoundException` for the HTTP case — the framework's exception handler will render the 404 for you. The `match` example is illustrative.)
+log.info(portMessage);
+```
 
 ### Propagating errors through a layer
 
-`mapError` lets you rewrap an inner error in an outer Exception class without losing the original via JavaScript's `cause`:
+`mapError` lets you rewrap an inner error in an outer Exception class without losing the original — JavaScript's `{ cause }` option preserves the stack chain:
 
 ```typescript
-const result = await calendarEvents
-    .tryFindById(id)
-    .then((inner) => inner.mapError((cause) => new BookingPreconditionException("Event missing.", { cause })));
+const inner = await calendarEvents.tryFindById(id);
+const result = inner.mapError((cause) => new BookingPreconditionException("Event missing.", { cause }));
 ```
 
 ---
