@@ -76,6 +76,12 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## Utilities
+
+- [Result](./utilities/result.md) — Rust-inspired `Result<OkType, ErrorType>` for functions where failure is part of the API surface (opt-in, complements the exception system)
+
+---
+
 ## Deployment
 
 - [Production builds](./deployment/production-builds.md) — `voltis compile`, `voltis build`, the compiled class registry, and dev vs prod differences

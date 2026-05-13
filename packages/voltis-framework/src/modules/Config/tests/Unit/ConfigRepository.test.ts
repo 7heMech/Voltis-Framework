@@ -3,6 +3,7 @@ import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingEr
 import { ConfigNamespaceCollisionError } from "@voltis/modules/Config/ConfigNamespaceCollisionError";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
+import { ErrResult, OkResult } from "@voltis/modules/Utilities/Result";
 
 function createPopulatedRepository(): ConfigRepository
 {
@@ -226,6 +227,72 @@ describe("ConfigRepository", () => {
                 expect(error).toBeInstanceOf(ConfigKeyMissingError);
                 expect((error as ConfigKeyMissingError).key).toBe("database.connections.mysql");
             }
+        });
+    });
+
+    describe("tryGet (Result-returning variant of getOrFail)", () => {
+        // tryGet is the first userland-facing demonstration of the
+        // framework Result type. The contract is: same exception class as
+        // getOrFail (ConfigKeyMissingError), same lookup semantics —
+        // the only difference is the delivery mechanism. Calling
+        // .unwrap() on the result must reproduce getOrFail exactly.
+
+        test("returns Result.ok carrying the resolved value when the key exists", () => {
+            const repository = createPopulatedRepository();
+
+            const result = repository.tryGet<number>("app.port");
+
+            expect(result).toBeInstanceOf(OkResult);
+            expect(result.ok).toBe(true);
+            expect(result.unwrap()).toBe(3000);
+        });
+
+        test("returns Result.err carrying ConfigKeyMissingError when the key does not exist", () => {
+            const repository = createPopulatedRepository();
+
+            const result = repository.tryGet("database.connections.mysql");
+
+            expect(result).toBeInstanceOf(ErrResult);
+            expect(result.ok).toBe(false);
+            expect(result.error).toBeInstanceOf(ConfigKeyMissingError);
+        });
+
+        test("the error attached on miss carries the requested key — same shape getOrFail would have thrown", () => {
+            // The whole point of "one error taxonomy": tryGet must not
+            // construct a different error class than getOrFail. A caller
+            // who chooses .unwrap() on the result needs to see exactly
+            // the same exception they would have caught from getOrFail.
+            const repository = createPopulatedRepository();
+
+            const result = repository.tryGet("database.connections.mysql");
+
+            expect(result.error?.key).toBe("database.connections.mysql");
+        });
+
+        test("calling .unwrap() on the err result re-throws the held ConfigKeyMissingError — reproducing getOrFail exactly", () => {
+            const repository = createPopulatedRepository();
+
+            const result = repository.tryGet("database.connections.mysql");
+
+            expect(() => result.unwrap()).toThrow(ConfigKeyMissingError);
+        });
+
+        test("works for nested keys identically to getOrFail (delegates to the same lookup path)", () => {
+            const repository = createPopulatedRepository();
+
+            const result = repository.tryGet<string>("app.nested.deep.value");
+
+            expect(result.ok).toBe(true);
+            expect(result.unwrap()).toBe("reached");
+        });
+
+        test("returns Result.err for an empty key — consistent with getOrFail rejecting empty paths", () => {
+            const repository = createPopulatedRepository();
+
+            const result = repository.tryGet("");
+
+            expect(result.ok).toBe(false);
+            expect(result.error).toBeInstanceOf(ConfigKeyMissingError);
         });
     });
 

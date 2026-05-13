@@ -89,6 +89,9 @@ The following rule files are automatically loaded and apply to all work in this 
 **OOP & file design** — Class ownership, helper function rules, file structure, and Laravel-inspired hard rules.
 @.claude/rules/voltis-oop-framework-design.md
 
+**Result usage** — When to return `Result` vs throw, the Exception-subclass invariant, the no-retrofit policy, and the boundary-tool rule.
+@.claude/rules/voltis-result-usage.md
+
 **Userland app structure** — MVC+DDD hybrid layout, module structure, dependency direction, and import aliases.
 @.claude/rules/voltis-userland-app-structure.md
 
