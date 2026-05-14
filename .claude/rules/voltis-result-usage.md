@@ -9,7 +9,7 @@ Voltis exposes a `Result<OkType, ErrorType>` type at `voltis/utilities` for func
 - **Exceptions** remain the framework's primary error transport: unwinding, prototype-chain handler dispatch, `report() + render()`, single-log-entry semantics. This is the cross-cutting infrastructure.
 - **`Result`** sits at the *signature* of an individual function. It is a typed contract that says *"failure is part of my normal API surface — confront it."*
 
-The two are interoperable by design: `Result.error` always holds an Exception, and `result.unwrap()` re-throws that exception into the existing handler dispatch unchanged.
+The two are interoperable by design: `Result.error` always holds a typed `Error` subclass (a domain/app `Exception` or a module-level library error — see Hard rule 1), and `result.unwrap()` re-throws it into the existing handler dispatch unchanged.
 
 ## When to return `Result`
 
@@ -35,7 +35,22 @@ If failure is uncommon, unrecoverable, or only meaningful at the framework bound
 
 ## Hard rules
 
-1. **`Result.error` must hold an Exception subclass.** Use `DomainException` / `AppException` (or their descendants) — not bare `Error`, not strings, not custom result codes. This keeps the framework's error taxonomy single. The type constraint is `extends Error` to allow gradual adoption and third-party interop, but the convention is Exception.
+1. **`Result.error` must hold a typed `Error` subclass — never a string, a plain `Error`, or a custom result code.** Pick the base by the *nature of the failure*, not by reflex:
+
+    | Failure category | Base class | Examples |
+    | --- | --- | --- |
+    | Business rule violation (a *domain invariant* was broken) | extend `DomainException` | `InsufficientStockException`, `InvariantViolatedException` |
+    | Application-layer coordination failure (a command/query/orchestration step couldn't proceed) | extend `AppException` | `UserAlreadyRegisteredException`, `PaymentDeclinedException` |
+    | Library / framework / mechanism failure (a parser, validator, lookup, or framework primitive couldn't do its mechanical job) | extend `Error` directly via a module-level base | `ConfigKeyMissingError`, `ValidationException`, `DateTimeError` |
+
+    **The third row is the one most likely to be missed.** Parse failures, missing config keys, invalid input shapes, malformed strings, unknown identifiers — these are not "business errors" and **must not** be forced into `DomainException` / `AppException`. Each framework/library module should expose its own module-level base extending `Error` (e.g. `DateTimeError`, `ValidationException`) and define its specific errors as subclasses of that base.
+
+    Every error class — regardless of category — needs:
+    - `public static readonly displayName = "ClassName"` (minification safety)
+    - `this.name = "ClassName"` set in the constructor
+    - A meaningful message + optional `{ cause }` constructor parameter
+
+    Handler dispatch (`{ exceptions: [SomeError], handler: ... }`) walks the prototype chain regardless of the root — `Error`, `DomainException`, and `AppException` are all dispatched identically. The choice of base is about **semantic honesty**, not capability.
 
 2. **Do not retrofit existing throw sites.** `Result` is additive. If a method currently throws and works correctly, leave it. Apply `Result` only to new code or new methods — never as a sweeping refactor.
 
@@ -121,7 +136,7 @@ class ConfigResultError { /* ... */ }
 const result: Result<number, ConfigResultError> = config.tryGet("app.port");
 ```
 
-This forks the error taxonomy. Existing handlers, `report()` logging, and `instanceof DomainException` catch-alls stop working. Always reach for an existing Exception class or define a new one extending `DomainException` / `AppException`.
+This forks the error taxonomy. Existing handlers, `report()` logging, and `instanceof` catch-alls stop working. Always reach for an existing typed error class, or define a new one in the right category per Hard rule 1 — `DomainException` for business rules, `AppException` for app coordination failures, or a module-level `Error` subclass for library/mechanism failures.
 
 ## Minification safety
 
