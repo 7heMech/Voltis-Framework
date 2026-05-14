@@ -170,6 +170,15 @@ export class ValueCoercer
      * strings (including existing `Date` instances and timestamps as
      * numbers) are returned unchanged — coercing a number-as-epoch
      * is intentional out-of-scope for MVP.
+     *
+     * TODO: introduce a `toInstant` sibling that produces a Voltis
+     * `Instant` instead of a native `Date`. The existing `toDate`
+     * stays for backwards compatibility with userland that already
+     * chains it; the new helper will pair more cleanly with the
+     * post-DateTime validator field set (`v.instant()`,
+     * `v.zonedDateTime()`). The lint rule banning `new Date(...)`
+     * outside the LuxonAdapter is relaxed for this file in
+     * eslint.config.mjs while the migration is pending.
      */
     public static toDate(value: unknown): unknown
     {
