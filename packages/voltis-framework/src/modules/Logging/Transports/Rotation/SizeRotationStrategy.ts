@@ -1,6 +1,8 @@
 import { readdir, unlink } from "node:fs/promises";
 import { basename, dirname, extname, join as joinPath } from "node:path";
 
+import type { Instant } from "voltis/datetime";
+
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import type {
     RotationContext,
@@ -65,7 +67,7 @@ export class SizeRotationStrategy implements RotationStrategy
         await this.pruneOverflowArchives(context.absolutePath);
     }
 
-    private buildArchivePath(absolutePath: string, currentTimestamp: Date): string
+    private buildArchivePath(absolutePath: string, currentTimestamp: Instant): string
     {
         const directory = dirname(absolutePath);
         const extension = extname(absolutePath);
@@ -75,11 +77,17 @@ export class SizeRotationStrategy implements RotationStrategy
         return joinPath(directory, `${baseWithoutExtension}-${timestampSuffix}${extension}`);
     }
 
-    private compactIsoTimestamp(timestamp: Date): string
+    private compactIsoTimestamp(timestamp: Instant): string
     {
-        const isoString = timestamp.toISOString();
-        // Strip separators only — keep milliseconds: 2026-05-01T08:42:01.123Z -> 20260501T084201123Z
-        return isoString.replace(/[-:.]/gu, "");
+        // Strip separators only — keep milliseconds:
+        //   2026-05-01T08:42:01.123Z -> 20260501T084201123Z.
+        //
+        // Precision is pinned explicitly here so the strategy works
+        // identically regardless of the userland `datetime.iso.precision`
+        // setting — archive filenames must always include the
+        // millisecond field to guarantee uniqueness across rotations
+        // that fire within the same second.
+        return timestamp.toIso({ precision: "milliseconds" }).replace(/[-:.]/gu, "");
     }
 
     private async pruneOverflowArchives(absolutePath: string): Promise<void>

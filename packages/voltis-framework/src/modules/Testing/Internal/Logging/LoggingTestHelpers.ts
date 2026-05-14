@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 
+import { Instant } from "voltis/datetime";
+
 import { LoggerBootstrapper } from "@voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
 import type { Logger } from "@voltis/modules/Logging/Logger";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
@@ -145,7 +147,7 @@ export function createTestLogRecord(overrides: Partial<LogRecord> = {}): LogReco
         channel: overrides.channel ?? "Test",
         message: overrides.message ?? "test message",
         context: overrides.context ?? {},
-        timestamp: overrides.timestamp ?? new Date("2026-05-01T08:36:04.182Z"),
+        timestamp: overrides.timestamp ?? Instant.fromIso("2026-05-01T08:36:04.182Z"),
         extra: overrides.extra ?? {},
     };
 }
