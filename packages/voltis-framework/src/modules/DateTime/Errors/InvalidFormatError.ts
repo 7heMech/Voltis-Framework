@@ -1,14 +1,22 @@
 import { DateTimeError } from "@voltis/modules/DateTime/Errors/DateTimeError";
 
 /**
- * Thrown when a `{ format }` option supplied to a validator or to a
- * `.format(token, ...)` call contains a token the framework does not
- * recognise.
+ * Thrown when a `{ format }` option supplied to a validator, or a
+ * `.format(token, ...)` call on a datetime primitive, contains a
+ * token the framework does not recognise — or an unterminated
+ * single-quoted literal.
  *
- * The supported Voltis token grammar is documented in
- * `DateTime/Internal/FormatTokens.ts`. The grammar is currently
- * Luxon-compatible but owned by the framework — the surface is
- * defined here, not by whatever Luxon happens to support today.
+ * The full token grammar is defined and validated by
+ * `DateTime/Internal/FormatTokens.ts`. The framework owns this
+ * surface: tokens are checked by Voltis before any format string
+ * reaches the underlying engine (Luxon today, TC39 Temporal
+ * later), so the grammar does not silently shift with engine
+ * upgrades.
+ *
+ * `InvalidFormatError` strictly signals a *grammar* mistake — a
+ * schema author bug. It is **not** raised for input that fails to
+ * match a well-formed format; that case is a routine validation
+ * outcome and is reported via `null` / field rejection instead.
  */
 export class InvalidFormatError extends DateTimeError
 {

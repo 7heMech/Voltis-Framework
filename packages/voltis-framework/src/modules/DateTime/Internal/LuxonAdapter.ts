@@ -1,9 +1,9 @@
 import { DateTime } from "luxon";
 
 import { AmbiguousLocalTimeError } from "@voltis/modules/DateTime/Errors/AmbiguousLocalTimeError";
-import { InvalidFormatError } from "@voltis/modules/DateTime/Errors/InvalidFormatError";
 import { InvalidZoneError } from "@voltis/modules/DateTime/Errors/InvalidZoneError";
 import { SkippedLocalTimeError } from "@voltis/modules/DateTime/Errors/SkippedLocalTimeError";
+import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
 import type { DisambiguationPolicy } from "@voltis/modules/DateTime/Types/DisambiguationPolicy";
 import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 
@@ -169,10 +169,12 @@ export class LuxonAdapter
 
     /**
      * Formats a local date / time / datetime using a Voltis format
-     * token string. The current token grammar is Luxon-compatible —
-     * see `FormatTokens.ts` for the documented surface. The locale
-     * is optional and only affects locale-aware tokens like `EEEE`
-     * (weekday names) if userland reaches for them.
+     * token string. The token surface is owned by
+     * {@link FormatTokens} — unknown tokens throw
+     * {@link InvalidFormatError} before any string reaches Luxon, so
+     * the framework's grammar is the contract, not Luxon's. The
+     * locale is optional and only affects locale-aware tokens
+     * (`EEEE` weekday names, `MMMM` month names, `a` AM/PM, etc.).
      */
     public static formatCalendarDateTime(
         fields: Partial<CalendarDateTimeFields>,
@@ -180,6 +182,8 @@ export class LuxonAdapter
         locale: string | undefined
     ): string
     {
+        FormatTokens.validate(format);
+
         const luxon = DateTime.fromObject(
             {
                 year: fields.year ?? 1970,
@@ -193,24 +197,29 @@ export class LuxonAdapter
             locale !== undefined ? { zone: "utc", locale: locale } : { zone: "utc" }
         );
 
-        const formatted = luxon.toFormat(format);
-
-        if (formatted === "Invalid DateTime")
-        {
-            throw new InvalidFormatError(format, "Luxon rejected the token string.");
-        }
-
-        return formatted;
+        return luxon.toFormat(format);
     }
 
     /**
-     * Parses a string against a Voltis format token. Returns the
-     * full calendar + wall-clock field set; missing components in
-     * the input become `0` (or `1` for date components, matching
-     * Luxon's defaults).
+     * Parses a string against a Voltis format token string. Returns
+     * the full calendar + wall-clock field set on success, or `null`
+     * when the input does not match the format.
+     *
+     * The two failure modes are deliberately distinct:
+     *  - Format grammar errors (unknown token, unterminated literal)
+     *    throw {@link InvalidFormatError} — they signal a schema
+     *    author mistake and should fail loudly.
+     *  - Input mismatch returns `null` — it's a routine outcome at
+     *    validation time and lets callers branch without `try`/
+     *    `catch` swallowing real bugs.
+     *
+     * Missing components in the input become `0` (or `1` for date
+     * components, matching Luxon's defaults).
      */
-    public static parseWithFormat(input: string, format: string, locale: string | undefined): CalendarDateTimeFields
+    public static parseWithFormat(input: string, format: string, locale: string | undefined): CalendarDateTimeFields | null
     {
+        FormatTokens.validate(format);
+
         const luxon = DateTime.fromFormat(
             input,
             format,
