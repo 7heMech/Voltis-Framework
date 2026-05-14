@@ -1,11 +1,13 @@
 import { DateTime } from "luxon";
 
 import { AmbiguousLocalTimeError } from "@voltis/modules/DateTime/Errors/AmbiguousLocalTimeError";
+import { FormatInputMismatchError } from "@voltis/modules/DateTime/Errors/FormatInputMismatchError";
 import { InvalidZoneError } from "@voltis/modules/DateTime/Errors/InvalidZoneError";
 import { SkippedLocalTimeError } from "@voltis/modules/DateTime/Errors/SkippedLocalTimeError";
 import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
 import type { DisambiguationPolicy } from "@voltis/modules/DateTime/Types/DisambiguationPolicy";
 import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
+import { Result } from "@voltis/modules/Utilities/Result";
 
 const MILLISECONDS_PER_HOUR = 3_600_000;
 
@@ -202,21 +204,33 @@ export class LuxonAdapter
 
     /**
      * Parses a string against a Voltis format token string. Returns
-     * the full calendar + wall-clock field set on success, or `null`
-     * when the input does not match the format.
+     * a {@link Result} carrying the parsed calendar + wall-clock
+     * fields on success, or a {@link FormatInputMismatchError} when
+     * the input does not match the format.
      *
      * The two failure modes are deliberately distinct:
      *  - Format grammar errors (unknown token, unterminated literal)
-     *    throw {@link InvalidFormatError} — they signal a schema
-     *    author mistake and should fail loudly.
-     *  - Input mismatch returns `null` — it's a routine outcome at
-     *    validation time and lets callers branch without `try`/
-     *    `catch` swallowing real bugs.
+     *    throw {@link InvalidFormatError} via `FormatTokens.validate`
+     *    — they signal a schema author mistake and should fail loudly.
+     *  - Input mismatch is a routine validation outcome and surfaces
+     *    inside `Result.error` — callers branch on `result.isError()`
+     *    instead of catching an exception for normal control flow.
+     *
+     * The `try` prefix follows the Voltis convention shared with
+     * `Instant.tryFromIso`, `LocalDate.tryParse`, etc.: the prefix
+     * marks the Result-returning variant; the throwing variant would
+     * be `parseWithFormat` without the prefix. Only the `try` shape
+     * is offered here because every caller is a validator field that
+     * wants graceful failure handling.
      *
      * Missing components in the input become `0` (or `1` for date
      * components, matching Luxon's defaults).
      */
-    public static parseWithFormat(input: string, format: string, locale: string | undefined): CalendarDateTimeFields | null
+    public static tryParseWithFormat(
+        input: string,
+        format: string,
+        locale: string | undefined
+    ): Result<CalendarDateTimeFields, FormatInputMismatchError>
     {
         FormatTokens.validate(format);
 
@@ -228,10 +242,10 @@ export class LuxonAdapter
 
         if (!luxon.isValid)
         {
-            throw new InvalidFormatError(format, luxon.invalidExplanation ?? `Input ${JSON.stringify(input)} does not match the format.`);
+            return Result.error(new FormatInputMismatchError(input, format, luxon.invalidExplanation));
         }
 
-        return {
+        return Result.ok({
             year: luxon.year,
             month: luxon.month,
             day: luxon.day,
@@ -239,7 +253,7 @@ export class LuxonAdapter
             minute: luxon.minute,
             second: luxon.second,
             millisecond: luxon.millisecond,
-        };
+        });
     }
 
     /**

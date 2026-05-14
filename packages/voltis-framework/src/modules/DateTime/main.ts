@@ -35,6 +35,7 @@ export { SkippedLocalTimeError } from "@voltis/modules/DateTime/Errors/SkippedLo
 export { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
 export { InvalidZoneError } from "@voltis/modules/DateTime/Errors/InvalidZoneError";
 export { InvalidFormatError } from "@voltis/modules/DateTime/Errors/InvalidFormatError";
+export { FormatInputMismatchError } from "@voltis/modules/DateTime/Errors/FormatInputMismatchError";
 export { InvalidDurationError } from "@voltis/modules/DateTime/Errors/InvalidDurationError";
 export { DefaultZoneMissingError } from "@voltis/modules/DateTime/Errors/DefaultZoneMissingError";
 export { UnsupportedDurationUnitError } from "@voltis/modules/DateTime/Errors/UnsupportedDurationUnitError";
