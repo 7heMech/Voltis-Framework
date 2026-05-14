@@ -1,3 +1,5 @@
+import { Instant } from "voltis/datetime";
+
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 
@@ -30,8 +32,8 @@ describe("SizeRotationStrategy", () => {
             const decision = strategy.decide(createTestLogRecord(), {
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 1023,
-                openTimestamp: new Date(),
-                currentTimestamp: new Date(),
+                openTimestamp: Instant.now(),
+                currentTimestamp: Instant.now(),
             });
 
             expect(decision.shouldRotate).toBe(false);
@@ -45,8 +47,8 @@ describe("SizeRotationStrategy", () => {
             const decision = strategy.decide(createTestLogRecord(), {
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 1024,
-                openTimestamp: new Date(),
-                currentTimestamp: new Date(),
+                openTimestamp: Instant.now(),
+                currentTimestamp: Instant.now(),
             });
 
             expect(decision.shouldRotate).toBe(true);
@@ -60,8 +62,8 @@ describe("SizeRotationStrategy", () => {
             const decision = strategy.decide(createTestLogRecord(), {
                 absolutePath: joinPath(temporaryDirectory, "app.log"),
                 bytesWrittenSinceOpen: 200,
-                openTimestamp: new Date("2026-05-01T08:00:00.000Z"),
-                currentTimestamp: new Date("2026-05-01T08:42:01.123Z"),
+                openTimestamp: Instant.fromIso("2026-05-01T08:00:00.000Z"),
+                currentTimestamp: Instant.fromIso("2026-05-01T08:42:01.123Z"),
             });
 
             expect(decision.archivePath).toBe(
@@ -89,8 +91,8 @@ describe("SizeRotationStrategy", () => {
             await strategy.afterRotation({
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date(),
-                currentTimestamp: new Date(),
+                openTimestamp: Instant.now(),
+                currentTimestamp: Instant.now(),
             });
 
             const remaining = readdirSync(temporaryDirectory).sort();
@@ -112,8 +114,8 @@ describe("SizeRotationStrategy", () => {
             return strategy.afterRotation({
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date(),
-                currentTimestamp: new Date(),
+                openTimestamp: Instant.now(),
+                currentTimestamp: Instant.now(),
             }).then(() => {
                 const remaining = readdirSync(temporaryDirectory).sort();
                 expect(remaining).toContain("README.md");
@@ -135,8 +137,8 @@ describe("SizeRotationStrategy", () => {
             await strategy.afterRotation({
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date(),
-                currentTimestamp: new Date(),
+                openTimestamp: Instant.now(),
+                currentTimestamp: Instant.now(),
             });
 
             expect(readdirSync(temporaryDirectory)).toHaveLength(3);
@@ -154,8 +156,8 @@ describe("SizeRotationStrategy", () => {
             await strategy.afterRotation({
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date(),
-                currentTimestamp: new Date(),
+                openTimestamp: Instant.now(),
+                currentTimestamp: Instant.now(),
             });
 
             const remaining = readdirSync(temporaryDirectory)
@@ -173,8 +175,8 @@ describe("SizeRotationStrategy", () => {
             await strategy.afterRotation({
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date(),
-                currentTimestamp: new Date(),
+                openTimestamp: Instant.now(),
+                currentTimestamp: Instant.now(),
             });
 
             expect(existsSync(joinPath(temporaryDirectory, "app-20260501T100000Z.log"))).toBe(true);

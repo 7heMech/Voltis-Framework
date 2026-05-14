@@ -1,3 +1,5 @@
+import { Instant } from "voltis/datetime";
+
 import { describe, expect, test } from "bun:test";
 
 import { PrettyFormatter } from "@voltis/modules/Logging/Formatters/PrettyFormatter";
@@ -24,7 +26,7 @@ describe("PrettyFormatter", () => {
                 level: LogLevel.INFO,
                 channel: "Server",
                 message: "HTTP server started on 0.0.0.0:80",
-                timestamp: new Date("2026-05-01T08:36:03.638Z"),
+                timestamp: Instant.fromIso("2026-05-01T08:36:03.638Z"),
             });
 
             const stripped = stripAnsiEscapeSequences(formatter.format(record));
@@ -39,7 +41,7 @@ describe("PrettyFormatter", () => {
             const formatter = new PrettyFormatter();
             const record = createTestLogRecord({
                 channel: "X",
-                timestamp: new Date("2026-05-01T08:36:03.638Z"),
+                timestamp: Instant.fromIso("2026-05-01T08:36:03.638Z"),
             });
 
             const stripped = stripAnsiEscapeSequences(formatter.format(record));
@@ -54,7 +56,7 @@ describe("PrettyFormatter", () => {
                 channel: "Billing",
                 message: "Invoice retry exceeded threshold",
                 context: { invoiceId: 7, attempt: 3 },
-                timestamp: new Date("2026-05-01T08:36:04.182Z"),
+                timestamp: Instant.fromIso("2026-05-01T08:36:04.182Z"),
             });
 
             const stripped = stripAnsiEscapeSequences(formatter.format(record));
@@ -108,7 +110,7 @@ describe("PrettyFormatter", () => {
             const record = createTestLogRecord({
                 channel: "X",
                 message: "no-brand",
-                timestamp: new Date("2026-05-01T08:36:03.638Z"),
+                timestamp: Instant.fromIso("2026-05-01T08:36:03.638Z"),
             });
 
             const stripped = stripAnsiEscapeSequences(formatter.format(record));

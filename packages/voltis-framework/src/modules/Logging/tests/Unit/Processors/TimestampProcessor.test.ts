@@ -1,3 +1,5 @@
+import { Instant } from "voltis/datetime";
+
 import { describe, expect, test } from "bun:test";
 
 import { TimestampProcessor } from "@voltis/modules/Logging/Processors/TimestampProcessor";
@@ -32,7 +34,7 @@ describe("TimestampProcessor", () => {
         // The Date timestamp is set at record creation by the Logger and is
         // canonical. tsHiRes is purely supplementary.
         const processor = new TimestampProcessor();
-        const originalTimestamp = new Date("2026-05-01T08:36:04.182Z");
+        const originalTimestamp = Instant.fromIso("2026-05-01T08:36:04.182Z");
         const record = createTestLogRecord({ timestamp: originalTimestamp });
 
         processor.process(record);

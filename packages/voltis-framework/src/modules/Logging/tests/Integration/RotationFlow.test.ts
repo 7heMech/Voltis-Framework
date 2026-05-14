@@ -1,3 +1,5 @@
+import { Instant } from "voltis/datetime";
+
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 
@@ -190,8 +192,8 @@ describe("Rotation flow (integration)", () => {
         await expect(realSizeStrategy.afterRotation({
             absolutePath: livePath,
             bytesWrittenSinceOpen: 0,
-            openTimestamp: new Date(),
-            currentTimestamp: new Date(),
+            openTimestamp: Instant.now(),
+            currentTimestamp: Instant.now(),
         })).resolves.toBeUndefined();
     });
 });
