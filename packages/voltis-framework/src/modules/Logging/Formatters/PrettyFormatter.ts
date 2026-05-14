@@ -8,7 +8,7 @@ import { ExceptionFormatter } from "@voltis/modules/Logging/Formatters/Exception
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 
-const UTC_ZONE = "UTC" as IanaTimeZone;
+const DEFAULT_TIMESTAMP_ZONE: IanaTimeZone = "UTC" as IanaTimeZone;
 
 export type PrettyFormatterOptions = {
     /**
@@ -29,14 +29,22 @@ export type PrettyFormatterOptions = {
     /**
      * Controls how the timestamp appears in terminal output.
      *
-     * - `'human'` (default) — `YYYY-MM-DD HH:mm:ss` in UTC; easy to read at a
-     *   glance without the `T`/`Z` noise of ISO 8601. For example:
-     *   `2026-05-01 09:42:24`
-     * - `'iso'` — full ISO 8601 with milliseconds, e.g. `2026-05-01T09:42:24.884Z`.
-     *   Use this when piping the console output to a log aggregator that parses
-     *   the timestamp string.
+     * - `'human'` (default) — `YYYY-MM-DD HH:mm:ss` rendered in `timestampZone`
+     *   (default UTC); easy to read at a glance without the `T`/`Z` noise of
+     *   ISO 8601. For example: `2026-05-01 09:42:24`
+     * - `'iso'` — full ISO 8601 with milliseconds in UTC, e.g.
+     *   `2026-05-01T09:42:24.884Z`. Always UTC regardless of `timestampZone`
+     *   because ISO output is meant for log aggregators that parse the
+     *   timestamp string.
      */
     readonly timestampFormat?: "human" | "iso";
+    /**
+     * IANA zone applied to the human-readable timestamp renderer. Defaults
+     * to `'UTC'`. Ignored when `timestampFormat` is `'iso'` (ISO output
+     * always renders in UTC for aggregator compatibility) or when
+     * `renderTimestamp` is provided.
+     */
+    readonly timestampZone?: IanaTimeZone;
 };
 
 /**
@@ -62,7 +70,8 @@ export class PrettyFormatter implements FormatterContract
     {
         this.channelColumnWidth = options.channelColumnWidth ?? PrettyFormatter.DEFAULT_CHANNEL_COLUMN_WIDTH;
         this.brand = options.brand !== undefined ? options.brand : PrettyFormatter.DEFAULT_BRAND;
-        this.renderTimestamp = options.renderTimestamp ?? this.resolveDefaultTimestampRenderer(options.timestampFormat);
+        this.renderTimestamp = options.renderTimestamp
+            ?? this.resolveDefaultTimestampRenderer(options.timestampFormat, options.timestampZone ?? DEFAULT_TIMESTAMP_ZONE);
         this.exceptionFormatter = new ExceptionFormatter();
     }
 
@@ -255,23 +264,27 @@ export class PrettyFormatter implements FormatterContract
     }
 
     private resolveDefaultTimestampRenderer(
-        format: "human" | "iso" | undefined
+        format: "human" | "iso" | undefined,
+        zone: IanaTimeZone
     ): (timestamp: Instant) => string
     {
         if (format === "iso")
         {
+            // ISO output is consumed by log aggregators that parse the
+            // timestamp string — always emit UTC so the wire format is
+            // stable regardless of the configured pretty zone.
             return (timestamp) => timestamp.toIso({ precision: "milliseconds" });
         }
 
-        // Default: human-readable `YYYY-MM-DD HH:mm:ss` in UTC. Removes the
-        // `T`/`Z`/millisecond noise of ISO 8601 so startup + request lines are
-        // easy to scan in the terminal.
-        return (timestamp) => PrettyFormatter.humanReadableTimestamp(timestamp);
+        // Default: human-readable `YYYY-MM-DD HH:mm:ss` rendered in `zone`
+        // (UTC unless overridden). Removes the `T`/`Z`/millisecond noise of
+        // ISO 8601 so startup + request lines are easy to scan.
+        return (timestamp) => PrettyFormatter.humanReadableTimestamp(timestamp, zone);
     }
 
-    private static humanReadableTimestamp(timestamp: Instant): string
+    private static humanReadableTimestamp(timestamp: Instant, zone: IanaTimeZone): string
     {
-        const zoned = timestamp.atZone(UTC_ZONE);
+        const zoned = timestamp.atZone(zone);
         const pad = (value: number, width: number): string => value.toString().padStart(width, "0");
 
         const date = `${pad(zoned.year, 4)}-${pad(zoned.month, 2)}-${pad(zoned.day, 2)}`;

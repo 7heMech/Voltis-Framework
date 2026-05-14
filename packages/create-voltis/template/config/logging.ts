@@ -15,6 +15,24 @@ export const loggingConfig: LoggingConfigShape = {
 
     default: 'app',
 
+    // IANA zone for human-readable timestamps in the pretty console formatter
+    // (e.g. `2026-05-01 09:42:24`). Defaults to 'UTC'.
+    //
+    // STRONGLY RECOMMENDED: leave this as 'UTC' in production. Distributed
+    // systems, log aggregators (Datadog, Loki, Splunk, ELK), and DST-free
+    // reasoning all depend on UTC log timestamps. Switching to a local zone
+    // creates ambiguous repeated hours during DST autumn transitions and
+    // makes cross-server correlation harder.
+    //
+    // Override locally during development if you want logs in your wall-clock
+    // time (e.g. 'Europe/London'). Deliberately independent of `app.timezone`
+    // because logs are operational data, not business data — they should not
+    // follow the app's business timezone.
+    //
+    // JSON-formatted transports always render timestamps as full ISO 8601 in
+    // UTC regardless of this setting (the wire format aggregators parse).
+    timestampZone: 'UTC',
+
     // Only userland channels belong here. Framework channels (HTTP, Router,
     // Container, Kernel, Application, Server) are reserved — declaring them
     // here will throw a LoggerError on boot.

@@ -22,11 +22,15 @@ import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotati
 import type { RotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
 import { SizeRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
 
+import type { IanaTimeZone } from "voltis/datetime";
+
 import type {
     LoggingConfigShape,
     LoggingTransportConfig,
     RotatingFileTransportConfig,
 } from "@voltis/modules/Logging/Config/LoggingConfig";
+
+const DEFAULT_TIMESTAMP_ZONE: IanaTimeZone = "UTC" as IanaTimeZone;
 
 export type LoggerConfiguratorOptions = {
     /**
@@ -89,7 +93,10 @@ export class LoggerConfigurator
         logger.setLevel(parseLogLevelName(configShape.level));
         logger.setFrameworkLevel(this.resolveFrameworkLevel(configShape));
 
-        const transports = configShape.transports.map((transportConfig) => this.buildTransport(transportConfig));
+        const timestampZone = (configShape.timestampZone ?? DEFAULT_TIMESTAMP_ZONE) as IanaTimeZone;
+        const transports = configShape.transports.map((transportConfig) =>
+            this.buildTransport(transportConfig, timestampZone)
+        );
         logger.setTransports(transports);
 
         const processors = this.buildProcessors(configShape);
@@ -152,7 +159,7 @@ export class LoggerConfigurator
         return parseLogLevelName(frameworkLevel);
     }
 
-    private buildTransport(transportConfig: LoggingTransportConfig): TransportContract
+    private buildTransport(transportConfig: LoggingTransportConfig, timestampZone: IanaTimeZone): TransportContract
     {
         if (transportConfig.driver === "null")
         {
@@ -165,7 +172,10 @@ export class LoggerConfigurator
 
             return new ConsoleTransport({
                 formatter: formatName === "pretty"
-                    ? new PrettyFormatter({ timestampFormat: transportConfig.timestampFormat ?? "human" })
+                    ? new PrettyFormatter({
+                        timestampFormat: transportConfig.timestampFormat ?? "human",
+                        timestampZone: timestampZone,
+                    })
                     : new JsonFormatter(),
                 ...(transportConfig.level !== undefined ? { minimumLevel: parseLogLevelName(transportConfig.level) } : {}),
                 ...(transportConfig.bubble !== undefined ? { bubble: transportConfig.bubble } : {}),
@@ -179,7 +189,7 @@ export class LoggerConfigurator
 
             return new FileTransport({
                 absolutePath: absolutePath,
-                formatter: this.buildFormatter(transportConfig.format ?? "json"),
+                formatter: this.buildFormatter(transportConfig.format ?? "json", timestampZone),
                 ...(transportConfig.level !== undefined ? { minimumLevel: parseLogLevelName(transportConfig.level) } : {}),
                 ...(transportConfig.bubble !== undefined ? { bubble: transportConfig.bubble } : {}),
             });
@@ -192,7 +202,7 @@ export class LoggerConfigurator
 
             return new RotatingFileTransport({
                 absolutePath: absolutePath,
-                formatter: this.buildFormatter(transportConfig.format ?? "json"),
+                formatter: this.buildFormatter(transportConfig.format ?? "json", timestampZone),
                 rotationStrategy: this.buildRotationStrategy(transportConfig),
                 ...(transportConfig.level !== undefined ? { minimumLevel: parseLogLevelName(transportConfig.level) } : {}),
                 ...(transportConfig.bubble !== undefined ? { bubble: transportConfig.bubble } : {}),
@@ -236,11 +246,11 @@ export class LoggerConfigurator
         );
     }
 
-    private buildFormatter(formatName: "pretty" | "json"): FormatterContract
+    private buildFormatter(formatName: "pretty" | "json", timestampZone: IanaTimeZone): FormatterContract
     {
         if (formatName === "pretty")
         {
-            return new PrettyFormatter();
+            return new PrettyFormatter({ timestampZone: timestampZone });
         }
 
         return new JsonFormatter();
