@@ -3,14 +3,14 @@ import type { ValidationContext } from "@voltis/modules/Validation/Contracts/Val
 import { Duration } from "voltis/datetime";
 import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
 import {
-    type DateTimeBetweenOptions,
-    type DateTimeComparand,
     DateTimeAfterOrEqualRule,
     DateTimeAfterRule,
     DateTimeBeforeOrEqualRule,
     DateTimeBeforeRule,
     DateTimeBetweenRule,
 } from "@voltis/modules/Validation/Rules/DateTimeComparisonRules";
+import type { DateTimeBetweenOptions } from "@voltis/modules/Validation/Types/DateTimeBetweenOptions";
+import type { DateTimeComparand } from "@voltis/modules/Validation/Types/DateTimeComparand";
 
 export type DurationFieldOptions = {
     /**

@@ -4,14 +4,14 @@ import { Instant } from "voltis/datetime";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
 import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
 import {
-    type DateTimeBetweenOptions,
-    type DateTimeComparand,
     DateTimeAfterOrEqualRule,
     DateTimeAfterRule,
     DateTimeBeforeOrEqualRule,
     DateTimeBeforeRule,
     DateTimeBetweenRule,
 } from "@voltis/modules/Validation/Rules/DateTimeComparisonRules";
+import type { DateTimeBetweenOptions } from "@voltis/modules/Validation/Types/DateTimeBetweenOptions";
+import type { DateTimeComparand } from "@voltis/modules/Validation/Types/DateTimeComparand";
 
 export type InstantFieldOptions = {
     /**
