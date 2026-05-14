@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
+import { Instant } from "voltis/datetime";
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
-import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 
@@ -57,8 +57,8 @@ class CreateEventRequest extends RequestValidation
             location: v.string().optional().max(255),
             status:   v.enum(["draft", "published", "cancelled"] as const).default("draft"),
             capacity: v.number().optional().integer().between(1, 1000),
-            startsAt: v.date().required(),
-            endsAt:   v.date().required().after(v.ref("startsAt")),
+            startsAt: v.instant().required(),
+            endsAt:   v.instant().required().after(v.ref("startsAt")),
             tags:     v.array(v.string().required().min(2)).optional().max(10).unique(),
             attendees: v.array({
                 name:  v.string().required().min(2),
@@ -127,8 +127,8 @@ describe("HTTP controller flow — happy paths", () => {
 
         expect(data.title).toBe("Team standup");
         expect(data.status).toBe("published");
-        expect(data.startsAt).toBeInstanceOf(Date);
-        expect(data.endsAt).toBeInstanceOf(Date);
+        expect(data.startsAt).toBeInstanceOf(Instant);
+        expect(data.endsAt).toBeInstanceOf(Instant);
         expect(data.attendees?.[0]?.name).toBe("Luke");
     });
 
@@ -410,11 +410,11 @@ describe("HTTP controller flow — type inference at the call site", () => {
         // Compile-time assignments — these would fail to compile if
         // the inference ever degraded to `any`.
         const title: string = data.title;
-        const startsAt: Date = data.startsAt;
+        const startsAt: Instant = data.startsAt;
         const status: "draft" | "published" | "cancelled" = data.status;
 
         expect(title).toBe("Standup");
-        expect(startsAt).toBeInstanceOf(Date);
+        expect(startsAt).toBeInstanceOf(Instant);
         expect(status).toBe("draft");
     });
 

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { Instant } from "voltis/datetime";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 import {
@@ -61,24 +62,24 @@ describe("Universal comparison rules (.equalTo / .notEqualTo)", () => {
         });
     });
 
-    describe(".equalTo(literal) — date fields", () => {
-        test("compares Date instances by getTime(), not by reference", async () => {
-            // Two distinct Date instances with the same millis must compare equal.
+    describe(".equalTo(literal) — instant fields", () => {
+        test("compares Instant instances by epoch milliseconds, not by reference", async () => {
+            // Two distinct Instant instances with the same epoch ms must compare equal.
             const schema = v.schema({
-                when: v.date().required().equalTo(new Date("2026-06-15T00:00:00Z")),
+                when: v.instant().required().equalTo(Instant.fromIso("2026-06-15T00:00:00Z")),
             });
 
-            const result = await schema.validateWithoutThrow({ when: new Date("2026-06-15T00:00:00Z") });
+            const result = await schema.validateWithoutThrow({ when: Instant.fromIso("2026-06-15T00:00:00Z") });
 
             expect(result.success).toBe(true);
         });
 
-        test("dates that differ by even one millisecond are not equal", async () => {
+        test("instants that differ by even one millisecond are not equal", async () => {
             const schema = v.schema({
-                when: v.date().required().equalTo(new Date("2026-06-15T00:00:00.000Z")),
+                when: v.instant().required().equalTo(Instant.fromIso("2026-06-15T00:00:00.000Z")),
             });
 
-            const result = await schema.validateWithoutThrow({ when: new Date("2026-06-15T00:00:00.001Z") });
+            const result = await schema.validateWithoutThrow({ when: Instant.fromIso("2026-06-15T00:00:00.001Z") });
 
             expect(result.success).toBe(false);
         });
