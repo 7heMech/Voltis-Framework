@@ -1,6 +1,7 @@
 import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import { LocalDate } from "voltis/datetime";
+import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
 import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
 import {
@@ -38,6 +39,10 @@ export class LocalDateField<IsOptional extends boolean = false, IsNullable exten
     public constructor(options: LocalDateFieldOptions = {})
     {
         super();
+        if (options.format !== undefined)
+        {
+            FormatTokens.validate(options.format);
+        }
         this.parseFormat = options.format ?? null;
     }
 
@@ -178,14 +183,24 @@ export class LocalDateField<IsOptional extends boolean = false, IsNullable exten
 
     private static parseWithFormat(input: string, format: string): LocalDate | null
     {
-        try
-        {
-            const fields = LuxonAdapter.parseWithFormat(input, format, undefined);
-            return LocalDate.of(fields.year, fields.month, fields.day);
-        }
-        catch
+        const parsed = LuxonAdapter.tryParseWithFormat(input, format, undefined);
+
+        if (parsed.isError())
         {
             return null;
+        }
+
+        try
+        {
+            return LocalDate.of(parsed.value.year, parsed.value.month, parsed.value.day);
+        }
+        catch (error)
+        {
+            if (error instanceof RangeError)
+            {
+                return null;
+            }
+            throw error;
         }
     }
 }

@@ -2,6 +2,7 @@ import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import { type IanaTimeZone, ZonedDateTime } from "voltis/datetime";
 import { resolveDefaultZone } from "@voltis/modules/DateTime/Internal/DefaultZoneResolver";
+import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
 import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
 import {
@@ -42,6 +43,10 @@ export class ZonedDateTimeField<IsOptional extends boolean = false, IsNullable e
     public constructor(options: ZonedDateTimeFieldOptions = {})
     {
         super();
+        if (options.format !== undefined)
+        {
+            FormatTokens.validate(options.format);
+        }
         this.parseFormat = options.format ?? null;
         this.requireZoneSuffix = options.requireZoneSuffix ?? false;
     }
@@ -199,25 +204,35 @@ export class ZonedDateTimeField<IsOptional extends boolean = false, IsNullable e
      */
     private static parseWithFormat(input: string, format: string): ZonedDateTime | null
     {
+        const parsed = LuxonAdapter.tryParseWithFormat(input, format, undefined);
+
+        if (parsed.isError())
+        {
+            return null;
+        }
+
+        const defaultZone: IanaTimeZone = resolveDefaultZone();
+
         try
         {
-            const fields = LuxonAdapter.parseWithFormat(input, format, undefined);
-            const defaultZone: IanaTimeZone = resolveDefaultZone();
-
             return ZonedDateTime.of(
-                fields.year,
-                fields.month,
-                fields.day,
-                fields.hour,
-                fields.minute,
-                fields.second,
-                fields.millisecond,
+                parsed.value.year,
+                parsed.value.month,
+                parsed.value.day,
+                parsed.value.hour,
+                parsed.value.minute,
+                parsed.value.second,
+                parsed.value.millisecond,
                 defaultZone
             );
         }
-        catch
+        catch (error)
         {
-            return null;
+            if (error instanceof RangeError)
+            {
+                return null;
+            }
+            throw error;
         }
     }
 }

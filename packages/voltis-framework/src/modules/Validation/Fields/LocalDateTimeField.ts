@@ -1,6 +1,7 @@
 import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import { LocalDateTime } from "voltis/datetime";
+import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
 import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
 import {
@@ -34,6 +35,10 @@ export class LocalDateTimeField<IsOptional extends boolean = false, IsNullable e
     public constructor(options: LocalDateTimeFieldOptions = {})
     {
         super();
+        if (options.format !== undefined)
+        {
+            FormatTokens.validate(options.format);
+        }
         this.parseFormat = options.format ?? null;
         this.precision = options.precision ?? "milliseconds";
     }
@@ -182,22 +187,32 @@ export class LocalDateTimeField<IsOptional extends boolean = false, IsNullable e
 
     private static parseWithFormat(input: string, format: string): LocalDateTime | null
     {
-        try
-        {
-            const fields = LuxonAdapter.parseWithFormat(input, format, undefined);
-            return LocalDateTime.of(
-                fields.year,
-                fields.month,
-                fields.day,
-                fields.hour,
-                fields.minute,
-                fields.second,
-                fields.millisecond
-            );
-        }
-        catch
+        const parsed = LuxonAdapter.tryParseWithFormat(input, format, undefined);
+
+        if (parsed.isError())
         {
             return null;
+        }
+
+        try
+        {
+            return LocalDateTime.of(
+                parsed.value.year,
+                parsed.value.month,
+                parsed.value.day,
+                parsed.value.hour,
+                parsed.value.minute,
+                parsed.value.second,
+                parsed.value.millisecond
+            );
+        }
+        catch (error)
+        {
+            if (error instanceof RangeError)
+            {
+                return null;
+            }
+            throw error;
         }
     }
 }

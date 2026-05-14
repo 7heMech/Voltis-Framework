@@ -1,6 +1,7 @@
 import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import { Instant } from "voltis/datetime";
+import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
 import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
 import {
@@ -54,6 +55,10 @@ export class InstantField<IsOptional extends boolean = false, IsNullable extends
     public constructor(options: InstantFieldOptions = {})
     {
         super();
+        if (options.format !== undefined)
+        {
+            FormatTokens.validate(options.format);
+        }
         this.parseFormat = options.format ?? null;
         this.precision = options.precision ?? "milliseconds";
     }
@@ -209,23 +214,33 @@ export class InstantField<IsOptional extends boolean = false, IsNullable extends
      */
     private static parseWithFormat(input: string, format: string): Instant | null
     {
+        const parsed = LuxonAdapter.tryParseWithFormat(input, format, undefined);
+
+        if (parsed.isError())
+        {
+            return null;
+        }
+
         try
         {
-            const fields = LuxonAdapter.parseWithFormat(input, format, undefined);
             const epochMilliseconds = LuxonAdapter.assembleUtcEpochMilliseconds(
-                fields.year,
-                fields.month,
-                fields.day,
-                fields.hour,
-                fields.minute,
-                fields.second,
-                fields.millisecond
+                parsed.value.year,
+                parsed.value.month,
+                parsed.value.day,
+                parsed.value.hour,
+                parsed.value.minute,
+                parsed.value.second,
+                parsed.value.millisecond
             );
             return Instant.fromEpochMilliseconds(epochMilliseconds);
         }
-        catch
+        catch (error)
         {
-            return null;
+            if (error instanceof RangeError)
+            {
+                return null;
+            }
+            throw error;
         }
     }
 }

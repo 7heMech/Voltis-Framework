@@ -1,6 +1,7 @@
 import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import { LocalTime } from "voltis/datetime";
+import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
 import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
 import {
@@ -39,6 +40,10 @@ export class LocalTimeField<IsOptional extends boolean = false, IsNullable exten
     public constructor(options: LocalTimeFieldOptions = {})
     {
         super();
+        if (options.format !== undefined)
+        {
+            FormatTokens.validate(options.format);
+        }
         this.parseFormat = options.format ?? null;
         this.precision = options.precision ?? "milliseconds";
     }
@@ -187,14 +192,24 @@ export class LocalTimeField<IsOptional extends boolean = false, IsNullable exten
 
     private static parseWithFormat(input: string, format: string): LocalTime | null
     {
-        try
-        {
-            const fields = LuxonAdapter.parseWithFormat(input, format, undefined);
-            return LocalTime.of(fields.hour, fields.minute, fields.second, fields.millisecond);
-        }
-        catch
+        const parsed = LuxonAdapter.tryParseWithFormat(input, format, undefined);
+
+        if (parsed.isError())
         {
             return null;
+        }
+
+        try
+        {
+            return LocalTime.of(parsed.value.hour, parsed.value.minute, parsed.value.second, parsed.value.millisecond);
+        }
+        catch (error)
+        {
+            if (error instanceof RangeError)
+            {
+                return null;
+            }
+            throw error;
         }
     }
 }
