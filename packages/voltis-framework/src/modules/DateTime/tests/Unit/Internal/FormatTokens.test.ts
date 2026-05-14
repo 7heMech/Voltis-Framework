@@ -1,0 +1,316 @@
+import { describe, expect, test } from "bun:test";
+
+import { InvalidFormatError } from "@voltis/modules/DateTime/Errors/InvalidFormatError";
+import { FormatTokens, type FormatSegment } from "@voltis/modules/DateTime/Internal/FormatTokens";
+
+describe("FormatTokens.validate — accepted token grammar", () =>
+{
+    test("each documented token is accepted on its own", () =>
+    {
+        for (const token of Object.keys(FormatTokens.DEFINITIONS))
+        {
+            expect(() => FormatTokens.validate(token)).not.toThrow();
+        }
+    });
+
+    test("longest-match prefers the longer family member", () =>
+    {
+        // `MMMM` must be tokenised as one 4-char token, not `MMM` + `M`
+        // or `MM` + `MM`. Same for `EEEE`, `yyyy`, `XXX`, `SSS`.
+        const longTokens = ["MMMM", "EEEE", "yyyy", "XXX", "SSS"];
+
+        for (const token of longTokens)
+        {
+            const segments = FormatTokens.tokenise(token);
+            expect(segments).toEqual([{ kind: "token", value: token }]);
+        }
+    });
+
+    test("canonical ISO date format", () =>
+    {
+        // yyyy-MM-dd  →  three tokens, two literal hyphens
+        const segments = FormatTokens.tokenise("yyyy-MM-dd");
+
+        expect(segments).toEqual([
+            { kind: "token", value: "yyyy" },
+            { kind: "literal", value: "-" },
+            { kind: "token", value: "MM" },
+            { kind: "literal", value: "-" },
+            { kind: "token", value: "dd" },
+        ]);
+    });
+
+    test("canonical ISO datetime format with quoted T separator", () =>
+    {
+        // yyyy-MM-dd'T'HH:mm:ss.SSSXXX — the most commonly-cited
+        // real-world format. The `T` is unquoted in ISO 8601 but
+        // Voltis requires letters to be either tokens or quoted, so
+        // userland writes 'T'.
+        const segments = FormatTokens.tokenise("yyyy-MM-dd'T'HH:mm:ss.SSSXXX");
+
+        const tokenValues = segments
+            .filter((segment): segment is FormatSegment & { kind: "token" } => segment.kind === "token")
+            .map((segment) => segment.value);
+
+        expect(tokenValues).toEqual(["yyyy", "MM", "dd", "HH", "mm", "ss", "SSS", "XXX"]);
+
+        const literalCharacters = segments
+            .filter((segment): segment is FormatSegment & { kind: "literal" } => segment.kind === "literal")
+            .map((segment) => segment.value)
+            .join("");
+
+        // Two date hyphens, the quoted T, two time colons, the
+        // fractional-second dot — six literal characters in total.
+        expect(literalCharacters).toBe("--T::.");
+    });
+
+    test("UK-style date format", () =>
+    {
+        const segments = FormatTokens.tokenise("dd/MM/yyyy");
+
+        expect(segments).toEqual([
+            { kind: "token", value: "dd" },
+            { kind: "literal", value: "/" },
+            { kind: "token", value: "MM" },
+            { kind: "literal", value: "/" },
+            { kind: "token", value: "yyyy" },
+        ]);
+    });
+
+    test("12-hour clock with AM/PM marker", () =>
+    {
+        const segments = FormatTokens.tokenise("hh:mm a");
+
+        expect(segments).toEqual([
+            { kind: "token", value: "hh" },
+            { kind: "literal", value: ":" },
+            { kind: "token", value: "mm" },
+            { kind: "literal", value: " " },
+            { kind: "token", value: "a" },
+        ]);
+    });
+
+    test("long-form locale-aware format (EEEE, MMMM d yyyy)", () =>
+    {
+        const segments = FormatTokens.tokenise("EEEE, MMMM d yyyy");
+
+        expect(segments.filter((s) => s.kind === "token").map((s) => s.value))
+            .toEqual(["EEEE", "MMMM", "d", "yyyy"]);
+    });
+
+    test("variable-width numeric tokens (M, d, H, m, s)", () =>
+    {
+        // The longest-match algorithm still resolves cleanly when
+        // adjacent variable-width tokens are separated by punctuation.
+        const segments = FormatTokens.tokenise("M/d/yyyy H:m:s");
+
+        expect(segments.filter((s) => s.kind === "token").map((s) => s.value))
+            .toEqual(["M", "d", "yyyy", "H", "m", "s"]);
+    });
+
+    test("offset variants xx and XXX are distinct tokens", () =>
+    {
+        expect(FormatTokens.tokenise("xx")).toEqual([{ kind: "token", value: "xx" }]);
+        expect(FormatTokens.tokenise("XXX")).toEqual([{ kind: "token", value: "XXX" }]);
+    });
+});
+
+describe("FormatTokens.validate — quoted literals", () =>
+{
+    test("simple quoted literal passes through", () =>
+    {
+        const segments = FormatTokens.tokenise("'at' HH:mm");
+
+        expect(segments).toEqual([
+            { kind: "literal", value: "at" },
+            { kind: "literal", value: " " },
+            { kind: "token", value: "HH" },
+            { kind: "literal", value: ":" },
+            { kind: "token", value: "mm" },
+        ]);
+    });
+
+    test("doubled single quote inside a literal is an escaped apostrophe", () =>
+    {
+        // `'it''s'` →  literal text  it's
+        const segments = FormatTokens.tokenise("'it''s' yyyy");
+
+        expect(segments).toEqual([
+            { kind: "literal", value: "it's" },
+            { kind: "literal", value: " " },
+            { kind: "token", value: "yyyy" },
+        ]);
+    });
+
+    test("empty quoted region produces an empty literal segment", () =>
+    {
+        const segments = FormatTokens.tokenise("''yyyy");
+
+        expect(segments).toEqual([
+            { kind: "literal", value: "" },
+            { kind: "token", value: "yyyy" },
+        ]);
+    });
+
+    test("quoted region can contain token-shaped letters that are NOT interpreted", () =>
+    {
+        // Inside quotes, `yyyy` is just literal text, not a token.
+        const segments = FormatTokens.tokenise("'yyyy is the year'");
+
+        expect(segments).toEqual([
+            { kind: "literal", value: "yyyy is the year" },
+        ]);
+    });
+});
+
+describe("FormatTokens.validate — rejections", () =>
+{
+    test("unknown single-letter token throws InvalidFormatError", () =>
+    {
+        // `Z` is NOT in the Voltis surface — users wanting a `Z`
+        // suffix should quote it: `'Z'`, or use `XXX` for offsets.
+        expect(() => FormatTokens.validate("yyyy-MM-dd'T'HH:mm:ssZ")).toThrow(InvalidFormatError);
+    });
+
+    test("unknown multi-letter run is reported as a whole sequence", () =>
+    {
+        try
+        {
+            FormatTokens.validate("yyyy-LLLL-dd");
+            throw new Error("Expected InvalidFormatError");
+        }
+        catch (error)
+        {
+            expect(error).toBeInstanceOf(InvalidFormatError);
+            const invalidFormat = error as InvalidFormatError;
+            expect(invalidFormat.format).toBe("yyyy-LLLL-dd");
+            // Message should name the offending sequence and its position.
+            expect(invalidFormat.message).toContain("LLLL");
+            expect(invalidFormat.message).toContain("position 5");
+        }
+    });
+
+    test("sub-token sequence yyy (not a valid token) is rejected", () =>
+    {
+        // `yyy` is intentionally NOT a token: `yyyy` and `yy` are the
+        // two supported year widths. After greedy-matching `yy`, the
+        // trailing `y` is unrecognised.
+        expect(() => FormatTokens.validate("yyy-MM-dd")).toThrow(InvalidFormatError);
+    });
+
+    test("sub-token sequence MMMMM (longer than longest M-token) is rejected", () =>
+    {
+        // `MMMM` is the longest M-token. A trailing 5th `M` must fail.
+        expect(() => FormatTokens.validate("yyyy-MMMMM-dd")).toThrow(InvalidFormatError);
+    });
+
+    test("unterminated quoted literal throws with diagnostic", () =>
+    {
+        try
+        {
+            FormatTokens.validate("'unterminated");
+            throw new Error("Expected InvalidFormatError");
+        }
+        catch (error)
+        {
+            expect(error).toBeInstanceOf(InvalidFormatError);
+            expect((error as InvalidFormatError).message).toContain("Unterminated");
+            expect((error as InvalidFormatError).message).toContain("position 0");
+        }
+    });
+
+    test("error includes the offending format string", () =>
+    {
+        try
+        {
+            FormatTokens.validate("yyyy/Q");
+            throw new Error("Expected InvalidFormatError");
+        }
+        catch (error)
+        {
+            const invalidFormat = error as InvalidFormatError;
+            expect(invalidFormat.format).toBe("yyyy/Q");
+            expect(invalidFormat.code).toBe("invalid-format");
+        }
+    });
+});
+
+describe("FormatTokens.validate — edge cases & adversarial inputs", () =>
+{
+    test("empty format string is accepted (no tokens, no literals)", () =>
+    {
+        expect(() => FormatTokens.validate("")).not.toThrow();
+        expect(FormatTokens.tokenise("")).toEqual([]);
+    });
+
+    test("punctuation-only format produces only literal segments", () =>
+    {
+        const segments = FormatTokens.tokenise("---:::///");
+
+        expect(segments.every((segment) => segment.kind === "literal")).toBe(true);
+        expect(segments.length).toBe(9);
+    });
+
+    test("adjacent tokens with no separator are tokenised cleanly", () =>
+    {
+        // `yyyyMMdd` — packed ISO basic-format. The greedy matcher
+        // must consume `yyyy`, then `MM`, then `dd` without crossing
+        // boundaries.
+        const segments = FormatTokens.tokenise("yyyyMMdd");
+
+        expect(segments).toEqual([
+            { kind: "token", value: "yyyy" },
+            { kind: "token", value: "MM" },
+            { kind: "token", value: "dd" },
+        ]);
+    });
+
+    test("whitespace in the format string is preserved as literal", () =>
+    {
+        const segments = FormatTokens.tokenise("yyyy   MM");
+
+        expect(segments).toEqual([
+            { kind: "token", value: "yyyy" },
+            { kind: "literal", value: " " },
+            { kind: "literal", value: " " },
+            { kind: "literal", value: " " },
+            { kind: "token", value: "MM" },
+        ]);
+    });
+
+    test("unicode whitespace and other non-letter characters pass through", () =>
+    {
+        // Em space (U+2003) and non-breaking space (U+00A0) — neither
+        // are letters under the ASCII A-Z check, so both pass through
+        // as literal characters.
+        const segments = FormatTokens.tokenise("yyyy MM dd");
+
+        expect(segments.filter((segment) => segment.kind === "token").map((segment) => segment.value))
+            .toEqual(["yyyy", "MM", "dd"]);
+    });
+
+    test("very long format string with repeated valid tokens does not regress", () =>
+    {
+        // Stress test: 200 repetitions of `yyyy-MM-dd ` (33 chars × ~6
+        // segments each). This shouldn't be slow and shouldn't throw.
+        const longFormat = "yyyy-MM-dd ".repeat(200);
+
+        expect(() => FormatTokens.validate(longFormat)).not.toThrow();
+    });
+});
+
+describe("FormatTokens.DEFINITIONS — token table integrity", () =>
+{
+    test("every token has a description and an example", () =>
+    {
+        for (const [token, definition] of Object.entries(FormatTokens.DEFINITIONS))
+        {
+            expect(typeof definition.description).toBe("string");
+            expect(definition.description.length).toBeGreaterThan(0);
+            expect(typeof definition.example).toBe("string");
+            expect(definition.example.length).toBeGreaterThan(0);
+            // Cross-check: example shouldn't accidentally be the token name
+            expect(definition.example).not.toBe(token);
+        }
+    });
+});
