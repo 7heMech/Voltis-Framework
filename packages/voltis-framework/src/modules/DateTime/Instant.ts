@@ -1,0 +1,311 @@
+import { Duration } from "@voltis/modules/DateTime/Duration";
+import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { UnsupportedDurationUnitError } from "@voltis/modules/DateTime/Errors/UnsupportedDurationUnitError";
+import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
+import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
+import { resolveIsoPrecision } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
+import type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";
+import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
+import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
+import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
+import { Result } from "@voltis/modules/Utilities/Result";
+
+const MILLISECONDS_PER_SECOND = 1_000;
+
+/**
+ * A point on the global UTC timeline, stored as integer milliseconds
+ * since the Unix epoch.
+ *
+ * `Instant` deliberately has no calendar fields (no year, no month,
+ * no hour) — those concepts require a time zone to mean anything,
+ * and an instant has none. Convert to `ZonedDateTime` via
+ * `atZone(zone)` to read calendar components.
+ *
+ * Immutable: every "mutating-looking" method returns a new `Instant`.
+ * Equality and ordering are by underlying epoch millisecond.
+ */
+export class Instant
+{
+    public static readonly displayName: string = "Instant";
+
+    /** The Unix epoch: `1970-01-01T00:00:00Z`. */
+    public static readonly EPOCH: Instant = new Instant(0);
+
+    private readonly epochMilliseconds: number;
+
+    private constructor(epochMilliseconds: number)
+    {
+        this.epochMilliseconds = epochMilliseconds;
+    }
+
+    public static now(): Instant
+    {
+        return new Instant(LuxonAdapter.currentEpochMillis());
+    }
+
+    public static fromEpochMilliseconds(epochMilliseconds: number): Instant
+    {
+        Instant.assertFiniteEpoch(epochMilliseconds, "epoch milliseconds");
+        return new Instant(epochMilliseconds);
+    }
+
+    public static fromEpochSeconds(epochSeconds: number): Instant
+    {
+        Instant.assertFiniteEpoch(epochSeconds, "epoch seconds");
+        return new Instant(epochSeconds * MILLISECONDS_PER_SECOND);
+    }
+
+    /**
+     * Parses a strict ISO 8601 instant — `yyyy-MM-ddTHH:mm:ss[.SSS]`
+     * with a `Z` suffix or `±HH:MM` offset. Throws
+     * {@link InvalidIsoStringError} on parse failure. Use
+     * {@link tryFromIso} when failure is part of the API surface.
+     */
+    public static fromIso(input: string): Instant
+    {
+        const result = Instant.tryFromIso(input);
+
+        if (result.isError())
+        {
+            throw result.error;
+        }
+
+        return result.value;
+    }
+
+    public static tryFromIso(input: string): Result<Instant, InvalidIsoStringError>
+    {
+        const parsed = IsoParser.parseInstant(input);
+
+        if (parsed.isError())
+        {
+            return Result.error(parsed.error);
+        }
+
+        const fields = parsed.value;
+
+        // `LuxonAdapter.assembleUtcEpochMilliseconds` wraps
+        // `Date.UTC(...)` so the native API stays adapter-internal.
+        // The captured offset is then subtracted in milliseconds to
+        // give the true UTC instant: a positive offset (e.g.
+        // `+01:00`) means the local clock is ahead of UTC, so the
+        // underlying instant is *earlier* than the wall-clock value.
+        const utcMilliseconds = LuxonAdapter.assembleUtcEpochMilliseconds(
+            fields.year,
+            fields.month,
+            fields.day,
+            fields.hour,
+            fields.minute,
+            fields.second,
+            fields.millisecond
+        );
+        const offsetMilliseconds = fields.offsetMinutes * 60 * MILLISECONDS_PER_SECOND;
+        const epochMilliseconds = utcMilliseconds - offsetMilliseconds;
+
+        return Result.ok(new Instant(epochMilliseconds));
+    }
+
+    /**
+     * Escape hatch for interop with code that still uses native
+     * `Date`. The wrapped value's `.getTime()` becomes the returned
+     * instant's epoch milliseconds; an `Invalid Date` input throws
+     * `RangeError` because there is no sensible instant it could
+     * stand for.
+     */
+    public static fromDate(date: Date): Instant
+    {
+        const epochMilliseconds = date.getTime();
+        Instant.assertFiniteEpoch(epochMilliseconds, "Date.getTime()");
+        return new Instant(epochMilliseconds);
+    }
+
+    public toEpochMilliseconds(): number
+    {
+        return this.epochMilliseconds;
+    }
+
+    public toEpochSeconds(): number
+    {
+        return this.epochMilliseconds / MILLISECONDS_PER_SECOND;
+    }
+
+    /**
+     * Returns a native `Date` carrying the same instant. This is an
+     * escape hatch for legacy interop only — userland code should
+     * stay on the immutable types. The returned `Date` is a fresh
+     * instance; mutating it does not affect this `Instant`.
+     */
+    public toDate(): Date
+    {
+        return LuxonAdapter.newDateFromEpochMilliseconds(this.epochMilliseconds);
+    }
+
+    /**
+     * Returns a `ZonedDateTime` carrying the same global moment as
+     * this `Instant`, viewed through the supplied IANA zone.
+     */
+    public atZone(zone: IanaTimeZone): ZonedDateTime
+    {
+        return ZonedDateTime.fromInstant(this, zone);
+    }
+
+    /**
+     * Returns a new instant offset by the supplied duration. The
+     * duration must be calendar-free (no years, no months) — an
+     * `Instant` has no calendar context, so "add one month" has no
+     * defined meaning. Convert to a `ZonedDateTime` first
+     * (`instant.atZone(zone)`) for calendar arithmetic.
+     */
+    public plus(durationOrFields: Duration | DurationFields): Instant
+    {
+        const duration = durationOrFields instanceof Duration
+            ? durationOrFields
+            : Duration.of(durationOrFields);
+
+        if (duration.hasCalendarUnits())
+        {
+            throw new UnsupportedDurationUnitError("Instant.plus");
+        }
+
+        return new Instant(this.epochMilliseconds + duration.toMilliseconds());
+    }
+
+    public minus(durationOrFields: Duration | DurationFields): Instant
+    {
+        const duration = durationOrFields instanceof Duration
+            ? durationOrFields
+            : Duration.of(durationOrFields);
+
+        return this.plus(duration.negated());
+    }
+
+    public equals(other: Instant): boolean
+    {
+        return this.epochMilliseconds === other.epochMilliseconds;
+    }
+
+    public isBefore(other: Instant): boolean
+    {
+        return this.epochMilliseconds < other.epochMilliseconds;
+    }
+
+    public isAfter(other: Instant): boolean
+    {
+        return this.epochMilliseconds > other.epochMilliseconds;
+    }
+
+    public compareTo(other: Instant): -1 | 0 | 1
+    {
+        if (this.epochMilliseconds < other.epochMilliseconds)
+        {
+            return -1;
+        }
+
+        if (this.epochMilliseconds > other.epochMilliseconds)
+        {
+            return 1;
+        }
+
+        return 0;
+    }
+
+    /**
+     * Returns the difference `other - this` as a `Duration`. The
+     * result is the elapsed wall-clock time and never carries
+     * calendar units. A negative result indicates `other` is before
+     * this instant.
+     */
+    public diff(other: Instant): Duration
+    {
+        return Duration.ofMilliseconds(other.epochMilliseconds - this.epochMilliseconds);
+    }
+
+    /**
+     * Returns the elapsed `Duration` since the supplied earlier
+     * instant. Mirrors `Instant.diff` with the arguments flipped so
+     * call sites read in time order: `now.since(then)` rather than
+     * `then.diff(now)`.
+     */
+    public since(earlier: Instant): Duration
+    {
+        return Duration.ofMilliseconds(this.epochMilliseconds - earlier.epochMilliseconds);
+    }
+
+    public static compare(left: Instant, right: Instant): -1 | 0 | 1
+    {
+        return left.compareTo(right);
+    }
+
+    public static min(...instants: readonly Instant[]): Instant
+    {
+        if (instants.length === 0)
+        {
+            throw new RangeError("Instant.min requires at least one instant.");
+        }
+
+        let minimum = instants[0];
+
+        for (let index = 1; index < instants.length; index += 1)
+        {
+            const candidate = instants[index];
+
+            if (candidate.isBefore(minimum))
+            {
+                minimum = candidate;
+            }
+        }
+
+        return minimum;
+    }
+
+    public static max(...instants: readonly Instant[]): Instant
+    {
+        if (instants.length === 0)
+        {
+            throw new RangeError("Instant.max requires at least one instant.");
+        }
+
+        let maximum = instants[0];
+
+        for (let index = 1; index < instants.length; index += 1)
+        {
+            const candidate = instants[index];
+
+            if (candidate.isAfter(maximum))
+            {
+                maximum = candidate;
+            }
+        }
+
+        return maximum;
+    }
+
+    /**
+     * ISO 8601 representation in UTC (suffixed with `Z`). Without an
+     * explicit `precision` option the result uses the precision
+     * configured via `config('datetime.iso.precision')`.
+     */
+    public toIso(options?: { precision?: IsoPrecision }): string
+    {
+        const precision = options?.precision ?? resolveIsoPrecision();
+        return LuxonAdapter.formatInstantIso(this.epochMilliseconds, precision);
+    }
+
+    public toJSON(): string
+    {
+        return this.toIso();
+    }
+
+    public toString(): string
+    {
+        return this.toIso();
+    }
+
+    private static assertFiniteEpoch(value: number, label: string): void
+    {
+        if (!Number.isFinite(value))
+        {
+            throw new RangeError(`${label} must be a finite number; received ${value}.`);
+        }
+    }
+}
