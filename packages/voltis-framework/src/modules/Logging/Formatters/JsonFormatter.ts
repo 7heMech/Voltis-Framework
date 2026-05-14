@@ -30,7 +30,12 @@ export class JsonFormatter implements FormatterContract
     public format(record: LogRecord): string
     {
         const serialisable = {
-            ts: record.timestamp.toISOString(),
+            // Pin to millisecond precision so JSON log lines have a
+            // single canonical timestamp shape regardless of userland
+            // `datetime.iso.precision` configuration. Aggregators that
+            // expect millisecond resolution (Datadog, Loki, etc.) get
+            // the same output across every app.
+            ts: record.timestamp.toIso({ precision: "milliseconds" }),
             level: record.levelName.toLowerCase(),
             channel: record.channel,
             message: record.message,

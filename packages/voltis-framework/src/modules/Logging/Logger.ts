@@ -1,3 +1,5 @@
+import { Clock } from "voltis/datetime";
+
 import { ChannelLogger } from "@voltis/modules/Logging/ChannelLogger";
 import type { LoggerContract } from "@voltis/modules/Logging/Contracts/LoggerContract";
 import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
@@ -355,7 +357,7 @@ export class Logger implements LoggerContract
             channel: channelName,
             message: message,
             context: context ?? {},
-            timestamp: new Date(),
+            timestamp: Clock.now(),
             extra: {},
         };
     }

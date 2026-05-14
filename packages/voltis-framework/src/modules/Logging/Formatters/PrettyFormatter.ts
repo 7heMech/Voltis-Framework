@@ -1,10 +1,14 @@
 import chalk from "chalk";
 import type { ChalkInstance } from "chalk";
 
+import { type IanaTimeZone, type Instant } from "voltis/datetime";
+
 import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
 import { ExceptionFormatter } from "@voltis/modules/Logging/Formatters/ExceptionFormatter";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+
+const UTC_ZONE = "UTC" as IanaTimeZone;
 
 export type PrettyFormatterOptions = {
     /**
@@ -21,7 +25,7 @@ export type PrettyFormatterOptions = {
      * Override the timestamp renderer entirely. When provided, `timestampFormat`
      * is ignored.
      */
-    readonly renderTimestamp?: (timestamp: Date) => string;
+    readonly renderTimestamp?: (timestamp: Instant) => string;
     /**
      * Controls how the timestamp appears in terminal output.
      *
@@ -51,7 +55,7 @@ export class PrettyFormatter implements FormatterContract
 
     private readonly channelColumnWidth: number;
     private readonly brand: string | null;
-    private readonly renderTimestamp: (timestamp: Date) => string;
+    private readonly renderTimestamp: (timestamp: Instant) => string;
     private readonly exceptionFormatter: ExceptionFormatter;
 
     public constructor(options: PrettyFormatterOptions = {})
@@ -252,28 +256,27 @@ export class PrettyFormatter implements FormatterContract
 
     private resolveDefaultTimestampRenderer(
         format: "human" | "iso" | undefined
-    ): (timestamp: Date) => string
+    ): (timestamp: Instant) => string
     {
         if (format === "iso")
         {
-            return (timestamp) => timestamp.toISOString();
+            return (timestamp) => timestamp.toIso({ precision: "milliseconds" });
         }
 
         // Default: human-readable `YYYY-MM-DD HH:mm:ss` in UTC. Removes the
         // `T`/`Z`/millisecond noise of ISO 8601 so startup + request lines are
         // easy to scan in the terminal.
-        return (timestamp) => this.humanReadableTimestamp(timestamp);
+        return (timestamp) => PrettyFormatter.humanReadableTimestamp(timestamp);
     }
 
-    private humanReadableTimestamp(timestamp: Date): string
+    private static humanReadableTimestamp(timestamp: Instant): string
     {
-        const year = timestamp.getUTCFullYear().toString().padStart(4, "0");
-        const month = (timestamp.getUTCMonth() + 1).toString().padStart(2, "0");
-        const day = timestamp.getUTCDate().toString().padStart(2, "0");
-        const hours = timestamp.getUTCHours().toString().padStart(2, "0");
-        const minutes = timestamp.getUTCMinutes().toString().padStart(2, "0");
-        const seconds = timestamp.getUTCSeconds().toString().padStart(2, "0");
+        const zoned = timestamp.atZone(UTC_ZONE);
+        const pad = (value: number, width: number): string => value.toString().padStart(width, "0");
 
-        return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+        const date = `${pad(zoned.year, 4)}-${pad(zoned.month, 2)}-${pad(zoned.day, 2)}`;
+        const time = `${pad(zoned.hour, 2)}:${pad(zoned.minute, 2)}:${pad(zoned.second, 2)}`;
+
+        return `${date} ${time}`;
     }
 }
