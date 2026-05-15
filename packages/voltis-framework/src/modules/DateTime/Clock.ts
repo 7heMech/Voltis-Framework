@@ -13,14 +13,27 @@ import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
 /**
  * The framework's testable "now" source. `Clock` has two faces:
  *
- *  - **Static facade**: `Clock.now()`, `Clock.today()`,
- *    `Clock.zonedNow()` delegate to the currently bound backend.
- *    The default backend is a `SystemClock` (lazy-initialised on
- *    first call).
- *  - **Abstract instance**: a `Clock` reference can be injected via
- *    the service container. The injected reference reflects whatever
- *    backend was bound at resolve time; for always-current "now"
- *    inside a service, call `Clock.now()` statically.
+ *  - **Static facade** (canonical): `Clock.now()`, `Clock.today()`,
+ *    `Clock.zonedNow()` delegate to the currently bound backend on
+ *    *every call*. They are always current — `Clock.freeze(...)` /
+ *    `Clock.restore()` take effect immediately for code that calls
+ *    these statically. The default backend is a `SystemClock`
+ *    (lazy-initialised on first call). **This is the recommended
+ *    pattern** for any code path that needs to react to later
+ *    `freeze`/`restore` calls.
+ *
+ *  - **DI injection**: `Clock` is registered as a *transient* factory
+ *    in the service container, so each `container.resolve(Clock)`
+ *    returns whatever backend is bound at that moment. A test that
+ *    calls `Clock.freeze(...)` *before* resolving sees the
+ *    `FrozenClock` injected. However, a service that **caches the
+ *    injected reference** (the standard constructor-injection
+ *    pattern) holds onto the resolved instance — subsequent
+ *    `Clock.freeze(...)` calls do *not* update that cached
+ *    reference. Constructor-inject `Clock` only if the lifecycle
+ *    of your service is short enough that re-resolution covers
+ *    every relevant `freeze`; otherwise call `Clock.now()`
+ *    statically and let the binding stay live.
  *
  * Tests freeze, travel, and restore time via the static control
  * methods without touching any global JS APIs:
@@ -75,9 +88,12 @@ export abstract class Clock
 
     /**
      * Replaces the currently bound backend. The DI-resolved `Clock`
-     * factory always returns whatever is bound at resolve time, so
-     * tests that bind before resolving see the new backend
-     * everywhere.
+     * factory is *transient* — each `container.resolve(Clock)` reads
+     * the current binding — so tests that bind before resolving see
+     * the new backend at the next resolve. Already-resolved services
+     * that cached their `Clock` reference are not affected; use the
+     * static facade (`Clock.now()`) for code that needs to observe
+     * later `bind` / `freeze` calls.
      */
     public static bind(clock: Clock): void
     {
