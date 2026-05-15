@@ -649,4 +649,399 @@ describe("DateTime field validators", () =>
             });
         });
     });
+
+    describe("v.zonedDateTime() — { format, requireZoneSuffix } interaction", () =>
+    {
+        // Regression: the `requireZoneSuffix` constraint used to live
+        // only on the canonical ISO branch of `coerceInput`. When a
+        // `{ format }` option was also supplied, the format-parse
+        // branch ran instead and the suffix requirement was silently
+        // ignored — a caller writing
+        //
+        //   v.zonedDateTime({ format: '...', requireZoneSuffix: true })
+        //
+        // would accept inputs with no bracket suffix at all, in direct
+        // contradiction of the option's JSDoc promise of "round-trippable
+        // zone identity rather than a synthetic UTC fallback".
+        //
+        // The fix lifts the shape check above the parser branch (so the
+        // constraint is enforced regardless of which parser runs), AND
+        // teaches `parseWithFormat` to *honour* the bracket zone when
+        // present — extracting it from the input, stripping it before
+        // the format parse, and using it as the resulting ZonedDateTime's
+        // zone. Without the strip step the format parser would reject
+        // the trailing bracket as junk (Voltis format tokens have no
+        // IANA-zone token), making the combination effectively unusable.
+        //
+        // Both halves are pinned below — the shape-check enforcement
+        // and the zone-extraction behaviour.
+
+        beforeAll(() =>
+        {
+            // `parseWithFormat` reads `config('app.locale')` for
+            // locale-aware tokens AND `config('app.timezone')` for the
+            // no-bracket default-zone fallback. Install both so the
+            // tests are deterministic.
+            const repository = installTestConfigRepository();
+            repository.set("app.locale", "en-GB");
+            repository.set("app.timezone", "UTC");
+        });
+
+        afterAll(() =>
+        {
+            clearGlobalConfigState();
+        });
+
+        describe("happy paths", () =>
+        {
+            test("{ format, requireZoneSuffix: true } accepts input with a valid bracket zone", async () =>
+            {
+                // The headline bug-fix case: both options combined,
+                // input has the required bracket, parse succeeds.
+                const schema = v.schema({
+                    when: v.zonedDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                        requireZoneSuffix: true,
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({
+                    when: "2026-06-15 10:00:00[Europe/London]",
+                });
+
+                expect(result.success).toBe(true);
+                if (result.success)
+                {
+                    expect(result.data.when).toBeInstanceOf(ZonedDateTime);
+                }
+            });
+
+            test("the bracket zone is honoured — not silently replaced by the default zone", async () =>
+            {
+                // Distinct from "happy path accepts": this pins that
+                // the *zone* on the resulting ZonedDateTime is the one
+                // from the bracket, not the configured default. The
+                // old fallback would have produced a UTC ZonedDateTime
+                // even on a `[Europe/London]` input.
+                const schema = v.schema({
+                    when: v.zonedDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                        requireZoneSuffix: true,
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({
+                    when: "2026-06-15 10:00:00[Europe/London]",
+                });
+
+                expect(result.success).toBe(true);
+                if (result.success)
+                {
+                    expect(result.data.when.zone).toBe("Europe/London");
+                }
+            });
+
+            test("the wall-clock fields come from the format parser (zone does not shift them)", async () =>
+            {
+                // Voltis interprets the wall-clock fields *in the
+                // resolved zone*, so "10:00:00[Europe/London]" produces
+                // a ZonedDateTime whose `.hour` is 10 (not 10 - offset).
+                // A regression that mis-anchored the parse to UTC
+                // would produce different hour/instant values.
+                const schema = v.schema({
+                    when: v.zonedDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                        requireZoneSuffix: true,
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({
+                    when: "2026-06-15 10:00:00[Europe/London]",
+                });
+
+                expect(result.success).toBe(true);
+                if (result.success)
+                {
+                    const zoned = result.data.when;
+                    expect(zoned.year).toBe(2026);
+                    expect(zoned.month).toBe(6);
+                    expect(zoned.day).toBe(15);
+                    expect(zoned.hour).toBe(10);
+                    expect(zoned.minute).toBe(0);
+                    expect(zoned.zone).toBe("Europe/London");
+                }
+            });
+
+            test("{ format } without requireZoneSuffix accepts a bracket and honours its zone", async () =>
+            {
+                // Even without `requireZoneSuffix`, a bracket in the
+                // input is meaningful — it should be honoured rather
+                // than rejected as junk. Previously a bracketed input
+                // under `{ format }` would silently fail the Luxon
+                // parse because the trailing bracket didn't match the
+                // format. Now the bracket is split off cleanly.
+                const schema = v.schema({
+                    when: v.zonedDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({
+                    when: "2026-06-15 10:00:00[America/New_York]",
+                });
+
+                expect(result.success).toBe(true);
+                if (result.success)
+                {
+                    expect(result.data.when.zone).toBe("America/New_York");
+                }
+            });
+
+            test("{ format } without requireZoneSuffix and no bracket falls back to the configured default zone", async () =>
+            {
+                // Regression guard: the no-bracket path under
+                // `{ format }` must still use `config('app.timezone')`
+                // (set to 'UTC' in this suite). The fix must not break
+                // the existing "no bracket → default zone" semantics.
+                const schema = v.schema({
+                    when: v.zonedDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({
+                    when: "2026-06-15 10:00:00",
+                });
+
+                expect(result.success).toBe(true);
+                if (result.success)
+                {
+                    expect(result.data.when.zone).toBe("UTC");
+                }
+            });
+
+            test("a pre-built ZonedDateTime instance bypasses the suffix check", async () =>
+            {
+                // `requireZoneSuffix` is a constraint on the raw input
+                // *string* shape — an instance already carries a zone
+                // and has no string form to inspect, so it must pass
+                // through unchanged. This guards against a regression
+                // that would reflexively apply the shape check to
+                // every value, including non-strings.
+                const schema = v.schema({
+                    when: v.zonedDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                        requireZoneSuffix: true,
+                    }).required(),
+                });
+                const instance = ZonedDateTime.fromIso(
+                    "2026-06-15T10:00:00+01:00[Europe/London]"
+                );
+
+                const result = await schema.validateWithoutThrow({ when: instance });
+
+                expect(result.success).toBe(true);
+                if (result.success)
+                {
+                    expect(result.data.when).toBe(instance);
+                }
+            });
+        });
+
+        describe("error paths — silent acceptance is no longer possible", () =>
+        {
+            test("{ format, requireZoneSuffix: true } REJECTS input without a bracket suffix — the headline regression", async () =>
+            {
+                // This is the case that used to silently succeed under
+                // the old code. With the fix, the shape check runs
+                // before the format-parse branch, so this rejects.
+                const schema = v.schema({
+                    when: v.zonedDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                        requireZoneSuffix: true,
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({
+                    when: "2026-06-15 10:00:00",
+                });
+
+                expect(result.success).toBe(false);
+                if (!result.success)
+                {
+                    expect(result.errors.first().when).toBe(
+                        "The when field must be a valid zoned datetime."
+                    );
+                }
+            });
+
+            test("{ format, requireZoneSuffix: true } rejects an empty bracket '[]'", async () =>
+            {
+                // The `ZONE_BRACKET_SUFFIX` regex requires at least one
+                // non-`]` character inside the brackets. An empty
+                // bracket fails the shape check and is rejected.
+                const schema = v.schema({
+                    when: v.zonedDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                        requireZoneSuffix: true,
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({
+                    when: "2026-06-15 10:00:00[]",
+                });
+
+                expect(result.success).toBe(false);
+            });
+
+            test("{ format } rejects a syntactically-valid bracket that names a bogus zone", async () =>
+            {
+                // The bracket passes the shape regex but `[Bogus/Zone]`
+                // is not a recognised IANA name. `parseWithFormat`
+                // routes through `ZonedDateTime.assertValidZone` which
+                // throws `InvalidZoneError`; the field catches and
+                // returns null, surfacing a generic type error to
+                // the user.
+                const schema = v.schema({
+                    when: v.zonedDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                        requireZoneSuffix: true,
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({
+                    when: "2026-06-15 10:00:00[Bogus/Zone]",
+                });
+
+                expect(result.success).toBe(false);
+            });
+
+            test("{ format } rejects a bracket with non-canonical IANA case ('[europe/london]')", async () =>
+            {
+                // Consistency with the framework-wide canonical-IANA
+                // rule: lowercase forms are not acceptable as
+                // `IanaTimeZone` values. The bracket-zone path inherits
+                // that contract via `ZonedDateTime.assertValidZone`.
+                const schema = v.schema({
+                    when: v.zonedDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                        requireZoneSuffix: true,
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({
+                    when: "2026-06-15 10:00:00[europe/london]",
+                });
+
+                expect(result.success).toBe(false);
+            });
+
+            test("{ format, requireZoneSuffix: true } rejects input whose wall-clock part fails the format parse", async () =>
+            {
+                // A valid bracket isn't enough — the wall-clock prefix
+                // still has to match the supplied format. Pinning this
+                // case guards against a regression where the bracket
+                // extraction succeeded but the format-parse failure
+                // was somehow swallowed.
+                const schema = v.schema({
+                    when: v.zonedDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                        requireZoneSuffix: true,
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({
+                    when: "garbage-wall-clock[Europe/London]",
+                });
+
+                expect(result.success).toBe(false);
+            });
+
+            test("{ format, requireZoneSuffix: true } rejects non-string inputs", async () =>
+            {
+                // Numbers, plain objects, etc. cannot satisfy a string
+                // shape constraint — they fall through to the bottom
+                // of `coerceInput` and produce a type error.
+                const schema = v.schema({
+                    when: v.zonedDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                        requireZoneSuffix: true,
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: 1234567890 });
+
+                expect(result.success).toBe(false);
+            });
+
+            test("{ format, requireZoneSuffix: true } rejects bracket at a non-suffix position", async () =>
+            {
+                // The regex anchors to end-of-string, so a bracket in
+                // the middle of the input is not the suffix and is
+                // not honoured. This catches inputs like
+                // "2026-06-15[Europe/London] 10:00:00" — a developer
+                // typo where the bracket landed in the wrong place.
+                const schema = v.schema({
+                    when: v.zonedDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                        requireZoneSuffix: true,
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({
+                    when: "2026-06-15[Europe/London] 10:00:00",
+                });
+
+                expect(result.success).toBe(false);
+            });
+        });
+
+        describe("ISO-path behaviour preserved — regression guard for the original (non-bug) branch", () =>
+        {
+            test("no-format + requireZoneSuffix: true accepts an ISO input with a bracket", async () =>
+            {
+                const schema = v.schema({
+                    when: v.zonedDateTime({ requireZoneSuffix: true }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({
+                    when: "2026-06-15T10:00:00+01:00[Europe/London]",
+                });
+
+                expect(result.success).toBe(true);
+                if (result.success)
+                {
+                    expect(result.data.when.zone).toBe("Europe/London");
+                }
+            });
+
+            test("no-format + requireZoneSuffix: true rejects an ISO input without a bracket", async () =>
+            {
+                const schema = v.schema({
+                    when: v.zonedDateTime({ requireZoneSuffix: true }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({
+                    when: "2026-06-15T10:00:00+01:00",
+                });
+
+                expect(result.success).toBe(false);
+            });
+
+            test("no-format + no-requireZoneSuffix accepts both shapes (existing default)", async () =>
+            {
+                const schema = v.schema({ when: v.zonedDateTime().required() });
+
+                const withBracket = await schema.validateWithoutThrow({
+                    when: "2026-06-15T10:00:00+01:00[Europe/London]",
+                });
+                const withoutBracket = await schema.validateWithoutThrow({
+                    when: "2026-06-15T10:00:00+01:00",
+                });
+
+                expect(withBracket.success).toBe(true);
+                expect(withoutBracket.success).toBe(true);
+            });
+        });
+    });
 });

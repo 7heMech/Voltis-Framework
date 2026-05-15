@@ -23,11 +23,22 @@ export type ZonedDateTimeFieldOptions = {
      * (the TC39 Temporal canonical form). Useful when the application
      * needs round-trippable zone identity rather than a synthetic
      * `UTC` fallback. Defaults to `false`.
+     *
+     * The constraint applies to **all** parse paths — both the
+     * canonical ISO parser and the custom-`format` parser respect
+     * the requirement. When supplied alongside `format`, the bracket
+     * zone is extracted from the input and used as the resulting
+     * `ZonedDateTime`'s zone (the format only owns the wall-clock
+     * fields). An input that includes a malformed or non-canonical
+     * bracket zone is rejected as a type error.
      */
     readonly requireZoneSuffix?: boolean;
 };
 
-const ZONE_BRACKET_SUFFIX = /\[[^\]]+\]$/u;
+// Captures the IANA zone name from a trailing `[Zone]` suffix on
+// the input string. Used both as a shape check (`test`) and to
+// extract the zone for the format-parse path (`exec`).
+const ZONE_BRACKET_SUFFIX = /\[([^\]]+)\]$/u;
 
 /**
  * Chainable validator for `ZonedDateTime` — a global moment carried
@@ -147,14 +158,20 @@ export class ZonedDateTimeField<IsOptional extends boolean = false, IsNullable e
             return null;
         }
 
-        if (this.parseFormat !== null)
-        {
-            return ZonedDateTimeField.parseWithFormat(value, this.parseFormat);
-        }
-
+        // `requireZoneSuffix` is a constraint on the raw input shape
+        // — it must be enforced before we branch on which parser
+        // runs. A previous version of this method applied it only
+        // on the ISO path, which meant a caller passing both
+        // `{ format, requireZoneSuffix: true }` silently dropped
+        // the suffix requirement.
         if (this.requireZoneSuffix && !ZONE_BRACKET_SUFFIX.test(value))
         {
             return null;
+        }
+
+        if (this.parseFormat !== null)
+        {
+            return ZonedDateTimeField.parseWithFormat(value, this.parseFormat);
         }
 
         const parsed = ZonedDateTime.tryFromIso(value);
@@ -196,23 +213,62 @@ export class ZonedDateTimeField<IsOptional extends boolean = false, IsNullable e
 
     /**
      * Parses a string against a Voltis format token, resolving the
-     * wall-clock fields in the configured default zone
-     * (`config('app.timezone')`). For zone-aware parsing where the
-     * format does NOT carry a zone token, this is the only sensible
-     * default — the validator's purpose is to coerce userland-
-     * supplied strings, and userland typically expects "as if in our
-     * timezone" semantics.
+     * wall-clock fields in either:
+     *
+     *   - the zone from a trailing `[IANA/Zone]` bracket suffix on
+     *     the input, when present; or
+     *   - the configured default zone (`config('app.timezone')`),
+     *     otherwise.
+     *
+     * Voltis format tokens do not include an IANA zone token, so the
+     * bracket suffix is split off the input *before* the format
+     * parser sees it — otherwise Luxon would reject the trailing
+     * `[Zone]` as junk that doesn't match the format. The split
+     * uses the same `ZONE_BRACKET_SUFFIX` regex the shape check
+     * uses, so the two paths can never disagree about whether a
+     * bracket is present.
+     *
+     * An input whose bracket names an unknown or non-canonical-case
+     * IANA zone (`[europe/london]`, `[Bogus/Zone]`) is rejected via
+     * `ZonedDateTime.assertValidZone` — the brand contract is
+     * canonical-case-only, so honouring the bracket means we must
+     * enforce that contract here too.
      */
     private static parseWithFormat(input: string, format: string): ZonedDateTime | null
     {
-        const parsed = LuxonAdapter.tryParseWithFormat(input, format, resolveDefaultLocale());
+        const bracketMatch = ZONE_BRACKET_SUFFIX.exec(input);
+
+        let cleanedInput = input;
+        let resolvedZone: IanaTimeZone = resolveDefaultZone();
+
+        if (bracketMatch !== null)
+        {
+            const zoneName = bracketMatch[1];
+
+            if (zoneName === undefined)
+            {
+                return null;
+            }
+
+            try
+            {
+                ZonedDateTime.assertValidZone(zoneName);
+            }
+            catch
+            {
+                return null;
+            }
+
+            resolvedZone = zoneName;
+            cleanedInput = input.slice(0, input.lastIndexOf("[")).trimEnd();
+        }
+
+        const parsed = LuxonAdapter.tryParseWithFormat(cleanedInput, format, resolveDefaultLocale());
 
         if (parsed.isError())
         {
             return null;
         }
-
-        const defaultZone: IanaTimeZone = resolveDefaultZone();
 
         try
         {
@@ -224,7 +280,7 @@ export class ZonedDateTimeField<IsOptional extends boolean = false, IsNullable e
                 parsed.value.minute,
                 parsed.value.second,
                 parsed.value.millisecond,
-                defaultZone
+                resolvedZone
             );
         }
         catch (error)
