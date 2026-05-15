@@ -577,6 +577,84 @@ describe("LoggerConfigurator", () => {
         });
     });
 
+    describe("apply — timestampZone validation", () => {
+        // Regression: `logging.timestampZone` used to be cast straight to
+        // `IanaTimeZone` with `as` and no validation. A typo like
+        // `'Europ/London'` passed boot silently. On the first pretty-
+        // formatted log write, `PrettyFormatter` called `Instant.atZone(zone)`
+        // → `LuxonAdapter.assertValidLuxon` → `InvalidZoneError`. That throw
+        // was caught by `AbstractTransport.handle` and routed to
+        // `console.error`, leaving every subsequent pretty-formatted record
+        // silently dropped — the worst kind of failure: the app is running,
+        // there are no application-visible errors, and the logs simply
+        // stop appearing.
+        //
+        // The fix validates the resolved zone eagerly in
+        // `LoggerConfigurator.resolveTimestampZone` — same defensive posture
+        // as `verifyLogDirectoryIsWritable`. Invalid zones become a fatal
+        // `LoggerError` at boot, with a message that names the bad value.
+
+        test("throws LoggerError when timestampZone is not a valid IANA zone — fails fast at boot", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                timestampZone: "Europ/London",
+            }))).toThrow(LoggerError);
+        });
+
+        test("error message names the offending zone so the developer can locate the typo", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                timestampZone: "Bogus/Zone",
+            }))).toThrow(/Bogus\/Zone/u);
+        });
+
+        test("error message points the developer at the right config file — not the raw DateTime error", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                timestampZone: "Definitely/NotReal",
+            }))).toThrow(/config\/logging\.ts/u);
+        });
+
+        test("rejects an empty string explicitly — never silently treated as the default", () => {
+            // An empty string is not the same as "omitted"; it's a real
+            // value the user typed. Letting it pass would mean the
+            // formatter receives `''` as a zone and fails at first write.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                timestampZone: "",
+            }))).toThrow(LoggerError);
+        });
+
+        test("accepts a valid IANA zone — happy path, regression guard against false positives", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                timestampZone: "Europe/London",
+            }))).not.toThrow();
+        });
+
+        test("omitted timestampZone falls back to UTC and does not throw", () => {
+            // The default branch must remain valid — if the assertion
+            // somehow rejected UTC (e.g. by being run against the raw
+            // unbranded type), this would surface immediately.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                // timestampZone deliberately omitted
+            }))).not.toThrow();
+        });
+    });
+
     describe("apply — queue", () => {
         test("calls setQueueMaxSize on the Logger when queue.maxSize is provided", () => {
             // We can't directly observe the LogQueue's maxSize, so we observe

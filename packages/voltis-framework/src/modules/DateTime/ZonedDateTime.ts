@@ -393,6 +393,28 @@ export class ZonedDateTime
         return left.compareTo(right);
     }
 
+    /**
+     * Type-guarding assertion that the supplied string names a known
+     * IANA time zone. Throws {@link InvalidZoneError} otherwise.
+     *
+     * Designed for boot-time validation of zone strings sourced from
+     * config or env vars — call once on the resolved value, and the
+     * compiler narrows it to `IanaTimeZone` for the rest of the
+     * scope. Wrapping the throw in a module-specific error at the
+     * call site (`config.app.timezone`, `logging.timestampZone`, etc.)
+     * keeps the diagnostic message anchored to the caller's domain.
+     *
+     * ```ts
+     * const raw = config.get<string>("logging.timestampZone") ?? "UTC";
+     * ZonedDateTime.assertValidZone(raw);          // throws if bogus
+     * formatter.setTimestampZone(raw);             // raw is IanaTimeZone here
+     * ```
+     */
+    public static assertValidZone(zone: string): asserts zone is IanaTimeZone
+    {
+        LuxonAdapter.assertZoneIsKnown(zone);
+    }
+
     public isDaylightSaving(): boolean
     {
         return LuxonAdapter.isInDaylightSaving(this.resolved.epochMilliseconds, this.resolved.zone);

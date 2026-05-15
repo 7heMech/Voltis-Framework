@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ZonedDateTime } from "voltis/datetime";
+import { InvalidZoneError, ZonedDateTime } from "voltis/datetime";
 import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
 
 describe("ZonedDateTime.tryFromIso — Result contract integrity", () =>
@@ -289,5 +289,64 @@ describe("ZonedDateTime.of — DST disambiguation across non-standard DST sizes"
             expect(result.hour).toBe(0);
             expect(result.offset.total("minutes")).toBe(0);
         });
+    });
+});
+
+describe("ZonedDateTime.assertValidZone — boot-time zone validation", () =>
+{
+    // Regression: callers used to validate zones by either casting
+    // `as IanaTimeZone` (no runtime check) or constructing a throwaway
+    // `Instant.atZone(zone)` purely for the side effect. The first
+    // option deferred misconfiguration until the first write; the
+    // second worked but was a confusing-looking idiom. The public
+    // `assertValidZone` API replaces both with a single intention-
+    // revealing call that narrows the type via `asserts`.
+    //
+    // The Logging module's `timestampZone` validator (see
+    // LoggerConfigurator.resolveTimestampZone) is the first
+    // production caller — its tests exercise the boot-time integration.
+    // The cases here pin the public contract.
+
+    test("accepts a well-known IANA zone — no throw, no return value", () =>
+    {
+        expect(() => ZonedDateTime.assertValidZone("Europe/London")).not.toThrow();
+        expect(() => ZonedDateTime.assertValidZone("America/New_York")).not.toThrow();
+        expect(() => ZonedDateTime.assertValidZone("UTC")).not.toThrow();
+        expect(() => ZonedDateTime.assertValidZone("Australia/Lord_Howe")).not.toThrow();
+    });
+
+    test("rejects a typo in the region prefix — must be a fatal-style throw, not a silent miss", () =>
+    {
+        expect(() => ZonedDateTime.assertValidZone("Europ/London")).toThrow(InvalidZoneError);
+    });
+
+    test("rejects a typo in the city suffix", () =>
+    {
+        expect(() => ZonedDateTime.assertValidZone("Europe/Londn")).toThrow(InvalidZoneError);
+    });
+
+    test("rejects a completely fabricated zone", () =>
+    {
+        expect(() => ZonedDateTime.assertValidZone("Bogus/Zone")).toThrow(InvalidZoneError);
+    });
+
+    test("rejects the empty string explicitly — never silently treated as a default", () =>
+    {
+        expect(() => ZonedDateTime.assertValidZone("")).toThrow(InvalidZoneError);
+    });
+
+    test("the thrown error message names the offending zone so callers can echo it in diagnostics", () =>
+    {
+        try
+        {
+            ZonedDateTime.assertValidZone("Made/Up");
+            throw new Error("Expected InvalidZoneError to be thrown");
+        }
+        catch (error)
+        {
+            expect(error).toBeInstanceOf(InvalidZoneError);
+            expect((error as InvalidZoneError).message).toContain("Made/Up");
+            expect((error as InvalidZoneError).zone).toBe("Made/Up");
+        }
     });
 });
