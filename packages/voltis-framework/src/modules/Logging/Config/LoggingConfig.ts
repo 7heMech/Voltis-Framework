@@ -1,5 +1,7 @@
 import type { LogLevelInput } from "@voltis/modules/Logging/LogLevel";
 
+import type { IanaTimeZone } from "voltis/datetime";
+
 export type LoggingFormatName = "pretty" | "json";
 
 export type ConsoleTransportConfig = {
@@ -121,6 +123,14 @@ export type LoggingConfigShape = {
      * console formatter (e.g. `2026-05-01 09:42:24`). Defaults to `'UTC'`
      * when omitted.
      *
+     * Typed as `IanaTimeZone` (the canonical-IANA-name brand from
+     * `voltis/datetime`) so the contract is visible to TypeScript-strict
+     * callers — an arbitrary string literal needs an explicit
+     * `'Europe/London' as IanaTimeZone` cast. Whatever does arrive here
+     * is still re-validated at boot by `LoggerConfigurator` to catch
+     * runtime misconfiguration (env-driven values, casts of unknown
+     * strings).
+     *
      * Deliberately independent of `app.timezone` — logs are operational
      * data and almost always want UTC regardless of the app's business
      * timezone. Distributed systems, log aggregators (Datadog, Loki,
@@ -130,7 +140,7 @@ export type LoggingConfigShape = {
      * with `Z` suffix regardless of this setting — that wire format is
      * what aggregators parse, and changing it would break them.
      */
-    readonly timestampZone?: string;
+    readonly timestampZone?: IanaTimeZone;
     readonly channels: readonly LoggingChannelConfig[];
     readonly framework?: LoggingFrameworkConfig;
     readonly transports: readonly LoggingTransportConfig[];

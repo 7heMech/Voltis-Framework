@@ -22,6 +22,7 @@ import {
 import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import type { IanaTimeZone } from "voltis/datetime";
 
 function buildLogger(): Logger
 {
@@ -599,7 +600,10 @@ describe("LoggerConfigurator", () => {
             const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
 
             expect(() => configurator.apply(logger, makeMinimalConfig({
-                timestampZone: "Europ/London",
+                // Cast required because the brand correctly rejects
+                // unchecked strings at compile time — this test
+                // exercises the runtime guard that catches the cast.
+                timestampZone: "Europ/London" as IanaTimeZone,
             }))).toThrow(LoggerError);
         });
 
@@ -608,7 +612,7 @@ describe("LoggerConfigurator", () => {
             const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
 
             expect(() => configurator.apply(logger, makeMinimalConfig({
-                timestampZone: "Bogus/Zone",
+                timestampZone: "Bogus/Zone" as IanaTimeZone,
             }))).toThrow(/Bogus\/Zone/u);
         });
 
@@ -617,7 +621,7 @@ describe("LoggerConfigurator", () => {
             const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
 
             expect(() => configurator.apply(logger, makeMinimalConfig({
-                timestampZone: "Definitely/NotReal",
+                timestampZone: "Definitely/NotReal" as IanaTimeZone,
             }))).toThrow(/config\/logging\.ts/u);
         });
 
@@ -629,7 +633,7 @@ describe("LoggerConfigurator", () => {
             const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
 
             expect(() => configurator.apply(logger, makeMinimalConfig({
-                timestampZone: "",
+                timestampZone: "" as IanaTimeZone,
             }))).toThrow(LoggerError);
         });
 
@@ -643,7 +647,7 @@ describe("LoggerConfigurator", () => {
             const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
 
             expect(() => configurator.apply(logger, makeMinimalConfig({
-                timestampZone: "europe/london",
+                timestampZone: "europe/london" as IanaTimeZone,
             }))).toThrow(LoggerError);
         });
 
@@ -652,7 +656,7 @@ describe("LoggerConfigurator", () => {
             const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
 
             expect(() => configurator.apply(logger, makeMinimalConfig({
-                timestampZone: "Europe/London",
+                timestampZone: "Europe/London" as IanaTimeZone,
             }))).not.toThrow();
         });
 

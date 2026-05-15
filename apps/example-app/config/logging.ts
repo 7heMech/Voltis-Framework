@@ -1,5 +1,6 @@
 import { env } from 'voltis/config';
 import type { ApplicationEnvironment } from 'voltis/config';
+import type { IanaTimeZone } from 'voltis/datetime';
 import type { LogLevelInput, LoggingConfigShape } from 'voltis/logging';
 
 const environment = env<ApplicationEnvironment>('APP_ENV', 'development');
@@ -31,7 +32,7 @@ export const loggingConfig: LoggingConfigShape = {
     //
     // JSON-formatted transports always render timestamps as full ISO 8601 in
     // UTC regardless of this setting (the wire format aggregators parse).
-    timestampZone: 'UTC',
+    timestampZone: 'UTC' as IanaTimeZone,
 
     // Only userland channels belong here. Framework channels (HTTP, Router,
     // Container, Kernel, Application, Server) are reserved — declaring them
