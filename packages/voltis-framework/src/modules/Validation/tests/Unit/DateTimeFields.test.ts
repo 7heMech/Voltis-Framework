@@ -399,4 +399,254 @@ describe("DateTime field validators", () =>
             expect(wallClock.success).toBe(true);
         });
     });
+
+    describe("precision option enforcement under both ISO and { format } parsing paths", () =>
+    {
+        // Regression: when a `{ format }` token was supplied, the
+        // coercion path returned early via `parseWithFormat` and never
+        // reached the precision check that lives on the ISO branch.
+        // A declaration like
+        //
+        //   v.instant({ format: "yyyy-MM-dd HH:mm:ss.SSS", precision: "seconds" })
+        //
+        // would silently accept sub-second inputs, contradicting both
+        // option names. The fix moves the precision check inside the
+        // adapter-parsed path (it inspects the always-populated
+        // `millisecond` field on the parsed fields) so the constraint
+        // is enforced regardless of which parser ran.
+        //
+        // The bug existed in three fields:
+        //   - `InstantField`
+        //   - `LocalTimeField`
+        //   - `LocalDateTimeField`
+        //
+        // Each is pinned below — both the bug case (sub-second input
+        // with `precision: 'seconds'` must reject) and the happy path
+        // (the same format with second-precision input must accept,
+        // and the default `'milliseconds'` precision must accept
+        // sub-second input under a fractional-token format).
+
+        beforeAll(() =>
+        {
+            // `parseWithFormat` reads `config('app.locale')` via
+            // `resolveDefaultLocale()` so locale-aware tokens are
+            // deterministic. The unit runner doesn't bootstrap the
+            // full app — install a minimal repository matching the
+            // production default.
+            const repository = installTestConfigRepository();
+            repository.set("app.locale", "en-GB");
+        });
+
+        afterAll(() =>
+        {
+            clearGlobalConfigState();
+        });
+
+        describe("v.instant({ format, precision })", () =>
+        {
+            test("rejects sub-second input under { format, precision: 'seconds' } — the regression", async () =>
+            {
+                const schema = v.schema({
+                    when: v.instant({
+                        format: "yyyy-MM-dd HH:mm:ss.SSS",
+                        precision: "seconds",
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: "2026-06-15 10:00:00.123" });
+
+                expect(result.success).toBe(false);
+            });
+
+            test("accepts second-precision input under the same { format, precision: 'seconds' }", async () =>
+            {
+                // Same schema, same format token (millisecond capacity
+                // permitted by the grammar) but the *input* carries
+                // no sub-second information — the resolved millisecond
+                // field is 0, so the precision constraint is satisfied.
+                const schema = v.schema({
+                    when: v.instant({
+                        format: "yyyy-MM-dd HH:mm:ss.SSS",
+                        precision: "seconds",
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: "2026-06-15 10:00:00.000" });
+
+                expect(result.success).toBe(true);
+                if (result.success)
+                {
+                    expect(result.data.when).toBeInstanceOf(Instant);
+                }
+            });
+
+            test("the default `precision: 'milliseconds'` still accepts sub-second input under a fractional format", async () =>
+            {
+                // The fix must not over-correct — when `precision`
+                // is the default `'milliseconds'`, sub-second inputs
+                // continue to flow through unchanged.
+                const schema = v.schema({
+                    when: v.instant({ format: "yyyy-MM-dd HH:mm:ss.SSS" }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: "2026-06-15 10:00:00.123" });
+
+                expect(result.success).toBe(true);
+            });
+
+            test("format without a fractional token + `precision: 'seconds'` accepts cleanly (millisecond field defaults to 0)", async () =>
+            {
+                // No `.SSS` in the format token, so Luxon can't surface
+                // any sub-second information from the input. The
+                // adapter still returns `millisecond: 0`, and the
+                // precision check passes — proving the check is
+                // tied to the *resolved* millisecond, not the format
+                // shape.
+                const schema = v.schema({
+                    when: v.instant({
+                        format: "yyyy-MM-dd HH:mm:ss",
+                        precision: "seconds",
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: "2026-06-15 10:00:00" });
+
+                expect(result.success).toBe(true);
+            });
+        });
+
+        describe("v.localTime({ format, precision })", () =>
+        {
+            test("rejects sub-second input under { format, precision: 'seconds' }", async () =>
+            {
+                const schema = v.schema({
+                    when: v.localTime({
+                        format: "HH:mm:ss.SSS",
+                        precision: "seconds",
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: "10:30:00.500" });
+
+                expect(result.success).toBe(false);
+            });
+
+            test("accepts second-precision input under { format, precision: 'seconds' }", async () =>
+            {
+                const schema = v.schema({
+                    when: v.localTime({
+                        format: "HH:mm:ss.SSS",
+                        precision: "seconds",
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: "10:30:00.000" });
+
+                expect(result.success).toBe(true);
+                if (result.success)
+                {
+                    expect(result.data.when).toBeInstanceOf(LocalTime);
+                }
+            });
+
+            test("default precision under a fractional format accepts sub-second input", async () =>
+            {
+                const schema = v.schema({
+                    when: v.localTime({ format: "HH:mm:ss.SSS" }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: "10:30:00.500" });
+
+                expect(result.success).toBe(true);
+            });
+        });
+
+        describe("v.localDateTime({ format, precision })", () =>
+        {
+            test("rejects sub-second input under { format, precision: 'seconds' }", async () =>
+            {
+                const schema = v.schema({
+                    when: v.localDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss.SSS",
+                        precision: "seconds",
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: "2026-06-15 10:30:00.500" });
+
+                expect(result.success).toBe(false);
+            });
+
+            test("accepts second-precision input under { format, precision: 'seconds' }", async () =>
+            {
+                const schema = v.schema({
+                    when: v.localDateTime({
+                        format: "yyyy-MM-dd HH:mm:ss.SSS",
+                        precision: "seconds",
+                    }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: "2026-06-15 10:30:00.000" });
+
+                expect(result.success).toBe(true);
+                if (result.success)
+                {
+                    expect(result.data.when).toBeInstanceOf(LocalDateTime);
+                }
+            });
+
+            test("default precision under a fractional format accepts sub-second input", async () =>
+            {
+                const schema = v.schema({
+                    when: v.localDateTime({ format: "yyyy-MM-dd HH:mm:ss.SSS" }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: "2026-06-15 10:30:00.500" });
+
+                expect(result.success).toBe(true);
+            });
+        });
+
+        describe("ISO-path precision enforcement is preserved (regression guard for the non-bug path)", () =>
+        {
+            // Belt-and-braces: the existing ISO-path precision check
+            // was the fallback the bug was hiding. These tests pin
+            // that the ISO path STILL rejects fractional seconds when
+            // `precision: 'seconds'` — refactoring the format path
+            // must not break the original ISO behaviour.
+
+            test("v.instant({ precision: 'seconds' }) rejects ISO input with fractional seconds", async () =>
+            {
+                const schema = v.schema({
+                    when: v.instant({ precision: "seconds" }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: "2026-06-15T10:00:00.123Z" });
+
+                expect(result.success).toBe(false);
+            });
+
+            test("v.localTime({ precision: 'seconds' }) rejects ISO input with fractional seconds", async () =>
+            {
+                const schema = v.schema({
+                    when: v.localTime({ precision: "seconds" }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: "10:30:00.500" });
+
+                expect(result.success).toBe(false);
+            });
+
+            test("v.localDateTime({ precision: 'seconds' }) rejects ISO input with fractional seconds", async () =>
+            {
+                const schema = v.schema({
+                    when: v.localDateTime({ precision: "seconds" }).required(),
+                });
+
+                const result = await schema.validateWithoutThrow({ when: "2026-06-15T10:30:00.500" });
+
+                expect(result.success).toBe(false);
+            });
+        });
+    });
 });

@@ -141,7 +141,7 @@ export class LocalDateTimeField<IsOptional extends boolean = false, IsNullable e
 
         if (this.parseFormat !== null)
         {
-            return LocalDateTimeField.parseWithFormat(value, this.parseFormat);
+            return LocalDateTimeField.parseWithFormat(value, this.parseFormat, this.precision);
         }
 
         if (this.precision === "seconds" && ISO_HAS_FRACTIONAL_SECOND.test(value))
@@ -186,11 +186,20 @@ export class LocalDateTimeField<IsOptional extends boolean = false, IsNullable e
         return left.compareTo(right);
     }
 
-    private static parseWithFormat(input: string, format: string): LocalDateTime | null
+    private static parseWithFormat(
+        input: string,
+        format: string,
+        precision: "seconds" | "milliseconds"
+    ): LocalDateTime | null
     {
         const parsed = LuxonAdapter.tryParseWithFormat(input, format, resolveDefaultLocale());
 
         if (parsed.isError())
+        {
+            return null;
+        }
+
+        if (precision === "seconds" && parsed.value.millisecond !== 0)
         {
             return null;
         }

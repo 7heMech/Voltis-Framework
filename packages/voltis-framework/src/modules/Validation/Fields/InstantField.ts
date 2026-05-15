@@ -161,7 +161,7 @@ export class InstantField<IsOptional extends boolean = false, IsNullable extends
 
         if (this.parseFormat !== null)
         {
-            return InstantField.parseWithFormat(value, this.parseFormat);
+            return InstantField.parseWithFormat(value, this.parseFormat, this.precision);
         }
 
         if (this.precision === "seconds" && ISO_HAS_FRACTIONAL_SECOND.test(value))
@@ -212,12 +212,23 @@ export class InstantField<IsOptional extends boolean = false, IsNullable extends
      * is the right semantics for canonical Instant inputs (UTC-anchored
      * by definition); for zone-aware parsing use `v.zonedDateTime` with
      * a format that includes a zone token.
+     *
+     * `precision` is honoured on this path the same way as the canonical
+     * ISO path: when `'seconds'`, an input that resolved a non-zero
+     * millisecond field is rejected (the adapter always populates
+     * `millisecond`, defaulting to `0` when the format string carries
+     * no fractional token).
      */
-    private static parseWithFormat(input: string, format: string): Instant | null
+    private static parseWithFormat(input: string, format: string, precision: "seconds" | "milliseconds"): Instant | null
     {
         const parsed = LuxonAdapter.tryParseWithFormat(input, format, resolveDefaultLocale());
 
         if (parsed.isError())
+        {
+            return null;
+        }
+
+        if (precision === "seconds" && parsed.value.millisecond !== 0)
         {
             return null;
         }
