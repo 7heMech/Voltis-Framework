@@ -633,6 +633,20 @@ describe("LoggerConfigurator", () => {
             }))).toThrow(LoggerError);
         });
 
+        test("rejects a wrong-case IANA name — canonical case is enforced by the validator", () => {
+            // 'europe/london' is recognised by Intl/Luxon but is not
+            // the canonical IANA form. Letting it through would
+            // leave downstream string comparisons (e.g. checking
+            // `zone === 'Europe/London'`) silently broken. The
+            // validator surfaces this at boot.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                timestampZone: "europe/london",
+            }))).toThrow(LoggerError);
+        });
+
         test("accepts a valid IANA zone — happy path, regression guard against false positives", () => {
             const logger = buildLogger();
             const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });

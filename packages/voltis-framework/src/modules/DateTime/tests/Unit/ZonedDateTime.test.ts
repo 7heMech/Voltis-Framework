@@ -350,3 +350,87 @@ describe("ZonedDateTime.assertValidZone — boot-time zone validation", () =>
         }
     });
 });
+
+describe("ZonedDateTime.assertValidZone — canonical IANA case-sensitivity", () =>
+{
+    // Regression: `Intl.DateTimeFormat` is permissive about case —
+    // `'europe/london'` resolves successfully, returning canonical
+    // `'Europe/London'` from `resolvedOptions().timeZone`. Luxon's
+    // `setZone(...).isValid` *also* accepts the lowercase form
+    // (echoing it back as the resolved name), so a validator built
+    // on Luxon alone would let `'europe/london'` through.
+    //
+    // That permissiveness is hostile to downstream code: a value
+    // passed as `'europe/london'` would compare unequal to the
+    // canonical `'Europe/London'` in any string equality check, and
+    // the `IanaTimeZone` brand would be carrying a value that
+    // claims canonical-IANA membership but isn't. The framework
+    // closes the gap by comparing the input against
+    // `Intl.DateTimeFormat(...).resolvedOptions().timeZone` — the
+    // platform's canonical resolution — and rejecting any mismatch.
+
+    test("rejects lowercase form even though the underlying engine recognises it", () =>
+    {
+        // The canonical 'Europe/London' is accepted; the lowercase
+        // form is not. This is the case the older Luxon-only check
+        // missed.
+        expect(() => ZonedDateTime.assertValidZone("europe/london")).toThrow(InvalidZoneError);
+    });
+
+    test("rejects all-uppercase form too — only the canonical capitalisation is valid", () =>
+    {
+        expect(() => ZonedDateTime.assertValidZone("EUROPE/LONDON")).toThrow(InvalidZoneError);
+    });
+
+    test("rejects partially-wrong-case form (only first segment correct)", () =>
+    {
+        expect(() => ZonedDateTime.assertValidZone("Europe/london")).toThrow(InvalidZoneError);
+    });
+
+    test("rejects partially-wrong-case form (only second segment correct)", () =>
+    {
+        expect(() => ZonedDateTime.assertValidZone("europe/London")).toThrow(InvalidZoneError);
+    });
+
+    test("rejects lowercase 'utc' — the canonical form is uppercase", () =>
+    {
+        expect(() => ZonedDateTime.assertValidZone("utc")).toThrow(InvalidZoneError);
+    });
+
+    test("the error names the canonical suggestion so the developer can copy-paste the fix", () =>
+    {
+        try
+        {
+            ZonedDateTime.assertValidZone("europe/london");
+            throw new Error("Expected InvalidZoneError to be thrown");
+        }
+        catch (error)
+        {
+            expect(error).toBeInstanceOf(InvalidZoneError);
+            const invalidZone = error as InvalidZoneError;
+            expect(invalidZone.canonicalSuggestion).toBe("Europe/London");
+            expect(invalidZone.message).toContain("Europe/London");
+            expect(invalidZone.message).toContain("Did you mean");
+        }
+    });
+
+    test("`canonicalSuggestion` is null when no canonical form exists (truly unknown zone)", () =>
+    {
+        // A bogus zone has no canonical resolution — `Intl` throws
+        // outright. The error must surface a clean "not recognised"
+        // message rather than a confusing "did you mean undefined?"
+        try
+        {
+            ZonedDateTime.assertValidZone("Bogus/Zone");
+            throw new Error("Expected InvalidZoneError to be thrown");
+        }
+        catch (error)
+        {
+            expect(error).toBeInstanceOf(InvalidZoneError);
+            const invalidZone = error as InvalidZoneError;
+            expect(invalidZone.canonicalSuggestion).toBeNull();
+            expect(invalidZone.message).toContain("not a recognised IANA time zone");
+            expect(invalidZone.message).not.toContain("Did you mean");
+        }
+    });
+});

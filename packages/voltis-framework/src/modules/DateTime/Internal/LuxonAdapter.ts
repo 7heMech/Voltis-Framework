@@ -399,14 +399,55 @@ export class LuxonAdapter
     }
 
     /**
-     * Validates that a string names a known IANA time zone. Throws
-     * {@link InvalidZoneError} otherwise. The check is cheap — Luxon
-     * caches the zone resolution internally.
+     * Validates that a string names a known IANA time zone *in its
+     * canonical case*. Throws {@link InvalidZoneError} otherwise.
+     *
+     * Two failure modes are detected:
+     *
+     *   1. **Unknown zone.** `Intl.DateTimeFormat` throws a
+     *      `RangeError` for inputs that name no zone at all
+     *      (`'Europ/London'`, `'Bogus/Zone'`, `''`). The thrown error
+     *      becomes the `cause` of the `InvalidZoneError`.
+     *
+     *   2. **Non-canonical case.** `Intl.DateTimeFormat` is permissive
+     *      about case (`'europe/london'` resolves successfully), but
+     *      the canonical IANA form is case-sensitive. Comparing the
+     *      input to `resolvedOptions().timeZone` catches case typos
+     *      *and* deprecated aliases that the platform canonicalises
+     *      to a different name (e.g. `'Asia/Calcutta'` → `'Asia/Kolkata'`
+     *      on some runtimes) — the error carries the canonical
+     *      suggestion in its message so the caller knows the exact
+     *      fix.
+     *
+     * Luxon's own `setZone(...).isValid` check is *not* used here —
+     * it reports the same "valid" outcome for `'Europe/London'` and
+     * `'europe/london'`, which is the bug this validator exists to
+     * close. Authoritative canonicalisation comes from `Intl`
+     * directly.
      */
     public static assertZoneIsKnown(zone: string): void
     {
-        const probe = DateTime.now().setZone(zone);
-        LuxonAdapter.assertValidLuxon(probe, zone);
+        let canonical: string;
+
+        try
+        {
+            canonical = new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone;
+        }
+        catch (cause)
+        {
+            throw new InvalidZoneError(zone, { cause: cause });
+        }
+
+        if (canonical !== zone)
+        {
+            throw new InvalidZoneError(zone, {
+                cause: new Error(
+                    `The canonical IANA name is '${canonical}'. ` +
+                    `IANA zone names are case-sensitive — pass '${canonical}' instead.`
+                ),
+                canonicalSuggestion: canonical,
+            });
+        }
     }
 
     /**
