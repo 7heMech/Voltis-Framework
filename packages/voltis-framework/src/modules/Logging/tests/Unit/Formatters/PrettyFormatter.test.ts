@@ -1,4 +1,5 @@
-import { Instant } from "voltis/datetime";
+import { Instant, InvalidZoneError } from "voltis/datetime";
+import type { IanaTimeZone } from "voltis/datetime";
 
 import { describe, expect, test } from "bun:test";
 
@@ -160,6 +161,223 @@ describe("PrettyFormatter", () => {
             const stripped = stripAnsiEscapeSequences(formatter.format(record));
 
             expect(stripped.startsWith("FAKE_TS ")).toBe(true);
+        });
+    });
+
+    describe("timestampZone — wall-clock zone for the human-readable renderer", () => {
+        // Regression: `timestampZone` is the only user-visible feature
+        // added to `PrettyFormatter` in the datetime-module PR. Before
+        // this block, the test file had zero cases for it — the feature
+        // was shipping with no protection against accidental regressions
+        // when the formatter is refactored.
+        //
+        // The four contractual surfaces pinned below match the
+        // promises the JSDoc on `PrettyFormatterOptions` makes:
+        //   1. Non-UTC zones shift the wall-clock fields.
+        //   2. UTC is the default when omitted.
+        //   3. `timestampFormat: 'iso'` always emits UTC (wire format
+        //      stability for aggregators), regardless of `timestampZone`.
+        //   4. An unknown zone surfaces as a thrown `InvalidZoneError`
+        //      on `format()` — never silently swallowed and never
+        //      rendered as `undefined`/`NaN`/empty.
+
+        test("non-UTC zone shifts the rendered wall-clock time", () => {
+            // 2026-03-10T05:30:00Z is 01:30:00 in America/New_York —
+            // March 10 falls *after* the second-Sunday-of-March DST
+            // boundary (8 March 2026), so NY is on EDT (UTC-4) not
+            // EST (UTC-5). The wall-clock value is 01:30 either way
+            // in this example (05:30 - 4:00), but the test pins the
+            // exact rendered string so a DST regression that flipped
+            // the offset to -5:00 would produce 00:30 and fail loud.
+            const formatter = new PrettyFormatter({
+                timestampZone: "America/New_York" as IanaTimeZone,
+            });
+            const record = createTestLogRecord({
+                channel: "X",
+                timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
+            });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(record));
+
+            expect(stripped.startsWith("2026-03-10 01:30:00 ")).toBe(true);
+        });
+
+        test("zone shift can cross a calendar-day boundary backwards", () => {
+            // 2026-05-01T03:00:00Z in America/New_York (EDT, UTC-4)
+            // is 23:00 on 2026-04-30. The rendered date itself must
+            // shift back to the previous day — a naive implementation
+            // that only adjusted the time fields would print
+            // "2026-05-01 23:00:00" which would silently mis-report
+            // the calendar day in every log line near midnight UTC.
+            const formatter = new PrettyFormatter({
+                timestampZone: "America/New_York" as IanaTimeZone,
+            });
+            const record = createTestLogRecord({
+                channel: "X",
+                timestamp: Instant.fromIso("2026-05-01T03:00:00.000Z"),
+            });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(record));
+
+            expect(stripped.startsWith("2026-04-30 23:00:00 ")).toBe(true);
+        });
+
+        test("DST-active zone honours the summer offset (London BST = UTC+1)", () => {
+            // 2026-07-15T10:00:00Z in Europe/London during BST (UTC+1)
+            // is 11:00 local. A regression that always applied the
+            // standard-time offset would produce 10:00 here.
+            const formatter = new PrettyFormatter({
+                timestampZone: "Europe/London" as IanaTimeZone,
+            });
+            const record = createTestLogRecord({
+                channel: "X",
+                timestamp: Instant.fromIso("2026-07-15T10:00:00.000Z"),
+            });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(record));
+
+            expect(stripped.startsWith("2026-07-15 11:00:00 ")).toBe(true);
+        });
+
+        test("UTC is the default when timestampZone is omitted", () => {
+            // No `timestampZone` supplied — the renderer must fall back
+            // to UTC. A regression that defaulted to the host's local
+            // zone (`Intl.DateTimeFormat().resolvedOptions().timeZone`)
+            // would break log-aggregator parsing and make CI/local
+            // runs disagree on timestamps.
+            const formatter = new PrettyFormatter();
+            const record = createTestLogRecord({
+                channel: "X",
+                timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
+            });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(record));
+
+            // 05:30 UTC stays 05:30 in the rendered output — no
+            // timezone shift applied.
+            expect(stripped.startsWith("2026-03-10 05:30:00 ")).toBe(true);
+        });
+
+        test("explicit 'UTC' produces identical output to the default", () => {
+            // Belt-and-braces against a regression that special-cased
+            // the omitted-zone path. Passing `'UTC'` explicitly must
+            // travel the same renderer path and produce the same
+            // output as omitting the field entirely.
+            const formatterOmitted = new PrettyFormatter();
+            const formatterExplicit = new PrettyFormatter({
+                timestampZone: "UTC" as IanaTimeZone,
+            });
+            const record = createTestLogRecord({
+                channel: "X",
+                timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
+            });
+
+            expect(stripAnsiEscapeSequences(formatterOmitted.format(record)))
+                .toBe(stripAnsiEscapeSequences(formatterExplicit.format(record)));
+        });
+
+        test("timestampFormat 'iso' always emits UTC regardless of timestampZone", () => {
+            // ISO output is the wire format consumed by log aggregators
+            // (Datadog, Loki, Splunk, ELK). The JSDoc explicitly promises
+            // it stays UTC even when `timestampZone` is set to a local
+            // zone, otherwise the aggregator would mis-parse the offset.
+            // Both halves of this contract get pinned: the format
+            // (must end in `Z`, must contain `T`) and the value (must
+            // equal the original UTC instant byte-for-byte).
+            const formatter = new PrettyFormatter({
+                timestampFormat: "iso",
+                timestampZone: "America/New_York" as IanaTimeZone,
+            });
+            const record = createTestLogRecord({
+                channel: "X",
+                timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
+            });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(record));
+
+            expect(stripped.startsWith("2026-03-10T05:30:00.000Z ")).toBe(true);
+            expect(stripped.includes("01:30")).toBe(false);
+        });
+
+        test("renderTimestamp wins over both timestampFormat and timestampZone when supplied", () => {
+            // The JSDoc promises `renderTimestamp` is a complete override
+            // — supplying it disables both the zone-aware human renderer
+            // and the ISO renderer. If a future refactor accidentally
+            // re-introduced a zone-aware wrapper around `renderTimestamp`,
+            // the formatter would no longer respect a fully custom hook.
+            const formatter = new PrettyFormatter({
+                renderTimestamp: () => "CUSTOM",
+                timestampFormat: "iso",
+                timestampZone: "America/New_York" as IanaTimeZone,
+            });
+            const record = createTestLogRecord({
+                channel: "X",
+                timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
+            });
+
+            const stripped = stripAnsiEscapeSequences(formatter.format(record));
+
+            expect(stripped.startsWith("CUSTOM ")).toBe(true);
+            expect(stripped.includes("2026-03-10")).toBe(false);
+            expect(stripped.includes("01:30")).toBe(false);
+        });
+
+        test("unknown zone surfaces as InvalidZoneError on format() — not silently swallowed", () => {
+            // This is the canary case the reviewer flagged: if the
+            // zone is invalid, `Instant.atZone(zone)` throws on every
+            // `format()` call. `AbstractTransport.handle` catches all
+            // formatter exceptions and routes them to `console.error`
+            // — meaning a misconfigured zone would silently drain
+            // every pretty-formatted log record with no application-
+            // visible signal. The framework now validates the zone at
+            // boot (see LoggerConfigurator) but the formatter's own
+            // contract still has to be that it throws *somewhere*
+            // (rather than rendering garbage), so a future caller that
+            // bypasses LoggerConfigurator still gets a clear failure.
+            const formatter = new PrettyFormatter({
+                timestampZone: "Definitely/NotReal" as IanaTimeZone,
+            });
+            const record = createTestLogRecord({
+                channel: "X",
+                timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
+            });
+
+            expect(() => formatter.format(record)).toThrow(InvalidZoneError);
+        });
+
+        test("construction with an unknown zone does NOT throw — the failure is deferred to format()", () => {
+            // Important contract: the formatter constructor must
+            // remain side-effect-free w.r.t. the zone. Validating
+            // eagerly in the constructor would couple `new PrettyFormatter`
+            // to boot order (the global Clock + Intl tables must be
+            // ready), and it would also throw inside `LoggerConfigurator`
+            // *before* the configurator's own friendly `LoggerError`
+            // wrapping had a chance to catch and translate the error.
+            // The contract is "store the zone, validate on use."
+            expect(() => new PrettyFormatter({
+                timestampZone: "Definitely/NotReal" as IanaTimeZone,
+            })).not.toThrow();
+        });
+
+        test("timestampZone is ignored when timestampFormat is 'iso' — even an invalid one does not throw", () => {
+            // The JSDoc promises `timestampZone` is "ignored when
+            // timestampFormat is 'iso'". The strong form of that
+            // promise is: an *invalid* timestampZone alongside
+            // `timestampFormat: 'iso'` must not throw, because the
+            // zone is never read. This guards against a future
+            // refactor that accidentally consulted the zone even on
+            // the ISO path (a common shape-of-bug: "always look up
+            // the zone, then branch on format").
+            const formatter = new PrettyFormatter({
+                timestampFormat: "iso",
+                timestampZone: "Definitely/NotReal" as IanaTimeZone,
+            });
+            const record = createTestLogRecord({
+                channel: "X",
+                timestamp: Instant.fromIso("2026-03-10T05:30:00.000Z"),
+            });
+
+            expect(() => formatter.format(record)).not.toThrow();
         });
     });
 
