@@ -15,7 +15,7 @@ export class DefaultZoneMissingError extends DateTimeError
 {
     public static override readonly displayName: string = "DefaultZoneMissingError";
 
-    public readonly code: string = "default-zone-missing";
+    public override readonly code = "default-zone-missing" as const;
 
     public constructor(options?: { cause?: unknown })
     {

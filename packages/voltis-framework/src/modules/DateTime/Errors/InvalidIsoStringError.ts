@@ -16,7 +16,7 @@ export class InvalidIsoStringError extends DateTimeError
 {
     public static override readonly displayName: string = "InvalidIsoStringError";
 
-    public readonly code: string = "invalid-iso-string";
+    public override readonly code = "invalid-iso-string" as const;
     public readonly input: string;
     public readonly expected: string;
 

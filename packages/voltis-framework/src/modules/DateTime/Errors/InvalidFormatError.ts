@@ -22,7 +22,7 @@ export class InvalidFormatError extends DateTimeError
 {
     public static override readonly displayName: string = "InvalidFormatError";
 
-    public readonly code: string = "invalid-format";
+    public override readonly code = "invalid-format" as const;
     public readonly format: string;
 
     public constructor(format: string, reason?: string, options?: { cause?: unknown })

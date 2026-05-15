@@ -11,10 +11,19 @@
  * required config key was missing — not a business or application
  * coordination concern. See `voltis-result-usage.md` Hard rule 1 for
  * the three-way taxonomy.
+ *
+ * The class is `abstract` and declares an `abstract readonly code:
+ * string` so every subclass *must* commit to a stable machine-readable
+ * identifier. Catch sites typed as `DateTimeError` can read `.code`
+ * directly — no `as` assertion required — and a future subclass that
+ * forgets to declare `code` fails to compile rather than shipping a
+ * silent `undefined`.
  */
-export class DateTimeError extends Error
+export abstract class DateTimeError extends Error
 {
     public static readonly displayName: string = "DateTimeError";
+
+    public abstract readonly code: string;
 
     public constructor(message: string, options?: { cause?: unknown })
     {

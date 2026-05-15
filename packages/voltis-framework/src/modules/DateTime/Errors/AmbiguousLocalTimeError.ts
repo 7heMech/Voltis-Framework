@@ -16,7 +16,7 @@ export class AmbiguousLocalTimeError extends DateTimeError
 {
     public static override readonly displayName: string = "AmbiguousLocalTimeError";
 
-    public readonly code: string = "ambiguous-local-time";
+    public override readonly code = "ambiguous-local-time" as const;
     public readonly zone: string;
     public readonly localTimeIso: string;
 

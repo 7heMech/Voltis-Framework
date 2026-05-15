@@ -20,7 +20,7 @@ export class UnsupportedDurationUnitError extends DateTimeError
 {
     public static override readonly displayName: string = "UnsupportedDurationUnitError";
 
-    public readonly code: string = "unsupported-duration-unit";
+    public override readonly code = "unsupported-duration-unit" as const;
     public readonly operation: string;
 
     public constructor(operation: string, options?: { cause?: unknown })

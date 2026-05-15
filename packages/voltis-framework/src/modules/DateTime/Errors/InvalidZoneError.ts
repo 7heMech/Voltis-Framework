@@ -13,7 +13,7 @@ export class InvalidZoneError extends DateTimeError
 {
     public static override readonly displayName: string = "InvalidZoneError";
 
-    public readonly code: string = "invalid-zone";
+    public override readonly code = "invalid-zone" as const;
     public readonly zone: string;
 
     public constructor(zone: string, options?: { cause?: unknown })

@@ -13,7 +13,7 @@ export class InvalidDurationError extends DateTimeError
 {
     public static override readonly displayName: string = "InvalidDurationError";
 
-    public readonly code: string = "invalid-duration";
+    public override readonly code = "invalid-duration" as const;
     public readonly input: string;
 
     public constructor(input: string, reason?: string, options?: { cause?: unknown })

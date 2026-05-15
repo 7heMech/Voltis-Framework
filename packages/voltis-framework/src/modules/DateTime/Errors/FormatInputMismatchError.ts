@@ -23,7 +23,7 @@ export class FormatInputMismatchError extends DateTimeError
 {
     public static override readonly displayName: string = "FormatInputMismatchError";
 
-    public readonly code: string = "format-input-mismatch";
+    public override readonly code = "format-input-mismatch" as const;
     public readonly input: string;
     public readonly format: string;
     public readonly reason: string | null;

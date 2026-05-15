@@ -16,7 +16,7 @@ export class SkippedLocalTimeError extends DateTimeError
 {
     public static override readonly displayName: string = "SkippedLocalTimeError";
 
-    public readonly code: string = "skipped-local-time";
+    public override readonly code = "skipped-local-time" as const;
     public readonly zone: string;
     public readonly localTimeIso: string;
 
