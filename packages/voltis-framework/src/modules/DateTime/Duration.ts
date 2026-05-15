@@ -6,9 +6,10 @@ import type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFiel
 import { Result } from "@voltis/modules/Utilities/Result";
 
 /**
- * A unit accepted by `Duration.as(...)` for lossy single-unit
+ * A unit accepted by `Duration.total(...)` for lossy single-unit
  * reduction. Calendar units (years, months) are converted using
- * fixed-length approximations — see `Duration.as` for the constants.
+ * fixed-length approximations — see `Duration.total` for the
+ * constants.
  */
 export type DurationUnit =
     | "years"
@@ -32,10 +33,10 @@ const MILLISECONDS_PER_WEEK = 7 * MILLISECONDS_PER_DAY;
  * A month has no fixed length — it can be 28, 29, 30, or 31 days
  * depending on the calendar. A year has 365 or 366 days. When
  * reducing a calendar-bearing duration to a single fixed-length unit
- * via `.as(unit)`, the framework substitutes these averages so the
- * call has a defined answer.
+ * via `.total(unit)`, the framework substitutes these averages so
+ * the call has a defined answer.
  *
- * These constants are **lossy** — `Duration.ofMonths(1).as('hours')`
+ * These constants are **lossy** — `Duration.ofMonths(1).total('hours')`
  * is an approximation, not "the number of hours in this specific
  * month." For calendar-correct answers, apply the duration to an
  * `Instant` or `ZonedDateTime` (which knows the actual calendar
@@ -166,8 +167,8 @@ export class Duration
      * "between two instants" has no calendar context).
      *
      * The result carries all elapsed time in the `milliseconds`
-     * field; call `.as('hours')` or similar to read it in a single
-     * larger unit.
+     * field; call `.total('hours')` or similar to read it in a
+     * single larger unit.
      */
     public static between(start: Instant, end: Instant): Duration
     {
@@ -294,8 +295,8 @@ export class Duration
      * Reduces a calendar-free duration to total milliseconds. Throws
      * {@link UnsupportedDurationUnitError} when the duration carries
      * year or month components — they have no fixed length in
-     * milliseconds. Use {@link as} for an explicit lossy reduction,
-     * or apply the duration to an `Instant` and subtract.
+     * milliseconds. Use {@link total} for an explicit lossy
+     * reduction, or apply the duration to an `Instant` and subtract.
      */
     public toMilliseconds(): number
     {
@@ -318,13 +319,18 @@ export class Duration
     }
 
     /**
-     * Lossy reduction of the entire duration to a single unit. Year
-     * and month components are converted using fixed-length Gregorian
-     * averages (see {@link AVERAGE_DAYS_PER_YEAR}). For a calendar-
-     * correct answer, apply the duration to an `Instant` /
-     * `ZonedDateTime` and subtract.
+     * Total length of this duration expressed in a single unit.
+     * Calendar-bearing fields (years, months) are converted using
+     * fixed-length Gregorian averages (see {@link AVERAGE_DAYS_PER_YEAR}),
+     * so this answer is **lossy** for any duration with calendar
+     * units; for a calendar-correct figure, apply the duration to an
+     * `Instant` / `ZonedDateTime` and subtract.
+     *
+     * Named after TC39 Temporal's `Duration.prototype.total({unit})`
+     * — the Voltis API is deliberately aligned so the eventual
+     * Temporal migration is a swap, not a rewrite.
      */
-    public as(unit: DurationUnit): number
+    public total(unit: DurationUnit): number
     {
         const totalMilliseconds = this.totalApproximateMilliseconds();
 
@@ -397,7 +403,8 @@ export class Duration
      * Strict equality — every field must match. Two durations that
      * represent the same elapsed time but differ in their field
      * structure (e.g. `P7D` vs `P1W`) are **not** equal under this
-     * comparison. Use `.as('milliseconds')` for length-based equality.
+     * comparison. Use `.total('milliseconds')` for length-based
+     * equality.
      */
     public equals(other: Duration): boolean
     {
@@ -414,7 +421,7 @@ export class Duration
     /**
      * Three-way comparison by approximated total milliseconds.
      * Calendar units use the fixed-length averages documented on
-     * {@link as}, so two durations with calendar components compare
+     * {@link total}, so two durations with calendar components compare
      * approximately — never use this for billing periods.
      */
     public compareTo(other: Duration): -1 | 0 | 1

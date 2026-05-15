@@ -12,7 +12,7 @@ import { DateTimeError } from "@voltis/modules/DateTime/Errors/DateTimeError";
  * rather than guess.
  *
  * Workarounds:
- *  - `duration.as('hours')` accepts the lossy reduction explicitly.
+ *  - `duration.total('hours')` accepts the lossy reduction explicitly.
  *  - `instant.plus(duration).toEpochMillis() - instant.toEpochMillis()`
  *    answers the question with a chosen reference point.
  */
@@ -27,7 +27,7 @@ export class UnsupportedDurationUnitError extends DateTimeError
     {
         super(
             `Cannot call ${operation}() on a Duration that carries calendar units (years, months) — ` +
-            `they have no fixed length. Use .as(unit) for an explicit lossy reduction, or apply the ` +
+            `they have no fixed length. Use .total(unit) for an explicit lossy reduction, or apply the ` +
             `duration to an Instant and subtract.`,
             options
         );

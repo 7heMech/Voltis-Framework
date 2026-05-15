@@ -10,6 +10,20 @@ import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 import { Result } from "@voltis/modules/Utilities/Result";
 
 const MILLISECONDS_PER_HOUR = 3_600_000;
+const MILLISECONDS_PER_DAY = 24 * MILLISECONDS_PER_HOUR;
+
+/**
+ * Maximum distance — in either direction — that `findNextTransition`
+ * / `findPreviousTransition` will walk before giving up and returning
+ * `null`. Five years comfortably covers any DST-observing zone (which
+ * transitions twice yearly) and reaches back past most one-off
+ * political offset changes (e.g. Russia abolishing DST in 2014, Samoa
+ * crossing the date line in 2011). Callers that need a wider horizon
+ * can grow this constant, but the v1 contract is deliberately
+ * bounded — unbounded searches are a foot-gun on zones that have
+ * genuinely settled (UTC, or any zone permanently on a fixed offset).
+ */
+const TRANSITION_SEARCH_HORIZON_MILLISECONDS = 5 * 365 * MILLISECONDS_PER_DAY;
 
 export type CalendarDateFields = {
     readonly year: number;
@@ -373,6 +387,133 @@ export class LuxonAdapter
         const luxon = DateTime.fromMillis(epochMilliseconds, { zone: zone });
         LuxonAdapter.assertValidLuxon(luxon, zone);
         return luxon.isInDST;
+    }
+
+    /**
+     * Finds the next instant — strictly after `fromEpochMilliseconds` —
+     * at which the supplied IANA zone's offset changes. Returns the
+     * transition instant (the first millisecond at which the new offset
+     * applies) as epoch milliseconds, or `null` when no transition is
+     * found within the framework's search horizon.
+     *
+     * "Transition" means any offset change — DST start/end *and*
+     * one-off political changes (e.g. Russia abolishing DST in 2014).
+     * Callers reading this as a "DST" helper should be aware that a
+     * zone abandoning DST counts as a transition the first time it
+     * happens.
+     *
+     * Algorithm: walk forward in 1-day steps comparing offsets; when
+     * a step crosses an offset change, binary-search within that day
+     * for the exact millisecond boundary. Cost is O(days × log₂(day))
+     * in the worst case — cheap for the 1–2 transitions per year
+     * found in typical zones.
+     */
+    public static findNextTransition(fromEpochMilliseconds: number, zone: string): number | null
+    {
+        const maxEpochMilliseconds = fromEpochMilliseconds + TRANSITION_SEARCH_HORIZON_MILLISECONDS;
+        let cursorOffset = LuxonAdapter.offsetMinutesAt(fromEpochMilliseconds, zone);
+        let cursor = fromEpochMilliseconds;
+
+        while (cursor < maxEpochMilliseconds)
+        {
+            const nextCursor = Math.min(cursor + MILLISECONDS_PER_DAY, maxEpochMilliseconds);
+            const nextOffset = LuxonAdapter.offsetMinutesAt(nextCursor, zone);
+
+            if (nextOffset !== cursorOffset)
+            {
+                return LuxonAdapter.refineTransitionBoundary(cursor, nextCursor, cursorOffset, zone);
+            }
+
+            cursor = nextCursor;
+            cursorOffset = nextOffset;
+        }
+
+        return null;
+    }
+
+    /**
+     * Finds the most recent instant — strictly before
+     * `fromEpochMilliseconds` — at which the supplied IANA zone's
+     * offset changed. Returns the transition instant as epoch
+     * milliseconds, or `null` when no transition is found within the
+     * framework's search horizon.
+     *
+     * The starting point is offset by `-1` millisecond so that, if
+     * `fromEpochMilliseconds` is *exactly* a transition instant, the
+     * result is the transition before it — preserving "strictly
+     * before" semantics in line with Joda's `ZoneRules.previousTransition`.
+     */
+    public static findPreviousTransition(fromEpochMilliseconds: number, zone: string): number | null
+    {
+        // Step into the "before transition" regime if `fromEpochMilliseconds`
+        // is exactly at a transition boundary, so the loop searches for the
+        // transition that strictly precedes it.
+        const searchStart = fromEpochMilliseconds - 1;
+        const minEpochMilliseconds = searchStart - TRANSITION_SEARCH_HORIZON_MILLISECONDS;
+        let cursorOffset = LuxonAdapter.offsetMinutesAt(searchStart, zone);
+        let cursor = searchStart;
+
+        while (cursor > minEpochMilliseconds)
+        {
+            const previousCursor = Math.max(cursor - MILLISECONDS_PER_DAY, minEpochMilliseconds);
+            const previousOffset = LuxonAdapter.offsetMinutesAt(previousCursor, zone);
+
+            if (previousOffset !== cursorOffset)
+            {
+                return LuxonAdapter.refineTransitionBoundary(previousCursor, cursor, previousOffset, zone);
+            }
+
+            cursor = previousCursor;
+            cursorOffset = previousOffset;
+        }
+
+        return null;
+    }
+
+    /**
+     * Returns the zone's offset in minutes at the supplied instant.
+     * A thin wrapper around Luxon so the transition-search code reads
+     * in terms of offsets rather than Luxon `DateTime` instances.
+     */
+    private static offsetMinutesAt(epochMilliseconds: number, zone: string): number
+    {
+        return DateTime.fromMillis(epochMilliseconds, { zone: zone }).offset;
+    }
+
+    /**
+     * Binary-searches for the exact millisecond at which the zone's
+     * offset changes, given a bracket `(low, high]` known to span a
+     * single transition. `offsetBeforeTransition` is the offset
+     * applying at `low`; the search returns the first millisecond at
+     * which a different offset applies. Standard half-open boundary
+     * search — terminates in ⌈log₂(high − low)⌉ iterations.
+     */
+    private static refineTransitionBoundary(
+        low: number,
+        high: number,
+        offsetBeforeTransition: number,
+        zone: string
+    ): number
+    {
+        let lowCursor = low;
+        let highCursor = high;
+
+        while (highCursor - lowCursor > 1)
+        {
+            const midCursor = Math.floor((lowCursor + highCursor) / 2);
+            const midOffset = LuxonAdapter.offsetMinutesAt(midCursor, zone);
+
+            if (midOffset === offsetBeforeTransition)
+            {
+                lowCursor = midCursor;
+            }
+            else
+            {
+                highCursor = midCursor;
+            }
+        }
+
+        return highCursor;
     }
 
     private static localDateFromYmd(year: number, month: number, day: number): DateTime

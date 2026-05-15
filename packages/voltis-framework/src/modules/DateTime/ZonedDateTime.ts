@@ -352,6 +352,49 @@ export class ZonedDateTime
     }
 
     /**
+     * Returns the {@link Instant} of the most recent offset change in
+     * this zone *strictly before* this datetime — typically a DST
+     * boundary, but also any one-off political offset change (e.g.
+     * Russia abolishing DST in 2014). Returns `null` when no
+     * transition is found within the framework's bounded search
+     * horizon (currently 5 years).
+     *
+     * "Strictly before" means: if this datetime is exactly at a
+     * transition instant, the result is the transition before it,
+     * not this one.
+     */
+    public previousTransition(): Instant | null
+    {
+        const epochMilliseconds = LuxonAdapter.findPreviousTransition(this.resolved.epochMilliseconds, this.resolved.zone);
+
+        if (epochMilliseconds === null)
+        {
+            return null;
+        }
+
+        return Instant.fromEpochMilliseconds(epochMilliseconds);
+    }
+
+    /**
+     * Returns the {@link Instant} of the next offset change in this
+     * zone *strictly after* this datetime — typically a DST boundary,
+     * but also any one-off political offset change. Returns `null`
+     * when no transition is found within the framework's bounded
+     * search horizon (currently 5 years).
+     */
+    public nextTransition(): Instant | null
+    {
+        const epochMilliseconds = LuxonAdapter.findNextTransition(this.resolved.epochMilliseconds, this.resolved.zone);
+
+        if (epochMilliseconds === null)
+        {
+            return null;
+        }
+
+        return Instant.fromEpochMilliseconds(epochMilliseconds);
+    }
+
+    /**
      * ISO 8601 with offset (`2024-05-09T12:00:00+01:00`). Omits the
      * Temporal `[Zone]` suffix — use {@link toIsoExtended} for the
      * round-trippable form.

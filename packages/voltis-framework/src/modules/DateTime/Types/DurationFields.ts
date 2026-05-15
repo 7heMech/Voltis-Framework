@@ -6,7 +6,7 @@
  * in seconds (a month is 28, 29, 30, or 31 days). Operations that
  * require a fixed length (`Duration.toMillis()`, `Duration.toSeconds()`)
  * throw `UnsupportedDurationUnitError` when calendar units are present.
- * Use `.as(unit)` for an explicit lossy reduction, or apply the
+ * Use `.total(unit)` for an explicit lossy reduction, or apply the
  * duration to an `Instant` for a calendar-correct answer.
  *
  * Weeks are normalised to days only when interacting with date types
