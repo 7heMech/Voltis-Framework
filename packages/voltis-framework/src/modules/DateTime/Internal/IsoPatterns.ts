@@ -70,11 +70,16 @@ export class IsoPatterns
      * smallest component. Negative durations are written `-PT15M`,
      * `-P1D`, etc. — the leading sign is captured.
      *
-     * The spec forbids a `P` with no components, so the alternation
-     * requires at least one of the date- or time-portion designators
-     * to be present.
+     * Two structural rules — both ISO 8601 §4.4.3 — are enforced at
+     * the pattern level so the parser never sees an input that
+     * silently coerces to a zero-valued duration:
+     *
+     *  1. `(?!$)` after `P` rejects a bare `'P'` (no designators).
+     *  2. `(?=\d)` after `T` rejects a bare `'PT'` (or `'P1YT'`, etc.)
+     *     — the spec explicitly forbids a `T` designator that is not
+     *     followed by at least one time component.
      */
-    public static readonly duration: RegExp = /^(-)?P(?!$)(?:(\d+(?:\.\d+)?)Y)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)W)?(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/u;
+    public static readonly duration: RegExp = /^(-)?P(?!$)(?:(\d+(?:\.\d+)?)Y)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)W)?(?:(\d+(?:\.\d+)?)D)?(?:T(?=\d)(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/u;
 
     private constructor()
     {
