@@ -10,13 +10,17 @@ export class CreateEventRequest extends RequestValidation
             status:   v.enum(['draft', 'published', 'cancelled'] as const).default('draft'),
             capacity: v.number().optional().integer().between(1, 1000),
 
-            // `v.date()` parses ISO 8601 strings with at least day-level
-            // precision — partial forms like "2024" or "2024-01" are
-            // rejected so they can't silently coerce to January 1st at
-            // midnight. The `.after(v.ref('startsAt'))` rule resolves
-            // its bound from the validated root data at runtime.
-            startsAt: v.date().required(),
-            endsAt:   v.date().required().after(v.ref('startsAt')),
+            // `v.instant()` accepts strict ISO 8601 instants with an
+            // explicit offset — `'2024-05-09T12:00:00Z'` or
+            // `'2024-05-09T12:00:00+01:00'` — and coerces the input
+            // into a Voltis `Instant`, a point on the global UTC
+            // timeline. Forcing the offset means events are stored
+            // unambiguously, never silently anchored to the server's
+            // local zone. The `.after(v.ref('startsAt'))` rule resolves
+            // its bound from the validated root data at runtime, with
+            // the comparison happening on the underlying instant.
+            startsAt: v.instant().required(),
+            endsAt:   v.instant().required().after(v.ref('startsAt')),
 
             // `.unique({ compare })` deduplicates via a custom pairwise
             // predicate. Here it makes tag uniqueness case-insensitive
