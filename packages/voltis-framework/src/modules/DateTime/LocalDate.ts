@@ -1,11 +1,14 @@
+import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
 import { resolveDefaultZone } from "@voltis/modules/DateTime/Internal/DefaultZoneResolver";
+import { HumanRelativeFormatter } from "@voltis/modules/DateTime/Internal/HumanRelativeFormatter";
 import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
 import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";
+import type { LocalDateHumanRelativeOptions } from "@voltis/modules/DateTime/Types/HumanRelativeOptions";
 import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
 import { Weekday } from "@voltis/modules/DateTime/Types/Weekday";
 import type { ZonedDateTimeOptions } from "@voltis/modules/DateTime/Types/ZonedDateTimeOptions";
@@ -460,6 +463,56 @@ export class LocalDate
     public toString(): string
     {
         return this.toIso();
+    }
+
+    /**
+     * Human-readable relative phrasing of this calendar date compared
+     * to `Clock.today()` (or `options.reference` if supplied).
+     *
+     * The three closest day buckets use calendar-relative phrasing —
+     * `"today"`, `"yesterday"`, `"tomorrow"` — which reads more
+     * naturally for a date than `"just now"` / `"a day ago"` / `"in
+     * a day"` would. Distances of two days or more fall back to the
+     * standard distance-based vocabulary (`"3 days ago"`,
+     * `"4 weeks ago"`, etc.), matching `Instant.toHumanRelative`.
+     *
+     * Examples (long style, default):
+     *
+     *  - same day              → `"today"`
+     *  - yesterday             → `"yesterday"`
+     *  - tomorrow              → `"tomorrow"`
+     *  - 3 days in future      → `"in 3 days"`
+     *  - 30 days ago           → `"4 weeks ago"`
+     *  - 400 days ago          → `"a year ago"`
+     *
+     * The `capUnit` option excludes sub-day units at the type level —
+     * the `LocalDate` variant only accepts `"days" | "weeks" | "months" | "years"`.
+     */
+    public toHumanRelative(options: LocalDateHumanRelativeOptions = {}): string
+    {
+        const reference = options.reference ?? Clock.today();
+        const selfUtcEpochMilliseconds = LuxonAdapter.assembleUtcEpochMilliseconds(
+            this.yearField,
+            this.monthField,
+            this.dayField,
+            0,
+            0,
+            0,
+            0
+        );
+        const referenceUtcEpochMilliseconds = LuxonAdapter.assembleUtcEpochMilliseconds(
+            reference.year,
+            reference.month,
+            reference.day,
+            0,
+            0,
+            0,
+            0
+        );
+        const millisecondsPerDay = 86_400_000;
+        const diffDays = Math.round((selfUtcEpochMilliseconds - referenceUtcEpochMilliseconds) / millisecondsPerDay);
+
+        return HumanRelativeFormatter.fromDays(diffDays, options);
     }
 
     private static hasNonDateUnits(duration: Duration): boolean

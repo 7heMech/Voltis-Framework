@@ -1,10 +1,13 @@
+import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
 import { UnsupportedDurationUnitError } from "@voltis/modules/DateTime/Errors/UnsupportedDurationUnitError";
+import { HumanRelativeFormatter } from "@voltis/modules/DateTime/Internal/HumanRelativeFormatter";
 import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
 import { resolveIsoPrecision } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
 import type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";
+import type { HumanRelativeOptions } from "@voltis/modules/DateTime/Types/HumanRelativeOptions";
 import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
 import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
@@ -289,6 +292,37 @@ export class Instant
     {
         const precision = options?.precision ?? resolveIsoPrecision();
         return LuxonAdapter.formatInstantIso(this.epochMilliseconds, precision);
+    }
+
+    /**
+     * Human-readable relative phrasing of this instant compared to
+     * `Clock.now()` (or `options.reference` if supplied).
+     *
+     * Produces English-only output by design — i18n is deferred per
+     * the DateTime plan. Default thresholds and styles match the
+     * common "5 minutes ago" / "in 3 hours" vocabulary; see
+     * {@link HumanRelativeOptions} for `style`, `capUnit`, and
+     * `justNowThresholdSeconds` knobs.
+     *
+     * Examples (long style, default):
+     *
+     *  - 3 seconds ago        → `"just now"`
+     *  - 30 seconds ago       → `"30 seconds ago"`
+     *  - 1 minute ago         → `"a minute ago"`
+     *  - 90 minutes in future → `"in an hour"`
+     *  - 3 days in future     → `"in 3 days"`
+     *  - 30 days ago          → `"4 weeks ago"`
+     *  - 400 days ago         → `"a year ago"`
+     *
+     * Use `{ reference }` in tests so the output is deterministic
+     * even without `Clock.freeze(...)`.
+     */
+    public toHumanRelative(options: HumanRelativeOptions = {}): string
+    {
+        const reference = options.reference ?? Clock.now();
+        const diffMilliseconds = this.epochMilliseconds - reference.toEpochMilliseconds();
+
+        return HumanRelativeFormatter.fromMilliseconds(diffMilliseconds, options);
     }
 
     public toJSON(): string

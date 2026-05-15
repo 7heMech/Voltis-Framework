@@ -49,6 +49,8 @@ export { clock } from "@voltis/modules/DateTime/Helpers/clock";
 // Public types — the small surface of constants and option bags that
 // userland needs to name in type annotations.
 export type { DisambiguationPolicy } from "@voltis/modules/DateTime/Types/DisambiguationPolicy";
+export { HumanRelativeStyle, HumanRelativeUnit } from "@voltis/modules/DateTime/Types/HumanRelativeOptions";
+export type { HumanRelativeOptions, LocalDateHumanRelativeOptions } from "@voltis/modules/DateTime/Types/HumanRelativeOptions";
 export { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 export type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
 export type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";

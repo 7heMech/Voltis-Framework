@@ -11,6 +11,7 @@ import { LocalDateTime } from "@voltis/modules/DateTime/LocalDateTime";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import type { DisambiguationPolicy } from "@voltis/modules/DateTime/Types/DisambiguationPolicy";
 import type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";
+import type { HumanRelativeOptions } from "@voltis/modules/DateTime/Types/HumanRelativeOptions";
 import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
 import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 import type { ZonedDateTimeOptions } from "@voltis/modules/DateTime/Types/ZonedDateTimeOptions";
@@ -373,6 +374,22 @@ export class ZonedDateTime
         }
 
         return Instant.fromEpochMilliseconds(epochMilliseconds);
+    }
+
+    /**
+     * Human-readable relative phrasing of this zoned datetime
+     * compared to `Clock.now()` (or `options.reference` if supplied).
+     * Delegates to {@link Instant.toHumanRelative} — the answer is a
+     * function of the underlying global instant, not the zone, so two
+     * `ZonedDateTime`s representing the same moment in different
+     * zones produce identical relative phrasing.
+     *
+     * See {@link HumanRelativeOptions} for `style`, `capUnit`, and
+     * `justNowThresholdSeconds` knobs.
+     */
+    public toHumanRelative(options: HumanRelativeOptions = {}): string
+    {
+        return this.instant.toHumanRelative(options);
     }
 
     /**
