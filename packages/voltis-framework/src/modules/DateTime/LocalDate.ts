@@ -2,6 +2,7 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
 import { resolveDefaultZone } from "@voltis/modules/DateTime/Internal/DefaultZoneResolver";
+import { resolveDefaultLocale } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
 import { HumanRelativeFormatter } from "@voltis/modules/DateTime/Internal/HumanRelativeFormatter";
 import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
@@ -451,7 +452,7 @@ export class LocalDate
         return LuxonAdapter.formatCalendarDateTime(
             { year: this.yearField, month: this.monthField, day: this.dayField },
             token,
-            options?.locale
+            options?.locale ?? resolveDefaultLocale()
         );
     }
 

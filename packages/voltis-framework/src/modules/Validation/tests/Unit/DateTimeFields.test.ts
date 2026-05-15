@@ -1,7 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { Duration, Instant, LocalDate, LocalDateTime, LocalTime, ZonedDateTime } from "voltis/datetime";
 import { InvalidFormatError } from "@voltis/modules/DateTime/Errors/InvalidFormatError";
+import {
+    clearGlobalConfigState,
+    installTestConfigRepository,
+} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 
 describe("DateTime field validators", () =>
@@ -70,6 +74,24 @@ describe("DateTime field validators", () =>
 
     describe("v.localDate() — .format(token) non-ISO parsing", () =>
     {
+        // Parsing through a Voltis format token resolves the default
+        // locale from `config('app.locale')` (so locale-aware tokens
+        // like EEEE / MMMM are deterministic across deployment
+        // environments). The unit test runner doesn't bootstrap the
+        // full Application, so we install a minimal config repository
+        // here. Mirrors the production setup: every Voltis app ships
+        // `config/app.ts` with `locale: env('APP_LOCALE', 'en-GB')`.
+        beforeAll(() =>
+        {
+            const repository = installTestConfigRepository();
+            repository.set("app.locale", "en-GB");
+        });
+
+        afterAll(() =>
+        {
+            clearGlobalConfigState();
+        });
+
         test("a format token parses date-only strings in alternative shapes", async () =>
         {
             const schema = v.schema({ when: v.localDate({ format: "dd/MM/yyyy" }).required() });

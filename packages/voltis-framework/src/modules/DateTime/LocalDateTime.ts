@@ -9,7 +9,7 @@ import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
 import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 import type { ZonedDateTimeOptions } from "@voltis/modules/DateTime/Types/ZonedDateTimeOptions";
 import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
-import { resolveIsoPrecision } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
+import { resolveDefaultLocale, resolveIsoPrecision } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
 import { Result } from "@voltis/modules/Utilities/Result";
 
 /**
@@ -266,7 +266,7 @@ export class LocalDateTime
                 millisecond: this.millisecond,
             },
             token,
-            options?.locale
+            options?.locale ?? resolveDefaultLocale()
         );
     }
 

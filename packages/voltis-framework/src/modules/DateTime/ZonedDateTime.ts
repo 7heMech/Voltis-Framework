@@ -1,7 +1,7 @@
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
 import { resolveDefaultZone } from "@voltis/modules/DateTime/Internal/DefaultZoneResolver";
-import { resolveIsoPrecision } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
+import { resolveDefaultLocale, resolveIsoPrecision } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
 import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
 import type { ResolvedZonedDateTime } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
@@ -448,7 +448,7 @@ export class ZonedDateTime
                 millisecond: this.resolved.millisecond,
             },
             token,
-            options?.locale
+            options?.locale ?? resolveDefaultLocale()
         );
     }
 

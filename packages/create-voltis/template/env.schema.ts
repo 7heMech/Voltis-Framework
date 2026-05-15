@@ -32,7 +32,7 @@ export const envSchema = defineEnvSchema({
     },
     APP_LOCALE: {
         type: 'string',
-        default: 'en',
+        default: 'en-GB',
     },
 
     // Logging — minimum level for log output (overrides config/logging.ts default)

@@ -2,6 +2,7 @@ import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import { type IanaTimeZone, ZonedDateTime } from "voltis/datetime";
 import { resolveDefaultZone } from "@voltis/modules/DateTime/Internal/DefaultZoneResolver";
+import { resolveDefaultLocale } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
 import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
 import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
@@ -204,7 +205,7 @@ export class ZonedDateTimeField<IsOptional extends boolean = false, IsNullable e
      */
     private static parseWithFormat(input: string, format: string): ZonedDateTime | null
     {
-        const parsed = LuxonAdapter.tryParseWithFormat(input, format, undefined);
+        const parsed = LuxonAdapter.tryParseWithFormat(input, format, resolveDefaultLocale());
 
         if (parsed.isError())
         {
