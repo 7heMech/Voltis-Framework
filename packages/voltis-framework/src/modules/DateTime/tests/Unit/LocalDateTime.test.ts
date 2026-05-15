@@ -65,7 +65,6 @@ describe("LocalDateTime.tryParse — field range validation", () =>
         expect(() =>
         {
             const result = LocalDateTime.tryParse("9999-99-99T99:99:99");
-            // eslint-disable-next-line @typescript-eslint/no-unused-expressions
             result.isOk();
         }).not.toThrow();
     });

@@ -2,6 +2,7 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
 import { UnsupportedDurationUnitError } from "@voltis/modules/DateTime/Errors/UnsupportedDurationUnitError";
+import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import { HumanRelativeFormatter } from "@voltis/modules/DateTime/Internal/HumanRelativeFormatter";
 import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
@@ -86,6 +87,33 @@ export class Instant
         }
 
         const fields = parsed.value;
+
+        // `IsoParser.parseInstant` validates the date portion via
+        // `parseLocalDate` (calendar-aware) but does NOT range-check
+        // the time fields. `Date.UTC` would silently *normalise* an
+        // out-of-range value (e.g. `hour=25` becomes the next day at
+        // 01:00), producing a wrong-but-plausible epoch — a Result
+        // contract leak via corruption rather than a thrown error.
+        // Route the time fields through `LocalTime.of(...)` first so
+        // `assertInRange` either accepts them or throws `RangeError`,
+        // then convert that throw to the documented Result.error.
+        try
+        {
+            LocalTime.of(fields.hour, fields.minute, fields.second, fields.millisecond);
+        }
+        catch (error)
+        {
+            if (error instanceof RangeError)
+            {
+                return Result.error(new InvalidIsoStringError(
+                    input,
+                    "ISO 8601 instant with offset (YYYY-MM-DDTHH:MM:SS[.SSS]Z|±HH:MM)",
+                    error.message
+                ));
+            }
+
+            throw error;
+        }
 
         // `LuxonAdapter.assembleUtcEpochMilliseconds` wraps
         // `Date.UTC(...)` so the native API stays adapter-internal.

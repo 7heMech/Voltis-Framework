@@ -1,5 +1,6 @@
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { InvalidZoneError } from "@voltis/modules/DateTime/Errors/InvalidZoneError";
 import { resolveDefaultZone } from "@voltis/modules/DateTime/Internal/DefaultZoneResolver";
 import { resolveDefaultLocale, resolveIsoPrecision } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
 import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
@@ -128,10 +129,55 @@ export class ZonedDateTime
         }
 
         const fields = parsed.value;
+
+        // The ISO regex validates zone-bracket *shape*
+        // (`[A-Za-z][A-Za-z0-9_+\-./]*`), not IANA membership — a
+        // syntactically valid suffix like `[Not/Real]` reaches Luxon
+        // and throws `InvalidZoneError` from the underlying zone
+        // check. The time-field range is also not validated by the
+        // parser. Both failure modes must surface as `Result.error`
+        // rather than uncaught throws — otherwise the validator
+        // field's `coerceInput` / `parseStringBound` crash the
+        // request handler instead of producing a normal rejection.
+        try
+        {
+            LocalTime.of(fields.hour, fields.minute, fields.second, fields.millisecond);
+        }
+        catch (error)
+        {
+            if (error instanceof RangeError)
+            {
+                return Result.error(new InvalidIsoStringError(
+                    input,
+                    "ISO 8601 zoned datetime",
+                    error.message
+                ));
+            }
+
+            throw error;
+        }
+
         const instant = ZonedDateTime.computeInstantFromOffsetFields(fields);
         const zone = fields.zone ?? "UTC";
 
-        return Result.ok(ZonedDateTime.fromInstant(instant, zone as IanaTimeZone));
+        try
+        {
+            return Result.ok(ZonedDateTime.fromInstant(instant, zone as IanaTimeZone));
+        }
+        catch (error)
+        {
+            if (error instanceof InvalidZoneError)
+            {
+                return Result.error(new InvalidIsoStringError(
+                    input,
+                    "ISO 8601 zoned datetime",
+                    `Bracket zone suffix ${JSON.stringify(zone)} is not a recognised IANA zone.`,
+                    { cause: error }
+                ));
+            }
+
+            throw error;
+        }
     }
 
     public get instant(): Instant

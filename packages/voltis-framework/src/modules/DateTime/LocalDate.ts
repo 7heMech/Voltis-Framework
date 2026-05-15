@@ -105,7 +105,28 @@ export class LocalDate
             return Result.error(parsed.error);
         }
 
-        return Result.ok(new LocalDate(parsed.value.year, parsed.value.month, parsed.value.day));
+        // `IsoParser.parseLocalDate` already calendar-validates, but
+        // routing through `LocalDate.of(...)` keeps the contract
+        // bulletproof — if the parser ever drops a field-range check,
+        // `assertInRange` catches it. Convert any resulting RangeError
+        // into the documented Result.error shape.
+        try
+        {
+            return Result.ok(LocalDate.of(parsed.value.year, parsed.value.month, parsed.value.day));
+        }
+        catch (error)
+        {
+            if (error instanceof RangeError)
+            {
+                return Result.error(new InvalidIsoStringError(
+                    input,
+                    "ISO 8601 local date (YYYY-MM-DD)",
+                    error.message
+                ));
+            }
+
+            throw error;
+        }
     }
 
     /**
