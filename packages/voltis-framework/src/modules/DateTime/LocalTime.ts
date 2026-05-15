@@ -96,7 +96,30 @@ export class LocalTime
             return Result.error(parsed.error);
         }
 
-        return Result.ok(new LocalTime(parsed.value.hour, parsed.value.minute, parsed.value.second, parsed.value.millisecond));
+        // `IsoParser.parseLocalTime` validates only the regex shape
+        // (`\d{2}:\d{2}:\d{2}[.\d{3}]?`), not field values — `25:61:99`
+        // matches the shape but is semantically invalid. Route through
+        // `LocalTime.of(...)` so `assertInRange` runs, and surface any
+        // resulting RangeError as a parse failure rather than a thrown
+        // exception (this is the `try*` variant — failure is part of
+        // the contract).
+        try
+        {
+            return Result.ok(LocalTime.of(parsed.value.hour, parsed.value.minute, parsed.value.second, parsed.value.millisecond));
+        }
+        catch (error)
+        {
+            if (error instanceof RangeError)
+            {
+                return Result.error(new InvalidIsoStringError(
+                    input,
+                    "ISO 8601 local time (HH:MM:SS[.SSS])",
+                    error.message
+                ));
+            }
+
+            throw error;
+        }
     }
 
     public get hour(): number
