@@ -84,10 +84,31 @@ export class LocalDateTime
 
         const fields = parsed.value;
 
-        return Result.ok(new LocalDateTime(
-            LocalDate.of(fields.year, fields.month, fields.day),
-            LocalTime.of(fields.hour, fields.minute, fields.second, fields.millisecond)
-        ));
+        // `IsoParser.parseLocalDateTime` validates only the regex shape,
+        // not field values — `'2024-01-01T25:00:00'` matches but is
+        // semantically invalid. `LocalDate.of` / `LocalTime.of` enforce
+        // ranges and throw `RangeError`, which would otherwise escape a
+        // method declared to return `Result`. Catch and convert.
+        try
+        {
+            return Result.ok(new LocalDateTime(
+                LocalDate.of(fields.year, fields.month, fields.day),
+                LocalTime.of(fields.hour, fields.minute, fields.second, fields.millisecond)
+            ));
+        }
+        catch (error)
+        {
+            if (error instanceof RangeError)
+            {
+                return Result.error(new InvalidIsoStringError(
+                    input,
+                    "ISO 8601 local datetime (YYYY-MM-DDTHH:MM:SS[.SSS])",
+                    error.message
+                ));
+            }
+
+            throw error;
+        }
     }
 
     public get date(): LocalDate
