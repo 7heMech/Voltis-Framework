@@ -128,3 +128,166 @@ describe("ZonedDateTime.fromIso — throwing variant", () =>
         expect(zoned.zone).toBe("Europe/London");
     });
 });
+
+describe("ZonedDateTime.of — DST disambiguation across non-standard DST sizes", () =>
+{
+    // Regression: the previous overlap/gap detection hardcoded a
+    // 1-hour DST delta. Zones with 30-minute DST shifts
+    // (`Australia/Lord_Howe`, `Australia/Norfolk`) silently
+    // misclassified every ambiguous time and skipped the `'reject'`
+    // policy entirely — a probe one full hour later exited the
+    // 30-minute overlap window, so the algorithm believed it was
+    // unambiguous. The fix derives the actual offset delta from
+    // bidirectional probes around the candidate, so any plausible
+    // DST size works correctly.
+
+    describe("Australia/Lord_Howe — 30-minute fall-back overlap (2024-04-07)", () =>
+    {
+        // On 7 April 2024 at 02:00 LH, clocks roll back to 01:30 LH.
+        // Wall-clock 01:45 occurs twice:
+        //   - First instance at +11:00 offset (pre-rollback)
+        //   - Second instance at +10:30 offset (post-rollback)
+        const fields = [2024, 4, 7, 1, 45, 0, 0] as const;
+        const zone = "Australia/Lord_Howe";
+
+        test("'earlier' returns the first instance (+11:00 offset)", () =>
+        {
+            const result = ZonedDateTime.of(...fields, zone, { disambiguation: "earlier" });
+
+            expect(result.offset.total("minutes")).toBe(11 * 60);
+        });
+
+        test("'compatible' returns the first instance (+11:00 offset)", () =>
+        {
+            const result = ZonedDateTime.of(...fields, zone, { disambiguation: "compatible" });
+
+            expect(result.offset.total("minutes")).toBe(11 * 60);
+        });
+
+        test("'later' returns the second instance (+10:30 offset)", () =>
+        {
+            const result = ZonedDateTime.of(...fields, zone, { disambiguation: "later" });
+
+            expect(result.offset.total("minutes")).toBe(10 * 60 + 30);
+        });
+
+        test("'reject' throws AmbiguousLocalTimeError — proving the 30-min overlap is detected", () =>
+        {
+            // This is the canary case: with the old 1-hour probe,
+            // the algorithm missed the overlap and silently fell
+            // through to "unambiguous", swallowing the reject policy.
+            expect(() => ZonedDateTime.of(...fields, zone, { disambiguation: "reject" })).toThrow();
+        });
+
+        test("the two instances are exactly 30 minutes apart in real time", () =>
+        {
+            const earlier = ZonedDateTime.of(...fields, zone, { disambiguation: "earlier" });
+            const later = ZonedDateTime.of(...fields, zone, { disambiguation: "later" });
+
+            const deltaMs = later.instant.toEpochMilliseconds() - earlier.instant.toEpochMilliseconds();
+
+            expect(deltaMs).toBe(30 * 60 * 1000);
+        });
+    });
+
+    describe("Australia/Lord_Howe — 30-minute spring-forward gap (2024-10-06)", () =>
+    {
+        // On 6 October 2024 at 02:00 LH, clocks jump forward to
+        // 02:30 LH. Wall-clock 02:15 doesn't exist.
+        const fields = [2024, 10, 6, 2, 15, 0, 0] as const;
+        const zone = "Australia/Lord_Howe";
+
+        test("'compatible' promotes forward by 30 minutes → 02:45", () =>
+        {
+            const result = ZonedDateTime.of(...fields, zone, { disambiguation: "compatible" });
+
+            expect(result.hour).toBe(2);
+            expect(result.minute).toBe(45);
+            expect(result.offset.total("minutes")).toBe(11 * 60);
+        });
+
+        test("'earlier' steps back by 30 minutes (not 1 hour) → 01:45 at +10:30", () =>
+        {
+            // With the old hardcoded 1-hour step-back, this would
+            // have returned 01:45 at +11:00 — which is a fictional
+            // wall-clock time in this zone on this date.
+            const result = ZonedDateTime.of(...fields, zone, { disambiguation: "earlier" });
+
+            expect(result.hour).toBe(1);
+            expect(result.minute).toBe(45);
+            expect(result.offset.total("minutes")).toBe(10 * 60 + 30);
+        });
+
+        test("'reject' throws SkippedLocalTimeError", () =>
+        {
+            expect(() => ZonedDateTime.of(...fields, zone, { disambiguation: "reject" })).toThrow();
+        });
+    });
+
+    describe("Europe/London — standard 1-hour DST still works (regression guard)", () =>
+    {
+        // On 27 October 2024 at 02:00 BST, clocks roll back to 01:00
+        // GMT. Wall-clock 01:30 occurs twice — first at +01:00 BST,
+        // then at Z GMT.
+        const overlapFields = [2024, 10, 27, 1, 30, 0, 0] as const;
+        // On 31 March 2024 at 01:00 GMT, clocks jump forward to
+        // 02:00 BST. Wall-clock 01:30 doesn't exist.
+        const gapFields = [2024, 3, 31, 1, 30, 0, 0] as const;
+        const zone = "Europe/London";
+
+        test("overlap 'earlier' → +01:00 BST (first instance)", () =>
+        {
+            const result = ZonedDateTime.of(...overlapFields, zone, { disambiguation: "earlier" });
+
+            expect(result.offset.total("minutes")).toBe(60);
+        });
+
+        test("overlap 'later' → Z GMT (second instance)", () =>
+        {
+            const result = ZonedDateTime.of(...overlapFields, zone, { disambiguation: "later" });
+
+            expect(result.offset.total("minutes")).toBe(0);
+        });
+
+        test("the two London overlap instances are exactly 1 hour apart", () =>
+        {
+            const earlier = ZonedDateTime.of(...overlapFields, zone, { disambiguation: "earlier" });
+            const later = ZonedDateTime.of(...overlapFields, zone, { disambiguation: "later" });
+
+            const deltaMs = later.instant.toEpochMilliseconds() - earlier.instant.toEpochMilliseconds();
+
+            expect(deltaMs).toBe(60 * 60 * 1000);
+        });
+
+        test("gap 'earlier' steps back by 1 hour → 00:30 GMT", () =>
+        {
+            const result = ZonedDateTime.of(...gapFields, zone, { disambiguation: "earlier" });
+
+            expect(result.hour).toBe(0);
+            expect(result.minute).toBe(30);
+            expect(result.offset.total("minutes")).toBe(0);
+        });
+    });
+
+    describe("Unambiguous times — never falsely detected as overlap", () =>
+    {
+        test("midday in summer (London BST, no DST nearby)", () =>
+        {
+            const result = ZonedDateTime.of(2024, 6, 15, 12, 0, 0, 0, "Europe/London", { disambiguation: "reject" });
+
+            // If overlap detection were incorrectly triggered on
+            // unambiguous inputs, this would throw — guard against
+            // false positives in the bidirectional probe.
+            expect(result.hour).toBe(12);
+            expect(result.offset.total("minutes")).toBe(60);
+        });
+
+        test("midnight in winter (London GMT, no DST nearby)", () =>
+        {
+            const result = ZonedDateTime.of(2024, 1, 15, 0, 0, 0, 0, "Europe/London", { disambiguation: "reject" });
+
+            expect(result.hour).toBe(0);
+            expect(result.offset.total("minutes")).toBe(0);
+        });
+    });
+});

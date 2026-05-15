@@ -9,6 +9,7 @@ import type { DisambiguationPolicy } from "@voltis/modules/DateTime/Types/Disamb
 import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 import { Result } from "@voltis/modules/Utilities/Result";
 
+const MILLISECONDS_PER_MINUTE = 60_000;
 const MILLISECONDS_PER_HOUR = 3_600_000;
 const MILLISECONDS_PER_DAY = 24 * MILLISECONDS_PER_HOUR;
 
@@ -298,19 +299,31 @@ export class LuxonAdapter
      * instant, applying the chosen disambiguation policy on DST
      * overlaps and gaps.
      *
-     * Algorithm:
+     * Algorithm — derives the actual DST offset delta by probing
+     * either side of the candidate. This is critical for zones with
+     * non-standard DST sizes: `Australia/Lord_Howe` uses a
+     * **30-minute** DST shift, so a hardcoded 1-hour probe would
+     * exit the overlap window entirely and silently misclassify
+     * every ambiguous time in the zone.
+     *
      *  1. Construct the requested wall-clock value in the zone.
-     *  2. If the result's wall fields match the input AND adding one
-     *     hour also yields a result whose wall fields match the input
-     *     — we're inside an overlap (the same wall time occurs twice).
-     *     Apply the policy: `earlier`/`compatible` → first instance,
-     *     `later` → second instance, `reject` → throw.
+     *  2. If the result's wall fields match the input:
+     *     - Probe past the candidate to see if the offset *decreases*
+     *       (DST fallback). The probe distance (2 hours) exceeds the
+     *       largest plausible DST delta so we never miss a fallback
+     *       within the candidate's overlap window.
+     *     - If the offset decreased by `delta`, probe at exactly
+     *       `candidate + delta` and check if those wall fields also
+     *       match — confirms overlap. Apply the policy:
+     *       `earlier`/`compatible` → first instance, `later` →
+     *       second instance, `reject` → throw.
      *  3. If the result's wall fields don't match the input — we're
-     *     inside a gap (the wall time doesn't exist). Apply the
-     *     policy: `earlier` → last valid time before the gap (subtract
-     *     one hour from Luxon's promoted result), `later`/
-     *     `compatible` → first valid time after the gap (Luxon's
-     *     default), `reject` → throw.
+     *     inside a gap. Luxon's promoted result is past the gap;
+     *     derive the gap size by probing before the candidate to find
+     *     the smaller pre-transition offset. Apply the policy:
+     *     `earlier` → subtract the derived gap size,
+     *     `later`/`compatible` → use Luxon's promotion as-is,
+     *     `reject` → throw.
      *  4. Otherwise the wall time is unambiguous — return as-is.
      */
     public static resolveZonedWallClock(
@@ -326,32 +339,50 @@ export class LuxonAdapter
 
         if (candidateMatches)
         {
-            // Either unambiguous or the earlier instance of an
-            // overlap. Probe one hour later to discriminate.
-            const oneHourLater = DateTime.fromMillis(candidate.toMillis() + MILLISECONDS_PER_HOUR, { zone: zone });
+            // Either unambiguous or one of two instances during an
+            // overlap. Luxon's choice between the two instances is
+            // zone-dependent (e.g. for Europe/London it returns the
+            // earlier instance; for Australia/Lord_Howe it returns
+            // the later), so we probe in *both* directions to
+            // discover the overlap regardless of which side Luxon
+            // landed on.
+            const overlap = LuxonAdapter.locateOverlap(candidate, zone);
 
-            if (LuxonAdapter.wallClockMatches(oneHourLater, fields))
+            if (overlap !== null)
             {
-                // Overlap — both candidate and oneHourLater represent
-                // the requested wall time at different offsets.
-                if (disambiguation === "reject")
-                {
-                    throw new AmbiguousLocalTimeError(LuxonAdapter.renderWallClockLocal(fields), zone);
-                }
+                const otherInstance = overlap.candidateIsFirstInstance
+                    ? DateTime.fromMillis(candidate.toMillis() + overlap.deltaMilliseconds, { zone: zone })
+                    : DateTime.fromMillis(candidate.toMillis() - overlap.deltaMilliseconds, { zone: zone });
 
-                if (disambiguation === "later")
+                if (LuxonAdapter.wallClockMatches(otherInstance, fields))
                 {
-                    return LuxonAdapter.luxonToResolved(oneHourLater, zone);
-                }
+                    // Overlap confirmed — same wall time at two
+                    // distinct offsets.
+                    const firstInstance = overlap.candidateIsFirstInstance ? candidate : otherInstance;
+                    const secondInstance = overlap.candidateIsFirstInstance ? otherInstance : candidate;
 
-                return LuxonAdapter.luxonToResolved(candidate, zone);
+                    if (disambiguation === "reject")
+                    {
+                        throw new AmbiguousLocalTimeError(LuxonAdapter.renderWallClockLocal(fields), zone);
+                    }
+
+                    if (disambiguation === "later")
+                    {
+                        return LuxonAdapter.luxonToResolved(secondInstance, zone);
+                    }
+
+                    return LuxonAdapter.luxonToResolved(firstInstance, zone);
+                }
             }
 
             return LuxonAdapter.luxonToResolved(candidate, zone);
         }
 
         // Gap — Luxon's result represents the first valid time after
-        // the gap (its wall fields don't match the input).
+        // the gap (its wall fields don't match the input). Derive the
+        // gap size from the actual offset change rather than assuming
+        // 60 minutes — zones like `Australia/Lord_Howe` have 30-minute
+        // gaps and a hardcoded 1-hour step-back would overshoot.
         if (disambiguation === "reject")
         {
             throw new SkippedLocalTimeError(LuxonAdapter.renderWallClockLocal(fields), zone);
@@ -359,7 +390,8 @@ export class LuxonAdapter
 
         if (disambiguation === "earlier")
         {
-            const lastValidBeforeGap = DateTime.fromMillis(candidate.toMillis() - MILLISECONDS_PER_HOUR, { zone: zone });
+            const gapSizeMilliseconds = LuxonAdapter.deriveGapSize(candidate, zone);
+            const lastValidBeforeGap = DateTime.fromMillis(candidate.toMillis() - gapSizeMilliseconds, { zone: zone });
             return LuxonAdapter.luxonToResolved(lastValidBeforeGap, zone);
         }
 
@@ -478,6 +510,97 @@ export class LuxonAdapter
     private static offsetMinutesAt(epochMilliseconds: number, zone: string): number
     {
         return DateTime.fromMillis(epochMilliseconds, { zone: zone }).offset;
+    }
+
+    /**
+     * Locates the DST fallback that creates an overlap around
+     * `candidate`, returning the overlap window size and which side
+     * of the overlap `candidate` falls on. Returns `null` when no
+     * fallback is within the 2-hour probe window in either
+     * direction — meaning the candidate is unambiguous.
+     *
+     * "Overlap" = a transition where the zone's UTC offset
+     * *decreases*. The local clocks roll back, and the wall-clock
+     * times in `[transition - delta, transition)` occur twice: once
+     * at the pre-fallback (larger) offset, once at the post-fallback
+     * (smaller) offset.
+     *
+     * The probe is bi-directional because Luxon's choice of which
+     * instance to return from `fromObject` is zone-dependent. The
+     * caller cannot assume `candidate` is the first instance — for
+     * `Australia/Lord_Howe` it's the *second*, for `Europe/London`
+     * it's the *first*. Probing both directions and finding the
+     * direction in which the offset changes reveals which side the
+     * candidate is on.
+     *
+     * Derives the actual delta from the zone's offset change rather
+     * than assuming exactly 60 minutes — critical for zones with
+     * 30-minute DST shifts (`Australia/Lord_Howe`,
+     * `Australia/Norfolk`).
+     */
+    private static locateOverlap(
+        candidate: DateTime,
+        zone: string
+    ): { deltaMilliseconds: number; candidateIsFirstInstance: boolean } | null
+    {
+        const candidateOffsetMinutes = candidate.offset;
+        const forwardOffsetMinutes = LuxonAdapter.offsetMinutesAt(candidate.toMillis() + 2 * MILLISECONDS_PER_HOUR, zone);
+        const backwardOffsetMinutes = LuxonAdapter.offsetMinutesAt(candidate.toMillis() - 2 * MILLISECONDS_PER_HOUR, zone);
+
+        // Candidate is the FIRST instance: a fallback lies ahead
+        // (the offset will decrease).
+        if (candidateOffsetMinutes > forwardOffsetMinutes)
+        {
+            const deltaMinutes = candidateOffsetMinutes - forwardOffsetMinutes;
+            return {
+                deltaMilliseconds: deltaMinutes * MILLISECONDS_PER_MINUTE,
+                candidateIsFirstInstance: true,
+            };
+        }
+
+        // Candidate is the SECOND instance: a fallback lies behind
+        // (the offset *was* larger before).
+        if (backwardOffsetMinutes > candidateOffsetMinutes)
+        {
+            const deltaMinutes = backwardOffsetMinutes - candidateOffsetMinutes;
+            return {
+                deltaMilliseconds: deltaMinutes * MILLISECONDS_PER_MINUTE,
+                candidateIsFirstInstance: false,
+            };
+        }
+
+        return null;
+    }
+
+    /**
+     * Returns the gap size (in milliseconds) introduced by the
+     * spring-forward transition immediately before the candidate.
+     * `candidate` is assumed to be Luxon's forward-promoted value
+     * for a wall time that fell inside the gap.
+     *
+     * Falls back to a 1-hour assumption if no smaller pre-transition
+     * offset is found within the probe window — the fallback exists
+     * so the legacy behaviour is preserved for any unanticipated
+     * call path; in practice every spring-forward visible at the
+     * candidate is found within 2 hours behind it.
+     */
+    private static deriveGapSize(candidate: DateTime, zone: string): number
+    {
+        const probeMilliseconds = candidate.toMillis() - 2 * MILLISECONDS_PER_HOUR;
+        const candidateOffsetMinutes = candidate.offset;
+        const probeOffsetMinutes = LuxonAdapter.offsetMinutesAt(probeMilliseconds, zone);
+
+        if (probeOffsetMinutes >= candidateOffsetMinutes)
+        {
+            // No smaller pre-transition offset found — fall back to
+            // the historical 1-hour assumption rather than producing
+            // a zero step that would silently return Luxon's
+            // promoted result for the 'earlier' policy.
+            return MILLISECONDS_PER_HOUR;
+        }
+
+        const offsetDeltaMinutes = candidateOffsetMinutes - probeOffsetMinutes;
+        return offsetDeltaMinutes * MILLISECONDS_PER_MINUTE;
     }
 
     /**
