@@ -44,8 +44,8 @@ describe("isFieldReference — prototype-pollution safety", () => {
     });
 
     test("a plain object is rejected even when Object.prototype is polluted with voltisFieldReference: true", async () => {
-        // Pollute the prototype: the exact poisoning the reviewer's
-        // attack vector relies on.
+        // Pollute the prototype: the exact poisoning the prototype-
+        // pollution attack vector relies on.
         (Object.prototype as Record<string, unknown>)[POLLUTION_KEY] = true;
 
         // A bare object satisfies the polluted prototype lookup

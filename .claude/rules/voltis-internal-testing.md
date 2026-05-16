@@ -209,6 +209,26 @@ Keep tests readable and structured, not minimal or cryptic. Tests should read li
 
 Make sure to make the most of Buns test runner features when writing tests. On Buns test runner docs, follow the best practices there.
 
+### Test names and comments must be durable
+
+Test descriptions, `describe()` titles, and inline comments live in the codebase forever. They are read by future maintainers who have no access to the conversation, PR thread, review comments, or chat that produced the test. Anything that only makes sense with that ephemeral context is dead weight at best and confusing noise at worst.
+
+**Never write test names or comments that reference:**
+
+- Code review comments or reviewers (e.g. "the reviewer's headline case", "the case the reviewer flagged", "fix recommended by the reviewer", "the bug X called out in review").
+- AI conversations, chat sessions, or prompts that produced the test.
+- The PR or commit that introduced the test (e.g. "added in PR #123", "the headline case of this change").
+- The current task or work in progress framing (e.g. "the headline regression", "the headline case", "the case from this fix") — these phrasings hint at chat context even when no reviewer is named.
+
+**Durable framings that ARE fine** (because they describe the codebase, not the conversation):
+
+- "Regression: ..." prefacing a comment that explains the underlying bug class. The word *regression* refers to a property of the codebase that persists across time.
+- Naming the bug, mechanism, or specification clause being pinned: "the silent-bypass canary", "the sort-comparator canary", "ISO 8601 §4.4.3.3 mandates ...".
+- Describing the test's role in the codebase: "the boundary case where W combines with other components", "the both-options-combined case", "out-of-range hour silently dropped under old regex".
+- Linking to a durable artefact by content, not by review reference: "Before the fix, X was parsed to Y, then silently dropped to Z" — the *what* and *why* survive; the *who flagged it* does not.
+
+**Rule of thumb:** read the test name aloud as if you encountered it in two years with no prior context. If the name only makes sense because you remember the conversation that produced it, rewrite it. A test that reads like documentation of the component's behaviour is the goal; a test that reads like a footnote to a chat is the failure mode.
+
 ### Test failure diagnosis (Very important)
 
 When a test fails, do not assume the test is wrong.

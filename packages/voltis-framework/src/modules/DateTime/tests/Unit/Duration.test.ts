@@ -250,7 +250,7 @@ describe("Duration.tryParse — week designator mutual exclusion (ISO 8601 §4.4
 
     describe("W combined with any other designator is rejected", () =>
     {
-        test("rejects 'P1W1D' (W with days — the headline case)", () =>
+        test("rejects 'P1W1D' (W with days)", () =>
         {
             const result = Duration.tryParse("P1W1D");
 

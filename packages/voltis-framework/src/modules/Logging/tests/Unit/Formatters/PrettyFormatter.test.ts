@@ -323,8 +323,8 @@ describe("PrettyFormatter", () => {
         });
 
         test("unknown zone surfaces as InvalidZoneError on format() — not silently swallowed", () => {
-            // This is the canary case the reviewer flagged: if the
-            // zone is invalid, `Instant.atZone(zone)` throws on every
+            // This is the silent-bypass canary: if the zone is
+            // invalid, `Instant.atZone(zone)` throws on every
             // `format()` call. `AbstractTransport.handle` catches all
             // formatter exceptions and routes them to `console.error`
             // — meaning a misconfigured zone would silently drain

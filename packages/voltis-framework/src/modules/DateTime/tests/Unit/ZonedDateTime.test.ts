@@ -15,9 +15,8 @@ describe("ZonedDateTime.tryFromIso — Result contract integrity", () =>
     //
     // The same path was also used by `ZonedDateTimeField.coerceInput`
     // and `parseStringBound`, so the leak surfaced through the
-    // validator layer too. Fixing `tryFromIso` itself (the cleaner
-    // fix recommended by the reviewer) repairs both code paths in
-    // one place. This block pins the contract.
+    // validator layer too. Fixing `tryFromIso` itself repairs both
+    // code paths in one place. This block pins the contract.
 
     test("rejects unrecognised IANA zone in bracket suffix — never throws uncaught", () =>
     {
@@ -472,7 +471,7 @@ describe("ZonedDateTime.tryFromIso — offset range validation", () =>
         expect(result.isError()).toBe(true);
     });
 
-    test("rejects '+25:00' — the headline regression case", () =>
+    test("rejects '+25:00' (out-of-range hour silently dropped under old regex)", () =>
     {
         const result = ZonedDateTime.tryFromIso("2024-05-09T10:00:00+25:00");
 

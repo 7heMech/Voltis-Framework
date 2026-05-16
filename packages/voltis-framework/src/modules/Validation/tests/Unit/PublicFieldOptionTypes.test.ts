@@ -126,11 +126,11 @@ describe("Public API — datetime field option types are exported from voltis/va
 
     test("option types compose into a polymorphic helper across multiple datetime validators", () =>
     {
-        // The reviewer's headline use case: userland code that
-        // wants to share a single typed helper across several
-        // datetime validators. Without these exports the helper
-        // couldn't be typed at all. This test proves the
-        // composability the public API now affords.
+        // The motivating use case: userland code that wants to
+        // share a single typed helper across several datetime
+        // validators. Without these exports the helper couldn't
+        // be typed at all. This test proves the composability
+        // the public API now affords.
         type AnyPrecisionOptions = InstantFieldOptions | LocalTimeFieldOptions | LocalDateTimeFieldOptions;
 
         function describePrecision(options: AnyPrecisionOptions): "seconds" | "milliseconds" | "default"

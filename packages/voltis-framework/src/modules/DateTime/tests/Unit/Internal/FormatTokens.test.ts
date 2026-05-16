@@ -49,7 +49,8 @@ describe("FormatTokens.validate — accepted token grammar", () =>
             "EEE",
             "XXX",
             "SSS",
-            // 2-character — the six families the reviewer flagged
+            // 2-character — the six two-vs-one families most vulnerable
+            // to sort-comparator regressions (longer/shorter share a letter)
             "yy",
             "MM",
             "dd",
@@ -68,10 +69,10 @@ describe("FormatTokens.validate — accepted token grammar", () =>
         }
     });
 
-    test("two-character tokens beat their one-character siblings — the canary the old suite missed", () =>
+    test("two-character tokens beat their one-character siblings", () =>
     {
-        // The reviewer's headline concern: if a regression placed
-        // `H` before `HH` (or `m` before `mm`, etc.) in the sorted
+        // The sort-comparator canary: if a regression placed `H`
+        // before `HH` (or `m` before `mm`, etc.) in the sorted
         // longest-first table, the tokeniser would produce nonsense
         // for inputs like `'HH:mm'`. Pin each two-vs-one boundary
         // explicitly with an isolated input — these tests fail loud

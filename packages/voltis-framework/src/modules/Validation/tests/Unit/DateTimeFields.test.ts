@@ -129,9 +129,9 @@ describe("DateTime field validators", () =>
     {
         // Regression: the per-validator block below previously only had
         // a single happy-path smoke test for `v.localTime()`, so the
-        // type's actual rejection contract was never exercised. The
-        // reviewer flagged this gap explicitly — `v.localDate()` had
-        // full coverage and the other five datetime validators did not.
+        // type's actual rejection contract was never exercised.
+        // `v.localDate()` had full coverage and the other five datetime
+        // validators did not — this block closes that gap.
         //
         // This block matches the depth of the `v.localDate()` coverage
         // above: valid input round-trips, typed instance pass-through,
@@ -182,12 +182,12 @@ describe("DateTime field validators", () =>
             }
         });
 
-        test("out-of-range hour 25:00:00 is rejected — the reviewer's headline case", async () =>
+        test("out-of-range hour 25:00:00 is rejected", async () =>
         {
-            // The reviewer specifically called this out: a previous
-            // version of `LocalTime.tryParse` silently accepted hour
-            // 25 because the regex permitted any two digits before
-            // the colon. This test pins the current strict behaviour.
+            // A previous version of `LocalTime.tryParse` silently
+            // accepted hour 25 because the regex permitted any two
+            // digits before the colon. This test pins the current
+            // strict behaviour.
             const schema = v.schema({ when: v.localTime().required() });
 
             const result = await schema.validateWithoutThrow({ when: "25:00:00" });
@@ -260,10 +260,10 @@ describe("DateTime field validators", () =>
 
     describe("v.localDateTime() — input coercion (happy + error paths)", () =>
     {
-        // Reviewer's headline case: `v.localDateTime()` accepting
-        // `'2026-06-15T10:00:00Z'` would be a category mistake — the
-        // type is *local*, meaning no zone or offset information.
-        // The validator must reject any string that carries one.
+        // `v.localDateTime()` accepting `'2026-06-15T10:00:00Z'` would
+        // be a category mistake — the type is *local*, meaning no zone
+        // or offset information. The validator must reject any string
+        // that carries one.
 
         test("a valid local ISO string is parsed into a LocalDateTime instance", async () =>
         {
@@ -777,7 +777,7 @@ describe("DateTime field validators", () =>
             }
         });
 
-        test("a date-only string is rejected — the reviewer's headline case", async () =>
+        test("a date-only string is rejected (names a LocalDate, not an Instant)", async () =>
         {
             // `2026-06-15` names a `LocalDate`, not an `Instant`.
             // The strict ISO parser refuses the date-only shape so
@@ -1621,8 +1621,8 @@ describe("DateTime field validators", () =>
         {
             test("{ format, requireZoneSuffix: true } accepts input with a valid bracket zone", async () =>
             {
-                // The headline bug-fix case: both options combined,
-                // input has the required bracket, parse succeeds.
+                // The both-options-combined case: input has the
+                // required bracket, parse succeeds.
                 const schema = v.schema({
                     when: v.zonedDateTime({
                         format: "yyyy-MM-dd HH:mm:ss",
@@ -1775,7 +1775,7 @@ describe("DateTime field validators", () =>
 
         describe("error paths — silent acceptance is no longer possible", () =>
         {
-            test("{ format, requireZoneSuffix: true } REJECTS input without a bracket suffix — the headline regression", async () =>
+            test("{ format, requireZoneSuffix: true } rejects input without a bracket suffix", async () =>
             {
                 // This is the case that used to silently succeed under
                 // the old code. With the fix, the shape check runs

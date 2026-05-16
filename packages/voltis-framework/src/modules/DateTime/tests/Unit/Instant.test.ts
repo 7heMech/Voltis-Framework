@@ -176,10 +176,9 @@ describe("Instant.tryFromIso — offset range validation", () =>
             }
         });
 
-        test("rejects '+25:00' — the original headline bug", () =>
+        test("rejects '+25:00' (out-of-range hour)", () =>
         {
-            // This is the case that exposed the gap during probing:
-            // before the fix, '+25:00' was accepted, parsed to
+            // Before the fix, '+25:00' was accepted, parsed to
             // offsetMinutes=1500, then silently dropped to 0 by the
             // downstream UTC pinning. Now it rejects at the regex.
             const result = Instant.tryFromIso("2024-05-09T10:00:00+25:00");
