@@ -55,7 +55,7 @@ describe("`.optional()` and `.nullable()` are orthogonal — null semantics", ()
         });
 
         test(".optional() (no .nullable()) REJECTS null — does NOT silently treat it as absent", async () => {
-            // The headline regression. Pre-fix, this returned
+            // Regression: pre-fix, this returned
             // `{ success: true, data: {} }` — the explicit `null`
             // was silently dropped from the validated payload, which
             // broke any caller using `null` to mean "clear this

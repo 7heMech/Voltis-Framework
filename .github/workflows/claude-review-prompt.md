@@ -29,16 +29,46 @@ If the comment is just `/claude-review` with no further specific instructions, p
 
 ---
 
+## Pre-computed inputs (use these — do not re-fetch)
+
+The workflow has already done the boilerplate diff fetching for you. Read from these instead of running `gh pr diff` yourself — every avoided round-trip is orchestrator turn budget you keep.
+
+- **Full PR diff:** the complete unified diff for this PR is already on local disk at `$DIFF_PATH`. Read it with the Read tool. Slice it per-cluster by filtering for the file headers (`diff --git a/<path> b/<path>`) you need.
+- **Changed files (filtered):** the list below has already had lockfiles, generated output, build artifacts, and snapshot files stripped. These are the files in scope for review:
+
+```
+$CHANGED_FILES
+```
+
+- **File count:** $CHANGED_FILE_COUNT files in scope after filtering.
+
+Only fall back to `Bash(gh pr diff:*)` for edge cases the local diff cannot answer (e.g. running `gh pr view` for PR metadata, or `gh pr diff --stat` for size summaries). For diff content itself, always read `$DIFF_PATH`. The same rule applies to subagents — pass them slices of `$DIFF_PATH` in their prompt rather than instructing them to shell out to `gh pr diff`.
+
+---
+
+## Comment-posting discipline (orchestrator)
+
+**You may only post to GitHub during Phase 3.** Until then, do not call `gh pr comment`, `mcp__github_inline_comment__create_inline_comment`, or any other GitHub-writing tool. Specifically:
+
+- Do not "test" that posting works by sending a probe comment. The workflow already verified your token can post; trust it.
+- Do not echo file contents, intermediate findings, scratch notes, dependency-map drafts, or progress updates into a comment. Keep all work-in-progress in your own context.
+- Do not post a partial or early summary because you fear you are running low on turns. If turns are tight, abbreviate the analysis itself — never post mid-flight.
+
+If you find yourself reaching for a comment-posting tool before Phase 3, stop. The only permitted invocations are the single summary comment in Phase 3, followed by inline comments. Subagents are barred from posting entirely — see Phase 1 section E.
+
+A workflow step runs after you finish and verifies your summary comment begins with the required `## Claude Review` heading. If it does not, the job fails loudly and the run is flagged for re-running — so getting the format right is not optional.
+
+---
+
 ## Phase 0 — Build the dependency map
 
-1. Fetch the full diff: `gh pr diff $PR_NUMBER`
-2. Identify all changed files. Skip: generated files, lockfiles (`bun.lockb`, `*.lock`, `package-lock.json`), migration snapshots — focus only on authored code.
-3. For each changed file note:
+1. Read the full diff from `$DIFF_PATH` using the Read tool. The list of in-scope files ($CHANGED_FILE_COUNT after filtering) is already provided above in the **Pre-computed inputs** section — do not re-derive it and do not run `gh pr diff --name-only`.
+2. For each changed file note:
    - What it imports from other changed files
    - What it exports that other changed files consume
    - Its architectural role (controller, kernel, module, service, type, test, config, etc.)
-4. Group files into **relationship clusters** — files that import each other, share types, or address the same concern belong in the same cluster. Cluster sizes are flexible and should follow cohesion rather than uniform width: a tightly related module rewrite can sensibly be 15–25 files in a single cluster (the shared context actively helps the subagent reason about the change), while an isolated tweak is its own 1-file cluster. Prefer cohesion over uniformity. **Cap the total at 12 clusters.** If initial grouping produces more, merge the smallest or least-connected clusters into the nearest related one until you have at most 12 — prefer keeping files with the most cross-cluster links in distinct clusters; merge isolated or low-dependency files into adjacent groups. The 80-turn orchestrator budget supports ~12 clusters comfortably because subagents run inside their own turn budgets — only the orchestrator's spawn, collect, and post cycles count against this budget. Phase 1 spawning happens in a single parallel message (1 turn for all clusters), but **Phase 2 verification spawns are sequential — each costs 1 orchestrator turn**, so see Phase 2 below for guidance on consolidating cross-cluster flags into fewer subagents to protect the budget when many flags are raised.
-5. Record all **cross-cluster links** explicitly, e.g.: "FileA (cluster 1) exports a type consumed by FileD (cluster 2)."
+3. Group files into **relationship clusters** — files that import each other, share types, or address the same concern belong in the same cluster. Cluster sizes are flexible and should follow cohesion rather than uniform width: a tightly related module rewrite can sensibly be 15–25 files in a single cluster (the shared context actively helps the subagent reason about the change), while an isolated tweak is its own 1-file cluster. Prefer cohesion over uniformity. **Cap the total at 14 clusters.** If initial grouping produces more, merge the smallest or least-connected clusters into the nearest related one until you have at most 14 — prefer keeping files with the most cross-cluster links in distinct clusters; merge isolated or low-dependency files into adjacent groups. The 80-turn orchestrator budget supports ~14 clusters comfortably because subagents run inside their own turn budgets — only the orchestrator's spawn, collect, and post cycles count against this budget. Phase 1 spawning happens in a single parallel message (1 turn for all clusters), but **Phase 2 verification spawns are sequential — each costs 1 orchestrator turn**, so see Phase 2 below for guidance on consolidating cross-cluster flags into fewer subagents to protect the budget when many flags are raised.
+4. Record all **cross-cluster links** explicitly, e.g.: "FileA (cluster 1) exports a type consumed by FileD (cluster 2)."
 
 Keep this dependency map in your working context — you will embed it in every subagent prompt.
 
@@ -48,7 +78,7 @@ Keep this dependency map in your working context — you will embed it in every 
 
 **Small-PR fast path:** If the PR has **fewer than 30 changed files**, skip the subagent orchestration entirely and review the diff directly as the orchestrator. At this scale the cost of cluster subagents is not justified — a single thorough pass is faster, cheaper, and just as accurate. Apply the full REVIEW CRITERIA below (the project rules are already in your auto-loaded context — see "Project conventions"), then post the summary comment + inline comments per the Phase 3 posting rules. Record this in the summary's `PR Review Logs` (e.g. "Reviewed via small-PR fast path — N files.").
 
-**Fallback for extreme PR scale:** If the PR has an extreme review surface (e.g. 300+ files OR many unrelated concerns that genuinely cannot be reduced to ≤12 sensible clusters), OR Phase 0 itself consumed an unusually heavy share of your turn budget, **skip the subagent orchestration entirely** and review the diff directly as the orchestrator. Record this in the summary's `PR Review Logs` (e.g. "Reviewed without subagent orchestration due to PR scale — cross-file coverage is reduced."). A degraded direct review is always preferable to running out of turn budget mid-orchestration with no posted output. This fallback should be rare — the standard path handles 10k–20k line PRs (typically 100–200 files) comfortably.
+**Fallback for extreme PR scale:** If the PR has an extreme review surface (e.g. 300+ files OR many unrelated concerns that genuinely cannot be reduced to ≤14 sensible clusters), OR Phase 0 itself consumed an unusually heavy share of your turn budget, **skip the subagent orchestration entirely** and review the diff directly as the orchestrator. Record this in the summary's `PR Review Logs` (e.g. "Reviewed without subagent orchestration due to PR scale — cross-file coverage is reduced."). A degraded direct review is always preferable to running out of turn budget mid-orchestration with no posted output. This fallback should be rare — the standard path handles 10k–20k line PRs (typically 100–200 files) comfortably.
 
 **Issue all cluster subagent spawns in a single message** — call the Agent tool multiple times in parallel within one assistant turn, one call per cluster. This minimises orchestrator turn consumption (the spawn batch is 1 turn regardless of cluster count) and runs the subagents concurrently for faster wall-clock time. Sequential spawning wastes turn budget and is unnecessary.
 
@@ -56,7 +86,7 @@ For each cluster, the subagent must receive a **self-contained prompt** that inc
 
 **A. Full dependency map** — paste the complete cluster list and all cross-cluster links you built in Phase 0. The subagent must understand the entire PR landscape, not just its own slice.
 
-**B. Cluster diff** — fetch it with `gh pr diff $PR_NUMBER -- <file1> <file2> ...` and embed the raw output directly in the subagent prompt.
+**B. Cluster diff** — extract this cluster's slice from the local full diff at `$DIFF_PATH` (which you already read in Phase 0) and embed the raw lines for the cluster's files directly in the subagent prompt. Do NOT run `gh pr diff` for this — the full diff is on disk; one read covers every cluster.
 
 **C. Cross-cluster links for this cluster** — call out explicitly which of its files other clusters depend on, and which files in other clusters its files depend on.
 
@@ -66,7 +96,7 @@ For each cluster, the subagent must receive a **self-contained prompt** that inc
 
 > You are a focused cluster reviewer. Do not post anything to GitHub under any circumstances. **Do not use the Agent tool to spawn further subagents under any circumstances** — your role is to review your assigned cluster and return findings, not to delegate further. Recursive spawning would consume the orchestrator's turn budget unpredictably and is never legitimate at this layer.
 >
-> You have full visibility of the rest of the PR via the dependency map. Use it. If you see something in your cluster that might interact with a file in another cluster, investigate: use the Read tool to inspect any file in the checked-out repository, or run `gh pr diff $PR_NUMBER -- <path>` to see another file's diff, or `grep` for symbol usages. Do this proactively — do not leave a cross-file concern uninvestigated if you can resolve it yourself.
+> You have full visibility of the rest of the PR via the dependency map. Use it. If you see something in your cluster that might interact with a file in another cluster, investigate: use the Read tool to inspect any file in the checked-out repository, read the full PR diff at `$DIFF_PATH` (already on local disk — no `gh pr diff` round-trip needed), or `grep` for symbol usages. Do this proactively — do not leave a cross-file concern uninvestigated if you can resolve it yourself.
 >
 > Return ONLY a single JSON object in exactly this format — no prose, no preamble, no explanation:
 > ```json
@@ -110,6 +140,8 @@ For each verification subagent (consolidated or single):
 ---
 
 ## Phase 3 — Aggregate and post
+
+**This is the only phase in which you may post to GitHub.** Re-read "Comment-posting discipline (orchestrator)" above before you begin — the post-run format gate fails the job if the summary you publish here does not start with `## Claude Review`.
 
 1. Merge all `inlineFindings` across clusters. Deduplicate by file + line (keep the most complete entry). Sort by file path.
 2. Identify cross-cutting **observations** — patterns or themes spanning multiple clusters that are about the **code under review** (e.g. a systemic naming inconsistency, a repeated architectural anti-pattern, a gap in test coverage across several files). Do not repeat individual inline comment topics here — only cross-cutting themes belong in observations. Methodology disclosures (which review path was used, fallbacks triggered, dropped concerns, malformed subagent responses) do NOT belong in observations — they belong in `PR Review Logs` (see below).
