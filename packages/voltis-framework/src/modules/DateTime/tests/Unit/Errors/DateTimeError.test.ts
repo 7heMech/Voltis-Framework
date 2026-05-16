@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
     AmbiguousLocalTimeError,
+    DateTimeConfigMissingError,
     DateTimeError,
     DefaultZoneMissingError,
     FormatInputMismatchError,
@@ -61,6 +62,7 @@ describe("DateTimeError — `code` is declared on the base, accessible without a
             { error: new FormatInputMismatchError("hello", "yyyy-MM-dd", null), expected: "format-input-mismatch" },
             { error: new InvalidDurationError("P1X"), expected: "invalid-duration" },
             { error: new UnsupportedDurationUnitError("toMillis"), expected: "unsupported-duration-unit" },
+            { error: new DateTimeConfigMissingError("datetime.iso.precision"), expected: "datetime-config-missing" },
         ];
 
         for (const { error, expected } of cases)
