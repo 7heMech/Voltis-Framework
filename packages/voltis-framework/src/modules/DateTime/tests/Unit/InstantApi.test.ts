@@ -451,6 +451,23 @@ describe("Instant — serialisation (toIso / toJSON / toString)", () =>
         expect(instant.toIso({ precision: "seconds" })).toBe("2024-06-15T12:00:00Z");
     });
 
+    test("toIso({ precision: 'seconds' }) floors a pre-1970 instant toward the past, not the future", () =>
+    {
+        // The truncation must be floor-toward-negative-infinity to be
+        // consistent across the epoch axis. For a pre-1970 instant
+        // like `1969-12-31T23:59:59.500Z` (epoch -500ms), a naive
+        // `epochMs - (epochMs % 1000)` would yield 0ms (i.e.,
+        // `1970-01-01T00:00:00Z`) because JavaScript's `%` operator
+        // returns a negative remainder for negative numerators. The
+        // implementation compensates with an explicit
+        // `< 0 && remainder !== 0` branch; this test guards that
+        // branch so a future simplification of the truncation cannot
+        // silently shift pre-epoch instants forward by a second.
+        const negativeEpoch = Instant.fromIso("1969-12-31T23:59:59.500Z");
+
+        expect(negativeEpoch.toIso({ precision: "seconds" })).toBe("1969-12-31T23:59:59Z");
+    });
+
     test("toIso() is the inverse of fromIso() at millisecond precision", () =>
     {
         // Round-trip property over a handful of canonical inputs.
