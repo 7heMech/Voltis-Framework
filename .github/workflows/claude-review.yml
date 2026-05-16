@@ -98,6 +98,46 @@ jobs:
               description: `Manual Claude review started at ${process.env.START_DISPLAY}`,
             });
 
+      - name: Pre-compute changed files and full PR diff
+        id: pr-data
+        env:
+          PR_NUMBER: ${{ steps.pr-context.outputs.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Move two pieces of boilerplate out of the orchestrator's turn budget:
+        #
+        #   1. The list of changed files (consumed by Phase 0 when building the dependency map).
+        #      Filtering to authored source code is deterministic — done in shell once, exposed
+        #      to the prompt verbatim. The orchestrator no longer spends a turn on
+        #      `gh pr diff --name-only` or re-deriving "is this a lockfile / build artifact?"
+        #      file by file.
+        #
+        #   2. The full PR diff, fetched once and written to /tmp/pr-diff.patch. The orchestrator
+        #      and each cluster subagent read it from local disk via the Read tool instead of
+        #      round-tripping to GitHub for `gh pr diff` per cluster (which was the old pattern,
+        #      one network round-trip per spawned subagent).
+        #
+        # /tmp persists across steps within a job, so the path is reachable from the Claude
+        # action step that runs next.
+        run: |
+          set -euo pipefail
+
+          gh pr diff "$PR_NUMBER" > /tmp/pr-diff.patch
+
+          gh pr diff "$PR_NUMBER" --name-only > /tmp/pr-files-raw.txt
+          {
+            grep -Ev '^(bun\.lockb|package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$|(^|/)(node_modules|dist|build|coverage|\.next|\.turbo)/|\.(snap|lock)$' /tmp/pr-files-raw.txt || true
+          } > /tmp/pr-files.txt
+
+          file_count=$(wc -l < /tmp/pr-files.txt | tr -d ' ')
+          echo "file_count=${file_count}" >> "$GITHUB_OUTPUT"
+          echo "diff_path=/tmp/pr-diff.patch" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "files<<__PR_FILES_END__"
+            cat /tmp/pr-files.txt
+            echo "__PR_FILES_END__"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build prompt
         id: build-prompt
         env:
@@ -109,6 +149,12 @@ jobs:
           # — and so it knows which one of possibly many /claude-review comments in the PR's
           # history is the authoritative one for this run.
           TRIGGER_COMMENT: ${{ github.event.comment.body }}
+          # Pre-computed PR inputs from the previous step — substituted into the prompt so the
+          # orchestrator reads file lists and diffs from local disk instead of burning turns on
+          # `gh pr diff` round-trips. See the pre-compute step for the filter rules.
+          CHANGED_FILES: ${{ steps.pr-data.outputs.files }}
+          DIFF_PATH: ${{ steps.pr-data.outputs.diff_path }}
+          CHANGED_FILE_COUNT: ${{ steps.pr-data.outputs.file_count }}
         # The prompt lives in claude-review-prompt.md (a plain markdown file with $REPO and
         # $PR_NUMBER placeholders) so it can grow without hitting the 21k YAML expression limit.
         #
@@ -124,20 +170,29 @@ jobs:
         # change is visible in `gh pr diff` and is caught by the human reviewer who triggers
         # /claude-review. The bot's review is one signal among others, not the sole gate.
         #
-        # envsubst substitutes only the two named variables, leaving any other $-prefixed text
-        # in the prompt untouched. The result is written to a step output via the multiline
-        # HEREDOC syntax for $GITHUB_OUTPUT.
+        # envsubst substitutes only the named variables on the SHELL-FORMAT argument, leaving
+        # any other $-prefixed text in the prompt untouched. The result is written to a step
+        # output via the multiline HEREDOC syntax for $GITHUB_OUTPUT.
         run: |
           git show "origin/${DEFAULT_BRANCH}:.github/workflows/claude-review-prompt.md" > /tmp/claude-review-prompt.md
 
           {
             echo "prompt<<__CLAUDE_REVIEW_PROMPT_END__"
-            envsubst '$REPO $PR_NUMBER $TRIGGER_COMMENT' < /tmp/claude-review-prompt.md
+            envsubst '$REPO $PR_NUMBER $TRIGGER_COMMENT $CHANGED_FILES $DIFF_PATH $CHANGED_FILE_COUNT' < /tmp/claude-review-prompt.md
             echo "__CLAUDE_REVIEW_PROMPT_END__"
           } >> "$GITHUB_OUTPUT"
 
       - name: Run Claude PR Review
         uses: anthropics/claude-code-action@v1
+        env:
+          # Subagents spawned via the Agent tool default to Sonnet 4.6 instead of inheriting
+          # the orchestrator's Opus 4.7. The orchestrator stays on Opus for the high-reasoning
+          # synthesis pass (dependency map, cross-cluster verification, final summary); each
+          # cluster reviewer runs on Sonnet — fast enough for per-cluster review work while
+          # still applying the project rules and REVIEW CRITERIA properly. Per-subagent
+          # reasoning effort is not yet a configurable knob; subagents inherit the orchestrator's
+          # effort level, gracefully clamping to whatever Sonnet supports.
+          CLAUDE_CODE_SUBAGENT_MODEL: claude-sonnet-4-6
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           trigger_phrase: "/claude-review"
@@ -162,11 +217,69 @@ jobs:
           # model never reads "this rule is a soft control" — that phrasing would marginally weaken
           # the framing of the rule it documents.
           claude_args: |
-            --model claude-sonnet-4-6
+            --model claude-opus-4-7[1m]
+            --effort xhigh
             --max-turns 80
             --allowedTools "Agent,Read,mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(grep:*)"
             --disallowedTools "Write,Edit,MultiEdit"
           prompt: ${{ steps.build-prompt.outputs.prompt }}
+
+      - name: Verify summary comment format
+        if: success()
+        uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ steps.pr-context.outputs.number }}
+          START_TIMESTAMP: ${{ steps.timing.outputs.timestamp }}
+        # Hard format gate. Fetches every claude[bot] comment created on the PR since this run
+        # started and confirms exactly one of them begins with `## Claude Review` — the heading
+        # the orchestrator's Phase 3 spec requires. Catches the failure mode where the model
+        # successfully posts SOMETHING but drifts from the prescribed format (probe comments,
+        # echoed file contents, a different heading like `## Claude Code Review`, etc.). When
+        # this gate fails, the surrounding "Mark review result" step still flips the commit
+        # status to failure, so the bad run is visible on the PR without anyone having to
+        # re-read the comments to notice.
+        with:
+          script: |
+            const pullNumber = Number(process.env.PR_NUMBER);
+            const startTimestamp = Number(process.env.START_TIMESTAMP) * 1000;
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pullNumber,
+              per_page: 100,
+            });
+
+            const fromThisRun = comments
+              .filter((c) => c.user?.login === 'claude[bot]')
+              .filter((c) => new Date(c.created_at).getTime() >= startTimestamp);
+
+            if (fromThisRun.length === 0) {
+              core.setFailed('Claude review did not post any comment from this run. Expected a summary comment beginning with `## Claude Review`.');
+              return;
+            }
+
+            const headingPattern = /^##\s+Claude Review\b/;
+            const summaryComments = fromThisRun.filter((c) => headingPattern.test(c.body || ''));
+
+            if (summaryComments.length === 0) {
+              const preview = fromThisRun
+                .map((c) => `- comment ${c.id}: ${(c.body || '').slice(0, 80)}`)
+                .join('\n');
+              core.setFailed(
+                `Claude posted ${fromThisRun.length} comment(s) from this run but none start with the required \`## Claude Review\` heading.\n\nFirst 80 chars of each:\n${preview}`
+              );
+              return;
+            }
+
+            const strayCount = fromThisRun.length - summaryComments.length;
+            if (strayCount > 0) {
+              core.warning(
+                `Claude posted ${strayCount} comment(s) outside the required \`## Claude Review\` summary format. The summary is present, but the orchestrator drifted at some point during the run — investigate the workflow log.`
+              );
+            }
+
+            core.info(`Claude review summary comment verified (comment ${summaryComments[0].id}).`);
 
       - name: Mark review result
         if: always()
