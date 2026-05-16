@@ -2,6 +2,8 @@ import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIs
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { HttpDatePatterns } from "@voltis/modules/DateTime/Internal/HttpDatePatterns";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
+import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
+import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
 import { Result } from "@voltis/modules/Utilities/Result";
 
 /**
@@ -206,6 +208,27 @@ export class HttpDateParser
         );
     }
 
+    /**
+     * Builds the UTC {@link Instant} for a validated set of broken-down
+     * fields, returning `null` if any field falls outside its calendar/
+     * clock range. The validation is delegated to
+     * {@link LocalDate.of} and {@link LocalTime.of} so the rules — month
+     * 1-12, day 1-N for the actual length of that month (including
+     * leap-year correctness for Feb 29), hour 0-23, minute 0-59, second
+     * 0-59 — stay in lockstep with the rest of the framework's strict
+     * field model.
+     *
+     * Strict validation is essential for HTTP-date inputs: the wire
+     * format reaches the framework from network peers, so a caller-
+     * controlled malformed value (`If-Modified-Since: Sun, 32 Nov 1994
+     * 25:60:60 GMT`) must surface as `Result.error`, not silently roll
+     * into a different "valid" Instant via `Date.UTC` overflow. The
+     * rolled value would still be a perfectly usable Instant, which
+     * cache-conditional middleware (304 Not Modified, etc.) would
+     * happily compare against — letting an attacker shift the
+     * comparison anchor by hours or days without the request ever
+     * looking malformed.
+     */
     private static assembleUtcInstant(
         year: number,
         month: number,
@@ -213,8 +236,22 @@ export class HttpDateParser
         hour: number,
         minute: number,
         second: number
-    ): Instant
+    ): Instant | null
     {
+        try
+        {
+            LocalDate.of(year, month, day);
+            LocalTime.of(hour, minute, second);
+        }
+        catch (error)
+        {
+            if (error instanceof RangeError)
+            {
+                return null;
+            }
+            throw error;
+        }
+
         const epochMilliseconds = LuxonAdapter.assembleUtcEpochMilliseconds(year, month, day, hour, minute, second, 0);
         return Instant.fromEpochMilliseconds(epochMilliseconds);
     }
