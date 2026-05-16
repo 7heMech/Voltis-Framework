@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { InvalidZoneError, ZonedDateTime } from "voltis/datetime";
+import { Instant, InvalidZoneError, ZonedDateTime } from "voltis/datetime";
 import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
 
 describe("ZonedDateTime.tryFromIso — Result contract integrity", () =>
@@ -432,5 +432,81 @@ describe("ZonedDateTime.assertValidZone — canonical IANA case-sensitivity", ()
             expect(invalidZone.message).toContain("not a recognised IANA time zone");
             expect(invalidZone.message).not.toContain("Did you mean");
         }
+    });
+});
+
+describe("ZonedDateTime.tryFromIso — offset range validation", () =>
+{
+    // Regression: `IsoPatterns.zonedDateTime` shared the same loose
+    // offset pattern (`[+-]\d{2}:\d{2}`) as `IsoPatterns.instant` and
+    // therefore inherited the same bug — `+25:00` and other
+    // out-of-range offsets passed the shape check, were parsed by
+    // the offset extractor, then silently dropped to `0` when the
+    // bracket-less input pinned the result to zone `UTC`.
+    //
+    // The shape patterns for `instant` and `zonedDateTime` are
+    // *structurally identical* in the offset portion, so a future
+    // refactor of either could re-open the gap on the other without
+    // tests on both sides. This block guards `zonedDateTime`
+    // specifically; `Instant.test.ts` carries the matching block
+    // for the bare-instant path.
+
+    test("accepts '+14:00' (real-world max IANA offset)", () =>
+    {
+        const result = ZonedDateTime.tryFromIso("2024-05-09T10:00:00+14:00");
+
+        expect(result.isOk()).toBe(true);
+    });
+
+    test("accepts '+23:59' (upper bound)", () =>
+    {
+        const result = ZonedDateTime.tryFromIso("2024-05-09T10:00:00+23:59");
+
+        expect(result.isOk()).toBe(true);
+    });
+
+    test("rejects '+24:00' (above the cap)", () =>
+    {
+        const result = ZonedDateTime.tryFromIso("2024-05-09T10:00:00+24:00");
+
+        expect(result.isError()).toBe(true);
+    });
+
+    test("rejects '+25:00' — the headline regression case", () =>
+    {
+        const result = ZonedDateTime.tryFromIso("2024-05-09T10:00:00+25:00");
+
+        expect(result.isError()).toBe(true);
+    });
+
+    test("rejects '+14:60' (minute out of range)", () =>
+    {
+        const result = ZonedDateTime.tryFromIso("2024-05-09T10:00:00+14:60");
+
+        expect(result.isError()).toBe(true);
+    });
+
+    test("rejects '+25:00[Europe/London]' — bogus offset rejected even when a valid bracket zone is present", () =>
+    {
+        // The bracket-zone suffix is a separate concern; the offset
+        // gate must run regardless. A previous worry was that the
+        // bracket would somehow "rescue" the bogus offset because
+        // the bracket zone takes precedence in `fromInstant`. The
+        // regex closes that escape hatch — the input never even
+        // parses.
+        const result = ZonedDateTime.tryFromIso("2024-05-09T10:00:00+25:00[Europe/London]");
+
+        expect(result.isError()).toBe(true);
+    });
+
+    test("offset still drives the computed instant correctly after the tightening", () =>
+    {
+        // Regression guard for the fix itself: the tightening must
+        // not have accidentally truncated or zeroed any in-range
+        // offset. 10:00 +05:30 should equal 04:30 UTC, not 10:00 UTC.
+        const zoned = ZonedDateTime.fromIso("2024-05-09T10:00:00+05:30");
+        const utcEquivalent = Instant.fromIso("2024-05-09T04:30:00Z");
+
+        expect(zoned.instant.toEpochMilliseconds()).toBe(utcEquivalent.toEpochMilliseconds());
     });
 });

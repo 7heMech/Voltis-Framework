@@ -156,14 +156,19 @@ export class IsoParser
             return Result.error(new InvalidDurationError(input));
         }
 
-        const sign = match[1] === "-" ? -1 : 1;
-        const years = IsoParser.parseDurationComponent(match[2]) * sign;
-        const months = IsoParser.parseDurationComponent(match[3]) * sign;
-        const weeks = IsoParser.parseDurationComponent(match[4]) * sign;
-        const days = IsoParser.parseDurationComponent(match[5]) * sign;
-        const hours = IsoParser.parseDurationComponent(match[6]) * sign;
-        const minutes = IsoParser.parseDurationComponent(match[7]) * sign;
-        const seconds = IsoParser.parseDurationComponent(match[8]) * sign;
+        // Named groups — the regex's W-alone branch populates only
+        // `sign` + `weeks`; the multi-component branch populates the
+        // rest. Either way every absent designator produces `undefined`
+        // which `parseDurationComponent` maps to `0`.
+        const groups = match.groups ?? {};
+        const sign = groups.sign === "-" ? -1 : 1;
+        const years = IsoParser.parseDurationComponent(groups.years) * sign;
+        const months = IsoParser.parseDurationComponent(groups.months) * sign;
+        const weeks = IsoParser.parseDurationComponent(groups.weeks) * sign;
+        const days = IsoParser.parseDurationComponent(groups.days) * sign;
+        const hours = IsoParser.parseDurationComponent(groups.hours) * sign;
+        const minutes = IsoParser.parseDurationComponent(groups.minutes) * sign;
+        const seconds = IsoParser.parseDurationComponent(groups.seconds) * sign;
 
         // ISO 8601 allows fractional smallest components — we surface
         // any sub-second portion of the seconds field as milliseconds

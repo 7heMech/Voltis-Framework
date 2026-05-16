@@ -49,8 +49,17 @@ export class IsoPatterns
      * Instant — calendar date + `T` + time of day + offset (`Z` or
      * `±HH:MM`). The offset is mandatory; an instant without an offset
      * would be ambiguous about the global moment it identifies.
+     *
+     * Offset range is constrained to `±00:00` ... `±23:59` to match
+     * TC39 Temporal's cap and the IANA TZ database (no real zone
+     * exceeds `±14:00` in practice). The previous form `[+-]\d{2}:\d{2}`
+     * silently accepted impossible offsets like `+25:00` and `+99:00`
+     * — the regex passed, the parser computed `offsetMinutes` from
+     * the bogus hour, and downstream `ZonedDateTime.fromInstant`
+     * dropped the offset to `0` when the bracket-less input was
+     * pinned to zone `UTC`. The misconfiguration vanished silently.
      */
-    public static readonly instant: RegExp = /^[+-]?\d{4,}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/u;
+    public static readonly instant: RegExp = /^[+-]?\d{4,}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u;
 
     /**
      * Zoned datetime — instant pattern with an optional Temporal
@@ -61,25 +70,41 @@ export class IsoPatterns
      * from pure ISO 8601 — it's the canonical TC39 Temporal form and
      * we accept it for forward-compatibility with
      * `Temporal.ZonedDateTime.from(...)`.
+     *
+     * Offset range is constrained per {@link instant} — see that
+     * pattern's JSDoc for the rationale.
      */
-    public static readonly zonedDateTime: RegExp = /^[+-]?\d{4,}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})(?:\[([A-Za-z][A-Za-z0-9_+\-./]*)\])?$/u;
+    public static readonly zonedDateTime: RegExp = /^[+-]?\d{4,}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)(?:\[([A-Za-z][A-Za-z0-9_+\-./]*)\])?$/u;
 
     /**
      * ISO 8601 duration designator grammar. Accepts the full
-     * `PnYnMnWnDTnHnMnS` form with optional decimal fractions on the
-     * smallest component. Negative durations are written `-PT15M`,
-     * `-P1D`, etc. — the leading sign is captured.
+     * `PnYnMnDTnHnMnS` form *or* a standalone `PnW`, with optional
+     * decimal fractions on the smallest component. Negative durations
+     * are written `-PT15M`, `-P1D`, etc. — the leading sign is
+     * captured.
      *
-     * Two structural rules — both ISO 8601 §4.4.3 — are enforced at
+     * Three structural rules — all ISO 8601 §4.4.3 — are enforced at
      * the pattern level so the parser never sees an input that
-     * silently coerces to a zero-valued duration:
+     * silently coerces to a zero-valued or otherwise-invalid duration:
      *
      *  1. `(?!$)` after `P` rejects a bare `'P'` (no designators).
      *  2. `(?=\d)` after `T` rejects a bare `'PT'` (or `'P1YT'`, etc.)
      *     — the spec explicitly forbids a `T` designator that is not
      *     followed by at least one time component.
+     *  3. The week designator `W` appears in its own branch of the
+     *     alternation — `P3W` is valid, but `P1W1D`, `P1Y1W`, `P1M2W`
+     *     are not. ISO 8601 §4.4.3.3 mandates that when `W` is used,
+     *     no other designator may be present. A previous version of
+     *     this pattern placed `W` in-line with the other components
+     *     and silently accepted illegal mixed forms.
+     *
+     * Named capture groups make the parser side easier to read and
+     * insulate it from regex shape changes — adding or reordering
+     * groups in this pattern only affects the names, not numeric
+     * indices.
      */
-    public static readonly duration: RegExp = /^(-)?P(?!$)(?:(\d+(?:\.\d+)?)Y)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)W)?(?:(\d+(?:\.\d+)?)D)?(?:T(?=\d)(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/u;
+    public static readonly duration: RegExp =
+        /^(?<sign>-)?P(?!$)(?:(?<weeks>\d+(?:\.\d+)?)W|(?:(?<years>\d+(?:\.\d+)?)Y)?(?:(?<months>\d+(?:\.\d+)?)M)?(?:(?<days>\d+(?:\.\d+)?)D)?(?:T(?=\d)(?:(?<hours>\d+(?:\.\d+)?)H)?(?:(?<minutes>\d+(?:\.\d+)?)M)?(?:(?<seconds>\d+(?:\.\d+)?)S)?)?)$/u;
 
     private constructor()
     {
