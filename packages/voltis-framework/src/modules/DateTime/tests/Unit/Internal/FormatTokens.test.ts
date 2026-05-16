@@ -5,25 +5,138 @@ import { FormatTokens, type FormatSegment } from "@voltis/modules/DateTime/Inter
 
 describe("FormatTokens.validate — accepted token grammar", () =>
 {
-    test("each documented token is accepted on its own", () =>
+    test("each documented token tokenises to a single { kind: 'token' } segment of itself", () =>
     {
+        // Regression: an earlier version of this test only asserted
+        // that `validate(token)` did not throw. That left a gap — a
+        // token that accidentally fell through to the literal branch
+        // (or was split across multiple segments) would still pass
+        // `validate()` because the tokeniser would consume the string
+        // somehow, just with the wrong semantics. Switching to
+        // `tokenise()` and asserting the segment shape directly pins
+        // the contract: every documented token, in isolation, must
+        // produce exactly one token segment carrying its own name.
         for (const token of Object.keys(FormatTokens.DEFINITIONS))
         {
-            expect(() => FormatTokens.validate(token)).not.toThrow();
+            const segments = FormatTokens.tokenise(token);
+
+            expect(segments).toEqual([{ kind: "token", value: token }]);
         }
     });
 
-    test("longest-match prefers the longer family member", () =>
+    test("longest-match prefers the longer family member (every token family with multiple lengths)", () =>
     {
-        // `MMMM` must be tokenised as one 4-char token, not `MMM` + `M`
-        // or `MM` + `MM`. Same for `EEEE`, `yyyy`, `XXX`, `SSS`.
-        const longTokens = ["MMMM", "EEEE", "yyyy", "XXX", "SSS"];
+        // Regression: the previous version of this test only covered
+        // the four families whose longest member is 3-4 chars (`MMMM`,
+        // `EEEE`, `yyyy`, `XXX`, `SSS`). It silently omitted every
+        // two-vs-one family: `HH/H`, `hh/h`, `mm/m`, `ss/s`, `dd/d`,
+        // `MM/M`. Those are the cases most likely to regress if the
+        // sort order of `TOKEN_NAMES_LONGEST_FIRST` ever drifts —
+        // shorter and longer members of the family are the same letter,
+        // so misordering produces a token that *looks* valid but means
+        // something different.
+        //
+        // The check now enumerates the longest member of every family
+        // with multiple lengths explicitly. The `M` family covers four
+        // widths (`MMMM`, `MMM`, `MM`, `M`); the others are pairs.
+        const longestInEachFamily = [
+            // 4-character — the widest tokens, called out in the original
+            "yyyy",
+            "MMMM",
+            "EEEE",
+            // 3-character
+            "MMM",
+            "EEE",
+            "XXX",
+            "SSS",
+            // 2-character — the six families the reviewer flagged
+            "yy",
+            "MM",
+            "dd",
+            "HH",
+            "hh",
+            "mm",
+            "ss",
+            "xx",
+        ];
 
-        for (const token of longTokens)
+        for (const token of longestInEachFamily)
         {
             const segments = FormatTokens.tokenise(token);
+
             expect(segments).toEqual([{ kind: "token", value: token }]);
         }
+    });
+
+    test("two-character tokens beat their one-character siblings — the canary the old suite missed", () =>
+    {
+        // The reviewer's headline concern: if a regression placed
+        // `H` before `HH` (or `m` before `mm`, etc.) in the sorted
+        // longest-first table, the tokeniser would produce nonsense
+        // for inputs like `'HH:mm'`. Pin each two-vs-one boundary
+        // explicitly with an isolated input — these tests fail loud
+        // the moment the sort comparator regresses.
+        const twoVersusOneFamilies: ReadonlyArray<readonly [string, string]> = [
+            ["HH", "H"],
+            ["hh", "h"],
+            ["mm", "m"],
+            ["ss", "s"],
+            ["dd", "d"],
+            ["MM", "M"],
+        ];
+
+        for (const [longest, shorter] of twoVersusOneFamilies)
+        {
+            // The longest token must consume both characters as one
+            // segment — `[HH]`, not `[H, H]`.
+            expect(FormatTokens.tokenise(longest))
+                .toEqual([{ kind: "token", value: longest }]);
+
+            // The shorter sibling, in isolation, must still match
+            // cleanly as itself — a regression that broke greedy
+            // matching could also accidentally break the shorter
+            // member by some grammar miscompilation, so pin both
+            // sides of the boundary.
+            expect(FormatTokens.tokenise(shorter))
+                .toEqual([{ kind: "token", value: shorter }]);
+        }
+    });
+
+    test("compound input across two-vs-one boundaries — `HHmm` tokenises as [HH, mm], not [H, H, m, m]", () =>
+    {
+        // Beyond the isolated-token check, the more realistic
+        // regression shape is a compound format like `HHmm` (24-hour
+        // packed time, used in e.g. military timestamps) or `MMdd`
+        // (basic-format month-day). The greedy matcher must consume
+        // the two-character token at each position rather than
+        // falling through to one-character matches.
+        expect(FormatTokens.tokenise("HHmm")).toEqual([
+            { kind: "token", value: "HH" },
+            { kind: "token", value: "mm" },
+        ]);
+
+        expect(FormatTokens.tokenise("MMdd")).toEqual([
+            { kind: "token", value: "MM" },
+            { kind: "token", value: "dd" },
+        ]);
+
+        expect(FormatTokens.tokenise("hhmmss")).toEqual([
+            { kind: "token", value: "hh" },
+            { kind: "token", value: "mm" },
+            { kind: "token", value: "ss" },
+        ]);
+    });
+
+    test("M-family four-level ladder — `MMMM` beats `MMM` beats `MM` beats `M`", () =>
+    {
+        // The M family is the deepest in the grammar — four widths
+        // sharing a single letter. Pin every level explicitly so a
+        // regression at any boundary (4-vs-3, 3-vs-2, or 2-vs-1) is
+        // caught.
+        expect(FormatTokens.tokenise("MMMM")).toEqual([{ kind: "token", value: "MMMM" }]);
+        expect(FormatTokens.tokenise("MMM")).toEqual([{ kind: "token", value: "MMM" }]);
+        expect(FormatTokens.tokenise("MM")).toEqual([{ kind: "token", value: "MM" }]);
+        expect(FormatTokens.tokenise("M")).toEqual([{ kind: "token", value: "M" }]);
     });
 
     test("canonical ISO date format", () =>
