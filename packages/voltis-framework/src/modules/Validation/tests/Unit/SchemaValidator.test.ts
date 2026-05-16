@@ -154,8 +154,8 @@ describe("SchemaValidator", () => {
         // as a silent security regression in production.
 
         test("extra input keys not declared in the schema are stripped from the validated output", async () => {
-            // The headline case — the contract the controller layer
-            // relies on. A request body carrying an `isAdmin: true`
+            // The mass-assignment contract the controller layer
+            // relies on: a request body carrying an `isAdmin: true`
             // that the schema never asked for must NEVER reach the
             // controller through `validate(...)`.
             const schema = v.schema({ title: v.string().required() });
@@ -1071,9 +1071,10 @@ describe("SchemaValidator", () => {
         // how the `null` branch returns `success(null)`.
 
         test("a top-level optional schema returns success(undefined) when input is undefined (NOT failure with an empty errors bag)", async () => {
-            // The headline regression. Pre-fix this surfaced
-            // `{ success: false, errors: {} }`; post-fix it surfaces
-            // `{ success: true, data: undefined }`.
+            // Regression: pre-fix this surfaced
+            // `{ success: false, errors: {} }` (the empty-ErrorBag
+            // failure indistinguishable from a real validation error);
+            // post-fix it surfaces `{ success: true, data: undefined }`.
             const schema = v.schema({
                 title: v.string().required(),
             }).optional();

@@ -14,9 +14,10 @@ describe("ArrayField.unique() — deep structural equality (default)", () => {
     // on `.uniqueByReference()`.
 
     test("two object instances with the same shape are treated as duplicates", async () => {
-        // The headline case the regression closes. Pre-fix the schema
-        // would validate successfully; post-fix it surfaces a unique
-        // failure.
+        // Regression: pre-fix the schema would validate successfully
+        // (reference-equality `Set` saw the two objects as distinct);
+        // post-fix it surfaces a unique failure under deep structural
+        // equality.
         const schema = v.schema({
             tags: v.array(v.schema({ id: v.number().required() })).unique(),
         });

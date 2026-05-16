@@ -295,7 +295,10 @@ describe("NumberField", () => {
                 expect(() => new MultipleOfRule(5)).not.toThrow();
             });
 
-            test("valid positive decimal divisor is accepted (the headline new capability)", () => {
+            test("valid positive sub-integer decimal divisor is accepted", () => {
+                // Pins that sub-1 decimal divisors (e.g. 0.1, 0.001)
+                // pass the constructor's `positive, finite` guard
+                // alongside positive integers.
                 expect(() => new MultipleOfRule(0.1)).not.toThrow();
                 expect(() => new MultipleOfRule(0.001)).not.toThrow();
             });

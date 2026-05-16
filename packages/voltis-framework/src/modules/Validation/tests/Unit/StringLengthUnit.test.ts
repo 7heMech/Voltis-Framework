@@ -321,7 +321,9 @@ describe("PasswordField — .min honours the options-object unit", () => {
         // but 8 code units + 1 = 9 code units. Under the OLD
         // default (code units) a .min(8) requirement would have
         // passed; under the NEW default (code points) it correctly
-        // fails. This is the headline behavioural change.
+        // fails. This pins the default-length-unit breaking change:
+        // the unit shifted from code units to code points, so the
+        // same input no longer satisfies .min(8).
         const value = "🙂🙂🙂🙂x";
 
         const codePointSchema = v.schema({
