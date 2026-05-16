@@ -125,6 +125,644 @@ describe("DateTime field validators", () =>
         });
     });
 
+    describe("v.localTime() — input coercion (happy + error paths)", () =>
+    {
+        // Regression: the per-validator block below previously only had
+        // a single happy-path smoke test for `v.localTime()`, so the
+        // type's actual rejection contract was never exercised. The
+        // reviewer flagged this gap explicitly — `v.localDate()` had
+        // full coverage and the other five datetime validators did not.
+        //
+        // This block matches the depth of the `v.localDate()` coverage
+        // above: valid input round-trips, typed instance pass-through,
+        // and a deliberate spread of error inputs that probe the
+        // type-domain hazards of `LocalTime` (out-of-range fields,
+        // wrong-type strings, non-string values).
+
+        test("a valid HH:mm:ss string is parsed into a LocalTime instance", async () =>
+        {
+            const schema = v.schema({ when: v.localTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "10:30:00" });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.when).toBeInstanceOf(LocalTime);
+                expect(result.data.when.hour).toBe(10);
+                expect(result.data.when.minute).toBe(30);
+                expect(result.data.when.second).toBe(0);
+            }
+        });
+
+        test("a typed LocalTime instance is accepted as-is", async () =>
+        {
+            const schema = v.schema({ when: v.localTime().required() });
+            const input = LocalTime.of(10, 30, 0);
+
+            const result = await schema.validateWithoutThrow({ when: input });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.when).toBe(input);
+            }
+        });
+
+        test("the empty string is rejected with the type error", async () =>
+        {
+            const schema = v.schema({ when: v.localTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "" });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().when).toBe("The when field must be a valid time of day.");
+            }
+        });
+
+        test("out-of-range hour 25:00:00 is rejected — the reviewer's headline case", async () =>
+        {
+            // The reviewer specifically called this out: a previous
+            // version of `LocalTime.tryParse` silently accepted hour
+            // 25 because the regex permitted any two digits before
+            // the colon. This test pins the current strict behaviour.
+            const schema = v.schema({ when: v.localTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "25:00:00" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("out-of-range hour 24:00:00 is rejected (no 24:00 convention)", async () =>
+        {
+            // Some libraries treat 24:00:00 as midnight-end-of-day —
+            // Voltis does not, since `LocalTime` is a strict time-of-day
+            // type with no day-roll-over semantics. The boundary is
+            // 23:59:59.999.
+            const schema = v.schema({ when: v.localTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "24:00:00" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("out-of-range minute 10:60:00 is rejected", async () =>
+        {
+            const schema = v.schema({ when: v.localTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "10:60:00" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("out-of-range second 10:00:60 is rejected (no leap-second support)", async () =>
+        {
+            const schema = v.schema({ when: v.localTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "10:00:60" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a string with a Z suffix is rejected — that names an Instant, not a LocalTime", async () =>
+        {
+            // `10:00:00Z` is a UTC moment-of-day (effectively part of
+            // an Instant), not a zoneless wall-clock time. Letting
+            // the Z slip through would mean the validator was
+            // semantically blurring two different types.
+            const schema = v.schema({ when: v.localTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "10:00:00Z" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a string with a date prefix is rejected — that names a LocalDateTime", async () =>
+        {
+            const schema = v.schema({ when: v.localTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-06-15 10:00:00" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a number is rejected (no seconds-since-midnight coercion)", async () =>
+        {
+            const schema = v.schema({ when: v.localTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: 36000 });
+
+            expect(result.success).toBe(false);
+        });
+    });
+
+    describe("v.localDateTime() — input coercion (happy + error paths)", () =>
+    {
+        // Reviewer's headline case: `v.localDateTime()` accepting
+        // `'2026-06-15T10:00:00Z'` would be a category mistake — the
+        // type is *local*, meaning no zone or offset information.
+        // The validator must reject any string that carries one.
+
+        test("a valid local ISO string is parsed into a LocalDateTime instance", async () =>
+        {
+            const schema = v.schema({ when: v.localDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-06-15T10:00:00" });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.when).toBeInstanceOf(LocalDateTime);
+                expect(result.data.when.year).toBe(2026);
+                expect(result.data.when.month).toBe(6);
+                expect(result.data.when.day).toBe(15);
+            }
+        });
+
+        test("a typed LocalDateTime instance is accepted as-is", async () =>
+        {
+            const schema = v.schema({ when: v.localDateTime().required() });
+            const input = LocalDateTime.of(2026, 6, 15, 10, 0, 0);
+
+            const result = await schema.validateWithoutThrow({ when: input });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.when).toBe(input);
+            }
+        });
+
+        test("a string carrying a UTC Z marker is rejected", async () =>
+        {
+            // `2026-06-15T10:00:00Z` names a moment on the global
+            // timeline (an Instant), not a local wall-clock value.
+            // Letting it through would silently strip the zone
+            // information and re-interpret it as a local time —
+            // a classic category-mistake bug.
+            const schema = v.schema({ when: v.localDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-06-15T10:00:00Z" });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().when).toBe("The when field must be a valid local datetime.");
+            }
+        });
+
+        test("a string carrying a +HH:MM offset is rejected (same reason as Z)", async () =>
+        {
+            const schema = v.schema({ when: v.localDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-06-15T10:00:00+01:00" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a calendar-invalid date (Feb 30) is rejected by the strict parser", async () =>
+        {
+            const schema = v.schema({ when: v.localDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-02-30T10:00:00" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("month 13 is rejected", async () =>
+        {
+            const schema = v.schema({ when: v.localDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-13-01T10:00:00" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a date-only string is rejected — that names a LocalDate", async () =>
+        {
+            const schema = v.schema({ when: v.localDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-06-15" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a time-only string is rejected — that names a LocalTime", async () =>
+        {
+            const schema = v.schema({ when: v.localDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "10:00:00" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a slash-separator date (`yyyy/MM/dd`) is rejected by the strict ISO parser", async () =>
+        {
+            const schema = v.schema({ when: v.localDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026/06/15T10:00:00" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("the empty string is rejected", async () =>
+        {
+            const schema = v.schema({ when: v.localDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a number is rejected", async () =>
+        {
+            const schema = v.schema({ when: v.localDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: 1717846800000 });
+
+            expect(result.success).toBe(false);
+        });
+    });
+
+    describe("v.zonedDateTime() — input coercion (happy + error paths)", () =>
+    {
+        // The `{ format, requireZoneSuffix }` interaction is covered
+        // exhaustively further down. This block targets the *base*
+        // coercion contract — the rejection paths that exist without
+        // any options at all.
+
+        test("a valid ISO string with offset is parsed into a ZonedDateTime", async () =>
+        {
+            const schema = v.schema({ when: v.zonedDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-06-15T10:00:00+01:00" });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.when).toBeInstanceOf(ZonedDateTime);
+            }
+        });
+
+        test("a typed ZonedDateTime instance is accepted as-is", async () =>
+        {
+            const schema = v.schema({ when: v.zonedDateTime().required() });
+            const input = ZonedDateTime.fromIso("2026-06-15T10:00:00+01:00[Europe/London]");
+
+            const result = await schema.validateWithoutThrow({ when: input });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.when).toBe(input);
+            }
+        });
+
+        test("an ISO string with neither offset nor bracket is rejected — that names a LocalDateTime", async () =>
+        {
+            // The whole point of `ZonedDateTime` is that it carries
+            // zone identity. A string without offset and without
+            // bracket has neither — it's a local wall-clock value
+            // dressed up to look zoned, and accepting it would lose
+            // information silently.
+            const schema = v.schema({ when: v.zonedDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-06-15T10:00:00" });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().when).toBe("The when field must be a valid zoned datetime.");
+            }
+        });
+
+        test("a bracket naming an unknown IANA zone is rejected", async () =>
+        {
+            // The bracket shape is satisfied (`[Not/Real]` matches
+            // the suffix regex), but the zone name itself isn't a
+            // recognised IANA entry. The earlier fix taught
+            // `ZonedDateTime.tryFromIso` to reject this rather than
+            // throwing uncaught (the old behaviour); this test pins
+            // that contract end-to-end through the validator.
+            const schema = v.schema({ when: v.zonedDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({
+                when: "2026-06-15T10:00:00+00:00[Not/Real]",
+            });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a calendar-invalid date (Feb 30) is rejected", async () =>
+        {
+            const schema = v.schema({ when: v.zonedDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-02-30T10:00:00+01:00" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("the empty string is rejected", async () =>
+        {
+            const schema = v.schema({ when: v.zonedDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a plain object is rejected (no shape-coercion)", async () =>
+        {
+            const schema = v.schema({ when: v.zonedDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: { hour: 10 } });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a number is rejected", async () =>
+        {
+            const schema = v.schema({ when: v.zonedDateTime().required() });
+
+            const result = await schema.validateWithoutThrow({ when: 1717846800000 });
+
+            expect(result.success).toBe(false);
+        });
+    });
+
+    describe("v.duration() — input coercion (happy + error paths)", () =>
+    {
+        // Reviewer flagged `v.duration()` accepting bare `'PT'` as an
+        // example of the missing error-path coverage. The current
+        // parser correctly rejects it (the `T` designator must be
+        // followed by at least one time component); this block pins
+        // that behaviour and a wider spread of malformed durations.
+
+        test("a valid ISO duration string is parsed into a Duration instance", async () =>
+        {
+            const schema = v.schema({ when: v.duration().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "PT2H30M" });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.when).toBeInstanceOf(Duration);
+            }
+        });
+
+        test("a typed Duration instance is accepted as-is", async () =>
+        {
+            const schema = v.schema({ when: v.duration().required() });
+            const input = Duration.parse("PT2H30M");
+
+            const result = await schema.validateWithoutThrow({ when: input });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.when).toBe(input);
+            }
+        });
+
+        test("a bare `T` designator (PT) is rejected", async () =>
+        {
+            // `PT` has the time-separator but no time components.
+            // ISO 8601 requires at least one component to follow.
+            // An older bug in `IsoPatterns.duration` let this through.
+            const schema = v.schema({ when: v.duration().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "PT" });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().when).toBe("The when field must be a valid ISO 8601 duration.");
+            }
+        });
+
+        test("a bare `P` designator (P) is rejected", async () =>
+        {
+            // Same family of bug as `PT` — the designator with no
+            // components.
+            const schema = v.schema({ when: v.duration().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "P" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a duration missing the leading `P` is rejected", async () =>
+        {
+            const schema = v.schema({ when: v.duration().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "1Y" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("lowercase designators are rejected — ISO 8601 mandates uppercase", async () =>
+        {
+            const schema = v.schema({ when: v.duration().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "pt2h" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("the empty string is rejected", async () =>
+        {
+            const schema = v.schema({ when: v.duration().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("non-duration nonsense input is rejected", async () =>
+        {
+            const schema = v.schema({ when: v.duration().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "garbage" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a number is rejected (no seconds-to-duration coercion)", async () =>
+        {
+            const schema = v.schema({ when: v.duration().required() });
+
+            const result = await schema.validateWithoutThrow({ when: 9000 });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("{ allowCalendarUnits: false } rejects durations carrying years", async () =>
+        {
+            // Existing smoke-test variant — kept here to keep the
+            // option's contract close to the per-field coverage.
+            const schema = v.schema({
+                when: v.duration({ allowCalendarUnits: false }).required(),
+            });
+
+            const result = await schema.validateWithoutThrow({ when: "P1Y" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("{ allowCalendarUnits: false } rejects durations carrying months", async () =>
+        {
+            const schema = v.schema({
+                when: v.duration({ allowCalendarUnits: false }).required(),
+            });
+
+            const result = await schema.validateWithoutThrow({ when: "P1M" });
+
+            expect(result.success).toBe(false);
+        });
+    });
+
+    describe("v.instant() — input coercion (happy + error paths)", () =>
+    {
+        // Reviewer flagged `v.instant()` rejecting `'2026-06-15'`
+        // as a case to pin — a date-only string names a `LocalDate`,
+        // not an `Instant` (which requires a time component AND zone
+        // information to denote a unique moment).
+
+        test("a valid ISO string with Z suffix is parsed into an Instant", async () =>
+        {
+            const schema = v.schema({ when: v.instant().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-06-15T10:00:00Z" });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.when).toBeInstanceOf(Instant);
+            }
+        });
+
+        test("a valid ISO string with +HH:MM offset is parsed into an Instant", async () =>
+        {
+            const schema = v.schema({ when: v.instant().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-06-15T10:00:00+01:00" });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.when).toBeInstanceOf(Instant);
+            }
+        });
+
+        test("a typed Instant instance is accepted as-is", async () =>
+        {
+            const schema = v.schema({ when: v.instant().required() });
+            const input = Instant.fromIso("2026-06-15T10:00:00Z");
+
+            const result = await schema.validateWithoutThrow({ when: input });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.when).toBe(input);
+            }
+        });
+
+        test("an ISO string without offset is rejected — Instant requires a global moment", async () =>
+        {
+            const schema = v.schema({ when: v.instant().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-06-15T10:00:00" });
+
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().when).toBe("The when field must be a valid ISO 8601 instant.");
+            }
+        });
+
+        test("a date-only string is rejected — the reviewer's headline case", async () =>
+        {
+            // `2026-06-15` names a `LocalDate`, not an `Instant`.
+            // The strict ISO parser refuses the date-only shape so
+            // a misuse here surfaces loudly rather than being
+            // coerced to midnight-UTC.
+            const schema = v.schema({ when: v.instant().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-06-15" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a date-only string with Z suffix is rejected (no time component)", async () =>
+        {
+            // Edge case: `2026-06-15Z` looks zone-marked but has
+            // no time — still not an Instant.
+            const schema = v.schema({ when: v.instant().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-06-15Z" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("whitespace-padded input is rejected (no trim coercion at the boundary)", async () =>
+        {
+            // Validators don't silently trim. If a caller has
+            // whitespace in their input, they need to clean it
+            // first — otherwise a stray space could mask a real
+            // shape mismatch.
+            const schema = v.schema({ when: v.instant().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "  2026-06-15T10:00:00Z  " });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("the empty string is rejected", async () =>
+        {
+            const schema = v.schema({ when: v.instant().required() });
+
+            const result = await schema.validateWithoutThrow({ when: "" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a number (epoch milliseconds) is rejected — no implicit coercion", async () =>
+        {
+            // A user that has epoch ms in hand should call
+            // `Instant.fromEpochMilliseconds(...)` explicitly and
+            // pass the instance. The validator deliberately
+            // refuses numbers so the data shape is unambiguous
+            // when reading a schema.
+            const schema = v.schema({ when: v.instant().required() });
+
+            const result = await schema.validateWithoutThrow({ when: 1717846800000 });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a boolean is rejected", async () =>
+        {
+            const schema = v.schema({ when: v.instant().required() });
+
+            const result = await schema.validateWithoutThrow({ when: true });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("an array is rejected", async () =>
+        {
+            const schema = v.schema({ when: v.instant().required() });
+
+            const result = await schema.validateWithoutThrow({ when: [2026, 6, 15] });
+
+            expect(result.success).toBe(false);
+        });
+    });
+
     describe("Comparison rules (via v.localDate())", () =>
     {
         test(".after(bound) requires strict-after (equal fails)", async () =>
