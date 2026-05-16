@@ -386,6 +386,99 @@ describe("DateTime field validators", () =>
         });
     });
 
+    describe("v.localDateTime() — { format } opens up slash-separated and other non-ISO shapes", () =>
+    {
+        // The default `v.localDateTime()` parser is strict ISO 8601, so
+        // human-friendly forms like `2026/06/15 10:00:00` are rejected
+        // (pinned in the input-coercion block above). That's deliberate
+        // — ISO 8601 is the canonical machine-readable shape and the
+        // default refuses anything outside it.
+        //
+        // Callers that genuinely need a slash-separated or otherwise
+        // locale-conventional input opt in via the `{ format }` token
+        // option. This block makes the contract visible side-by-side
+        // with the rejection: the strict default and the opt-in
+        // format-aware variant are part of the same intentional design.
+        //
+        // Mirrors the existing `v.localDate() — .format(token) non-ISO
+        // parsing` block above; both establish the same pattern across
+        // the validator family.
+
+        beforeAll(() =>
+        {
+            // Same setup rationale as the `v.localDate() — .format(token)`
+            // block: `parseWithFormat` reads `config('app.locale')` so
+            // locale-aware tokens (EEEE, MMMM) are deterministic.
+            const repository = installTestConfigRepository();
+            repository.set("app.locale", "en-GB");
+        });
+
+        afterAll(() =>
+        {
+            clearGlobalConfigState();
+        });
+
+        test("`yyyy/MM/dd HH:mm:ss` accepts the slash-separated form that the default parser rejects", async () =>
+        {
+            // Side-by-side proof: the same input that fails the default
+            // strict-ISO parser succeeds when the caller declares the
+            // shape explicitly. No silent coercion — opt-in only.
+            const schema = v.schema({
+                when: v.localDateTime({ format: "yyyy/MM/dd HH:mm:ss" }).required(),
+            });
+
+            const result = await schema.validateWithoutThrow({ when: "2026/06/15 10:00:00" });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.when).toBeInstanceOf(LocalDateTime);
+                expect(result.data.when.year).toBe(2026);
+                expect(result.data.when.month).toBe(6);
+                expect(result.data.when.day).toBe(15);
+                expect(result.data.when.hour).toBe(10);
+            }
+        });
+
+        test("the canonical ISO form is no longer accepted once a custom format is configured", async () =>
+        {
+            // Mirrors the `v.localDate()` companion test: declaring a
+            // `format` makes it authoritative. Inputs that don't match
+            // the configured shape are rejected even if they would
+            // have parsed under the default strict-ISO parser. The
+            // explicit declaration is treated as the single source of
+            // truth for what counts as valid.
+            const schema = v.schema({
+                when: v.localDateTime({ format: "yyyy/MM/dd HH:mm:ss" }).required(),
+            });
+
+            const result = await schema.validateWithoutThrow({ when: "2026-06-15T10:00:00" });
+
+            expect(result.success).toBe(false);
+        });
+
+        test("a UK-style `dd/MM/yyyy HH:mm:ss` format accepts the matching locale shape", async () =>
+        {
+            // A second worked example so the test acts as documentation
+            // — the format option isn't limited to one rearrangement
+            // of the ISO order. Any Voltis format-token string is
+            // valid as long as `FormatTokens.validate` accepts it.
+            const schema = v.schema({
+                when: v.localDateTime({ format: "dd/MM/yyyy HH:mm:ss" }).required(),
+            });
+
+            const result = await schema.validateWithoutThrow({ when: "15/06/2026 10:00:00" });
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data.when.day).toBe(15);
+                expect(result.data.when.month).toBe(6);
+                expect(result.data.when.year).toBe(2026);
+            }
+        });
+    });
+
     describe("v.zonedDateTime() — input coercion (happy + error paths)", () =>
     {
         // The `{ format, requireZoneSuffix }` interaction is covered
