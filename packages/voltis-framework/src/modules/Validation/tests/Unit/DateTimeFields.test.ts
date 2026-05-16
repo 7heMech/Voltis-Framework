@@ -1338,45 +1338,239 @@ describe("DateTime field validators", () =>
             });
         });
 
-        describe("ISO-path precision enforcement is preserved (regression guard for the non-bug path)", () =>
+        describe("ISO-path precision enforcement — paired accept/reject contract", () =>
         {
-            // Belt-and-braces: the existing ISO-path precision check
-            // was the fallback the bug was hiding. These tests pin
-            // that the ISO path STILL rejects fractional seconds when
-            // `precision: 'seconds'` — refactoring the format path
-            // must not break the original ISO behaviour.
+            // Regression: the `precision` option on the ISO-parsing
+            // path had ZERO direct test coverage. The user-visible
+            // contract — `precision: 'seconds'` rejects strings that
+            // carry a fractional-second component — was the kind of
+            // documented promise a refactor could silently break with
+            // no test to catch it. A regression that dropped the
+            // `ISO_HAS_FRACTIONAL_SECOND` regex guard, or routed the
+            // ISO branch around the precision check, would start
+            // accepting `'2026-06-15T10:00:00.123Z'` on a field that
+            // was explicitly configured to reject sub-second precision,
+            // with no test failing.
+            //
+            // The block below pins both sides of the contract — the
+            // rejection AND the acceptance — for each of the three
+            // affected types. Pairing is essential: a one-sided test
+            // ("does it reject .123Z?") would pass even if the
+            // validator rejected *every* input, including the valid
+            // ones. Asserting both makes the contract observable.
 
-            test("v.instant({ precision: 'seconds' }) rejects ISO input with fractional seconds", async () =>
+            describe("v.instant({ precision })", () =>
             {
-                const schema = v.schema({
-                    when: v.instant({ precision: "seconds" }).required(),
+                test("rejects fractional-second input under precision: 'seconds'", async () =>
+                {
+                    const schema = v.schema({
+                        when: v.instant({ precision: "seconds" }).required(),
+                    });
+
+                    const result = await schema.validateWithoutThrow({ when: "2024-05-09T12:00:00.123Z" });
+
+                    expect(result.success).toBe(false);
+                    if (!result.success)
+                    {
+                        expect(result.errors.first().when).toBe(
+                            "The when field must be a valid ISO 8601 instant."
+                        );
+                    }
                 });
 
-                const result = await schema.validateWithoutThrow({ when: "2026-06-15T10:00:00.123Z" });
+                test("accepts second-precision input under the same option — the paired half", async () =>
+                {
+                    // Same schema, same option — different input.
+                    // The two cases together prove the validator is
+                    // discriminating on input shape, not blanket-
+                    // rejecting every input.
+                    const schema = v.schema({
+                        when: v.instant({ precision: "seconds" }).required(),
+                    });
 
-                expect(result.success).toBe(false);
+                    const result = await schema.validateWithoutThrow({ when: "2024-05-09T12:00:00Z" });
+
+                    expect(result.success).toBe(true);
+                    if (result.success)
+                    {
+                        expect(result.data.when).toBeInstanceOf(Instant);
+                    }
+                });
+
+                test("rejects '.000Z' even though the fractional value is zero — precision is about *shape*", async () =>
+                {
+                    // Boundary case: the input carries a fractional
+                    // component, but the value is 0. A regex guard
+                    // that filtered on parsed millisecond value
+                    // (instead of input shape) would accept this and
+                    // be wrong — the input still claims millisecond
+                    // precision in its written form.
+                    const schema = v.schema({
+                        when: v.instant({ precision: "seconds" }).required(),
+                    });
+
+                    const result = await schema.validateWithoutThrow({ when: "2024-05-09T12:00:00.000Z" });
+
+                    expect(result.success).toBe(false);
+                });
+
+                test("accepts the offset form '+HH:MM' (not just Z) under precision: 'seconds'", async () =>
+                {
+                    // The ISO_HAS_FRACTIONAL_SECOND lookahead handles
+                    // both `Z` and `[+-]HH:MM` terminators. Pinning
+                    // the offset form proves the precision check
+                    // doesn't accidentally narrow itself to UTC-only
+                    // inputs.
+                    const schema = v.schema({
+                        when: v.instant({ precision: "seconds" }).required(),
+                    });
+
+                    const result = await schema.validateWithoutThrow({ when: "2024-05-09T12:00:00+01:00" });
+
+                    expect(result.success).toBe(true);
+                });
+
+                test("rejects fractional input with offset form '+HH:MM' too", async () =>
+                {
+                    // Same reasoning from the other side: the
+                    // fractional-rejection check applies regardless
+                    // of which offset terminator follows.
+                    const schema = v.schema({
+                        when: v.instant({ precision: "seconds" }).required(),
+                    });
+
+                    const result = await schema.validateWithoutThrow({ when: "2024-05-09T12:00:00.123+01:00" });
+
+                    expect(result.success).toBe(false);
+                });
+
+                test("default precision (omitted option) accepts fractional input — the lenient default", async () =>
+                {
+                    // Regression guard for the opposite direction: a
+                    // future refactor that defaulted to `'seconds'`
+                    // instead of `'milliseconds'` would silently
+                    // tighten every Voltis app that didn't explicitly
+                    // configure precision.
+                    const schema = v.schema({
+                        when: v.instant().required(),
+                    });
+
+                    const result = await schema.validateWithoutThrow({ when: "2024-05-09T12:00:00.123Z" });
+
+                    expect(result.success).toBe(true);
+                });
+
+                test("explicit `precision: 'milliseconds'` accepts fractional input", async () =>
+                {
+                    // Same as the default-precision case, but with
+                    // the option declared explicitly. Pin both to
+                    // catch a refactor that broke either side.
+                    const schema = v.schema({
+                        when: v.instant({ precision: "milliseconds" }).required(),
+                    });
+
+                    const result = await schema.validateWithoutThrow({ when: "2024-05-09T12:00:00.123Z" });
+
+                    expect(result.success).toBe(true);
+                });
             });
 
-            test("v.localTime({ precision: 'seconds' }) rejects ISO input with fractional seconds", async () =>
+            describe("v.localTime({ precision })", () =>
             {
-                const schema = v.schema({
-                    when: v.localTime({ precision: "seconds" }).required(),
+                test("rejects fractional-second input", async () =>
+                {
+                    const schema = v.schema({
+                        when: v.localTime({ precision: "seconds" }).required(),
+                    });
+
+                    const result = await schema.validateWithoutThrow({ when: "10:30:00.500" });
+
+                    expect(result.success).toBe(false);
                 });
 
-                const result = await schema.validateWithoutThrow({ when: "10:30:00.500" });
+                test("accepts second-precision input under the same option", async () =>
+                {
+                    const schema = v.schema({
+                        when: v.localTime({ precision: "seconds" }).required(),
+                    });
 
-                expect(result.success).toBe(false);
+                    const result = await schema.validateWithoutThrow({ when: "10:30:00" });
+
+                    expect(result.success).toBe(true);
+                    if (result.success)
+                    {
+                        expect(result.data.when).toBeInstanceOf(LocalTime);
+                    }
+                });
+
+                test("rejects '.000' fractional zero — same shape-based contract as Instant", async () =>
+                {
+                    const schema = v.schema({
+                        when: v.localTime({ precision: "seconds" }).required(),
+                    });
+
+                    const result = await schema.validateWithoutThrow({ when: "10:30:00.000" });
+
+                    expect(result.success).toBe(false);
+                });
+
+                test("default precision accepts fractional input", async () =>
+                {
+                    const schema = v.schema({ when: v.localTime().required() });
+
+                    const result = await schema.validateWithoutThrow({ when: "10:30:00.500" });
+
+                    expect(result.success).toBe(true);
+                });
             });
 
-            test("v.localDateTime({ precision: 'seconds' }) rejects ISO input with fractional seconds", async () =>
+            describe("v.localDateTime({ precision })", () =>
             {
-                const schema = v.schema({
-                    when: v.localDateTime({ precision: "seconds" }).required(),
+                test("rejects fractional-second input", async () =>
+                {
+                    const schema = v.schema({
+                        when: v.localDateTime({ precision: "seconds" }).required(),
+                    });
+
+                    const result = await schema.validateWithoutThrow({ when: "2024-05-09T12:00:00.500" });
+
+                    expect(result.success).toBe(false);
                 });
 
-                const result = await schema.validateWithoutThrow({ when: "2026-06-15T10:30:00.500" });
+                test("accepts second-precision input under the same option", async () =>
+                {
+                    const schema = v.schema({
+                        when: v.localDateTime({ precision: "seconds" }).required(),
+                    });
 
-                expect(result.success).toBe(false);
+                    const result = await schema.validateWithoutThrow({ when: "2024-05-09T12:00:00" });
+
+                    expect(result.success).toBe(true);
+                    if (result.success)
+                    {
+                        expect(result.data.when).toBeInstanceOf(LocalDateTime);
+                    }
+                });
+
+                test("rejects '.000' fractional zero", async () =>
+                {
+                    const schema = v.schema({
+                        when: v.localDateTime({ precision: "seconds" }).required(),
+                    });
+
+                    const result = await schema.validateWithoutThrow({ when: "2024-05-09T12:00:00.000" });
+
+                    expect(result.success).toBe(false);
+                });
+
+                test("default precision accepts fractional input", async () =>
+                {
+                    const schema = v.schema({ when: v.localDateTime().required() });
+
+                    const result = await schema.validateWithoutThrow({ when: "2024-05-09T12:00:00.500" });
+
+                    expect(result.success).toBe(true);
+                });
             });
         });
     });
