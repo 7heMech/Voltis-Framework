@@ -2,7 +2,7 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Duration } from "@voltis/modules/DateTime/Duration";
 import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
 import { resolveDefaultZone } from "@voltis/modules/DateTime/Internal/DefaultZoneResolver";
-import { resolveDefaultLocale } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
+import { resolveDefaultLocale, resolveWeekStart } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
 import { HumanRelativeFormatter } from "@voltis/modules/DateTime/Internal/HumanRelativeFormatter";
 import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
@@ -337,13 +337,15 @@ export class LocalDate
 
     /**
      * Returns the start of the calendar week containing this date,
-     * relative to the supplied `weekStart` (or `'monday'` per ISO 8601
-     * if omitted). The result is always a `LocalDate` carrying the
-     * chosen first-day-of-week and never moves the date forward.
+     * relative to the supplied `weekStart` (or `config('datetime.weekStart')`
+     * if omitted — typically `'monday'` per ISO 8601, but applications can
+     * override to `'sunday'` for US-style calendars). The result is always
+     * a `LocalDate` carrying the chosen first-day-of-week and never moves
+     * the date forward.
      */
     public startOfWeek(options?: { weekStart?: Weekday }): LocalDate
     {
-        const weekStart = options?.weekStart ?? Weekday.Monday;
+        const weekStart = options?.weekStart ?? resolveWeekStart();
         const isoIndexFromMonday = LuxonAdapter.dayOfWeekForYmd(this.yearField, this.monthField, this.dayField) - 1;
         const weekStartIsoIndex = WEEKDAY_BY_ISO_INDEX.indexOf(weekStart);
         const stepsBackward = (isoIndexFromMonday - weekStartIsoIndex + 7) % 7;

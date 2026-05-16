@@ -1,9 +1,26 @@
+import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { Clock } from "@voltis/modules/DateTime/Clock";
+import { DateTimeConfigMissingError } from "@voltis/modules/DateTime/Errors/DateTimeConfigMissingError";
 import { getBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
 import { SystemClock } from "@voltis/modules/DateTime/SystemClock";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+
+/**
+ * Config keys the DateTime module reads at runtime via the
+ * `DefaultsResolver` helpers. Each is `getOrFail`-backed (no
+ * framework-side default), so a missing key would otherwise throw
+ * `ConfigKeyMissingError` lazily on the first downstream call —
+ * typically `.toIso()` (precision) or `LocalDate.startOfWeek()`
+ * (weekStart). The boot-time check below makes the failure eager
+ * and replaces the generic config error with a DateTime-specific
+ * one pointing at the missing `config/datetime.ts` file.
+ */
+const REQUIRED_DATETIME_CONFIG_KEYS: readonly string[] = [
+    "datetime.iso.precision",
+    "datetime.weekStart",
+];
 
 /**
  * Wires the `Clock` service into the DI container.
@@ -51,5 +68,30 @@ export class DateTimeFrameworkModule extends FrameworkModule
             () => getBoundClock(),
             "Clock"
         );
+    }
+
+    /**
+     * Validates that every required DateTime config key is present
+     * in the global config tree at boot. Runs after userland config
+     * has been merged, so a missing key indicates either an absent
+     * `config/datetime.ts` file or a key the developer has removed.
+     *
+     * We deliberately do NOT register a framework-side fallback
+     * (e.g. `IsoPrecision.Milliseconds`) for these keys — the
+     * DateTime module's primitives are reached from every layer
+     * of a Voltis app, and silently substituting a "reasonable"
+     * default would mask a missing config file. Failing loud at
+     * boot keeps the contract honest and gives the developer a
+     * clear pointer at exactly which file to add.
+     */
+    public override boot(_container: ServiceContainer): void
+    {
+        for (const requiredKey of REQUIRED_DATETIME_CONFIG_KEYS)
+        {
+            if (!config.has(requiredKey))
+            {
+                throw new DateTimeConfigMissingError(requiredKey);
+            }
+        }
     }
 }

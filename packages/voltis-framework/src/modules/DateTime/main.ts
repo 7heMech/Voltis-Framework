@@ -38,6 +38,7 @@ export { InvalidFormatError } from "@voltis/modules/DateTime/Errors/InvalidForma
 export { FormatInputMismatchError } from "@voltis/modules/DateTime/Errors/FormatInputMismatchError";
 export { InvalidDurationError } from "@voltis/modules/DateTime/Errors/InvalidDurationError";
 export { DefaultZoneMissingError } from "@voltis/modules/DateTime/Errors/DefaultZoneMissingError";
+export { DateTimeConfigMissingError } from "@voltis/modules/DateTime/Errors/DateTimeConfigMissingError";
 export { UnsupportedDurationUnitError } from "@voltis/modules/DateTime/Errors/UnsupportedDurationUnitError";
 
 // Ergonomic helpers — function-shaped wrappers around the static
