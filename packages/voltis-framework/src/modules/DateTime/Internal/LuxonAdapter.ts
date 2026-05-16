@@ -83,15 +83,28 @@ export class LuxonAdapter
      */
     public static formatInstantIso(epochMillis: number, precision: IsoPrecision): string
     {
-        const dateTime = DateTime.fromMillis(epochMillis, { zone: "utc" });
-
         if (precision === "seconds")
         {
-            // `suppressMilliseconds: true` drops the `.SSS` portion;
-            // Luxon's `toISO` always renders with offset, which for
-            // UTC is the literal `Z`.
+            // Luxon's `suppressMilliseconds: true` only drops the
+            // `.SSS` portion when it would be all zeros — non-zero
+            // millis still render at `seconds` precision, defeating
+            // the caller's intent. Truncate to a multiple of 1_000
+            // before formatting so the wire output is unconditionally
+            // second-precision regardless of the input value.
+            const flooredEpochMillis = epochMillis - (epochMillis % 1_000);
+            // Handle the negative-modulo case: `-100 % 1_000 === -100`,
+            // so we'd be ADDING 100ms instead of dropping it. Floor
+            // toward negative infinity to keep the truncation
+            // consistent with the positive case.
+            const flooredEpochMillisNegativeSafe = epochMillis < 0 && (epochMillis % 1_000) !== 0
+                ? flooredEpochMillis - 1_000
+                : flooredEpochMillis;
+            const dateTime = DateTime.fromMillis(flooredEpochMillisNegativeSafe, { zone: "utc" });
+
             return dateTime.toISO({ suppressMilliseconds: true, includeOffset: true }) ?? "";
         }
+
+        const dateTime = DateTime.fromMillis(epochMillis, { zone: "utc" });
 
         return dateTime.toISO({ suppressMilliseconds: false, includeOffset: true }) ?? "";
     }

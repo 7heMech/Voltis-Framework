@@ -549,9 +549,20 @@ export class ZonedDateTime
         readonly options: ZonedDateTimeOptions | undefined;
     }
     {
-        const lastArgument = trailing[trailing.length - 1];
+        // Drop a trailing `undefined` so callers that forward an
+        // optional `options` parameter as a positional argument
+        // (`atStartOfDay`, `LocalDateTime.atZone`, etc.) don't trip
+        // the positional-count guard when their caller omitted the
+        // option. JavaScript spreads `undefined` like any other
+        // value, which would otherwise leave a phantom positional in
+        // the trailing list.
+        const trimmedTrailing = trailing.length > 0 && trailing[trailing.length - 1] === undefined
+            ? trailing.slice(0, -1)
+            : trailing;
+
+        const lastArgument = trimmedTrailing[trimmedTrailing.length - 1];
         const optionsAtEnd = ZonedDateTime.isOptionsObject(lastArgument) ? lastArgument as ZonedDateTimeOptions : undefined;
-        const positional = optionsAtEnd === undefined ? trailing : trailing.slice(0, -1);
+        const positional = optionsAtEnd === undefined ? trimmedTrailing : trimmedTrailing.slice(0, -1);
 
         if (positional.length === 0 || positional.length > 3)
         {
