@@ -1,3 +1,4 @@
+import type { Instant } from "@voltis/modules/DateTime/Instant";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 
 export class HttpResponse
@@ -154,6 +155,58 @@ export class HttpResponse
     public noContent(): this
     {
         return this.empty(HttpStatus.NO_CONTENT);
+    }
+
+    /**
+     * Set the `Last-Modified` response header (RFC 7232 §2.2). Takes
+     * an {@link Instant} and emits the value in the RFC 7231
+     * IMF-fixdate form the wire format requires.
+     *
+     * Typically paired with a conditional GET — the future
+     * conditional-request middleware reads `Last-Modified` off the
+     * response and compares it with the request's `If-Modified-Since`
+     * to short-circuit to a `304 Not Modified`. Setting it on every
+     * cacheable response is what makes that middleware work.
+     */
+    public lastModified(instant: Instant): this
+    {
+        this.responseHeaders.set("Last-Modified", instant.toHttpDate());
+        return this;
+    }
+
+    /**
+     * Set the `Expires` response header (RFC 7234 §5.3). Takes an
+     * {@link Instant} and emits the value in the RFC 7231 IMF-fixdate
+     * form.
+     *
+     * `Expires` is the legacy companion to `Cache-Control: max-age=...`
+     * — modern caches prefer `max-age` when both are present, but
+     * `Expires` is still meaningful for clients that don't understand
+     * `Cache-Control` (and is the format browser cookies use when
+     * persisting via the `Expires=` attribute).
+     */
+    public expires(instant: Instant): this
+    {
+        this.responseHeaders.set("Expires", instant.toHttpDate());
+        return this;
+    }
+
+    /**
+     * Set the `Date` response header explicitly (RFC 7231 §7.1.1.2).
+     * Takes an {@link Instant} and emits the value in the RFC 7231
+     * IMF-fixdate form.
+     *
+     * The framework auto-stamps `Date` on every outbound response
+     * using `Clock.now()`, so calling this is only necessary when a
+     * specific value is needed — proxying an upstream response,
+     * echoing back a partner system's timestamp, or pinning the
+     * header from a test fixture. The auto-stamp respects an
+     * explicit `Date` header and leaves it unchanged.
+     */
+    public date(instant: Instant): this
+    {
+        this.responseHeaders.set("Date", instant.toHttpDate());
+        return this;
     }
 
     /**

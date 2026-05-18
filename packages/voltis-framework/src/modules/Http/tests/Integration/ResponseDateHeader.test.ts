@@ -101,6 +101,59 @@ describe("HttpKernel response Date header (RFC 7231 §7.1.1.2)", () =>
         expect(response.headers.get("Date")).toBe(userlandDate);
     });
 
+    test("response.date(instant) is honoured end-to-end — the typed setter survives the auto-stamp", async () =>
+    {
+        // The typed setter `response.date(instant)` is the supported
+        // way to override the auto-stamp with an Instant rather than
+        // a raw string. This test pins the round trip: handler calls
+        // .date(...), kernel finalises, the explicit value reaches
+        // the wire. A regression where the auto-stamp clobbered the
+        // typed setter would surface here.
+        const router = new Router();
+        const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+        const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+        const pinnedInstant = Instant.fromIso("1994-11-06T08:49:37Z");
+
+        router.get("/typed-override", (context) => {
+            return context.response.text("proxied").date(pinnedInstant);
+        });
+        router.compile();
+
+        const response = await httpKernel.handle(createRequestContext("/typed-override"));
+
+        expect(response.headers.get("Date")).toBe("Sun, 06 Nov 1994 08:49:37 GMT");
+    });
+
+    test("response.lastModified(instant) and response.expires(instant) emit IMF-fixdate end-to-end", async () =>
+    {
+        // The other two typed setters don't go through the auto-stamp
+        // path (the kernel doesn't auto-set Last-Modified or Expires)
+        // but they still need to survive the response pipeline
+        // unchanged. Pinning the end-to-end values guards against a
+        // regression in finaliseResponse that mutated additional
+        // headers.
+        const router = new Router();
+        const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+        const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+        const updatedAt = Instant.fromIso("2024-06-15T12:00:00Z");
+        const expiresAt = Instant.fromIso("2024-06-15T13:00:00Z");
+
+        router.get("/cacheable", (context) => {
+            return context.response
+                .json({ id: 1 })
+                .lastModified(updatedAt)
+                .expires(expiresAt);
+        });
+        router.compile();
+
+        const response = await httpKernel.handle(createRequestContext("/cacheable"));
+
+        expect(response.headers.get("Last-Modified")).toBe("Sat, 15 Jun 2024 12:00:00 GMT");
+        expect(response.headers.get("Expires")).toBe("Sat, 15 Jun 2024 13:00:00 GMT");
+    });
+
     test("the stamped Date reflects the moment of response finalisation, not request entry", async () =>
     {
         // The stamp is taken inside finaliseResponse — after the

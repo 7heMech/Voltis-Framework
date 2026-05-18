@@ -11,7 +11,7 @@ This page covers the date-header accessor, the auto-stamp, and how to set the ot
 - `request.header(name)` and `request.hasHeader(name)` return raw header values — same shape as `Headers.get(name)`.
 - `request.tryDateHeader(name)` parses any RFC 7231 date header (`Date`, `Last-Modified`, `If-Modified-Since`, `If-Unmodified-Since`, `Expires`) into a typed `Instant`. Returns `Result<Instant | null, InvalidHttpDateError>` — three distinct outcomes for absent / parsed / malformed.
 - The `Date` response header is auto-stamped on every outbound response — userland never has to remember it. A handler that sets `Date` explicitly keeps its value.
-- Other date-bearing response headers (`Last-Modified`, `Expires`, etc.) are set manually by calling `response.setHeader(name, instant.toHttpDate())`. The framework can't auto-stamp them because only the handler knows when its resource was last modified.
+- Typed response setters cover the date-bearing response headers: `response.lastModified(instant)`, `response.expires(instant)`, `response.date(instant)`. Each takes an `Instant` and emits the RFC 7231 IMF-fixdate form. Fluent — returns `this`.
 
 ---
 
@@ -50,7 +50,7 @@ public async show(context: Context): Promise<HttpResponse>
 
     return context.response
         .json(post)
-        .setHeader('Last-Modified', post.updatedAt.toHttpDate());
+        .lastModified(post.updatedAt);
 }
 ```
 
@@ -96,35 +96,56 @@ public async proxy(context: Context): Promise<HttpResponse>
 
     return context.response
         .text(upstream.body)
-        .setHeader('Date', upstream.dateHeader);  // wins over the auto-stamp
+        .date(upstream.timestamp);  // wins over the auto-stamp
 }
 ```
 
 ---
 
-## Setting `Last-Modified`, `Expires`, and other date response headers
+## Setting `Last-Modified`, `Expires`, and overriding `Date`
 
-The framework cannot auto-set these — only the handler knows when its resource was last modified or when it expires. The pattern is one call:
+The framework cannot auto-set `Last-Modified` or `Expires` — only the handler knows when its resource was last modified or when it expires. Three typed setters cover the date-bearing response headers, each taking an `Instant` and emitting the RFC 7231 IMF-fixdate form:
+
+| Method | Header | RFC |
+|---|---|---|
+| `response.lastModified(instant)` | `Last-Modified` | RFC 7232 §2.2 |
+| `response.expires(instant)` | `Expires` | RFC 7234 §5.3 |
+| `response.date(instant)` | `Date` | RFC 7231 §7.1.1.2 (override of auto-stamp) |
 
 ```typescript
+import type { Context, HttpResponse } from 'voltis/http';
+
 public async show(context: Context): Promise<HttpResponse>
 {
     const post = await this.posts.find(context.request.params.id);
 
     return context.response
         .json(post)
-        .setHeader('Last-Modified', post.updatedAt.toHttpDate())
-        .setHeader('Expires',        post.expiresAt.toHttpDate());
+        .lastModified(post.updatedAt)
+        .expires(post.expiresAt);
 }
 ```
 
-[`Instant.toHttpDate()`](../datetime/http-dates.md#instanttohttpdate) returns the `IMF-fixdate` form required by RFC 7231 §7.1.1.2.
+The setters are fluent (return `this`), so they chain after the body setters. Taking `Instant` directly rather than a string means call sites can't accidentally pass an ISO 8601 value where IMF-fixdate is required — the conversion is the setter's responsibility, not the caller's.
+
+`response.date(instant)` is rarely needed because the kernel auto-stamps `Date` on every response. Use it when a specific value is required — proxying an upstream response, echoing back a partner system's timestamp, or pinning the header from a test fixture.
+
+### Underneath the setters
+
+The three methods are conveniences on top of `Headers.set` and [`Instant.toHttpDate`](../datetime/http-dates.md#instanttohttpdate). Equivalent to:
+
+```typescript
+context.response.setHeader('Last-Modified', post.updatedAt.toHttpDate());
+```
+
+The typed setters are preferred at call sites because they're discoverable via autocomplete, type-check the `Instant` input, and eliminate the "I forgot `.toHttpDate()`" failure mode.
 
 ### What's not in the framework yet
 
-- **Automatic `Last-Modified` from a `Resource` or `Repository` convention** — deferred. The current API requires the controller to set it.
-- **Conditional-request middleware** — `If-Modified-Since` → 304, `If-Unmodified-Since` → 412 short-circuits per RFC 7232 are not yet a built-in middleware. The example above shows how to implement the 304 case manually in a handler. A dedicated middleware (combined with ETag support) is planned.
+- **Automatic `Last-Modified` from a `Resource` or `Repository` convention** — deferred. The current API requires the controller to call `response.lastModified(...)` itself.
+- **Conditional-request middleware** — `If-Modified-Since` → 304, `If-Unmodified-Since` → 412 short-circuits per RFC 7232 are not yet built-in middleware. The example earlier in this page shows how to implement the 304 case manually in a handler. A dedicated middleware (combined with ETag support) is planned.
 - **`Cache-Control` header helpers** — the modern preferred form for caching policy. Planned alongside the conditional-request work.
+- **`Retry-After`** — the date variant of this header takes `Instant`; the delta-seconds variant takes a number. A typed setter for it lands with the throttling/rate-limit work where the dual format makes sense.
 
 ---
 

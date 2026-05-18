@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Instant } from "voltis/datetime";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 
@@ -67,6 +68,104 @@ describe("HttpResponse", () => {
             const returnedInstance = response.noContent();
 
             expect(returnedInstance).toBe(response);
+        });
+    });
+
+    describe("date-bearing header setters (RFC 7231 / 7232 / 7234)", () => {
+        // The three typed setters (`lastModified`, `expires`, `date`)
+        // exist so userland never has to remember the header name
+        // string or to call `.toHttpDate()` at the call site. Each one
+        // takes an Instant, emits the RFC 7231 IMF-fixdate form, and
+        // returns `this` for fluent chaining. Coverage is symmetric
+        // across the three — if one regresses, the test set names
+        // exactly which header is broken.
+
+        const SAMPLE_ISO = "1994-11-06T08:49:37Z";
+        const SAMPLE_IMF = "Sun, 06 Nov 1994 08:49:37 GMT";
+
+        describe("lastModified", () => {
+            test("sets the Last-Modified header to the Instant rendered as IMF-fixdate", () => {
+                const response = new HttpResponse();
+
+                response.lastModified(Instant.fromIso(SAMPLE_ISO));
+
+                expect(response.headers.get("Last-Modified")).toBe(SAMPLE_IMF);
+            });
+
+            test("returns `this` so it chains after json / html / text in a fluent call", () => {
+                // The intended call site is:
+                //   return response.json(post).lastModified(post.updatedAt)
+                // — the fluent shape only works if the setter returns
+                // the response instance.
+                const response = new HttpResponse();
+
+                expect(response.lastModified(Instant.fromIso(SAMPLE_ISO))).toBe(response);
+            });
+
+            test("overwrites a previous Last-Modified value rather than appending", () => {
+                // Headers.set semantics (single-value). A handler that
+                // calls .lastModified(...) twice (e.g. once in a base
+                // handler and once after a refresh) lands the second
+                // value, not both.
+                const response = new HttpResponse();
+                response.lastModified(Instant.fromIso("1990-01-01T00:00:00Z"));
+                response.lastModified(Instant.fromIso(SAMPLE_ISO));
+
+                expect(response.headers.get("Last-Modified")).toBe(SAMPLE_IMF);
+            });
+        });
+
+        describe("expires", () => {
+            test("sets the Expires header to the Instant rendered as IMF-fixdate", () => {
+                const response = new HttpResponse();
+
+                response.expires(Instant.fromIso(SAMPLE_ISO));
+
+                expect(response.headers.get("Expires")).toBe(SAMPLE_IMF);
+            });
+
+            test("returns `this` so it chains alongside lastModified and the body setters", () => {
+                const response = new HttpResponse();
+
+                expect(response.expires(Instant.fromIso(SAMPLE_ISO))).toBe(response);
+            });
+        });
+
+        describe("date", () => {
+            test("sets the Date header to the Instant rendered as IMF-fixdate", () => {
+                // The kernel auto-stamps Date on every response; this
+                // method exists for explicit overrides (proxying,
+                // echoing an upstream timestamp, pinning in a test
+                // fixture). The auto-stamp respects an existing Date
+                // header, so calling .date(...) before the kernel
+                // finalises wins.
+                const response = new HttpResponse();
+
+                response.date(Instant.fromIso(SAMPLE_ISO));
+
+                expect(response.headers.get("Date")).toBe(SAMPLE_IMF);
+            });
+
+            test("returns `this` for fluent chaining", () => {
+                const response = new HttpResponse();
+
+                expect(response.date(Instant.fromIso(SAMPLE_ISO))).toBe(response);
+            });
+        });
+
+        test("the three setters compose cleanly with body setters in a single fluent call", () => {
+            // The intended end-to-end shape — a controller setting
+            // body + cache headers in one expression.
+            const response = new HttpResponse()
+                .json({ ok: true })
+                .lastModified(Instant.fromIso("2024-06-15T12:00:00Z"))
+                .expires(Instant.fromIso("2024-06-15T13:00:00Z"))
+                .date(Instant.fromIso("2024-06-15T12:00:30Z"));
+
+            expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
+            expect(response.headers.get("Last-Modified")).toBe("Sat, 15 Jun 2024 12:00:00 GMT");
+            expect(response.headers.get("Expires")).toBe("Sat, 15 Jun 2024 13:00:00 GMT");
+            expect(response.headers.get("Date")).toBe("Sat, 15 Jun 2024 12:00:30 GMT");
         });
     });
 });
