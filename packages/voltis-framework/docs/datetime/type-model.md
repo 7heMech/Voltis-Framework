@@ -16,7 +16,7 @@ Answer this question for the value you're modelling: **what does it mean to ask 
 | …a calendar date with no time and no zone (a birthday, an invoice date, a deadline-by-end-of-day) | **`LocalDate`** |
 | …a time of day with no date (opening hours, an alarm, a recurring "at 09:00") | **`LocalTime`** |
 | …a wall-clock value (date + time) that will be interpreted later, often by combining it with a zone | **`LocalDateTime`** |
-| …a moment scheduled in a specific zone where DST and calendar arithmetic matter (a recurring meeting at 09:00 local time, an event for users in a specific city) | **`ZonedDateTime`** |
+| …a specific moment that must preserve its origin zone for display (a calendar invite scheduled for 09:00 London that must still read "09:00 London" when opened in Tokyo; a one-off event in a specific city where DST and calendar arithmetic against that zone matter) | **`ZonedDateTime`** |
 | …an amount of elapsed time (a session timeout, a recurrence interval, the difference between two instants) | **`Duration`** |
 
 If you can't tell which one fits, the question is usually "is there a zone involved?":
@@ -168,7 +168,7 @@ const inTokyo = meeting.withZone('Asia/Tokyo' as IanaTimeZone);
 inTokyo.hour;                  // → 17 (same instant as 09:00 BST)
 ```
 
-Use `ZonedDateTime` whenever the *local time* matters — meeting scheduling, recurring jobs that fire at a specific wall-clock time, calendars that show events in the user's zone. See [Timezones and DST](./timezones.md) for the full disambiguation story.
+Use `ZonedDateTime` when a specific moment must preserve its origin zone for display — calendar invites, one-off meetings whose 09:00-London-ness must survive being opened in a different zone, events whose calendar arithmetic against the origin zone matters. **Not** for recurring patterns like "every day at 09:00" — those have no date and no zone, so `LocalTime` is the right type; the zone (if any) is configuration, not data. See [Timezones and DST](./timezones.md) for the full disambiguation story.
 
 ---
 

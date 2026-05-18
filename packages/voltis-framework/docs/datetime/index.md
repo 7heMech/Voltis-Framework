@@ -71,7 +71,7 @@ Each type represents exactly one concept. Choosing the right one is the most imp
 | `LocalDate` | year, month, day | A calendar date with no time — birthdays, invoice dates, due dates. | `2024-05-09` |
 | `LocalTime` | hour, minute, second, millisecond | A time of day with no date — opening hours, alarm times. | `09:00:00.000` |
 | `LocalDateTime` | date + time, no zone | A floating wall-clock value to be interpreted later — usually an intermediate. | `2024-05-09T09:00:00.000` |
-| `ZonedDateTime` | instant + IANA zone | A specific moment that needs a calendar view — meeting times, recurring events. | `2024-05-09T09:00:00.000+01:00[Europe/London]` |
+| `ZonedDateTime` | instant + IANA zone | A specific moment that must preserve its origin zone for display — calendar invites where "09:00 London" must still render as "09:00 London" when opened in Tokyo (not auto-converted to "17:00 Tokyo"). | `2024-05-09T09:00:00.000+01:00[Europe/London]` |
 | `Duration` | structural quantity of time (years/months/.../milliseconds) | An amount of elapsed time — session timeouts, recurrence intervals. | `P1DT2H30M` |
 
 Read [The type model](./type-model.md) for the decision rules in full.

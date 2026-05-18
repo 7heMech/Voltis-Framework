@@ -460,7 +460,7 @@ v.schema({
 });
 ```
 
-The output of each validator is the corresponding `voltis/datetime` value — never `Date`, never `string`. Pick the validator whose type matches the value you're modelling (timestamps → `v.instant()`, birthdays → `v.localDate()`, recurring local times → `v.zonedDateTime()`, etc.). See [The DateTime type model](../datetime/type-model.md) for the decision rules.
+The output of each validator is the corresponding `voltis/datetime` value — never `Date`, never `string`. Pick the validator whose type matches the value you're modelling (timestamps → `v.instant()`, birthdays → `v.localDate()`, recurring local times → `v.localTime()`, calendar invites that must render in their origin zone → `v.zonedDateTime()`, etc.). See [The DateTime type model](../datetime/type-model.md) for the decision rules.
 
 ### Construction options
 

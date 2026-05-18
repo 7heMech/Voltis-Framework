@@ -271,7 +271,7 @@ utcMoment.previousTransition();   // → null
 utcMoment.nextTransition();       // → null
 ```
 
-These are useful when scheduling jobs that need to know "the next time the offset will change in this zone" — for example, alerting users that a recurring meeting will shift relative to their wall-clock time at the upcoming transition.
+These are useful when scheduling jobs that need to know "the next time the offset will change in this zone" — for example, alerting users that a scheduled meeting in a foreign zone will shift relative to their own wall-clock time at the upcoming transition.
 
 ---
 
