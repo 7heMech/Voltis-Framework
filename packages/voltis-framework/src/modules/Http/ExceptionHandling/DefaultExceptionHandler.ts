@@ -1,3 +1,4 @@
+import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import type { Context } from "@voltis/modules/Http/Context";
 import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
@@ -23,6 +24,19 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         // suppress every other 4xx so validation failures don't
         // flood production logs.
         if (error instanceof ValidationException)
+        {
+            return;
+        }
+
+        // `InvalidHttpDateError` lives in the datetime module
+        // (channel-agnostic), but at the HTTP boundary every
+        // realistic source is a peer-supplied malformed date
+        // header — `If-Modified-Since: not a date` and friends.
+        // The HTTP-side translation is 400 Bad Request; suppress
+        // logging in line with every other 4xx so a peer with a
+        // broken clock can't fill production logs by hitting any
+        // endpoint that reads a date header.
+        if (error instanceof InvalidHttpDateError)
         {
             return;
         }
@@ -99,6 +113,24 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             context.response.json(
                 { code: error.code, message: this.prefixStatus(error.statusCode, error.message) },
                 error.statusCode
+            );
+            return;
+        }
+
+        if (error instanceof InvalidHttpDateError)
+        {
+            // The HTTP-boundary translation for a malformed peer-
+            // supplied date header. Mirrors the ValidationException
+            // → 422 mapping above: the error class itself lives in
+            // a channel-agnostic module (datetime), and the HTTP
+            // layer owns the translation to a status code. Without
+            // this mapping a thrown `InvalidHttpDateError` would
+            // fall through to the 500 path below, which is wrong
+            // for peer input — the input is malformed, not the
+            // server.
+            context.response.json(
+                { code: error.code, message: this.prefixStatus(HttpStatus.BAD_REQUEST, error.message) },
+                HttpStatus.BAD_REQUEST
             );
             return;
         }

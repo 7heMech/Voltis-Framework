@@ -14,6 +14,7 @@ import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundExcep
 import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
 import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { Instant } from "voltis/datetime";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
@@ -160,6 +161,107 @@ describe("Exception flow through HttpKernel (integration)", () => {
             expect(body.code).toBe("validation_failed");
             expect(body.message).toBe("422 The given data was invalid.");
             expect(body.errors).toEqual(errors);
+        });
+    });
+
+    describe("InvalidHttpDateError — framework-default 400 mapping", () => {
+        // `InvalidHttpDateError` lives in the datetime module and is
+        // channel-agnostic — it doesn't extend `HttpException`. The
+        // HTTP boundary owns the translation: a thrown
+        // InvalidHttpDateError must land as a 400 Bad Request, not
+        // the generic 500 the fallback would otherwise produce.
+        //
+        // Realistic source: any handler that calls
+        // `Instant.fromHttpDate(headerValue)` (the throwing variant)
+        // on a peer-supplied value, or `tryDateHeader(...).unwrap()`
+        // without an isError branch. The Result-discipline path via
+        // `tryDateHeader(...)` returns a Result and never reaches
+        // this handler — these tests cover the *throw escape* path.
+
+        test("a thrown InvalidHttpDateError from a handler produces a JSON 400 response", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/parse-date", () => {
+                // The shape userland code hits when reading a peer-
+                // supplied date header through the throwing parser.
+                // Real callers should use `tryDateHeader(...)` or
+                // `tryFromHttpDate(...)`, but the throwing path must
+                // also degrade gracefully when reached.
+                Instant.fromHttpDate("definitely not a date");
+                throw new Error("unreachable");
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/parse-date"));
+            const body = await readJson(response);
+
+            expect(response.status).toBe(HttpStatus.BAD_REQUEST);
+            expect(body.code).toBe("invalid-http-date");
+            expect(body.message).toContain("400");
+            expect(body.message).toContain("not a valid RFC 7231 HTTP-date");
+        });
+
+        test("a thrown InvalidHttpDateError does NOT log at ERROR level (4xx suppression contract)", async () => {
+            // 4xx errors are the peer's problem, not the server's.
+            // ValidationException, HttpException subclasses with
+            // status < 500, and now InvalidHttpDateError all share
+            // the suppression contract — a noisy log on every
+            // malformed inbound date header would flood production.
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+            const { transport, restore } = installCapturingLogger();
+
+            router.get("/parse-date", () => {
+                Instant.fromHttpDate("not a date");
+                throw new Error("unreachable");
+            });
+            router.compile();
+
+            try
+            {
+                await httpKernel.handle(createRequestContext("/parse-date"));
+                await log().flush();
+
+                const errorRecords = transport.records().filter((record) =>
+                    record.level === LogLevel.ERROR && record.channel === "HTTP"
+                );
+
+                expect(errorRecords).toHaveLength(0);
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        test("a peer-supplied malformed If-Modified-Since header lands as 400 when unwrapped in the handler", async () => {
+            // The end-to-end peer scenario: the client sends a
+            // garbage `If-Modified-Since`. The handler reads it via
+            // tryDateHeader, finds Result.error, and calls .unwrap()
+            // (the lazy path that some controllers will choose
+            // before they learn about Result discipline). The
+            // framework's default 400 mapping is what makes that
+            // lazy path safe — it produces the correct status
+            // without userland needing to register a handler.
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/cached", (context) => {
+                const result = context.request.tryDateHeader("If-Modified-Since");
+                if (result.isError())
+                {
+                    throw result.error;  // shorthand for the lazy path
+                }
+                return context.response.text("ok");
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/cached", {
+                headers: { "If-Modified-Since": "definitely not a date" },
+            }));
+
+            expect(response.status).toBe(HttpStatus.BAD_REQUEST);
         });
     });
 

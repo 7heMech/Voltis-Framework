@@ -28,7 +28,7 @@ The accessor distinguishes three outcomes in one `Result`:
 Distinguishing "not sent" from "sent but malformed" matters for conditional-request middleware. RFC 7232 treats `If-Modified-Since` very differently in the two cases — a malformed value is usually ignored by caches, but a sane framework should signal the parse failure to the caller (and choose whether to 400 or fall back).
 
 ```typescript
-import { BadRequestException, type Context, type HttpResponse, HttpStatus } from 'voltis/http';
+import { type Context, type HttpResponse, HttpStatus } from 'voltis/http';
 
 public async show(context: Context): Promise<HttpResponse>
 {
@@ -38,7 +38,11 @@ public async show(context: Context): Promise<HttpResponse>
 
     if (ifModifiedSinceResult.isError())
     {
-        throw new BadRequestException('Malformed If-Modified-Since header.');
+        // The framework's default exception handler maps
+        // InvalidHttpDateError to a 400 Bad Request automatically —
+        // re-throwing the typed error is enough. See
+        // "Malformed date headers" below.
+        throw ifModifiedSinceResult.error;
     }
 
     const ifModifiedSince = ifModifiedSinceResult.value;
@@ -55,6 +59,27 @@ public async show(context: Context): Promise<HttpResponse>
 ```
 
 The header lookup is case-insensitive (per standard `Headers` semantics), so `tryDateHeader('Date')`, `tryDateHeader('date')`, and `tryDateHeader('DATE')` all behave identically.
+
+### Malformed date headers — the framework maps `InvalidHttpDateError` to 400 by default
+
+A peer-supplied malformed date header is the peer's problem, not the server's. The framework's `DefaultExceptionHandler` maps `InvalidHttpDateError` to `400 Bad Request` automatically — so a handler that re-throws the error (or calls `.unwrap()` on the failing `Result`) produces a clean 400 response without any userland exception handler.
+
+```json
+{
+  "code": "invalid-http-date",
+  "message": "400 Input \"definitely not a date\" is not a valid RFC 7231 HTTP-date (IMF-fixdate, RFC 850, or asctime)."
+}
+```
+
+The mapping is registered alongside the other channel-agnostic-error mappings (`ValidationException → 422`, etc.) — it's a framework default, not something you opt into.
+
+Three practical consequences:
+
+1. **You don't need a custom `HttpExceptionHandler` for malformed date headers.** Re-throwing the typed error is sufficient — the framework handles the translation.
+2. **The error is not logged at ERROR level.** 4xx responses are the peer's problem; logging every malformed inbound date header at ERROR would flood production. The suppression matches the existing rule for `HttpException` subclasses with `statusCode < 500` and for `ValidationException`.
+3. **You can still override it.** Register a userland `HttpExceptionHandler` for `InvalidHttpDateError` in your `bootstrap/HttpKernel.ts` and it will run before the framework default — useful if you want a different response shape or different logging behaviour.
+
+The framework does **not** pre-emptively parse incoming date headers and reject malformed values. The header is only parsed when the controller actually reads it via `tryDateHeader(...)` — pre-emptive rejection would change behaviour for clients sending malformed `Date` values that the controller never reads, which breaks interop for no real safety gain.
 
 ### Strict validation closes the silent-overflow attack surface
 
