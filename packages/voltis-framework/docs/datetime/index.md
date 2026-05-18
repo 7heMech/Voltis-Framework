@@ -122,7 +122,7 @@ export const datetimeConfig = {
 } as const;
 ```
 
-Voltis follows a **no hidden config** rule: every tunable lives in a visible userland file. A missing key throws `ConfigKeyMissingError` at boot rather than silently defaulting. See [Configuration](./configuration.md).
+Voltis follows a **no hidden config** rule: every tunable lives in a visible userland file. A missing `datetime.*` key throws `DateTimeConfigMissingError` at boot rather than silently defaulting (a missing `app.timezone` throws `DefaultZoneMissingError` lazily the first time the default-zone resolver runs). See [Configuration](./configuration.md).
 
 ---
 
