@@ -52,7 +52,7 @@ $CHANGED_FILES
   ```
   This gives you `<line-number>:diff --git a/<path> b/<path>` lines. For each cluster you assemble, Read only the relevant ranges of `$DIFF_PATH` with `offset` and `limit` (the line just before the next file header is the inclusive end of the current file's diff). This keeps every tool call's output bounded and avoids burning context on parts of the diff you'll never reference.
 
-Only fall back to `Bash(gh pr diff:*)` for edge cases the local diff cannot answer (e.g. `gh pr view` for PR metadata, `gh pr diff --stat` for line-count summaries on small PRs). For diff content itself, always read `$DIFF_PATH`. The same rule applies to subagents — pass them slices of `$DIFF_PATH` in their prompt rather than instructing them to shell out.
+Only fall back to `Bash(gh pr diff:*)` or `Bash(gh pr view:*)` for genuine edge cases the pre-computed inputs cannot answer (e.g. `gh pr view` for PR metadata such as labels, reviewers, or description). For diff content, total line count, and the file list, always use `$DIFF_PATH`, `$DIFF_LINE_COUNT`, and `$CHANGED_FILES` above — they are authoritative for this run and avoid the 20,000-line cap that `gh pr diff` would hit. The same rule applies to subagents — pass them slices of `$DIFF_PATH` in their prompt rather than instructing them to shell out.
 
 ---
 

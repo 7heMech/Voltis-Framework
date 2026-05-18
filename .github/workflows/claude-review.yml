@@ -196,8 +196,10 @@ jobs:
           DIFF_PATH: ${{ steps.pr-data.outputs.diff_path }}
           CHANGED_FILE_COUNT: ${{ steps.pr-data.outputs.file_count }}
           DIFF_LINE_COUNT: ${{ steps.pr-data.outputs.diff_line_count }}
-        # The prompt lives in claude-review-prompt.md (a plain markdown file with $REPO and
-        # $PR_NUMBER placeholders) so it can grow without hitting the 21k YAML expression limit.
+        # The prompt lives in claude-review-prompt.md (a plain markdown file with `$REPO`,
+        # `$PR_NUMBER`, `$TRIGGER_COMMENT`, and the pre-computed-input placeholders —
+        # `$CHANGED_FILES`, `$DIFF_PATH`, `$CHANGED_FILE_COUNT`, `$DIFF_LINE_COUNT`) so it
+        # can grow without hitting the 21k YAML expression limit.
         #
         # SECURITY: the prompt itself is read from the default branch (not the PR's checkout)
         # so a malicious PR cannot modify the prompt to inject bypass instructions. The prompt
@@ -208,7 +210,8 @@ jobs:
         # checkout — Claude Code auto-loads them from GITHUB_WORKSPACE at conversation start.
         # This means a PR can propose rule updates and have them apply within the same review.
         # Accepted trade-off: a malicious PR could weaken rules in its own diff, but any such
-        # change is visible in `gh pr diff` and is caught by the human reviewer who triggers
+        # change is visible in the PR diff (GitHub's "Files changed" tab, or locally via
+        # `git diff` / `gh pr diff`) and is caught by the human reviewer who triggers
         # /claude-review. The bot's review is one signal among others, not the sole gate.
         #
         # envsubst substitutes only the named variables on the SHELL-FORMAT argument, leaving
@@ -241,10 +244,12 @@ jobs:
           # gh api is excluded entirely from the allowlist. Even narrow URL patterns
           # (e.g. Bash(gh api repos/*/pulls/*:*)) still permit POST/PATCH on those endpoints —
           # with pull-requests: write, an injected diff could approve the PR, create webhooks, or
-          # edit labels via the OAuth token. The PR branch is checked out at the head SHA, so Read
-          # + gh pr diff/view cover all read needs without granting any GitHub API write surface.
-          # Do not re-add Bash(gh api:*) (or any narrowed variant) without a strong justification
-          # documented here, including which endpoints are needed and why pr/diff/view cannot serve.
+          # edit labels via the OAuth token. The PR branch is checked out at the head SHA, the
+          # full diff is pre-computed to `$DIFF_PATH` (see the pre-compute step), and `Read` +
+          # `gh pr diff/view` as fallbacks cover all remaining read needs without granting any
+          # GitHub API write surface. Do not re-add Bash(gh api:*) (or any narrowed variant)
+          # without a strong justification documented here, including which endpoints are
+          # needed and why the pre-computed inputs + pr diff/view cannot serve.
           #
           # SUBAGENT TOOL INHERITANCE (read before editing the subagent prompt):
           # The prompt's section E instructs subagents "Do not post anything to GitHub" — this is
