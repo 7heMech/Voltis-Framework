@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { InvalidHttpDateError } from "voltis/datetime";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
@@ -245,6 +246,138 @@ describe("HttpRequest", () => {
             const request = jsonRequest(JSON.stringify({ title: "x" }));  // fails min(2)
 
             await expect(request.validate(EchoTitleRequest)).rejects.toBeInstanceOf(ValidationException);
+        });
+    });
+
+    describe("tryDateHeader — RFC 7231 §7.1.1.1 HTTP-date header reading", () => {
+        // Three outcomes encoded in one Result:
+        //  - Result.ok(null)     → header absent
+        //  - Result.ok(Instant)  → header parsed cleanly
+        //  - Result.error(...)   → header present but malformed
+        //
+        // Distinguishing "not sent" from "sent but malformed" is the
+        // whole point of returning Result instead of `Instant | null`.
+        // RFC 7232 cache-conditional middleware (If-Modified-Since,
+        // If-Unmodified-Since) treats the two cases very differently;
+        // the framework must not collapse them.
+
+        function requestWithHeader(name: string, value: string | null): HttpRequest
+        {
+            const headers: Record<string, string> = {};
+            if (value !== null)
+            {
+                headers[name] = value;
+            }
+            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+                method:  "GET",
+                headers: headers,
+            }));
+        }
+
+        test("returns Result.ok(null) when the header is absent", () => {
+            // Most requests do not carry an If-Modified-Since header.
+            // Conditional-cache middleware must be able to detect that
+            // case without conflating it with parse failure.
+            const request = requestWithHeader("If-Modified-Since", null);
+
+            const result = request.tryDateHeader("If-Modified-Since");
+
+            expect(result.isOk()).toBe(true);
+            if (result.isOk())
+            {
+                expect(result.value).toBeNull();
+            }
+        });
+
+        test("returns Result.ok(Instant) on the canonical RFC 7231 IMF-fixdate example", () => {
+            const request = requestWithHeader("Date", "Sun, 06 Nov 1994 08:49:37 GMT");
+
+            const result = request.tryDateHeader("Date");
+
+            expect(result.isOk()).toBe(true);
+            if (result.isOk() && result.value !== null)
+            {
+                expect(result.value.toEpochMilliseconds()).toBe(Date.UTC(1994, 10, 6, 8, 49, 37));
+            }
+        });
+
+        test("returns Result.error(InvalidHttpDateError) when the header value is malformed", () => {
+            // Caller-supplied headers reach this method directly —
+            // peers send malformed values constantly (typos, wrong
+            // tzdb names, broken cache implementations). Mapping the
+            // parse failure to InvalidHttpDateError lets middleware
+            // translate to 400 Bad Request rather than the framework
+            // default 500.
+            const request = requestWithHeader("If-Modified-Since", "definitely not a date");
+
+            const result = request.tryDateHeader("If-Modified-Since");
+
+            expect(result.isError()).toBe(true);
+            if (result.isError())
+            {
+                expect(result.error).toBeInstanceOf(InvalidHttpDateError);
+            }
+        });
+
+        test("returns Result.error on a calendar-invalid date even though the regex matched", () => {
+            // The strict-validation contract from HttpDateParser must
+            // flow through unchanged at this seam — a peer cannot
+            // launder a different instant through the parser by
+            // overflowing the day-of-month field.
+            const request = requestWithHeader("If-Unmodified-Since", "Mon, 30 Feb 1994 08:49:37 GMT");
+
+            const result = request.tryDateHeader("If-Unmodified-Since");
+
+            expect(result.isError()).toBe(true);
+        });
+
+        test("header name lookup is case-insensitive (per Headers.get semantics)", () => {
+            // The underlying Headers API is case-insensitive; pinning
+            // it here documents that `tryDateHeader("date")` and
+            // `tryDateHeader("Date")` behave identically so callers
+            // can use whichever casing reads best at the call site.
+            const request = requestWithHeader("Date", "Sun, 06 Nov 1994 08:49:37 GMT");
+
+            const lowerResult = request.tryDateHeader("date");
+            const upperResult = request.tryDateHeader("DATE");
+
+            expect(lowerResult.isOk()).toBe(true);
+            expect(upperResult.isOk()).toBe(true);
+        });
+
+        test("a peer that sends the same date header twice resolves to Result.error, not silent first-wins", () => {
+            // Pins the Fetch-spec behaviour the parser relies on: a
+            // repeated date header reaches `Headers.get(name)` as the
+            // comma-joined combination of both values, and the
+            // joined string fails the parser's anchored regex (no
+            // wire format permits an embedded comma between two full
+            // dates). The framework therefore returns Result.error
+            // rather than silently picking one of the values — which
+            // would be the dangerous behaviour, because a peer could
+            // otherwise smuggle a chosen value past a cache check
+            // by sending it as the "winning" duplicate.
+            //
+            // Every Date-bearing header is declared singular by its
+            // respective RFC, so this is the safety floor for a
+            // misbehaving peer rather than a path real traffic
+            // exercises. Pinning it here means a future change to
+            // the parser regex (or a runtime upgrade that changed
+            // `Headers.get` semantics) would surface here loudly.
+            const headers = new Headers();
+            headers.append("Date", "Sun, 06 Nov 1994 08:49:37 GMT");
+            headers.append("Date", "Mon, 07 Nov 1994 08:49:37 GMT");
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+                method:  "GET",
+                headers: headers,
+            }));
+
+            const result = request.tryDateHeader("Date");
+
+            expect(result.isError()).toBe(true);
+            if (result.isError())
+            {
+                expect(result.error).toBeInstanceOf(InvalidHttpDateError);
+            }
         });
     });
 });

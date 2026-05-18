@@ -1,7 +1,10 @@
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import type { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import { HttpMethod, isHttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
+import { Result } from "@voltis/modules/Utilities/Result";
 import {
     extractRequestPathDetails,
     hasTrailingSlash,
@@ -219,6 +222,54 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     public hasHeader(name: string): boolean
     {
         return this.requestHeaders.has(name);
+    }
+
+    /**
+     * Reads an HTTP-date header (e.g. `Date`, `Last-Modified`,
+     * `If-Modified-Since`, `If-Unmodified-Since`) and returns the
+     * parsed {@link Instant}.
+     *
+     * Three outcomes, encoded in one `Result`:
+     *  - `Result.ok(null)`   — the header is absent. Distinguishing
+     *    "not sent" from "sent but malformed" matters for cache and
+     *    precondition logic (e.g. RFC 7232 `If-Modified-Since`: a
+     *    malformed value is treated very differently from no value).
+     *  - `Result.ok(instant)` — the header parsed cleanly through all
+     *    three RFC 7231 §7.1.1.1 wire formats with strict field
+     *    validation.
+     *  - `Result.error`      — the header was present but did not
+     *    match any accepted format. The error is
+     *    {@link InvalidHttpDateError} so middleware can map it to a
+     *    400 Bad Request rather than the framework's default 500.
+     *
+     * If a peer sends the same date header more than once, the Fetch
+     * spec has `Headers.get(name)` return the comma-joined combination
+     * of every value. That joined string fails the parser's anchored
+     * regex (no wire format permits an embedded comma between two
+     * full dates), so the call resolves to `Result.error` rather than
+     * silently picking one of the values. In practice every Date-
+     * bearing header is declared singular by its respective RFC, so
+     * the framework never sees the multi-value case on real traffic
+     * — the behaviour documented here is the safety floor for a
+     * misbehaving peer, not a path the framework expects to hit.
+     */
+    public tryDateHeader(name: string): Result<Instant | null, InvalidHttpDateError>
+    {
+        const rawValue = this.requestHeaders.get(name);
+
+        if (rawValue === null)
+        {
+            return Result.ok(null);
+        }
+
+        const parsed = Instant.tryFromHttpDate(rawValue);
+
+        if (parsed.isError())
+        {
+            return Result.error(parsed.error);
+        }
+
+        return Result.ok(parsed.value);
     }
 
     /**

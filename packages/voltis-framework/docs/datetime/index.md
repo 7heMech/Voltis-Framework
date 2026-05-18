@@ -147,14 +147,16 @@ The internal implementation is intentionally hidden behind a single adapter seam
 3. **[Timezones and DST](./timezones.md)** — IANA zone identifiers, the configured default zone, the four disambiguation policies (`compatible`, `earlier`, `later`, `reject`), and transition queries.
 4. **[Durations](./durations.md)** — construction, arithmetic, fixed-length vs calendar-aware totals, and the structural-equality vs length-equality distinction.
 5. **[Formatting](./formatting.md)** — `toIso()` precision options, format tokens for `.format(token)`, locale handling, and `toHumanRelative()` for "5 minutes ago" style phrasing.
-6. **[Validation integration](./validation.md)** — the six datetime validators, the `format` and `precision` options, and cross-field rules like `.after(v.ref('startsAt'))`.
-7. **[Configuration](./configuration.md)** — what each config key controls, how the module reads them, and the "no hidden config" rule.
+6. **[HTTP-date headers](./http-dates.md)** — the RFC 7231 §7.1.1.1 wire format used by `Date`, `Last-Modified`, `If-Modified-Since`, `Expires`, and cookie `Expires=`. Three `Instant` methods (`fromHttpDate`, `tryFromHttpDate`, `toHttpDate`), strict overflow validation, and why a dedicated parser exists rather than `new Date(string)`.
+7. **[Validation integration](./validation.md)** — the six datetime validators, the `format` and `precision` options, and cross-field rules like `.after(v.ref('startsAt'))`.
+8. **[Configuration](./configuration.md)** — what each config key controls, how the module reads them, and the "no hidden config" rule.
 
 ---
 
 ## See also
 
 - [Validation overview](../validation/index.md) — for the bigger picture of how datetime validators fit into form requests
+- [HTTP headers](../http/headers.md) — `request.tryDateHeader(name)` and the auto-stamped `Date` response header consume the HTTP-date parser
 - [Logging](../logging/index.md) — `LogRecord.timestamp` is an `Instant`, so test-frozen clocks produce deterministic log timestamps
 - [Result](../utilities/result.md) — every parser has a `tryX` variant returning `Result<X, ...Error>`
 - [Configuration](../config/index.md) — for the broader story on `env()` / `config()` / module config files

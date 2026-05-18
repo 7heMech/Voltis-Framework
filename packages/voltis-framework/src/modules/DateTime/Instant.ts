@@ -1,8 +1,11 @@
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Duration } from "@voltis/modules/DateTime/Duration";
+import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
 import { UnsupportedDurationUnitError } from "@voltis/modules/DateTime/Errors/UnsupportedDurationUnitError";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
+import { HttpDateFormatter } from "@voltis/modules/DateTime/Internal/HttpDateFormatter";
+import { HttpDateParser } from "@voltis/modules/DateTime/Internal/HttpDateParser";
 import { HumanRelativeFormatter } from "@voltis/modules/DateTime/Internal/HumanRelativeFormatter";
 import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
@@ -134,6 +137,38 @@ export class Instant
         const epochMilliseconds = utcMilliseconds - offsetMilliseconds;
 
         return Result.ok(new Instant(epochMilliseconds));
+    }
+
+    /**
+     * Parses an RFC 7231 §7.1.1.1 HTTP-date header value. Accepts all
+     * three wire formats — `IMF-fixdate`, `RFC 850`, and `asctime` —
+     * for backwards compatibility with very old origin servers, and
+     * applies strict calendar/clock validation so malformed inputs
+     * surface as `InvalidHttpDateError` rather than silently rolling
+     * to a different instant.
+     *
+     * Use this when the caller knows the input came from a trusted
+     * source (an outbound response Date header echoed back, a
+     * fixture, a test). Use {@link tryFromHttpDate} for headers
+     * received from a peer — failure is part of the API surface
+     * there.
+     */
+    public static fromHttpDate(input: string): Instant
+    {
+        return HttpDateParser.parse(input);
+    }
+
+    /**
+     * Result-returning variant of {@link fromHttpDate}. Returns
+     * `Result.error(InvalidHttpDateError)` on parse failure so HTTP
+     * middleware reading caller-supplied `Date` / `Last-Modified` /
+     * `If-Modified-Since` / `If-Unmodified-Since` headers can branch
+     * to a 400 Bad Request without an unhandled throw escaping into
+     * the framework's default 500 path.
+     */
+    public static tryFromHttpDate(input: string): Result<Instant, InvalidHttpDateError>
+    {
+        return HttpDateParser.tryParse(input);
     }
 
     /**
@@ -320,6 +355,25 @@ export class Instant
     {
         const precision = options?.precision ?? resolveIsoPrecision();
         return LuxonAdapter.formatInstantIso(this.epochMilliseconds, precision);
+    }
+
+    /**
+     * RFC 7231 §7.1.1.1 IMF-fixdate representation in GMT/UTC, e.g.
+     * `Sun, 06 Nov 1994 08:49:37 GMT`. The wire format truncates to
+     * second precision (no fractional seconds) by definition; round-
+     * tripping an instant with sub-second precision through this
+     * method loses the milliseconds.
+     *
+     * The framework only ever emits IMF-fixdate per RFC 7231
+     * §7.1.1.2 ("A sender that generates HTTP-date values MUST
+     * generate them in the IMF-fixdate format") — the legacy RFC 850
+     * and asctime formats are accepted on the parse side but never
+     * produced. Use this when setting the `Date`, `Last-Modified`,
+     * `Expires`, or `If-Modified-Since` headers on outbound traffic.
+     */
+    public toHttpDate(): string
+    {
+        return HttpDateFormatter.formatImfFixdate(this.epochMilliseconds);
     }
 
     /**

@@ -33,6 +33,7 @@ export { DateTimeError } from "@voltis/modules/DateTime/Errors/DateTimeError";
 export { AmbiguousLocalTimeError } from "@voltis/modules/DateTime/Errors/AmbiguousLocalTimeError";
 export { SkippedLocalTimeError } from "@voltis/modules/DateTime/Errors/SkippedLocalTimeError";
 export { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
+export { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 export { InvalidZoneError } from "@voltis/modules/DateTime/Errors/InvalidZoneError";
 export { InvalidFormatError } from "@voltis/modules/DateTime/Errors/InvalidFormatError";
 export { FormatInputMismatchError } from "@voltis/modules/DateTime/Errors/FormatInputMismatchError";
