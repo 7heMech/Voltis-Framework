@@ -25,6 +25,8 @@ import { Result } from "@voltis/modules/Utilities/Result";
  */
 export class HttpDateParser
 {
+    public static readonly displayName: string = "HttpDateParser";
+
     private static readonly DAY_NAMES_LONG: Record<string, void> = {
         "monday": undefined,
         "tuesday": undefined,
