@@ -144,7 +144,6 @@ The token grammar is intentionally narrow — the framework owns the tokens it a
 | `s` | Variable-width second | `45` / `5` |
 | `SSS` | 3-digit milliseconds | `123` |
 | `a` | AM/PM marker | `am` / `pm` (locale-aware) |
-| `E` | Variable-width weekday | `Sat` |
 | `EEE` | Short weekday name | `Sat` |
 | `EEEE` | Full weekday name | `Saturday` |
 | `XXX` | Offset (`+01:00` / `Z`) | `+01:00` |
