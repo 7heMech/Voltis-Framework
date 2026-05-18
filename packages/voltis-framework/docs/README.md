@@ -42,6 +42,7 @@ This documentation covers how to use the framework, understand its architecture,
 ## HTTP
 
 - [Context](./http/context.md) *(coming soon)*
+- [Headers](./http/headers.md) — reading date headers via `request.tryDateHeader`, the auto-stamped `Date` response header, and setting `Last-Modified` / `Expires`
 - [CORS](./http/cors.md)
 
 ---
@@ -84,6 +85,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Durations](./datetime/durations.md) — construction, arithmetic, structural-fields vs total-time conversion, ISO 8601 wire form
 - [Timezones and DST](./datetime/timezones.md) — IANA zones, the default zone, the four disambiguation policies, transition queries
 - [Formatting](./datetime/formatting.md) — `toIso()` precision, Voltis format tokens, locale handling, `toHumanRelative()` for "5 minutes ago" phrasing
+- [HTTP-date headers](./datetime/http-dates.md) — `Instant.fromHttpDate` / `tryFromHttpDate` / `toHttpDate` for RFC 7231 `Date`, `Last-Modified`, `If-Modified-Since`, etc.
 - [Validation integration](./datetime/validation.md) — `v.instant()` / `v.localDate()` / `v.localTime()` / `v.localDateTime()` / `v.zonedDateTime()` / `v.duration()` and the `{ format }` override
 - [Configuration](./datetime/configuration.md) — `config/datetime.ts`, `config('app.timezone')` / `config('app.locale')`, and the "no hidden config" rule
 
