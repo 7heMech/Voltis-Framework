@@ -242,11 +242,16 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      *    {@link InvalidHttpDateError} so middleware can map it to a
      *    400 Bad Request rather than the framework's default 500.
      *
-     * The first header value wins on the rare RFC-permitted case of
-     * a repeated date header — `Headers.get(name)` returns the
-     * combined value, but in practice every Date-bearing header is
-     * declared singular by its respective RFC, so the framework
-     * never invents a multi-value join here.
+     * If a peer sends the same date header more than once, the Fetch
+     * spec has `Headers.get(name)` return the comma-joined combination
+     * of every value. That joined string fails the parser's anchored
+     * regex (no wire format permits an embedded comma between two
+     * full dates), so the call resolves to `Result.error` rather than
+     * silently picking one of the values. In practice every Date-
+     * bearing header is declared singular by its respective RFC, so
+     * the framework never sees the multi-value case on real traffic
+     * — the behaviour documented here is the safety floor for a
+     * misbehaving peer, not a path the framework expects to hit.
      */
     public tryDateHeader(name: string): Result<Instant | null, InvalidHttpDateError>
     {

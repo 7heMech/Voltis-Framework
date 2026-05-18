@@ -344,5 +344,40 @@ describe("HttpRequest", () => {
             expect(lowerResult.isOk()).toBe(true);
             expect(upperResult.isOk()).toBe(true);
         });
+
+        test("a peer that sends the same date header twice resolves to Result.error, not silent first-wins", () => {
+            // Pins the Fetch-spec behaviour the parser relies on: a
+            // repeated date header reaches `Headers.get(name)` as the
+            // comma-joined combination of both values, and the
+            // joined string fails the parser's anchored regex (no
+            // wire format permits an embedded comma between two full
+            // dates). The framework therefore returns Result.error
+            // rather than silently picking one of the values — which
+            // would be the dangerous behaviour, because a peer could
+            // otherwise smuggle a chosen value past a cache check
+            // by sending it as the "winning" duplicate.
+            //
+            // Every Date-bearing header is declared singular by its
+            // respective RFC, so this is the safety floor for a
+            // misbehaving peer rather than a path real traffic
+            // exercises. Pinning it here means a future change to
+            // the parser regex (or a runtime upgrade that changed
+            // `Headers.get` semantics) would surface here loudly.
+            const headers = new Headers();
+            headers.append("Date", "Sun, 06 Nov 1994 08:49:37 GMT");
+            headers.append("Date", "Mon, 07 Nov 1994 08:49:37 GMT");
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+                method:  "GET",
+                headers: headers,
+            }));
+
+            const result = request.tryDateHeader("Date");
+
+            expect(result.isError()).toBe(true);
+            if (result.isError())
+            {
+                expect(result.error).toBeInstanceOf(InvalidHttpDateError);
+            }
+        });
     });
 });
