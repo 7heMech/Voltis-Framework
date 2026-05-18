@@ -79,6 +79,21 @@ Duration.of({});                               // → Duration.ZERO (PT0S)
 
 Missing fields default to zero. Negative values are allowed — `Duration.of({ days: -5 })` is a duration of five days into the past.
 
+#### Construction-time invariants
+
+`Duration` enforces two invariants at construction time, matching TC39 Temporal's `Duration` contract:
+
+1. **Every field value must be finite.** `Duration.of({ hours: NaN })`, `Duration.of({ seconds: Infinity })`, and `Duration.parse(...)` on a numeric component so large that `parseFloat` rounds to `Infinity` all throw `RangeError`. Without this guard, a non-finite field would propagate through `Instant.plus(duration)` and corrupt the resulting `Instant`'s epoch.
+
+2. **All non-zero fields must share the same sign.** `Duration.of({ years: 1, hours: -1 })` throws `RangeError`. A negative-only bag like `Duration.of({ years: -1, hours: -2 })` is fine — the rule is *uniformity*, not positivity. Zero-valued fields are neutral. Arithmetic (`plus`, `minus`) that would synthesise a mixed-sign result throws the same way; there is no escape valve for producing a `Duration` the wire format cannot represent.
+
+```typescript
+Duration.of({ hours: Number.NaN });                  // → RangeError
+Duration.of({ years: 1, hours: -1 });                // → RangeError (mixed sign)
+Duration.of({ years: -1, hours: -2 });               // → '-P1YT2H' — uniform negative is fine
+Duration.of({ years: 1 }).plus(Duration.of({ hours: -1 })); // → RangeError (would be mixed)
+```
+
 ### `Duration.ZERO`
 
 The additive identity. Useful as a fold seed or as the "no offset" pass-through for `OffsetClock`.

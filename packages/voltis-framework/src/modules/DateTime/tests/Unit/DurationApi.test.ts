@@ -599,3 +599,151 @@ describe("Duration — JSON.stringify integration", () =>
         expect(serialised).toBe('{"window":"PT1H"}');
     });
 });
+
+/**
+ * Construction-time validation. `Duration` enforces two invariants
+ * the rest of the module relies on:
+ *
+ *   1. **Finiteness** — `NaN` / `±Infinity` in any field corrupts
+ *      `Instant.plus(duration)` because the resulting epoch bypasses
+ *      `Instant.assertFiniteEpoch`. The same trap was reachable
+ *      historically via `Duration.parse` on a 320-digit numeric
+ *      string (where `Number.parseFloat` silently rounds to
+ *      `Infinity`).
+ *   2. **Sign uniformity** — a mixed-sign bag like
+ *      `{ years: 1, hours: -1 }` has no compliant ISO 8601
+ *      rendering. `toIso()` calls `abs()` on the *total*, so a
+ *      mixed-sign bag would emit `P1YT-1H` or similar that no
+ *      parser accepts.
+ *
+ * Both rules match TC39 Temporal's `Duration` construction contract.
+ * The validation lives in the single private constructor — every
+ * factory and every arithmetic operation funnels through it, so the
+ * coverage is comprehensive without per-method audits.
+ */
+describe("Duration — finiteness invariant", () =>
+{
+    test("Duration.of({ hours: NaN }) throws RangeError naming the offending field", () =>
+    {
+        // Without this guard, the NaN flows through `Duration.plus`,
+        // `Instant.plus(duration)`, and corrupts the resulting
+        // `Instant` — every downstream operation (`toIso`, `atZone`,
+        // comparisons) then produces garbage. The error message
+        // names the field so a debugging caller can spot the source.
+        expect(() => Duration.of({ hours: Number.NaN })).toThrow(RangeError);
+        expect(() => Duration.of({ hours: Number.NaN })).toThrow(/hours/);
+    });
+
+    test("Duration.of rejects ±Infinity in any field", () =>
+    {
+        // Every field gets the same check. Hitting two distinct
+        // fields (one positive, one negative infinity) is the
+        // smallest test that proves the loop covers more than one
+        // case and that both infinities are caught.
+        expect(() => Duration.of({ seconds: Number.POSITIVE_INFINITY })).toThrow(RangeError);
+        expect(() => Duration.of({ years: Number.NEGATIVE_INFINITY })).toThrow(RangeError);
+    });
+
+    test("Duration.parse rejects a numeric component so large parseFloat yields Infinity", () =>
+    {
+        // The canary case from the original review. `Number.parseFloat`
+        // on a 320-digit string returns `Infinity` without throwing —
+        // before this guard, the parser would happily wrap the
+        // Infinity into a `Duration`. The construction-time check
+        // catches it on the way out of the parser regardless of how
+        // the parser itself behaves.
+        const huge = "9".repeat(320);
+        expect(() => Duration.parse(`PT${huge}S`)).toThrow(RangeError);
+    });
+
+    test("Duration.ofHours(NaN) and Duration.ofMilliseconds(Infinity) also reject", () =>
+    {
+        // Single-field factories share the same private constructor,
+        // so they inherit the guard. Pinning a couple here so a
+        // future refactor that bypasses the constructor for a
+        // perf-shortcut can't re-open the hole.
+        expect(() => Duration.ofHours(Number.NaN)).toThrow(RangeError);
+        expect(() => Duration.ofMilliseconds(Number.POSITIVE_INFINITY)).toThrow(RangeError);
+    });
+
+    test("multipliedBy(Infinity) rejects via the same construction-time check", () =>
+    {
+        // `multipliedBy` produces a new `Duration` through the same
+        // constructor, so any scalar that promotes a field to a
+        // non-finite value surfaces as a clean `RangeError` rather
+        // than a quietly broken duration.
+        expect(() => Duration.ofHours(1).multipliedBy(Number.POSITIVE_INFINITY)).toThrow(RangeError);
+    });
+});
+
+describe("Duration — sign-uniformity invariant", () =>
+{
+    test("Duration.of({ years: 1, hours: -1 }) rejects mixed-sign field bags", () =>
+    {
+        // The headline TC39-alignment case. A mixed-sign bag has no
+        // single ISO 8601 rendering — the framework rejects it at
+        // construction so `toIso()` never has to invent one.
+        expect(() => Duration.of({ years: 1, hours: -1 })).toThrow(RangeError);
+        // Error message must name both offending fields so the
+        // caller can locate the inconsistency without rerunning
+        // under a debugger.
+        expect(() => Duration.of({ years: 1, hours: -1 })).toThrow(/years/);
+        expect(() => Duration.of({ years: 1, hours: -1 })).toThrow(/hours/);
+    });
+
+    test("an all-negative field bag is accepted — uniform sign is what matters", () =>
+    {
+        // The rule is uniformity, not positivity. A negative-only
+        // duration is a normal value (e.g. `-P1Y2M3D`).
+        const negative = Duration.of({ years: -1, months: -2, days: -3 });
+        expect(negative.years).toBe(-1);
+        expect(negative.toIso()).toBe("-P1Y2M3D");
+    });
+
+    test("zero-valued fields are neutral and don't trip the sign check", () =>
+    {
+        // `0 === -0` in JavaScript, so `negated()` of a zero field
+        // doesn't pollute the sign-uniformity check either. Pin
+        // both shapes — explicit zeros from the caller and zeros
+        // produced by `negated()` of `ZERO`.
+        expect(() => Duration.of({ years: 1, hours: 0, minutes: 0 })).not.toThrow();
+        expect(() => Duration.ZERO.negated()).not.toThrow();
+    });
+
+    test("plus() that would produce a mixed-sign result throws — arithmetic is not an escape valve", () =>
+    {
+        // The construction seam is the single source of truth, so
+        // arithmetic that synthesises a mixed-sign bag also rejects.
+        // The alternative — letting `plus` produce mixed-sign
+        // durations — would silently reintroduce the `toIso()` bug
+        // through a different door. Pin the consistency.
+        const positiveYear = Duration.of({ years: 1 });
+        const negativeHour = Duration.of({ hours: -1 });
+
+        expect(() => positiveYear.plus(negativeHour)).toThrow(RangeError);
+    });
+
+    test("minus(other) that would produce a mixed-sign result also rejects", () =>
+    {
+        // `minus` delegates to `plus(other.negated())`, so it
+        // inherits the guard. Same reasoning as the `plus` case.
+        const positiveYear = Duration.of({ years: 1 });
+        const positiveHour = Duration.of({ hours: 1 });
+
+        expect(() => positiveYear.minus(positiveHour)).toThrow(RangeError);
+    });
+
+    test("plus() of two same-sign durations succeeds — only sign conflict is rejected", () =>
+    {
+        // The positive-confirmation half of the symmetry: same-sign
+        // arithmetic must keep working. If this regressed, the
+        // sign-uniformity check would be overzealous and break
+        // normal use.
+        const oneYear = Duration.of({ years: 1 });
+        const oneMonth = Duration.of({ months: 1 });
+
+        const sum = oneYear.plus(oneMonth);
+        expect(sum.years).toBe(1);
+        expect(sum.months).toBe(1);
+    });
+});

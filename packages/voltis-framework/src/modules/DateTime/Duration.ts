@@ -74,7 +74,7 @@ export class Duration
 
     private constructor(fields: DurationFields)
     {
-        this.fields = {
+        const resolved: Required<DurationFields> = {
             years: fields.years ?? 0,
             months: fields.months ?? 0,
             weeks: fields.weeks ?? 0,
@@ -84,6 +84,80 @@ export class Duration
             seconds: fields.seconds ?? 0,
             milliseconds: fields.milliseconds ?? 0,
         };
+
+        Duration.validateFields(resolved);
+
+        this.fields = resolved;
+    }
+
+    /**
+     * Enforces the two invariants every `Duration` must satisfy:
+     *
+     *  1. **Finiteness.** Every field value must be a finite number.
+     *     A `NaN` or `±Infinity` field would propagate through
+     *     `Instant.plus(duration)` and produce a non-finite epoch,
+     *     bypassing `Instant.assertFiniteEpoch` and corrupting every
+     *     downstream operation (`toIso`, `atZone`, comparisons).
+     *
+     *  2. **Sign uniformity.** All non-zero fields must share the
+     *     same sign. A mixed-sign bag like `{ years: 1, hours: -1 }`
+     *     has no unambiguous ISO 8601 rendering — `abs()` operates
+     *     on the duration's *total*, so `toIso()` on a mixed-sign
+     *     bag could produce output like `P1YT-1H` that no compliant
+     *     parser will accept.
+     *
+     * Both rules match TC39 Temporal's `Duration` construction
+     * contract. Enforcement happens at the one private constructor
+     * seam, which means every public factory (`of`, `ofHours`, ...,
+     * `tryParse`) and every arithmetic operation (`plus`, `minus`,
+     * `negated`, `multipliedBy`, `dividedBy`) is covered without
+     * each having to re-validate.
+     *
+     * Violations throw `RangeError` — the same exception type the
+     * rest of the DateTime module uses for invalid construction
+     * arguments (see `LocalDate.of`, `LocalTime.of`, etc.).
+     */
+    private static validateFields(fields: Required<DurationFields>): void
+    {
+        let observedSign: -1 | 1 | null = null;
+        let observedFieldName: string | null = null;
+
+        for (const [name, value] of Object.entries(fields))
+        {
+            if (!Number.isFinite(value))
+            {
+                throw new RangeError(
+                    `Duration field '${name}' must be a finite number; received ${value}.`
+                );
+            }
+
+            // `value === 0` matches both `+0` and `-0` (JS spec), so
+            // `negated()` of a zero-valued field doesn't accidentally
+            // trip the sign check.
+            if (value === 0)
+            {
+                continue;
+            }
+
+            const sign: -1 | 1 = value > 0 ? 1 : -1;
+
+            if (observedSign === null)
+            {
+                observedSign = sign;
+                observedFieldName = name;
+                continue;
+            }
+
+            if (sign !== observedSign)
+            {
+                throw new RangeError(
+                    `Duration fields must share a uniform sign; ` +
+                    `'${observedFieldName}'=${fields[observedFieldName as keyof DurationFields]} ` +
+                    `(${observedSign > 0 ? "positive" : "negative"}) conflicts with ` +
+                    `'${name}'=${value} (${sign > 0 ? "positive" : "negative"}).`
+                );
+            }
+        }
     }
 
     public static of(fields: DurationFields): Duration
