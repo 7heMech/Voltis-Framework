@@ -214,8 +214,8 @@ v.zonedDateTime().required();
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `format` | `string` | `undefined` | Voltis format token override. Wall-clock fields are interpreted in `config('app.timezone')`. |
-| `requireZoneSuffix` | `boolean` | `false` | When `true`, the `[Zone]` bracket suffix is mandatory. |
+| `format` | `string` | `undefined` | Voltis format token override. The wall-clock fields are interpreted in the zone from the input's `[IANA/Zone]` bracket suffix when present; otherwise `config('app.timezone')`. |
+| `requireZoneSuffix` | `boolean` | `false` | When `true`, the `[Zone]` bracket suffix is mandatory — applies to BOTH the canonical-ISO parser AND the `{ format }` parser. |
 
 ```typescript
 // Require the bracket form — for persistence that demands zone identity:

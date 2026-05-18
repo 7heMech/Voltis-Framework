@@ -28,7 +28,7 @@ const LONDON: IanaTimeZone = 'Europe/London' as IanaTimeZone;
 const meeting = ZonedDateTime.of(2024, 6, 17, 9, 0, LONDON);
 
 meeting.zone;                  // → 'Europe/London'
-meeting.offset.toHuman();      // → '1 hour'              (BST in June)
+meeting.offset.total('hours'); // → 1                  (1 hour east of UTC — BST in June)
 meeting.isDaylightSaving();    // → true
 
 // Adding a day across a DST boundary preserves the wall-clock hour:
@@ -210,9 +210,9 @@ later.instant.toEpochMilliseconds() - earlier.instant.toEpochMilliseconds();
 const before = ZonedDateTime.of(2024, 3, 30, 12, 0, LONDON);  // 12:00 GMT
 const after = before.plus({ days: 1 });
 
-after.day;                 // → 31
-after.hour;                // → 12  ← wall-clock hour preserved
-after.offset.toHuman();    // → '1 hour'  ← now BST
+after.day;                          // → 31
+after.hour;                         // → 12  ← wall-clock hour preserved
+after.offset.total('hours');        // → 1   ← now BST (1 hour east of UTC)
 
 // Underlying real-time delta is only 23 hours:
 after.instant.toEpochMilliseconds() - before.instant.toEpochMilliseconds();
@@ -224,9 +224,9 @@ after.instant.toEpochMilliseconds() - before.instant.toEpochMilliseconds();
 const before = ZonedDateTime.of(2024, 10, 26, 12, 0, LONDON);  // 12:00 BST
 const after = before.plus({ days: 1 });
 
-after.day;                 // → 27
-after.hour;                // → 12  ← wall-clock preserved
-after.offset.toHuman();    // → '0 seconds'  ← back to GMT
+after.day;                          // → 27
+after.hour;                         // → 12  ← wall-clock preserved
+after.offset.total('hours');        // → 0   ← back to GMT (UTC)
 
 // 25-hour real-time delta:
 after.instant.toEpochMilliseconds() - before.instant.toEpochMilliseconds();

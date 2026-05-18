@@ -274,6 +274,7 @@ The static `Instant.now()` (and its `LocalDate` / `ZonedDateTime` siblings) are 
 Userland can subclass `Clock` for scenarios the three built-in backends don't cover — a deterministic ticking clock for property-based tests, a network-time-synchronised clock for a distributed test cluster, etc.
 
 ```typescript
+import { config } from 'voltis/config';
 import { Clock, type IanaTimeZone, Instant, LocalDate, ZonedDateTime } from 'voltis/datetime';
 
 // A clock that advances by a fixed step every call — useful for
@@ -302,12 +303,14 @@ class TickingClock extends Clock
 
     public override today(zone?: IanaTimeZone): LocalDate
     {
-        return this.now().atZone(zone ?? resolveDefaultZone()).date;
+        const resolvedZone = zone ?? config.getOrFail<IanaTimeZone>('app.timezone');
+        return this.now().atZone(resolvedZone).date;
     }
 
     public override zonedNow(zone?: IanaTimeZone): ZonedDateTime
     {
-        return this.now().atZone(zone ?? resolveDefaultZone());
+        const resolvedZone = zone ?? config.getOrFail<IanaTimeZone>('app.timezone');
+        return this.now().atZone(resolvedZone);
     }
 }
 
@@ -317,7 +320,7 @@ Clock.now();    // → 10:01
 Clock.now();    // → 10:02
 ```
 
-The only requirement is that the three abstract methods (`now`, `today`, `zonedNow`) are implemented consistently with each other — `today(zone)` must agree with `now().atZone(zone).date`, and `zonedNow(zone)` must agree with `now().atZone(zone)`.
+The only requirement is that the three abstract methods (`now`, `today`, `zonedNow`) are implemented consistently with each other — `today(zone)` must agree with `now().atZone(zone).date`, and `zonedNow(zone)` must agree with `now().atZone(zone)`. Userland subclasses resolve the default zone via `config.getOrFail<IanaTimeZone>('app.timezone')` directly (the framework's internal `resolveDefaultZone()` is not part of the public API).
 
 ---
 
@@ -370,12 +373,12 @@ test('session expires exactly 30 minutes after creation', () => {
 ### Testing zone-dependent code
 
 ```typescript
-test('LocalDate.today() reads the configured default zone', () => {
-    // 23:30Z + west-of-UTC default zone = yesterday's calendar date
-    Clock.freeze(Instant.fromIso('2024-06-15T23:30:00Z'));
+test('Clock.today() projects the frozen instant through the configured zone', () => {
+    // 02:00Z on the 15th is still the 14th in NY (EDT = UTC-4).
+    Clock.freeze(Instant.fromIso('2024-06-15T02:00:00Z'));
 
-    // With APP_TIMEZONE='America/New_York' (UTC-4 in summer):
-    expect(Clock.today().toIso()).toBe('2024-06-15');
+    // With APP_TIMEZONE='America/New_York':
+    expect(Clock.today().toIso()).toBe('2024-06-14');
 });
 ```
 

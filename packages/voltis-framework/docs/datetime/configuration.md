@@ -2,7 +2,7 @@
 
 The DateTime module is driven by two userland config files. The framework follows a **no hidden config** rule: every tunable lives in a visible file under `config/`, never in a framework-side default that callers have to discover.
 
-Missing keys throw `ConfigKeyMissingError` at boot, so a misconfigured app fails loudly at startup rather than silently picking a default that doesn't match the developer's intent.
+Missing keys cause a fatal boot error — `DateTimeConfigMissingError` for the two `datetime.*` keys (caught eagerly by `DateTimeFrameworkModule.boot()`), `DefaultZoneMissingError` for `app.timezone` (caught lazily the first time the default-zone resolver runs). A misconfigured app fails loudly at startup rather than silently picking a default that doesn't match the developer's intent.
 
 ---
 
@@ -169,15 +169,22 @@ Most calendar-driven UIs in the US start the week on Sunday; the rest of the wor
 `DateTimeFrameworkModule.boot()` reads every required `datetime.*` key eagerly when the framework boots. If any key is missing, boot fails with `DateTimeConfigMissingError`:
 
 ```
-DateTimeConfigMissingError: The 'datetime.iso.precision' config key is missing.
-Add it to your config/datetime.ts:
+DateTimeConfigMissingError: Required DateTime config key 'datetime.iso.precision'
+is not set. The DateTime module needs a 'config/datetime.ts' file in your app,
+exporting an object with the canonical defaults. Copy the template at
+'packages/create-voltis/template/config/datetime.ts' into your app's 'config/'
+directory and reboot.
+```
 
-    import { IsoPrecision, Weekday } from 'voltis/datetime';
+The fix is always the same — copy the template `config/datetime.ts` into your app's `config/` directory:
 
-    export const datetimeConfig = {
-        iso: { precision: IsoPrecision.Milliseconds },
-        weekStart: Weekday.Monday,
-    } as const;
+```typescript
+import { IsoPrecision, Weekday } from 'voltis/datetime';
+
+export const datetimeConfig = {
+    iso: { precision: IsoPrecision.Milliseconds },
+    weekStart: Weekday.Monday,
+} as const;
 ```
 
 The error is a subclass of `DateTimeError`, so a userland exception handler registered against the module-level base catches it alongside every other DateTime-related throw:
@@ -197,7 +204,7 @@ export class DateTimeExceptionHandler extends HttpExceptionHandler
 }
 ```
 
-See the module-level exception family in [The type model](./type-model.md#what-about-javascript-date) and the broader handler-registration story in [Exception handling](../core-concepts/exception-handling.md).
+See the broader handler-registration story in [Exception handling](../core-concepts/exception-handling.md). Every DateTime error subclasses `DateTimeError`, so a single handler registered for the module-level base catches the whole family via prototype-chain dispatch.
 
 ---
 

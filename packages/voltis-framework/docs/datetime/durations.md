@@ -133,15 +133,15 @@ oneWeek.days;        // → 0    (the days field was never set)
 oneWeek.hours;       // → 0
 ```
 
-The `total(unit)` method returns the elapsed-time equivalent expressed in a single unit. It is **lossy** for calendar components (uses Gregorian averages — 30.4375 days per month, 365.2425 days per year) but produces a defined answer for any unit:
+The `total(unit)` method returns the elapsed-time equivalent expressed in a single unit. It is **lossy** for calendar components (uses Gregorian averages — 365.2425 days per year, and 365.2425 / 12 ≈ 30.436875 days per month) but produces a defined answer for any unit:
 
 ```typescript
 oneWeek.total('days');           // → 7
 oneWeek.total('hours');          // → 168
 oneWeek.total('milliseconds');   // → 604_800_000
 
-Duration.ofMonths(1).total('days');    // → 30.4375 (approximate)
-Duration.ofYears(1).total('days');     // → 365.2425 (approximate)
+Duration.ofMonths(1).total('days');    // → 30.436875 (approximate)
+Duration.ofYears(1).total('days');     // → 365.2425  (approximate)
 ```
 
 **Practical rule:**
@@ -216,13 +216,13 @@ month.total('milliseconds');     // → 2_629_746_000
 month.total('seconds');          // → 2_629_746
 month.total('minutes');          // → 43_829.1
 month.total('hours');            // → 730.485
-month.total('days');             // → 30.4375
+month.total('days');             // → 30.436875
 month.total('weeks');            // → 4.348...
 month.total('months');           // → 1
 month.total('years');            // → 0.0833...
 ```
 
-The Gregorian averages are documented in the module — `AVERAGE_DAYS_PER_YEAR = 365.2425` and `AVERAGE_DAYS_PER_MONTH = 30.4375`. Two durations with calendar components compare *approximately* under `compareTo`; never use `compareTo` for billing periods or anything else that demands calendar-correct answers.
+The Gregorian averages are documented in the module — `AVERAGE_DAYS_PER_YEAR = 365.2425` (mean Gregorian year) and `AVERAGE_DAYS_PER_MONTH = AVERAGE_DAYS_PER_YEAR / 12 ≈ 30.436875`. Two durations with calendar components compare *approximately* under `compareTo`; never use `compareTo` for billing periods or anything else that demands calendar-correct answers.
 
 ---
 

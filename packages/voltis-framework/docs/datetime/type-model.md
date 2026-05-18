@@ -33,7 +33,7 @@ If you can't tell which one fits, the question is usually "is there a zone invol
 `Instant` stores epoch milliseconds and nothing else. It has no year, no month, no hour — those fields require a zone to mean anything, and an instant doesn't have one. To read calendar fields, convert to a `ZonedDateTime` via `instant.atZone(zone)`.
 
 ```typescript
-import { Instant } from 'voltis/datetime';
+import { type IanaTimeZone, Instant } from 'voltis/datetime';
 
 const now      = Instant.now();                                // → Instant
 const epoch    = Instant.fromEpochMilliseconds(1_718_452_800_000);
@@ -44,9 +44,9 @@ const fromDate = Instant.fromDate(new Date());                 // legacy interop
 // instant.year  ← does not exist
 // instant.hour  ← does not exist
 
-now.toEpochMilliseconds();    // → 1_718_452_800_000
-now.toIso();                  // → '2024-06-15T12:00:00.000Z'
-now.atZone('Europe/London');  // → ZonedDateTime
+now.toEpochMilliseconds();                       // → 1_718_452_800_000
+now.toIso();                                     // → '2024-06-15T12:00:00.000Z'
+now.atZone('Europe/London' as IanaTimeZone);     // → ZonedDateTime
 ```
 
 Use `Instant` for any value that's UTC-anchored by definition — database timestamps, log records, JWT issued-at / expires-at, distributed-event timestamps. The wire format is always ISO 8601 in UTC with `Z`.
@@ -117,7 +117,7 @@ The `daysCarried` shape is unique to `LocalTime` — it acknowledges that a bare
 `LocalDateTime` is a date and a time bundled together. It's almost always a *step* in computing something else — you take user input that doesn't carry an explicit zone, hold it as a `LocalDateTime`, then apply a zone via `atZone(zone)` to get a `ZonedDateTime`.
 
 ```typescript
-import { LocalDate, LocalDateTime, LocalTime } from 'voltis/datetime';
+import { type IanaTimeZone, LocalDate, LocalDateTime, LocalTime } from 'voltis/datetime';
 
 // Construct positionally or by combining halves:
 const moment      = LocalDateTime.of(2024, 6, 15, 14, 30);
@@ -131,7 +131,7 @@ moment.plus({ days: 1 });    // → 2024-06-16T14:30
 moment.plus({ hours: 25 });  // → 2024-06-16T15:30
 
 // Promote to a ZonedDateTime when you know the zone:
-moment.atZone('Europe/London');
+moment.atZone('Europe/London' as IanaTimeZone);
 ```
 
 If you find yourself with a `LocalDateTime` at the *end* of a computation rather than the middle, you've probably picked the wrong type — either `Instant` (for a UTC moment) or `ZonedDateTime` (for a moment in a specific zone) is usually what you want.
@@ -149,7 +149,7 @@ const LONDON = 'Europe/London' as IanaTimeZone;
 
 const meeting = ZonedDateTime.of(2024, 6, 15, 9, 0, LONDON);  // 09:00 BST
 meeting.zone;                  // → 'Europe/London'
-meeting.offset.toHuman();      // → '1 hour'
+meeting.offset.total('hours'); // → 1     (1 hour east of UTC — BST)
 meeting.isDaylightSaving();    // → true
 meeting.year;                  // → 2024
 meeting.hour;                  // → 9
