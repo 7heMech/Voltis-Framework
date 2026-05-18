@@ -6,6 +6,7 @@ import {
     FrozenClock,
     type IanaTimeZone,
     Instant,
+    InvalidHttpDateError,
     ZonedDateTime,
 } from "voltis/datetime";
 import { UnsupportedDurationUnitError } from "@voltis/modules/DateTime/Errors/UnsupportedDurationUnitError";
@@ -496,6 +497,96 @@ describe("Instant — serialisation (toIso / toJSON / toString)", () =>
         const instant = Instant.fromIso("2024-06-15T12:00:00.123Z");
 
         expect(instant.toString()).toBe(instant.toIso());
+    });
+});
+
+describe("Instant — HTTP-date round-trip (RFC 7231 §7.1.1)", () =>
+{
+    // The user-facing seam for the HTTP module's Date / Last-Modified /
+    // If-Modified-Since handling. Coverage of every parser format
+    // lives in `Internal/HttpDateParser.test.ts`; the cases here pin
+    // the public Instant API contract: the three factory methods
+    // (fromHttpDate, tryFromHttpDate, toHttpDate) and the round-trip
+    // through the framework-emitted IMF-fixdate form.
+
+    test("Instant.fromHttpDate parses the canonical RFC 7231 example", () =>
+    {
+        // The RFC's worked example, repeated identically across all
+        // three accepted formats. Used here as the IMF-fixdate
+        // happy-path probe through the public API.
+        const instant = Instant.fromHttpDate("Sun, 06 Nov 1994 08:49:37 GMT");
+
+        expect(instant.toEpochMilliseconds()).toBe(Date.UTC(1994, 10, 6, 8, 49, 37));
+    });
+
+    test("Instant.fromHttpDate throws InvalidHttpDateError on malformed input", () =>
+    {
+        // The throwing variant exists for trusted-source callers
+        // (fixtures, internal echoes). Userland callers reading peer-
+        // supplied headers go through tryFromHttpDate.
+        expect(() => Instant.fromHttpDate("not a date")).toThrow(InvalidHttpDateError);
+    });
+
+    test("Instant.tryFromHttpDate returns Result.error on malformed input", () =>
+    {
+        const result = Instant.tryFromHttpDate("not a date");
+
+        expect(result.isError()).toBe(true);
+        if (result.isError())
+        {
+            expect(result.error).toBeInstanceOf(InvalidHttpDateError);
+        }
+    });
+
+    test("Instant.tryFromHttpDate accepts an asctime-formatted input (obsolete but valid)", () =>
+    {
+        // Receivers must accept all three RFC 7231 formats; asctime
+        // is the most foreign-looking and a useful smoke test that
+        // the dispatch reaches every branch.
+        const result = Instant.tryFromHttpDate("Sun Nov  6 08:49:37 1994");
+
+        expect(result.isOk()).toBe(true);
+        if (result.isOk())
+        {
+            expect(result.value.toEpochMilliseconds()).toBe(Date.UTC(1994, 10, 6, 8, 49, 37));
+        }
+    });
+
+    test("Instant.toHttpDate emits the IMF-fixdate form RFC 7231 §7.1.1.2 mandates", () =>
+    {
+        // RFC 7231 §7.1.1.2: "A sender that generates HTTP-date
+        // values MUST generate them in the IMF-fixdate format." The
+        // framework only ever produces this one form, regardless of
+        // which form the parser accepted.
+        const instant = Instant.fromIso("1994-11-06T08:49:37Z");
+
+        expect(instant.toHttpDate()).toBe("Sun, 06 Nov 1994 08:49:37 GMT");
+    });
+
+    test("Instant.toHttpDate truncates sub-second precision (wire format is second-precision)", () =>
+    {
+        // The IMF-fixdate grammar has no millisecond field. Pinning
+        // the truncation prevents a future change from leaking sub-
+        // second precision into the wire (e.g. via a comma+ms tail)
+        // — which would technically still be a valid Date string in
+        // many parsers but would no longer round-trip through this
+        // parser.
+        const instant = Instant.fromIso("1994-11-06T08:49:37.999Z");
+
+        expect(instant.toHttpDate()).toBe("Sun, 06 Nov 1994 08:49:37 GMT");
+    });
+
+    test("Instant.toHttpDate then Instant.fromHttpDate is the identity at second precision", () =>
+    {
+        // The framework round-trip — emitted form must parse back to
+        // the originating instant exactly. Pinning the identity
+        // guards against asymmetric drift between the formatter's
+        // vocabulary tables and the parser's.
+        const original = Instant.fromIso("2026-06-15T09:00:00Z");
+
+        const reparsed = Instant.fromHttpDate(original.toHttpDate());
+
+        expect(reparsed.toEpochMilliseconds()).toBe(original.toEpochMilliseconds());
     });
 });
 

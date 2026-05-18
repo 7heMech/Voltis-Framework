@@ -85,6 +85,64 @@ describe("Instant.tryFromIso — field range validation", () =>
     });
 });
 
+describe("Instant.tryFromIso — year 0-99 round-trip (Date.UTC two-digit-year quirk)", () =>
+{
+    // Regression: `Date.UTC(year, ...)` silently rewrites any `year` in
+    // 0..99 to `1900 + year` for backwards compatibility with legacy
+    // JS. Before `LuxonAdapter.assembleUtcEpochMilliseconds` learned
+    // about the quirk, `Instant.fromIso("0001-11-06T08:49:37Z")`
+    // silently landed in 1901-11-06 — the parser accepted the input,
+    // the regex matched, the calendar validation passed, and the
+    // returned Instant was 1900 years off. The same corruption hit
+    // every other adapter caller (HttpDateParser, ZonedDateTime field
+    // assembly, etc.) so the fix lives in the adapter; these tests
+    // pin the user-visible round-trip from the `Instant.fromIso`
+    // boundary so a regression in the adapter shows up here loudly.
+    //
+    // `setUTCFullYear` carries no two-digit-year heuristic — it
+    // accepts the literal numeric year for years <100 — so the
+    // adapter detects the 0..99 band and constructs through that
+    // path instead.
+
+    test("year 0001 parses to year 1, not 1901", () =>
+    {
+        // 1901 was the silent corruption target before the fix:
+        // `Date.UTC(1, 10, 6, 8, 49, 37)` returns 1901-11-06.
+        const instant = Instant.fromIso("0001-11-06T08:49:37Z");
+        const reconstructed = new Date(instant.toEpochMilliseconds()).toISOString();
+        expect(reconstructed).toBe("0001-11-06T08:49:37.000Z");
+    });
+
+    test("year 0099 parses to year 99, not 1999 (upper end of the quirk band)", () =>
+    {
+        // The 0-99 quirk band — the maximum year the legacy
+        // Date.UTC rewrite affects. After year 100 the call is
+        // already correct without intervention.
+        const instant = Instant.fromIso("0099-11-06T08:49:37Z");
+        const reconstructed = new Date(instant.toEpochMilliseconds()).toISOString();
+        expect(reconstructed).toBe("0099-11-06T08:49:37.000Z");
+    });
+
+    test("year 0100 is unaffected — passes straight through the standard Date.UTC path", () =>
+    {
+        // The boundary just past the quirk band. Pinning this side
+        // guards against a regression that over-broadens the fix to
+        // years >=100 and accidentally changes the path for the
+        // overwhelmingly common case.
+        const instant = Instant.fromIso("0100-11-06T08:49:37Z");
+        const reconstructed = new Date(instant.toEpochMilliseconds()).toISOString();
+        expect(reconstructed).toBe("0100-11-06T08:49:37.000Z");
+    });
+
+    test("year 1994 (canonical modern year) is unaffected", () =>
+    {
+        // Sanity pin: the modern path must keep producing the same
+        // epoch as before the fix.
+        const instant = Instant.fromIso("1994-11-06T08:49:37Z");
+        expect(instant.toEpochMilliseconds()).toBe(Date.UTC(1994, 10, 6, 8, 49, 37));
+    });
+});
+
 describe("Instant.fromIso — throwing variant", () =>
 {
     test("throws InvalidIsoStringError on a regex-valid but field-invalid input", () =>

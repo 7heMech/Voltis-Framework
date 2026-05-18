@@ -1,7 +1,10 @@
+import { Instant } from "@voltis/modules/DateTime/Instant";
+import type { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import { HttpMethod, isHttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
+import { Result } from "@voltis/modules/Utilities/Result";
 import {
     extractRequestPathDetails,
     hasTrailingSlash,
@@ -219,6 +222,49 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     public hasHeader(name: string): boolean
     {
         return this.requestHeaders.has(name);
+    }
+
+    /**
+     * Reads an HTTP-date header (e.g. `Date`, `Last-Modified`,
+     * `If-Modified-Since`, `If-Unmodified-Since`) and returns the
+     * parsed {@link Instant}.
+     *
+     * Three outcomes, encoded in one `Result`:
+     *  - `Result.ok(null)`   — the header is absent. Distinguishing
+     *    "not sent" from "sent but malformed" matters for cache and
+     *    precondition logic (e.g. RFC 7232 `If-Modified-Since`: a
+     *    malformed value is treated very differently from no value).
+     *  - `Result.ok(instant)` — the header parsed cleanly through all
+     *    three RFC 7231 §7.1.1.1 wire formats with strict field
+     *    validation.
+     *  - `Result.error`      — the header was present but did not
+     *    match any accepted format. The error is
+     *    {@link InvalidHttpDateError} so middleware can map it to a
+     *    400 Bad Request rather than the framework's default 500.
+     *
+     * The first header value wins on the rare RFC-permitted case of
+     * a repeated date header — `Headers.get(name)` returns the
+     * combined value, but in practice every Date-bearing header is
+     * declared singular by its respective RFC, so the framework
+     * never invents a multi-value join here.
+     */
+    public tryDateHeader(name: string): Result<Instant | null, InvalidHttpDateError>
+    {
+        const rawValue = this.requestHeaders.get(name);
+
+        if (rawValue === null)
+        {
+            return Result.ok(null);
+        }
+
+        const parsed = Instant.tryFromHttpDate(rawValue);
+
+        if (parsed.isError())
+        {
+            return Result.error(parsed.error);
+        }
+
+        return Result.ok(parsed.value);
     }
 
     /**

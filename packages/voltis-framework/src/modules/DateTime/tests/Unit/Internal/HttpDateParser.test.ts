@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { HttpDateParser } from "@voltis/modules/DateTime/Internal/HttpDateParser";
 
@@ -51,7 +51,7 @@ describe("HttpDateParser.tryParse — IMF-fixdate (RFC 5322 / preferred form)", 
         expect(result.isError()).toBe(true);
         if (result.isError())
         {
-            expect(result.error).toBeInstanceOf(InvalidIsoStringError);
+            expect(result.error).toBeInstanceOf(InvalidHttpDateError);
         }
     });
 
@@ -182,7 +182,7 @@ describe("HttpDateParser.tryParse — IMF-fixdate (RFC 5322 / preferred form)", 
         expect(result.isError()).toBe(true);
         if (result.isError())
         {
-            expect(result.error).toBeInstanceOf(InvalidIsoStringError);
+            expect(result.error).toBeInstanceOf(InvalidHttpDateError);
             expect(result.error.message).toContain("clearly not a date");
         }
     });
@@ -461,7 +461,7 @@ describe("HttpDateParser.tryParse — strict validation closes the silent-overfl
         expect(result.isError()).toBe(true);
         if (result.isError())
         {
-            expect(result.error).toBeInstanceOf(InvalidIsoStringError);
+            expect(result.error).toBeInstanceOf(InvalidHttpDateError);
             expect(result.error.message).toContain("IMF-fixdate");
         }
     });
@@ -504,12 +504,12 @@ describe("HttpDateParser.tryParse — error path semantics", () =>
 
 describe("HttpDateParser.parse — throwing variant", () =>
 {
-    test("throws InvalidIsoStringError on malformed input", () =>
+    test("throws InvalidHttpDateError on malformed input", () =>
     {
         // The throwing variant exists for call sites where the caller
         // knows the input came from a trusted source and a malformed
         // value is exceptional. Validator callers use `tryParse`.
-        expect(() => HttpDateParser.parse("garbage")).toThrow(InvalidIsoStringError);
+        expect(() => HttpDateParser.parse("garbage")).toThrow(InvalidHttpDateError);
     });
 
     test("returns an Instant directly on the happy path", () =>
@@ -534,5 +534,100 @@ describe("HttpDateParser — round-trip with framework-emitted form", () =>
         const parsed = HttpDateParser.parse(imfFixdateForm);
 
         expect(parsed.toEpochMilliseconds()).toBe(originalInstant.toEpochMilliseconds());
+    });
+});
+
+describe("HttpDateParser.tryParse — deliberate interop laxities", () =>
+{
+    // Pins deliberate tolerance and strictness choices that the RFC
+    // either leaves to the recipient or that a reasonable contributor
+    // might tighten or loosen by accident. Each test names the
+    // rationale so a future maintainer reading the failure knows why
+    // the behaviour is the way it is and what they'd be breaking by
+    // changing it.
+
+    test("accepts a date with the wrong day-of-week (real servers send wrong DOWs; receivers must be tolerant)", () =>
+    {
+        // 1994-11-06 was a Sunday, not a Monday. RFC 7231 §7.1.1.1
+        // encourages recipients to be robust in parsing; many real
+        // origin servers and caches generate the wrong day-of-week
+        // (the most famous source is mis-formatted Date headers from
+        // older cache implementations). Rejecting on DOW mismatch
+        // would break interop with a meaningful chunk of the live
+        // web. Strict calendar/clock validation already catches the
+        // actually-dangerous overflow cases — the DOW field is
+        // advisory by comparison.
+        const result = HttpDateParser.tryParse("Mon, 06 Nov 1994 08:49:37 GMT");
+
+        expect(result.isOk()).toBe(true);
+        if (result.isOk())
+        {
+            // The Instant tracks the *date* the input names, ignoring
+            // the wrong DOW label. A peer cannot launder a different
+            // moment through the DOW field.
+            expect(result.value.toEpochMilliseconds()).toBe(RFC_REFERENCE_EPOCH_MILLISECONDS);
+        }
+    });
+
+    test("rejects lowercase 'gmt' — the literal zone marker is case-sensitive in the wire grammar", () =>
+    {
+        // RFC 7231 §7.1.1.1 fixes the trailing token as the literal
+        // 'GMT'. The framework's strict reading rejects 'gmt' (and
+        // any other casing). A future relaxation would expand the
+        // accepted surface; pinning this rejection means the
+        // expansion has to be a deliberate, reviewed change.
+        const result = HttpDateParser.tryParse("Sun, 06 Nov 1994 08:49:37 gmt");
+
+        expect(result.isError()).toBe(true);
+    });
+
+    test("rejects leading or trailing whitespace — the wire grammar pins exact spacing", () =>
+    {
+        // RFC 7231 §7.1.1.1: "MUST NOT include additional whitespace
+        // beyond that specifically included as SP in the grammar."
+        // `Headers.get(name)` already strips outer whitespace in
+        // browsers and Bun, but a directly-supplied input still
+        // hits this branch. Pinning both sides covers a regression
+        // that loosened the regex anchors.
+        expect(HttpDateParser.tryParse(" Sun, 06 Nov 1994 08:49:37 GMT").isError()).toBe(true);
+        expect(HttpDateParser.tryParse("Sun, 06 Nov 1994 08:49:37 GMT ").isError()).toBe(true);
+    });
+});
+
+describe("HttpDateParser.tryParse — year 0-99 round-trip (Date.UTC two-digit-year quirk)", () =>
+{
+    // Companion to the equivalent describe block in `Instant.test.ts`.
+    // The corruption originates in `Date.UTC`; the adapter rerouted
+    // years 0-99 through `setUTCFullYear` to close the hole. These
+    // tests pin the HTTP-Date end of the surface so the parser-side
+    // round-trip cannot quietly regress.
+
+    test("year 0001 parses to year 1, not 1901 (the silent-corruption target)", () =>
+    {
+        // Before the adapter fix, `Date.UTC(1, 10, 6, 8, 49, 37)`
+        // silently produced epoch -2150723423000 — November 1901.
+        // A peer-controlled If-Modified-Since header could therefore
+        // anchor a cache comparison to a date 1900 years off. The
+        // parser now returns the literal year-1 instant.
+        const result = HttpDateParser.tryParse("Sat, 06 Nov 0001 08:49:37 GMT");
+
+        expect(result.isOk()).toBe(true);
+        if (result.isOk())
+        {
+            const reconstructed = new Date(result.value.toEpochMilliseconds()).toISOString();
+            expect(reconstructed).toBe("0001-11-06T08:49:37.000Z");
+        }
+    });
+
+    test("year 0099 parses to year 99, not 1999 (upper end of the quirk band)", () =>
+    {
+        const result = HttpDateParser.tryParse("Fri, 06 Nov 0099 08:49:37 GMT");
+
+        expect(result.isOk()).toBe(true);
+        if (result.isOk())
+        {
+            const reconstructed = new Date(result.value.toEpochMilliseconds()).toISOString();
+            expect(reconstructed).toBe("0099-11-06T08:49:37.000Z");
+        }
     });
 });

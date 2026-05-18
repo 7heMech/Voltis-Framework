@@ -1,5 +1,6 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Context } from "@voltis/modules/Http/Context";
 import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
 import { isControllerActionReference } from "@voltis/modules/Http/Controllers/ControllerActionReference";
@@ -251,6 +252,8 @@ export class HttpKernel
         // always correct.
         const finalResponse = handlerResponse ?? context.response;
 
+        this.stampDateHeader(finalResponse);
+
         if (context.request.isMethod(HttpMethod.HEAD))
         {
             return new Response(null, {
@@ -260,5 +263,30 @@ export class HttpKernel
         }
 
         return finalResponse.toBunResponse();
+    }
+
+    /**
+     * Sets the `Date` response header per RFC 7231 §7.1.1.2: "An
+     * origin server MUST send a Date header field in all responses".
+     * The value is the current `Clock.now()` rendered as IMF-fixdate,
+     * which (a) ensures the timestamp is current at the moment the
+     * response is finalised — not the moment the request arrived —
+     * and (b) lets tests use `FrozenClock`/`OffsetClock` to make the
+     * header deterministic.
+     *
+     * If the handler set a `Date` header explicitly (e.g. echoing
+     * back an upstream timestamp, or proxying), that value is left
+     * alone — the spec's MUST clause only requires *a* Date header,
+     * not the framework's own reading of the clock. Userland
+     * intent always wins over framework default.
+     */
+    private stampDateHeader(response: HttpResponse): void
+    {
+        if (response.headers.has("Date"))
+        {
+            return;
+        }
+
+        response.headers.set("Date", Clock.now().toHttpDate());
     }
 }

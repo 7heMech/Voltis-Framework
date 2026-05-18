@@ -1,4 +1,4 @@
-import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
+import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { HttpDatePatterns } from "@voltis/modules/DateTime/Internal/HttpDatePatterns";
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
@@ -63,7 +63,7 @@ export class HttpDateParser
     /**
      * Parses an HTTP date header value. Tries each format in order
      * of likelihood (IMF-fixdate first), returning the first match.
-     * Throws {@link InvalidIsoStringError} if no format matches.
+     * Throws {@link InvalidHttpDateError} if no format matches.
      */
     public static parse(input: string): Instant
     {
@@ -77,7 +77,7 @@ export class HttpDateParser
         return result.value;
     }
 
-    public static tryParse(input: string): Result<Instant, InvalidIsoStringError>
+    public static tryParse(input: string): Result<Instant, InvalidHttpDateError>
     {
         const imfFixdate = HttpDateParser.tryImfFixdate(input);
 
@@ -100,7 +100,7 @@ export class HttpDateParser
             return Result.ok(asctime);
         }
 
-        return Result.error(new InvalidIsoStringError(input, "RFC 7231 HTTP-date (IMF-fixdate, RFC 850, or asctime)"));
+        return Result.error(new InvalidHttpDateError(input));
     }
 
     private static tryImfFixdate(input: string): Instant | null

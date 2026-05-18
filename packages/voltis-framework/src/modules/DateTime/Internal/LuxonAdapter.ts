@@ -111,14 +111,31 @@ export class LuxonAdapter
 
     /**
      * Computes the epoch-millis reading for a wall-clock UTC value
-     * given as broken-down fields. Wraps `Date.UTC(...)` so the
-     * native `Date` API stays adapter-internal — no `new Date(...)`
-     * is created here; this is pure arithmetic.
+     * given as broken-down fields. The month parameter is 1-based
+     * (January = 1) to match the convention used by every other
+     * `LocalDate` / `Instant` field in the module; `Date.UTC` /
+     * `setUTCFullYear` are 0-based internally and the conversion
+     * happens here.
      *
-     * The month parameter is 1-based (January = 1) to match the
-     * convention used by every other `LocalDate` / `Instant` field
-     * in the module. `Date.UTC` is 0-based internally; the
-     * conversion happens here.
+     * Two-digit-year legacy quirk
+     * ---------------------------
+     * `Date.UTC(year, ...)` silently rewrites any `year` value in the
+     * inclusive range 0..99 to `1900 + year` for backwards
+     * compatibility with legacy JS. That collapses two genuinely
+     * different inputs onto the same epoch:
+     *
+     *   `Date.UTC(   1, 10, 6)` → 1901-11-06   (year 1 silently rewritten)
+     *   `Date.UTC(1901, 10, 6)` → 1901-11-06   (same value, intended)
+     *
+     * Every caller of this adapter would inherit that corruption — a
+     * `Instant.fromIso("0001-11-06T08:49:37Z")` or an
+     * `HttpDateParser.parse("Sat, 06 Nov 0001 08:49:37 GMT")` would
+     * silently land in 1901 instead of year 1. The fix is to construct
+     * with epoch 0 and then write the year explicitly via
+     * `setUTCFullYear`, which carries no two-digit-year heuristic and
+     * accepts the literal numeric year for years <100. The other code
+     * paths still go through `Date.UTC` so the adapter's surface stays
+     * minimal for the overwhelmingly common case.
      */
     public static assembleUtcEpochMilliseconds(
         year: number,
@@ -130,7 +147,15 @@ export class LuxonAdapter
         millisecond: number
     ): number
     {
-        return Date.UTC(year, monthOneBased - 1, day, hour, minute, second, millisecond);
+        if (year < 0 || year > 99)
+        {
+            return Date.UTC(year, monthOneBased - 1, day, hour, minute, second, millisecond);
+        }
+
+        const date = new Date(0);
+        date.setUTCFullYear(year, monthOneBased - 1, day);
+        date.setUTCHours(hour, minute, second, millisecond);
+        return date.getTime();
     }
 
     /**
