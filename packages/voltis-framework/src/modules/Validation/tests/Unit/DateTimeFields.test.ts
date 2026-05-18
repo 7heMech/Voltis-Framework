@@ -949,6 +949,296 @@ describe("DateTime field validators", () =>
     });
 
     /**
+     * Parallel comparison-rule coverage for every datetime field other
+     * than `v.localDate()` (which is exercised exhaustively above).
+     * Each field type wires the same five rules
+     * (`after`/`before`/`afterOrEqual`/`beforeOrEqual`/`between`) into
+     * the shared `DateTimeAfter*Rule` / `DateTimeBetweenRule` machinery
+     * via a type-specific comparer. Pinning the runtime behaviour per
+     * type guards against a per-type comparer regression that the
+     * existing LocalDate-only tests wouldn't catch — for example, a
+     * future refactor that accidentally compares `ZonedDateTime` by
+     * wall-clock fields instead of by underlying instant.
+     *
+     * The cross-zone equal-instant test for `ZonedDateTime` is the
+     * highest-value entry in this block — see its own docstring for
+     * the motivating case.
+     */
+    describe("Comparison rules — runtime ordering across every datetime field type", () =>
+    {
+        describe("v.instant()", () =>
+        {
+            test(".after / .before — strict ordering by instant", async () =>
+            {
+                const reference = Instant.fromIso("2026-06-15T12:00:00Z");
+                const afterSchema = v.schema({ when: v.instant().required().after(reference) });
+                const beforeSchema = v.schema({ when: v.instant().required().before(reference) });
+
+                expect((await afterSchema.validateWithoutThrow({ when: "2026-06-15T12:00:00Z" })).success).toBe(false);
+                expect((await afterSchema.validateWithoutThrow({ when: "2026-06-15T12:00:01Z" })).success).toBe(true);
+                expect((await beforeSchema.validateWithoutThrow({ when: "2026-06-15T12:00:00Z" })).success).toBe(false);
+                expect((await beforeSchema.validateWithoutThrow({ when: "2026-06-15T11:59:59Z" })).success).toBe(true);
+            });
+
+            test(".afterOrEqual / .beforeOrEqual — equality counts as a match", async () =>
+            {
+                const reference = Instant.fromIso("2026-06-15T12:00:00Z");
+                const afterOrEqualSchema = v.schema({ when: v.instant().required().afterOrEqual(reference) });
+                const beforeOrEqualSchema = v.schema({ when: v.instant().required().beforeOrEqual(reference) });
+
+                expect((await afterOrEqualSchema.validateWithoutThrow({ when: "2026-06-15T12:00:00Z" })).success).toBe(true);
+                expect((await afterOrEqualSchema.validateWithoutThrow({ when: "2026-06-15T11:59:59Z" })).success).toBe(false);
+                expect((await beforeOrEqualSchema.validateWithoutThrow({ when: "2026-06-15T12:00:00Z" })).success).toBe(true);
+                expect((await beforeOrEqualSchema.validateWithoutThrow({ when: "2026-06-15T12:00:01Z" })).success).toBe(false);
+            });
+
+            test(".between is inclusive at both ends by default; { inclusive: false } excludes the upper", async () =>
+            {
+                const low = Instant.fromIso("2026-06-15T10:00:00Z");
+                const high = Instant.fromIso("2026-06-15T14:00:00Z");
+                const inclusive = v.schema({ when: v.instant().required().between(low, high) });
+                const exclusive = v.schema({ when: v.instant().required().between(low, high, { inclusive: false }) });
+
+                expect((await inclusive.validateWithoutThrow({ when: "2026-06-15T10:00:00Z" })).success).toBe(true);
+                expect((await inclusive.validateWithoutThrow({ when: "2026-06-15T14:00:00Z" })).success).toBe(true);
+                expect((await inclusive.validateWithoutThrow({ when: "2026-06-15T14:00:01Z" })).success).toBe(false);
+                expect((await exclusive.validateWithoutThrow({ when: "2026-06-15T14:00:00Z" })).success).toBe(false);
+            });
+        });
+
+        describe("v.localTime()", () =>
+        {
+            test(".after / .before — strict ordering across the clock face", async () =>
+            {
+                const reference = LocalTime.parse("09:00:00");
+                const afterSchema = v.schema({ when: v.localTime().required().after(reference) });
+                const beforeSchema = v.schema({ when: v.localTime().required().before(reference) });
+
+                expect((await afterSchema.validateWithoutThrow({ when: "09:00:00" })).success).toBe(false);
+                expect((await afterSchema.validateWithoutThrow({ when: "09:00:01" })).success).toBe(true);
+                expect((await beforeSchema.validateWithoutThrow({ when: "09:00:00" })).success).toBe(false);
+                expect((await beforeSchema.validateWithoutThrow({ when: "08:59:59" })).success).toBe(true);
+            });
+
+            test(".afterOrEqual / .beforeOrEqual — equality counts as a match", async () =>
+            {
+                const reference = LocalTime.parse("09:00:00");
+                const afterOrEqualSchema = v.schema({ when: v.localTime().required().afterOrEqual(reference) });
+                const beforeOrEqualSchema = v.schema({ when: v.localTime().required().beforeOrEqual(reference) });
+
+                expect((await afterOrEqualSchema.validateWithoutThrow({ when: "09:00:00" })).success).toBe(true);
+                expect((await afterOrEqualSchema.validateWithoutThrow({ when: "08:59:59" })).success).toBe(false);
+                expect((await beforeOrEqualSchema.validateWithoutThrow({ when: "09:00:00" })).success).toBe(true);
+                expect((await beforeOrEqualSchema.validateWithoutThrow({ when: "09:00:01" })).success).toBe(false);
+            });
+
+            test(".between is inclusive at both ends by default; { inclusive: false } excludes the upper", async () =>
+            {
+                const low = LocalTime.parse("09:00:00");
+                const high = LocalTime.parse("17:00:00");
+                const inclusive = v.schema({ when: v.localTime().required().between(low, high) });
+                const exclusive = v.schema({ when: v.localTime().required().between(low, high, { inclusive: false }) });
+
+                expect((await inclusive.validateWithoutThrow({ when: "09:00:00" })).success).toBe(true);
+                expect((await inclusive.validateWithoutThrow({ when: "17:00:00" })).success).toBe(true);
+                expect((await inclusive.validateWithoutThrow({ when: "17:00:01" })).success).toBe(false);
+                expect((await exclusive.validateWithoutThrow({ when: "17:00:00" })).success).toBe(false);
+            });
+        });
+
+        describe("v.localDateTime()", () =>
+        {
+            test(".after / .before — strict ordering across the wall-clock value", async () =>
+            {
+                const reference = LocalDateTime.parse("2026-06-15T12:00:00");
+                const afterSchema = v.schema({ when: v.localDateTime().required().after(reference) });
+                const beforeSchema = v.schema({ when: v.localDateTime().required().before(reference) });
+
+                expect((await afterSchema.validateWithoutThrow({ when: "2026-06-15T12:00:00" })).success).toBe(false);
+                expect((await afterSchema.validateWithoutThrow({ when: "2026-06-15T12:00:01" })).success).toBe(true);
+                expect((await beforeSchema.validateWithoutThrow({ when: "2026-06-15T12:00:00" })).success).toBe(false);
+                expect((await beforeSchema.validateWithoutThrow({ when: "2026-06-15T11:59:59" })).success).toBe(true);
+            });
+
+            test(".afterOrEqual / .beforeOrEqual — equality counts as a match", async () =>
+            {
+                const reference = LocalDateTime.parse("2026-06-15T12:00:00");
+                const afterOrEqualSchema = v.schema({ when: v.localDateTime().required().afterOrEqual(reference) });
+                const beforeOrEqualSchema = v.schema({ when: v.localDateTime().required().beforeOrEqual(reference) });
+
+                expect((await afterOrEqualSchema.validateWithoutThrow({ when: "2026-06-15T12:00:00" })).success).toBe(true);
+                expect((await afterOrEqualSchema.validateWithoutThrow({ when: "2026-06-15T11:59:59" })).success).toBe(false);
+                expect((await beforeOrEqualSchema.validateWithoutThrow({ when: "2026-06-15T12:00:00" })).success).toBe(true);
+                expect((await beforeOrEqualSchema.validateWithoutThrow({ when: "2026-06-15T12:00:01" })).success).toBe(false);
+            });
+
+            test(".between is inclusive at both ends by default; { inclusive: false } excludes the upper", async () =>
+            {
+                const low = LocalDateTime.parse("2026-06-15T09:00:00");
+                const high = LocalDateTime.parse("2026-06-15T17:00:00");
+                const inclusive = v.schema({ when: v.localDateTime().required().between(low, high) });
+                const exclusive = v.schema({ when: v.localDateTime().required().between(low, high, { inclusive: false }) });
+
+                expect((await inclusive.validateWithoutThrow({ when: "2026-06-15T09:00:00" })).success).toBe(true);
+                expect((await inclusive.validateWithoutThrow({ when: "2026-06-15T17:00:00" })).success).toBe(true);
+                expect((await inclusive.validateWithoutThrow({ when: "2026-06-15T17:00:01" })).success).toBe(false);
+                expect((await exclusive.validateWithoutThrow({ when: "2026-06-15T17:00:00" })).success).toBe(false);
+            });
+        });
+
+        describe("v.zonedDateTime()", () =>
+        {
+            test(".after / .before — strict ordering by underlying instant", async () =>
+            {
+                const reference = ZonedDateTime.fromIso("2026-06-15T12:00:00Z");
+                const afterSchema = v.schema({ when: v.zonedDateTime().required().after(reference) });
+                const beforeSchema = v.schema({ when: v.zonedDateTime().required().before(reference) });
+
+                expect((await afterSchema.validateWithoutThrow({ when: "2026-06-15T12:00:00Z" })).success).toBe(false);
+                expect((await afterSchema.validateWithoutThrow({ when: "2026-06-15T12:00:01Z" })).success).toBe(true);
+                expect((await beforeSchema.validateWithoutThrow({ when: "2026-06-15T11:59:59Z" })).success).toBe(true);
+            });
+
+            test(".afterOrEqual / .beforeOrEqual — equality counts as a match", async () =>
+            {
+                const reference = ZonedDateTime.fromIso("2026-06-15T12:00:00Z");
+                const afterOrEqualSchema = v.schema({ when: v.zonedDateTime().required().afterOrEqual(reference) });
+                const beforeOrEqualSchema = v.schema({ when: v.zonedDateTime().required().beforeOrEqual(reference) });
+
+                expect((await afterOrEqualSchema.validateWithoutThrow({ when: "2026-06-15T12:00:00Z" })).success).toBe(true);
+                expect((await afterOrEqualSchema.validateWithoutThrow({ when: "2026-06-15T11:59:59Z" })).success).toBe(false);
+                expect((await beforeOrEqualSchema.validateWithoutThrow({ when: "2026-06-15T12:00:00Z" })).success).toBe(true);
+                expect((await beforeOrEqualSchema.validateWithoutThrow({ when: "2026-06-15T12:00:01Z" })).success).toBe(false);
+            });
+
+            test(".between is inclusive at both ends by default; { inclusive: false } excludes the upper", async () =>
+            {
+                const low = ZonedDateTime.fromIso("2026-06-15T10:00:00Z");
+                const high = ZonedDateTime.fromIso("2026-06-15T14:00:00Z");
+                const inclusive = v.schema({ when: v.zonedDateTime().required().between(low, high) });
+                const exclusive = v.schema({ when: v.zonedDateTime().required().between(low, high, { inclusive: false }) });
+
+                expect((await inclusive.validateWithoutThrow({ when: "2026-06-15T14:00:00Z" })).success).toBe(true);
+                expect((await inclusive.validateWithoutThrow({ when: "2026-06-15T14:00:01Z" })).success).toBe(false);
+                expect((await exclusive.validateWithoutThrow({ when: "2026-06-15T14:00:00Z" })).success).toBe(false);
+            });
+
+            /**
+             * The headline ZonedDateTime regression guard.
+             *
+             * Two ZonedDateTime values can name the same absolute
+             * moment through different wall-clock + offset
+             * representations: `'2026-06-15T10:00:00Z'` and
+             * `'2026-06-15T11:00:00+01:00'` are the same instant.
+             * `ZonedDateTime.compareTo` orders by `epochMilliseconds`
+             * (`ZonedDateTime.ts:376`), so the rule's bound parser
+             * must produce a value the rule can compare *as an
+             * instant* — equal-instant values must compare equal,
+             * and `.afterOrEqual` / `.beforeOrEqual` must accept the
+             * equality.
+             *
+             * Without this test, a future refactor that swapped
+             * `compareTo` for a wall-clock comparer (treating the
+             * two values as different because their hours differ)
+             * would pass every other test in this file and
+             * silently break a load-bearing semantic — calendar
+             * invites that round-trip across zones would suddenly
+             * report themselves as no-longer-equal to themselves.
+             */
+            test("two ZonedDateTime values naming the same instant in different zones compare equal", async () =>
+            {
+                // The bracket-suffix form is what makes this a
+                // genuine cross-zone case: `tryFromIso` keeps the
+                // original wall-clock fields and the IANA zone when
+                // the input carries `[Zone]`, but normalises
+                // offset-only inputs (e.g. `'…+01:00'` with no
+                // bracket) into UTC. Without `[Europe/London]` the
+                // resolved value would have `hour: 10, zone: 'UTC'`
+                // — identical to the UTC reference — and a
+                // wall-clock-based `compareTo` regression would
+                // pass this test by coincidence.
+                const utcReference = ZonedDateTime.fromIso("2026-06-15T10:00:00Z");
+                // Wall-clock 11:00 in London (BST → UTC+01:00) is
+                // the same absolute moment as 10:00 UTC. After
+                // parsing, this value has `hour: 11, zone:
+                // 'Europe/London'` — strictly different wall clock
+                // and zone, identical underlying instant.
+                const londonSameInstant = "2026-06-15T11:00:00+01:00[Europe/London]";
+
+                // `.after(utcReference)` must REJECT the equal value
+                // (strict ordering — equal is not after). A
+                // wall-clock comparer would ACCEPT it here (11 > 10)
+                // — that's the regression this assertion guards.
+                const strictAfterSchema = v.schema({ when: v.zonedDateTime().required().after(utcReference) });
+                const strictResult = await strictAfterSchema.validateWithoutThrow({ when: londonSameInstant });
+                expect(strictResult.success).toBe(false);
+
+                // `.afterOrEqual(utcReference)` must ACCEPT it
+                // (equality counts). A wall-clock comparer would
+                // still ACCEPT here (for the wrong reason — 11 > 10
+                // is also `afterOrEqual`), so this assertion alone
+                // isn't enough; it's the strict-after rejection
+                // above that proves the comparer's equality
+                // semantics are instant-based.
+                const afterOrEqualSchema = v.schema({ when: v.zonedDateTime().required().afterOrEqual(utcReference) });
+                const afterOrEqualResult = await afterOrEqualSchema.validateWithoutThrow({ when: londonSameInstant });
+                expect(afterOrEqualResult.success).toBe(true);
+
+                // `.beforeOrEqual(utcReference)` must ACCEPT it too —
+                // the equal-instant value sits exactly on both
+                // "or equal" boundaries simultaneously. A
+                // wall-clock comparer would REJECT here (11 > 10
+                // is not "before or equal"), so this is the
+                // second independent witness that the comparer
+                // uses instant semantics.
+                const beforeOrEqualSchema = v.schema({ when: v.zonedDateTime().required().beforeOrEqual(utcReference) });
+                const beforeOrEqualResult = await beforeOrEqualSchema.validateWithoutThrow({ when: londonSameInstant });
+                expect(beforeOrEqualResult.success).toBe(true);
+            });
+        });
+
+        describe("v.duration()", () =>
+        {
+            test(".after / .before — strict ordering by approximate total length", async () =>
+            {
+                const reference = Duration.ofHours(1);
+                const afterSchema = v.schema({ when: v.duration().required().after(reference) });
+                const beforeSchema = v.schema({ when: v.duration().required().before(reference) });
+
+                expect((await afterSchema.validateWithoutThrow({ when: "PT1H" })).success).toBe(false);
+                expect((await afterSchema.validateWithoutThrow({ when: "PT2H" })).success).toBe(true);
+                expect((await beforeSchema.validateWithoutThrow({ when: "PT1H" })).success).toBe(false);
+                expect((await beforeSchema.validateWithoutThrow({ when: "PT30M" })).success).toBe(true);
+            });
+
+            test(".afterOrEqual / .beforeOrEqual — equality counts as a match", async () =>
+            {
+                const reference = Duration.ofHours(1);
+                const afterOrEqualSchema = v.schema({ when: v.duration().required().afterOrEqual(reference) });
+                const beforeOrEqualSchema = v.schema({ when: v.duration().required().beforeOrEqual(reference) });
+
+                expect((await afterOrEqualSchema.validateWithoutThrow({ when: "PT1H" })).success).toBe(true);
+                expect((await afterOrEqualSchema.validateWithoutThrow({ when: "PT30M" })).success).toBe(false);
+                expect((await beforeOrEqualSchema.validateWithoutThrow({ when: "PT1H" })).success).toBe(true);
+                expect((await beforeOrEqualSchema.validateWithoutThrow({ when: "PT2H" })).success).toBe(false);
+            });
+
+            test(".between is inclusive at both ends by default; { inclusive: false } excludes the upper", async () =>
+            {
+                const low = Duration.ofMinutes(15);
+                const high = Duration.ofHours(8);
+                const inclusive = v.schema({ when: v.duration().required().between(low, high) });
+                const exclusive = v.schema({ when: v.duration().required().between(low, high, { inclusive: false }) });
+
+                expect((await inclusive.validateWithoutThrow({ when: "PT15M" })).success).toBe(true);
+                expect((await inclusive.validateWithoutThrow({ when: "PT8H" })).success).toBe(true);
+                expect((await inclusive.validateWithoutThrow({ when: "PT9H" })).success).toBe(false);
+                expect((await exclusive.validateWithoutThrow({ when: "PT8H" })).success).toBe(false);
+            });
+        });
+    });
+
+    /**
      * Regression: when a datetime field was constructed with a custom
      * `{ format }`, the string-bound parser used by every comparison
      * rule (`after`, `before`, `afterOrEqual`, `beforeOrEqual`,

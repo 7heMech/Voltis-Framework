@@ -201,10 +201,37 @@ export class DateTimeBetweenRule<ValueType> implements ValidationRule<ValueType>
 
         if (comparer(low as ValueType, high as ValueType) > 0)
         {
+            // Include the rendered bound values so a developer who
+            // typed two literal bounds out of order can see *which*
+            // values are inverted without rerunning under a debugger.
+            // Matches the `low (X) must not exceed high (Y)` shape
+            // used by `BetweenValueRule` / `BetweenLengthArrayRule`.
+            //
+            // `toString()` on the precision-bearing datetime types
+            // (`Instant`, `LocalTime`, `LocalDateTime`,
+            // `ZonedDateTime`) reads `datetime.iso.precision` from
+            // the global config, but this throw runs at schema-build
+            // time — which can happen at module load, before the
+            // Application has bootstrapped Config. Calling
+            // `toIso({ precision: 'milliseconds' })` explicitly
+            // sidesteps the config read; `LocalDate` and `Duration`
+            // ignore the unused precision option silently.
             throw new Error(
-                `DateTimeBetweenRule received an inverted range: low must not exceed high.`
+                `DateTimeBetweenRule received an inverted range: ` +
+                `low (${DateTimeBetweenRule.renderBoundForMessage(low)}) must not exceed high (${DateTimeBetweenRule.renderBoundForMessage(high)}).`
             );
         }
+    }
+
+    private static renderBoundForMessage(value: unknown): string
+    {
+        if (value !== null && typeof value === "object" && "toIso" in value)
+        {
+            const renderable = value as { toIso: (options?: { precision: "milliseconds" }) => string };
+            return renderable.toIso({ precision: "milliseconds" });
+        }
+
+        return String(value);
     }
 
     public placeholders(): Record<string, unknown>

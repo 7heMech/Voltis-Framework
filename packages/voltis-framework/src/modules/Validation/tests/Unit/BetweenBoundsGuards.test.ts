@@ -358,6 +358,23 @@ describe("Between* rules — construction-time inverted-bounds guard", () => {
             );
         });
 
+        test("the throw message names both inverted bound values so a developer can spot the typo without a debugger", () => {
+            // Matches the convention used by `BetweenValueRule` —
+            // `low (X) must not exceed high (Y)`. A previous version
+            // of this rule emitted only the generic `low must not
+            // exceed high` text without the bound values; that
+            // regressed DX because the developer had to read the
+            // schema by eye to find which two bounds were swapped.
+            // Pinning the renderable bound values here keeps that
+            // information in the error.
+            const earlier = LocalDate.of(2024, 1, 1);
+            const later = LocalDate.of(2024, 12, 31);
+
+            expect(() => v.schema({ when: v.localDate().between(later, earlier) })).toThrow(
+                /low \(2024-12-31\) must not exceed high \(2024-01-01\)/
+            );
+        });
+
         test("accepts equal bounds — a single-date range is legal", () => {
             const same = LocalDate.of(2024, 6, 15);
 
