@@ -196,7 +196,7 @@ Clock.now();    // → real time + 15 minutes
 
 ## DI integration
 
-`Clock` is registered as a transient framework service. A constructor parameter typed as `Clock` receives the *currently* bound backend at resolve time:
+`Clock` is registered as a transient framework service. A constructor parameter typed as `Clock` receives the *currently* bound backend at resolve time. The example below is a request-scoped service — see [Static facade vs injected reference](#static-facade-vs-injected-reference) below for why long-lived (singleton) services should avoid this pattern:
 
 ```typescript
 // modules/Auth/Application/Services/TokenService.ts
@@ -239,14 +239,16 @@ test('TokenService produces a token with the bound clock', async () => {
 
 ### Static facade vs injected reference
 
-Two valid patterns, depending on the call site's needs:
+Two valid patterns — the choice is driven by the *consuming service's lifecycle*, not just stylistic preference:
 
 | Pattern | Pros | Cons |
 |---|---|---|
-| `Clock.now()` (static) | Zero boilerplate; works in module-level code with no DI context. | Less explicit about the dependency. |
-| Constructor-inject `Clock` | Dependency is visible in the type signature; per-instance testability. | One more parameter to thread through. |
+| `Clock.now()` (static) | Always reads the current binding, so `Clock.freeze()` in a test takes effect immediately for every later call. Zero boilerplate; works in module-level code with no DI context. | Less explicit about the dependency. |
+| Constructor-inject `Clock` | Dependency is visible in the type signature; per-instance testability. | The injected reference is **cached for the lifetime of the consuming service**. A subsequent `Clock.freeze(...)` does *not* update that cached reference — only safe when the service is short-lived enough that re-resolution covers every relevant freeze. |
 
-Most application code reaches for the static facade. Services that get instantiated by the container — especially long-lived ones — typically prefer constructor injection for the explicit type contract.
+**The recommendation inverts the obvious framing.** Long-lived services (singletons, application-scoped) should reach for the static facade. A constructor-injected `Clock` cached by a long-lived service holds onto whatever backend was bound at construction time and never picks up subsequent `Clock.freeze(...)` calls — tests that rely on freezing time will quietly produce non-deterministic output. Short-lived services (request-scoped, transient) can constructor-inject safely, because each resolve picks up the current binding and the service is gone before another freeze matters.
+
+When in doubt, call `Clock.now()` statically. The "explicit dependency" advantage of injection is only useful if the dependency stays testable — and for cached references in long-lived services, it doesn't.
 
 ---
 
