@@ -1,9 +1,7 @@
 import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import { Instant } from "voltis/datetime";
-import { resolveDefaultLocale } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
-import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
-import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
+import { DateTimeFieldParser } from "@voltis/modules/Validation/Internal/DateTimeFieldParser";
 import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
 import {
     DateTimeAfterOrEqualRule,
@@ -18,8 +16,8 @@ import type { DateTimeComparand } from "@voltis/modules/Validation/Types/DateTim
 export type InstantFieldOptions = {
     /**
      * Voltis format token string used in place of the default
-     * canonical ISO 8601 instant form. Tokens are documented in
-     * `DateTime/Internal/FormatTokens.ts`.
+     * canonical ISO 8601 instant form. The supported tokens are
+     * documented in `docs/datetime/formatting.md`.
      *
      * Example: `{ format: "yyyy-MM-dd'T'HH:mm:ss xx" }` accepts
      * inputs like `"2024-05-09T12:00:00 +0100"`.
@@ -58,7 +56,7 @@ export class InstantField<IsOptional extends boolean = false, IsNullable extends
         super();
         if (options.format !== undefined)
         {
-            FormatTokens.validate(options.format);
+            DateTimeFieldParser.validateFormat(options.format);
         }
         this.parseFormat = options.format ?? null;
         this.precision = options.precision ?? "milliseconds";
@@ -161,7 +159,7 @@ export class InstantField<IsOptional extends boolean = false, IsNullable extends
 
         if (this.parseFormat !== null)
         {
-            return InstantField.parseWithFormat(value, this.parseFormat, this.precision);
+            return DateTimeFieldParser.parseToInstant(value, this.parseFormat, this.precision);
         }
 
         if (this.precision === "seconds" && ISO_HAS_FRACTIONAL_SECOND.test(value))
@@ -204,55 +202,5 @@ export class InstantField<IsOptional extends boolean = false, IsNullable extends
     private static compareInstants(left: Instant, right: Instant): -1 | 0 | 1
     {
         return left.compareTo(right);
-    }
-
-    /**
-     * Parses a string against a Voltis format token, interpreting the
-     * resulting wall-clock fields as UTC to form an `Instant`. This
-     * is the right semantics for canonical Instant inputs (UTC-anchored
-     * by definition); for zone-aware parsing use `v.zonedDateTime` with
-     * a format that includes a zone token.
-     *
-     * `precision` is honoured on this path the same way as the canonical
-     * ISO path: when `'seconds'`, an input that resolved a non-zero
-     * millisecond field is rejected (the adapter always populates
-     * `millisecond`, defaulting to `0` when the format string carries
-     * no fractional token).
-     */
-    private static parseWithFormat(input: string, format: string, precision: "seconds" | "milliseconds"): Instant | null
-    {
-        const parsed = LuxonAdapter.tryParseWithFormat(input, format, resolveDefaultLocale());
-
-        if (parsed.isError())
-        {
-            return null;
-        }
-
-        if (precision === "seconds" && parsed.value.millisecond !== 0)
-        {
-            return null;
-        }
-
-        try
-        {
-            const epochMilliseconds = LuxonAdapter.assembleUtcEpochMilliseconds(
-                parsed.value.year,
-                parsed.value.month,
-                parsed.value.day,
-                parsed.value.hour,
-                parsed.value.minute,
-                parsed.value.second,
-                parsed.value.millisecond
-            );
-            return Instant.fromEpochMilliseconds(epochMilliseconds);
-        }
-        catch (error)
-        {
-            if (error instanceof RangeError)
-            {
-                return null;
-            }
-            throw error;
-        }
     }
 }

@@ -1,9 +1,7 @@
 import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import { LocalDate } from "voltis/datetime";
-import { resolveDefaultLocale } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
-import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
-import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
+import { DateTimeFieldParser } from "@voltis/modules/Validation/Internal/DateTimeFieldParser";
 import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
 import {
     DateTimeAfterOrEqualRule,
@@ -18,8 +16,8 @@ import type { DateTimeComparand } from "@voltis/modules/Validation/Types/DateTim
 export type LocalDateFieldOptions = {
     /**
      * Voltis format token string used in place of the canonical
-     * `yyyy-MM-dd` form. Tokens are documented in
-     * `DateTime/Internal/FormatTokens.ts`.
+     * `yyyy-MM-dd` form. The supported tokens are documented in
+     * `docs/datetime/formatting.md`.
      *
      * Example: `{ format: "dd/MM/yyyy" }` accepts inputs like
      * `"09/05/2024"`.
@@ -42,7 +40,7 @@ export class LocalDateField<IsOptional extends boolean = false, IsNullable exten
         super();
         if (options.format !== undefined)
         {
-            FormatTokens.validate(options.format);
+            DateTimeFieldParser.validateFormat(options.format);
         }
         this.parseFormat = options.format ?? null;
     }
@@ -144,7 +142,7 @@ export class LocalDateField<IsOptional extends boolean = false, IsNullable exten
 
         if (this.parseFormat !== null)
         {
-            return LocalDateField.parseWithFormat(value, this.parseFormat);
+            return DateTimeFieldParser.parseToLocalDate(value, this.parseFormat);
         }
 
         const parsed = LocalDate.tryParse(value);
@@ -180,28 +178,5 @@ export class LocalDateField<IsOptional extends boolean = false, IsNullable exten
     private static compareLocalDates(left: LocalDate, right: LocalDate): -1 | 0 | 1
     {
         return left.compareTo(right);
-    }
-
-    private static parseWithFormat(input: string, format: string): LocalDate | null
-    {
-        const parsed = LuxonAdapter.tryParseWithFormat(input, format, resolveDefaultLocale());
-
-        if (parsed.isError())
-        {
-            return null;
-        }
-
-        try
-        {
-            return LocalDate.of(parsed.value.year, parsed.value.month, parsed.value.day);
-        }
-        catch (error)
-        {
-            if (error instanceof RangeError)
-            {
-                return null;
-            }
-            throw error;
-        }
     }
 }

@@ -1,9 +1,7 @@
 import type { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import { LocalTime } from "voltis/datetime";
-import { resolveDefaultLocale } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
-import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
-import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
+import { DateTimeFieldParser } from "@voltis/modules/Validation/Internal/DateTimeFieldParser";
 import { type FieldValidationOutcome, FieldValidator, type NamedRuleResolver } from "@voltis/modules/Validation/FieldValidator";
 import {
     DateTimeAfterOrEqualRule,
@@ -43,7 +41,7 @@ export class LocalTimeField<IsOptional extends boolean = false, IsNullable exten
         super();
         if (options.format !== undefined)
         {
-            FormatTokens.validate(options.format);
+            DateTimeFieldParser.validateFormat(options.format);
         }
         this.parseFormat = options.format ?? null;
         this.precision = options.precision ?? "milliseconds";
@@ -146,7 +144,7 @@ export class LocalTimeField<IsOptional extends boolean = false, IsNullable exten
 
         if (this.parseFormat !== null)
         {
-            return LocalTimeField.parseWithFormat(value, this.parseFormat, this.precision);
+            return DateTimeFieldParser.parseToLocalTime(value, this.parseFormat, this.precision);
         }
 
         if (this.precision === "seconds" && ISO_TIME_HAS_FRACTIONAL_SECOND.test(value))
@@ -189,37 +187,5 @@ export class LocalTimeField<IsOptional extends boolean = false, IsNullable exten
     private static compareLocalTimes(left: LocalTime, right: LocalTime): -1 | 0 | 1
     {
         return left.compareTo(right);
-    }
-
-    private static parseWithFormat(
-        input: string,
-        format: string,
-        precision: "seconds" | "milliseconds"
-    ): LocalTime | null
-    {
-        const parsed = LuxonAdapter.tryParseWithFormat(input, format, resolveDefaultLocale());
-
-        if (parsed.isError())
-        {
-            return null;
-        }
-
-        if (precision === "seconds" && parsed.value.millisecond !== 0)
-        {
-            return null;
-        }
-
-        try
-        {
-            return LocalTime.of(parsed.value.hour, parsed.value.minute, parsed.value.second, parsed.value.millisecond);
-        }
-        catch (error)
-        {
-            if (error instanceof RangeError)
-            {
-                return null;
-            }
-            throw error;
-        }
     }
 }
