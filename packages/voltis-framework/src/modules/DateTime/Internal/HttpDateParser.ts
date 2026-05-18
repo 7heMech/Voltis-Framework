@@ -60,6 +60,11 @@ export class HttpDateParser
         "dec": 12,
     };
 
+    private constructor()
+    {
+        // Static-only utility surface — instantiation is meaningless.
+    }
+
     /**
      * Parses an HTTP date header value. Tries each format in order
      * of likelihood (IMF-fixdate first), returning the first match.

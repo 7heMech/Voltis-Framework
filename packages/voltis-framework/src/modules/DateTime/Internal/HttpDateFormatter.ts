@@ -32,6 +32,11 @@ export class HttpDateFormatter
         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
 
+    private constructor()
+    {
+        // Static-only utility surface — instantiation is meaningless.
+    }
+
     /**
      * Formats the supplied epoch instant as an RFC 7231 IMF-fixdate
      * string (e.g. `Sun, 06 Nov 1994 08:49:37 GMT`).
