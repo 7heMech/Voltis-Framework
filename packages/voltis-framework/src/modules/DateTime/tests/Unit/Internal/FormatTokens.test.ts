@@ -318,6 +318,29 @@ describe("FormatTokens.validate — rejections", () =>
         expect(() => FormatTokens.validate("yyyy-MMMMM-dd")).toThrow(InvalidFormatError);
     });
 
+    test("weekday family rejects E and EE — only EEE and EEEE are supported widths", () =>
+    {
+        // The E-family is deliberately text-only. Single `E` and `EE`
+        // would naturally be numeric weekday widths (1-7 / 01-07) in a
+        // Luxon-aligned grammar, but CLDR treats them as short-text
+        // aliases of `EEE` instead — two ecosystems, two meanings for
+        // the same character. Voltis sidesteps the ambiguity by
+        // supporting only the unambiguous text widths. Users wanting
+        // a numeric weekday reach for the typed `LocalDate.dayOfWeek`
+        // accessor, not a format token.
+        expect(() => FormatTokens.validate("E")).toThrow(InvalidFormatError);
+        expect(() => FormatTokens.validate("EE")).toThrow(InvalidFormatError);
+
+        // The two supported widths still pass, so this test pins both
+        // sides of the boundary.
+        expect(() => FormatTokens.validate("EEE")).not.toThrow();
+        expect(() => FormatTokens.validate("EEEE")).not.toThrow();
+
+        // And the upper bound — `EEEEE` (narrow, single-letter style)
+        // is also excluded, matching the M-family upper-bound rule.
+        expect(() => FormatTokens.validate("EEEEE")).toThrow(InvalidFormatError);
+    });
+
     test("unterminated quoted literal throws with diagnostic", () =>
     {
         try
