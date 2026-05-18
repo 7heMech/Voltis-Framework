@@ -191,15 +191,20 @@ The error is a subclass of `DateTimeError`, so a userland exception handler regi
 
 ```typescript
 // shared/Interface/Exceptions/DateTimeExceptionHandler.ts
+import type { Context } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler } from 'voltis/http';
 import { DateTimeError } from 'voltis/datetime';
 
 export class DateTimeExceptionHandler extends HttpExceptionHandler
 {
-    public override report(error: DateTimeError): ExceptionReport
+    public override report(error: unknown, _context: Context): ExceptionReport
     {
-        return ExceptionReport.from(error)
-            .severity('warning')
-            .context({ code: error.code });
+        if (error instanceof DateTimeError)
+        {
+            return ExceptionReport.warn(error.message, { code: error.code });
+        }
+
+        return super.report(error, _context);
     }
 }
 ```
