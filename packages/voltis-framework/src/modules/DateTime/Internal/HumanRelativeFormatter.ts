@@ -344,7 +344,10 @@ export class HumanRelativeFormatter
 
         if (style === HumanRelativeStyle.Short)
         {
-            const noun = HumanRelativeFormatter.SHORT_UNIT_NAMES[unit];
+            const shortEntry = HumanRelativeFormatter.SHORT_UNIT_NAMES[unit];
+            const noun = typeof shortEntry === "string"
+                ? shortEntry
+                : shortEntry[isSingular ? "singular" : "plural"];
             return `${value} ${noun}`;
         }
 
@@ -367,15 +370,18 @@ export class HumanRelativeFormatter
     };
 
     /**
-     * Short-style abbreviations — single noun per unit, no plural
-     * inflection ("5 min ago", not "5 mins ago"). Matches the
-     * convention used by Slack, GitHub, and most dense-feed UIs.
+     * Short-style abbreviations. Conventional abbreviations (sec/min/
+     * hr/wk/mo/yr) are not pluralised — "5 min ago" / "3 hr ago" match
+     * the dense-feed UI norm where the clipped form is universally
+     * read as either singular or plural in context. `day` is the one
+     * exception: it is the full word rather than an abbreviation, so
+     * it inflects naturally to `days` for values other than 1.
      */
-    private static readonly SHORT_UNIT_NAMES: Record<HumanRelativeUnit, string> = {
+    private static readonly SHORT_UNIT_NAMES: Record<HumanRelativeUnit, string | { readonly singular: string; readonly plural: string }> = {
         seconds: "sec",
         minutes: "min",
         hours:   "hr",
-        days:    "day",
+        days:    { singular: "day", plural: "days" },
         weeks:   "wk",
         months:  "mo",
         years:   "yr",

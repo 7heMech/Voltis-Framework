@@ -257,7 +257,7 @@ Three styles, controlled by `{ style }`:
 | Style | Output for `5 minutes ago` | Output for `3 hours ago` | Output for `2 days ago` |
 |---|---|---|---|
 | `'long'` *(default)* | `5 minutes ago` | `3 hours ago` | `2 days ago` |
-| `'short'` | `5 min ago` | `3 hr ago` | `2 day ago` |
+| `'short'` | `5 min ago` | `3 hr ago` | `2 days ago` |
 | `'narrow'` | `5m ago` | `3h ago` | `2d ago` |
 
 ```typescript

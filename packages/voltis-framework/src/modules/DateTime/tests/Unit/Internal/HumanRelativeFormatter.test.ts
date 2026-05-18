@@ -195,16 +195,39 @@ describe("HumanRelativeFormatter.fromMilliseconds — past vs future symmetry", 
 
 describe("HumanRelativeFormatter.fromMilliseconds — style variants", () =>
 {
-    test("short style emits abbreviated single-word units without plural inflection", () =>
+    test("short style emits abbreviated units; the abbreviations are not pluralised", () =>
     {
-        // Slack/GitHub convention — '1 min ago' and '5 min ago' both
-        // use 'min' (not 'mins') for visual density.
+        // Conventional abbreviations (min/hr/wk/mo/yr) read naturally
+        // as either singular or plural in context — '5 min ago' is
+        // the dense-feed UI norm.
         expect(HumanRelativeFormatter.fromMilliseconds(-(5 * MILLISECONDS_PER_MINUTE), { style: "short" })).toBe("5 min ago");
         expect(HumanRelativeFormatter.fromMilliseconds(-(3 * MILLISECONDS_PER_HOUR), { style: "short" })).toBe("3 hr ago");
-        expect(HumanRelativeFormatter.fromMilliseconds(-(2 * MILLISECONDS_PER_DAY), { style: "short" })).toBe("2 day ago");
         expect(HumanRelativeFormatter.fromMilliseconds(-(2 * MILLISECONDS_PER_WEEK), { style: "short" })).toBe("2 wk ago");
         expect(HumanRelativeFormatter.fromMilliseconds(-(3 * MILLISECONDS_PER_MONTH), { style: "short" })).toBe("3 mo ago");
         expect(HumanRelativeFormatter.fromMilliseconds(-(3 * MILLISECONDS_PER_YEAR), { style: "short" })).toBe("3 yr ago");
+    });
+
+    test("short style pluralises 'day' because it is the full word, not an abbreviation", () =>
+    {
+        // 'day' is the only short-style noun that isn't a clipped
+        // abbreviation, so it inflects naturally — '2 day ago' reads
+        // ungrammatically. Singular '1 day' and plural '2 days' must
+        // both render correctly.
+        expect(HumanRelativeFormatter.fromMilliseconds(-(2 * MILLISECONDS_PER_DAY), { style: "short" })).toBe("2 days ago");
+        // 22h-36h promotes to the single-day bucket; cap='days' to
+        // force a single-day render without invoking the 'a day' long
+        // article that long-style would use.
+        expect(HumanRelativeFormatter.fromMilliseconds(-(25 * MILLISECONDS_PER_HOUR), { style: "short", capUnit: "days" })).toBe("1 day ago");
+    });
+
+    test("short-style day pluralisation applies in the future direction too", () =>
+    {
+        // The directional marker is applied by renderClassification
+        // after renderQuantity has already inflected the noun — pin
+        // both directions so a future refactor that splits these
+        // paths can't regress one without the other.
+        expect(HumanRelativeFormatter.fromMilliseconds(2 * MILLISECONDS_PER_DAY, { style: "short" })).toBe("in 2 days");
+        expect(HumanRelativeFormatter.fromMilliseconds(25 * MILLISECONDS_PER_HOUR, { style: "short", capUnit: "days" })).toBe("in 1 day");
     });
 
     test("narrow style drops the space between value and unit", () =>
@@ -264,7 +287,7 @@ describe("HumanRelativeFormatter.fromMilliseconds — capUnit option", () =>
     test("the cap respects the style variant", () =>
     {
         const sixtyDays = 60 * MILLISECONDS_PER_DAY;
-        expect(HumanRelativeFormatter.fromMilliseconds(-sixtyDays, { capUnit: "days", style: "short" })).toBe("60 day ago");
+        expect(HumanRelativeFormatter.fromMilliseconds(-sixtyDays, { capUnit: "days", style: "short" })).toBe("60 days ago");
         expect(HumanRelativeFormatter.fromMilliseconds(-sixtyDays, { capUnit: "days", style: "narrow" })).toBe("60d ago");
     });
 });
@@ -312,6 +335,16 @@ describe("HumanRelativeFormatter.fromDays — calendar-relative phrasing", () =>
         // 365.2425 days ≈ a year — the formatter rounds to the
         // nearest year.
         expect(HumanRelativeFormatter.fromDays(-Math.round(AVERAGE_DAYS_PER_YEAR * 3))).toBe("3 years ago");
+    });
+
+    test("short-style days are pluralised through the fromDays path as well", () =>
+    {
+        // fromDays and fromMilliseconds share the same renderQuantity
+        // tail, so the day-inflection fix applies to LocalDate's
+        // toHumanRelative too. Pin both singular and plural here so
+        // the day-granularity entry point keeps its own coverage.
+        expect(HumanRelativeFormatter.fromDays(-3, { style: "short" })).toBe("3 days ago");
+        expect(HumanRelativeFormatter.fromDays(3, { style: "short" })).toBe("in 3 days");
     });
 });
 
