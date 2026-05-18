@@ -1,3 +1,5 @@
+import { Instant } from "voltis/datetime";
+
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
@@ -83,7 +85,7 @@ describe("ConsoleTransport", () => {
             await transport.handle(createTestLogRecord({
                 channel: "Server",
                 message: "ready",
-                timestamp: new Date("2026-05-01T08:36:03.638Z"),
+                timestamp: Instant.fromIso("2026-05-01T08:36:03.638Z"),
             }));
 
             const written = stdoutWrites[0];

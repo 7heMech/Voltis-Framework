@@ -53,7 +53,12 @@ Every field type lives on the `v` namespace and returns a chainable validator.
 | `v.boolean()` | `BooleanField`   | `boolean`                       | Strictly checks for raw `boolean`. No truthy/falsy or `"true"` coercion — normalise in `prepare()` if you need it. |
 | `v.array(item)` | `ArrayField`   | `Array<InferFieldOutput<Item>>` | `item` can be a field validator OR a `SchemaShape` (auto-wraps in `v.schema()` for the array-of-objects case). |
 | `v.enum(values)` | `EnumField`   | union of the literal values     | Pass the array `as const` for literal-union narrowing. |
-| `v.date()`    | `DateField`      | `Date`                          | Coerces ISO 8601 strings to `Date` by default. The parser is an internal implementation detail — userland always receives a native `Date`. |
+| `v.instant()` | `InstantField`   | `Instant`                       | Strict ISO 8601 instant with offset. See [DateTime validation](../datetime/validation.md). |
+| `v.localDate()` | `LocalDateField` | `LocalDate`                   | Strict `yyyy-MM-dd`. |
+| `v.localTime()` | `LocalTimeField` | `LocalTime`                   | Strict `HH:mm:ss[.SSS]`. |
+| `v.localDateTime()` | `LocalDateTimeField` | `LocalDateTime`           | Strict `yyyy-MM-ddTHH:mm:ss[.SSS]`, no offset. |
+| `v.zonedDateTime()` | `ZonedDateTimeField` | `ZonedDateTime`           | ISO 8601 with offset, `[Zone]` suffix optional. |
+| `v.duration()` | `DurationField` | `Duration`                     | ISO 8601 duration (`P1DT2H` etc.). |
 | `v.password()` | `PasswordField` | `string`                        | String field plus password-composition checks. |
 | `v.file()`    | `FileField` *(stub)* | `UploadedFile`              | Coming soon — file-upload validation is planned. Calling chain methods throws today. |
 | `v.phone()`   | `PhoneField` *(stub)* | `string`                   | Deferred. `country()` / `e164()` throw today.       |
@@ -438,41 +443,67 @@ No string-to-number coercion: `"42"` is a type error, not a number that happens 
 
 ---
 
-## Dates
+## Dates and times
 
-`v.date()` accepts a `Date` instance or an ISO 8601 string with at least day-level precision. The string parser is an internal implementation detail; userland always receives a native JavaScript `Date` on the output.
+The validation module ships **six** datetime validators, each backed by a dedicated immutable type from `voltis/datetime`. Each validator accepts only the canonical ISO 8601 wire form for its type by default; a `{ format: 'token' }` option opts into a custom token-based parser when the wire shape doesn't match.
 
 ```typescript
+import { Instant, LocalDate } from 'voltis/datetime';
+
 v.schema({
-    startsAt: v.date().required(),
-    endsAt:   v.date().required().after(v.ref('startsAt')),
+    startsAt: v.instant().required(),                                   // → Instant
+    endsAt:   v.instant().required().after(v.ref('startsAt')),
+    birthday: v.localDate().required().before(LocalDate.today()),       // → LocalDate
+    opensAt:  v.localTime().required(),                                  // → LocalTime
+    runAt:    v.zonedDateTime({ requireZoneSuffix: true }).required(),   // → ZonedDateTime
+    timeout:  v.duration({ allowCalendarUnits: false }).required(),      // → Duration
 });
 ```
 
-Partial ISO forms — `"2024"`, `"2024-01"`, `"2024-W21"`, time-only strings like `"09:24:15"` — are deliberately rejected, even though the underlying parser would otherwise accept them by filling in the missing components. If your input only carries part of a date (e.g. a year and a month), parse it explicitly with `.format(token)` instead of relying on the ISO default.
+The output of each validator is the corresponding `voltis/datetime` value — never `Date`, never `string`. Pick the validator whose type matches the value you're modelling (timestamps → `v.instant()`, birthdays → `v.localDate()`, recurring local times → `v.localTime()`, calendar invites that must render in their origin zone → `v.zonedDateTime()`, etc.). See [The DateTime type model](../datetime/type-model.md) for the decision rules.
 
-Every ISO 8601 form that carries at least a full date is accepted: extended (`YYYY-MM-DD`), basic (`YYYYMMDD`), ordinal (`YYYY-DDD`, `YYYYDDD`), week dates with weekday (`YYYY-Www-D`, `YYYYWwwD`), extended-year notation, and any of those followed by a `T`-prefixed time component.
+### Construction options
 
-To parse a non-ISO format, use `.format(token)`:
+Every validator takes an options object at construction time:
 
 ```typescript
-v.date().required().format('yyyy-MM-dd');                 // expects '2026-06-01'
-v.date().required().format('dd/MM/yyyy HH:mm');           // expects '01/06/2026 14:30'
+v.instant({ format?: string, precision?: 'seconds' | 'milliseconds' });
+v.localDate({ format?: string });
+v.localTime({ format?: string, precision?: 'seconds' | 'milliseconds' });
+v.localDateTime({ format?: string, precision?: 'seconds' | 'milliseconds' });
+v.zonedDateTime({ format?: string, requireZoneSuffix?: boolean });
+v.duration({ allowCalendarUnits?: boolean });   // no `format` — ISO 8601 duration only
 ```
 
-`.format(...)` takes a format token string using the conventional tokens — `yyyy` for 4-digit year, `MM` for 2-digit month, `dd` for 2-digit day, `HH`/`mm`/`ss` for time. The chain methods (`.after`, `.before`, etc.) always work on the resulting `Date` regardless of how it was parsed.
+`{ format }` accepts the same [Voltis format tokens](../datetime/formatting.md#format-tokens---formattoken--locale--) that `.format(token)` uses on each type — `yyyy`, `MM`, `dd`, `HH`, `mm`, `ss`, `SSS`, `XXX`, etc. With a format set, the canonical ISO form is no longer accepted.
 
-### Date comparisons
+```typescript
+v.localDate({ format: 'dd/MM/yyyy' }).required();    // accepts '15/06/2024'
+v.localTime({ format: 'h:mm a' }).required();         // accepts '9:30 AM'
+v.instant({ precision: 'seconds' }).required();       // rejects '...123Z' inputs
+```
+
+### Comparison rules
+
+All five comparison methods are available on every datetime validator. Bounds accept the type itself, an ISO string, or a `v.ref('path')`.
 
 ```typescript
 .after(boundary)
 .before(boundary)
 .afterOrEqual(boundary)
 .beforeOrEqual(boundary)
-.between(low, high)
+.between(low, high, { inclusive?: boolean })
 ```
 
-`boundary` accepts `Date | string | FieldReference<Date | string>` — strings are parsed with the same parser as the field's own input (ISO by default, or whatever `.format()` is set).
+```typescript
+v.localDate().required().before(LocalDate.today());         // typed instance
+v.localDate().required().before('2024-12-31');               // ISO string
+v.localDate().required().before(v.ref('end'));               // cross-field ref
+```
+
+`between(low, high)` throws at schema-build time when both bounds are concrete typed instances and `low > high` — see [DateTime validation](../datetime/validation.md#inverted-range-guard) for the full guard semantics.
+
+For the full datetime validation surface — error messages, format-token grammar, worked examples — see the dedicated **[DateTime validation](../datetime/validation.md)** doc.
 
 ---
 

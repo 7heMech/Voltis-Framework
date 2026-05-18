@@ -1,5 +1,41 @@
 import tseslint from 'typescript-eslint';
 
+// Base `no-restricted-syntax` selectors that apply project-wide. Pulled
+// out as a shared const so file-specific override blocks can spread it
+// instead of restating each entry — `no-restricted-syntax` is an
+// array-valued rule, and a later override completely *replaces* the
+// parent's array, so any block that wants to drop one selector must
+// re-list every selector that should still apply. Centralising the
+// base list here removes drift risk.
+const baseRestrictedSyntax = [
+    {
+        selector: 'ExportDefaultDeclaration',
+        message: 'Use named exports only. export default is not allowed in Voltis.',
+    },
+    {
+        selector: 'TSEnumDeclaration',
+        message: 'TypeScript enums are not allowed. Use an "as const" object with a derived union type instead.',
+    },
+    {
+        selector: 'Property[method=true]',
+        message: 'Shorthand method syntax is not allowed in object literals. Use the explicit "key: function()" form instead.',
+    },
+];
+
+// `Date` hermeticism selectors. Added on top of the base list in the
+// root config; dropped in the LuxonAdapter / ValueCoercer / test
+// overrides that legitimately need raw `Date` access.
+const dateRestrictedSyntax = [
+    {
+        selector: 'NewExpression[callee.name="Date"]',
+        message: 'Do not call `new Date()` directly. Use `Clock.now()` for the current instant, `Instant.fromIso(...)` for parsing, or `Instant.fromEpochMilliseconds(...)` for numeric construction. The only legitimate use of `new Date` is inside DateTime/Internal/LuxonAdapter.ts as an escape hatch.',
+    },
+    {
+        selector: 'CallExpression[callee.object.name="Date"][callee.property.name="now"]',
+        message: 'Do not call `Date.now()` directly. Use `Clock.now()` (an `Instant`) or `Clock.now().toEpochMilliseconds()` for the numeric form. The only legitimate use is inside DateTime/Internal/LuxonAdapter.ts as an escape hatch.',
+    },
+];
+
 export default tseslint.config(
     {
         ignores: [
@@ -38,21 +74,7 @@ export default tseslint.config(
                 },
             ],
 
-            'no-restricted-syntax': [
-                'error',
-                {
-                    selector: 'ExportDefaultDeclaration',
-                    message: 'Use named exports only. export default is not allowed in Voltis.',
-                },
-                {
-                    selector: 'TSEnumDeclaration',
-                    message: 'TypeScript enums are not allowed. Use an "as const" object with a derived union type instead.',
-                },
-                {
-                    selector: 'Property[method=true]',
-                    message: 'Shorthand method syntax is not allowed in object literals. Use the explicit "key: function()" form instead.',
-                },
-            ],
+            'no-restricted-syntax': ['error', ...baseRestrictedSyntax, ...dateRestrictedSyntax],
 
             'no-restricted-properties': [
                 'error',
@@ -67,6 +89,18 @@ export default tseslint.config(
                     message: 'Do not access Bun.env directly. Use the config() helper or the env() helper inside config files.',
                 },
             ],
+
+            'no-restricted-imports': [
+                'error',
+                {
+                    paths: [
+                        {
+                            name: 'luxon',
+                            message: 'Do not import from `luxon` directly. The DateTime module is the only place Luxon is permitted, and only via DateTime/Internal/LuxonAdapter.ts. Use voltis/datetime types in all other code.',
+                        },
+                    ],
+                },
+            ],
         },
     },
     {
@@ -79,6 +113,52 @@ export default tseslint.config(
         ],
         rules: {
             'no-restricted-properties': 'off',
+        },
+    },
+    {
+        // DateTime/Internal/LuxonAdapter.ts is the sole canonical
+        // boundary between the framework and Luxon — it owns every
+        // `new Date(...)`, `Date.now()` call, and every Luxon import.
+        // Nothing else in the framework is permitted to reach for
+        // these APIs directly; this exception keeps the boundary
+        // explicit instead of scattering eslint-disable comments
+        // across the module body.
+        files: [
+            '**/DateTime/Internal/LuxonAdapter.ts',
+        ],
+        rules: {
+            'no-restricted-syntax': ['error', ...baseRestrictedSyntax],
+            'no-restricted-imports': 'off',
+        },
+    },
+    {
+        // Test files and internal testing helpers may construct fixtures
+        // via `new Date(...)` and may import Luxon directly when the
+        // test genuinely exercises adapter behaviour. The base
+        // restricted-syntax rules (no default exports, no enums, no
+        // shorthand methods) still apply.
+        files: [
+            '**/*.test.ts',
+            '**/Testing/Internal/**/*.ts',
+        ],
+        rules: {
+            'no-restricted-syntax': ['error', ...baseRestrictedSyntax],
+            'no-restricted-imports': 'off',
+        },
+    },
+    {
+        // ValueCoercer.toDate is the legacy data-normalisation
+        // helper that predates the DateTime module. It accepts a
+        // string and returns a `Date`, which is fine for userland
+        // input pre-processing but bypasses Clock and Instant. A
+        // dedicated toInstant variant is planned (see TODO inside
+        // the file); until then the lint rule is relaxed here so
+        // the existing API keeps working.
+        files: [
+            '**/Validation/Normalisation/ValueCoercer.ts',
+        ],
+        rules: {
+            'no-restricted-syntax': ['error', ...baseRestrictedSyntax],
         },
     },
 );

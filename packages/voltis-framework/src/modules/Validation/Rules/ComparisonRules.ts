@@ -1,3 +1,5 @@
+import { Duration, Instant, LocalDate, LocalDateTime, LocalTime, ZonedDateTime } from "voltis/datetime";
+
 import type { RuleResult, ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
 import type { ValidationContext } from "@voltis/modules/Validation/Contracts/ValidationContext";
 import type { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
@@ -98,6 +100,40 @@ function areEqual(left: unknown, right: unknown): boolean
     if (left instanceof Date && right instanceof Date)
     {
         return left.getTime() === right.getTime();
+    }
+
+    // Voltis datetime value types are immutable and expose `.equals(other)`
+    // for value-based comparison. Two distinct `Instant` instances with the
+    // same epoch millis must compare equal under `.equalTo(...)` — the same
+    // contract `Date` already enjoys above.
+    if (left instanceof Instant && right instanceof Instant)
+    {
+        return left.equals(right);
+    }
+
+    if (left instanceof LocalDate && right instanceof LocalDate)
+    {
+        return left.equals(right);
+    }
+
+    if (left instanceof LocalTime && right instanceof LocalTime)
+    {
+        return left.equals(right);
+    }
+
+    if (left instanceof LocalDateTime && right instanceof LocalDateTime)
+    {
+        return left.equals(right);
+    }
+
+    if (left instanceof ZonedDateTime && right instanceof ZonedDateTime)
+    {
+        return left.equals(right);
+    }
+
+    if (left instanceof Duration && right instanceof Duration)
+    {
+        return left.equals(right);
     }
 
     return left === right;

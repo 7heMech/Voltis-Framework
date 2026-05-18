@@ -1,10 +1,14 @@
 import chalk from "chalk";
 import type { ChalkInstance } from "chalk";
 
+import { type IanaTimeZone, type Instant } from "voltis/datetime";
+
 import type { FormatterContract } from "@voltis/modules/Logging/Contracts/FormatterContract";
 import { ExceptionFormatter } from "@voltis/modules/Logging/Formatters/ExceptionFormatter";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+
+const DEFAULT_TIMESTAMP_ZONE: IanaTimeZone = "UTC" as IanaTimeZone;
 
 export type PrettyFormatterOptions = {
     /**
@@ -21,18 +25,26 @@ export type PrettyFormatterOptions = {
      * Override the timestamp renderer entirely. When provided, `timestampFormat`
      * is ignored.
      */
-    readonly renderTimestamp?: (timestamp: Date) => string;
+    readonly renderTimestamp?: (timestamp: Instant) => string;
     /**
      * Controls how the timestamp appears in terminal output.
      *
-     * - `'human'` (default) — `YYYY-MM-DD HH:mm:ss` in UTC; easy to read at a
-     *   glance without the `T`/`Z` noise of ISO 8601. For example:
-     *   `2026-05-01 09:42:24`
-     * - `'iso'` — full ISO 8601 with milliseconds, e.g. `2026-05-01T09:42:24.884Z`.
-     *   Use this when piping the console output to a log aggregator that parses
-     *   the timestamp string.
+     * - `'human'` (default) — `YYYY-MM-DD HH:mm:ss` rendered in `timestampZone`
+     *   (default UTC); easy to read at a glance without the `T`/`Z` noise of
+     *   ISO 8601. For example: `2026-05-01 09:42:24`
+     * - `'iso'` — full ISO 8601 with milliseconds in UTC, e.g.
+     *   `2026-05-01T09:42:24.884Z`. Always UTC regardless of `timestampZone`
+     *   because ISO output is meant for log aggregators that parse the
+     *   timestamp string.
      */
     readonly timestampFormat?: "human" | "iso";
+    /**
+     * IANA zone applied to the human-readable timestamp renderer. Defaults
+     * to `'UTC'`. Ignored when `timestampFormat` is `'iso'` (ISO output
+     * always renders in UTC for aggregator compatibility) or when
+     * `renderTimestamp` is provided.
+     */
+    readonly timestampZone?: IanaTimeZone;
 };
 
 /**
@@ -51,14 +63,15 @@ export class PrettyFormatter implements FormatterContract
 
     private readonly channelColumnWidth: number;
     private readonly brand: string | null;
-    private readonly renderTimestamp: (timestamp: Date) => string;
+    private readonly renderTimestamp: (timestamp: Instant) => string;
     private readonly exceptionFormatter: ExceptionFormatter;
 
     public constructor(options: PrettyFormatterOptions = {})
     {
         this.channelColumnWidth = options.channelColumnWidth ?? PrettyFormatter.DEFAULT_CHANNEL_COLUMN_WIDTH;
         this.brand = options.brand !== undefined ? options.brand : PrettyFormatter.DEFAULT_BRAND;
-        this.renderTimestamp = options.renderTimestamp ?? this.resolveDefaultTimestampRenderer(options.timestampFormat);
+        this.renderTimestamp = options.renderTimestamp
+            ?? this.resolveDefaultTimestampRenderer(options.timestampFormat, options.timestampZone ?? DEFAULT_TIMESTAMP_ZONE);
         this.exceptionFormatter = new ExceptionFormatter();
     }
 
@@ -251,29 +264,32 @@ export class PrettyFormatter implements FormatterContract
     }
 
     private resolveDefaultTimestampRenderer(
-        format: "human" | "iso" | undefined
-    ): (timestamp: Date) => string
+        format: "human" | "iso" | undefined,
+        zone: IanaTimeZone
+    ): (timestamp: Instant) => string
     {
         if (format === "iso")
         {
-            return (timestamp) => timestamp.toISOString();
+            // ISO output is consumed by log aggregators that parse the
+            // timestamp string — always emit UTC so the wire format is
+            // stable regardless of the configured pretty zone.
+            return (timestamp) => timestamp.toIso({ precision: "milliseconds" });
         }
 
-        // Default: human-readable `YYYY-MM-DD HH:mm:ss` in UTC. Removes the
-        // `T`/`Z`/millisecond noise of ISO 8601 so startup + request lines are
-        // easy to scan in the terminal.
-        return (timestamp) => this.humanReadableTimestamp(timestamp);
+        // Default: human-readable `YYYY-MM-DD HH:mm:ss` rendered in `zone`
+        // (UTC unless overridden). Removes the `T`/`Z`/millisecond noise of
+        // ISO 8601 so startup + request lines are easy to scan.
+        return (timestamp) => PrettyFormatter.humanReadableTimestamp(timestamp, zone);
     }
 
-    private humanReadableTimestamp(timestamp: Date): string
+    private static humanReadableTimestamp(timestamp: Instant, zone: IanaTimeZone): string
     {
-        const year = timestamp.getUTCFullYear().toString().padStart(4, "0");
-        const month = (timestamp.getUTCMonth() + 1).toString().padStart(2, "0");
-        const day = timestamp.getUTCDate().toString().padStart(2, "0");
-        const hours = timestamp.getUTCHours().toString().padStart(2, "0");
-        const minutes = timestamp.getUTCMinutes().toString().padStart(2, "0");
-        const seconds = timestamp.getUTCSeconds().toString().padStart(2, "0");
+        const zoned = timestamp.atZone(zone);
+        const pad = (value: number, width: number): string => value.toString().padStart(width, "0");
 
-        return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+        const date = `${pad(zoned.year, 4)}-${pad(zoned.month, 2)}-${pad(zoned.day, 2)}`;
+        const time = `${pad(zoned.hour, 2)}:${pad(zoned.minute, 2)}:${pad(zoned.second, 2)}`;
+
+        return `${date} ${time}`;
     }
 }

@@ -1,14 +1,19 @@
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { ArrayField } from "@voltis/modules/Validation/Fields/ArrayField";
 import { BooleanField } from "@voltis/modules/Validation/Fields/BooleanField";
-import { DateField } from "@voltis/modules/Validation/Fields/DateField";
+import { DurationField, type DurationFieldOptions } from "@voltis/modules/Validation/Fields/DurationField";
 import { EnumField } from "@voltis/modules/Validation/Fields/EnumField";
 import { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
 import { FileField } from "@voltis/modules/Validation/Fields/FileField";
+import { InstantField, type InstantFieldOptions } from "@voltis/modules/Validation/Fields/InstantField";
+import { LocalDateField, type LocalDateFieldOptions } from "@voltis/modules/Validation/Fields/LocalDateField";
+import { LocalDateTimeField, type LocalDateTimeFieldOptions } from "@voltis/modules/Validation/Fields/LocalDateTimeField";
+import { LocalTimeField, type LocalTimeFieldOptions } from "@voltis/modules/Validation/Fields/LocalTimeField";
 import { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
 import { PasswordField } from "@voltis/modules/Validation/Fields/PasswordField";
 import { PhoneField } from "@voltis/modules/Validation/Fields/PhoneField";
 import { StringField } from "@voltis/modules/Validation/Fields/StringField";
+import { ZonedDateTimeField, type ZonedDateTimeFieldOptions } from "@voltis/modules/Validation/Fields/ZonedDateTimeField";
 import { getGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
 import { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
 import { type RuleClass } from "@voltis/modules/Validation/Registry/RuleRegistry";
@@ -59,9 +64,34 @@ export const v = {
         return new EnumField<Allowed>(values);
     },
 
-    date: function(): DateField
+    instant: function(options?: InstantFieldOptions): InstantField
     {
-        return new DateField();
+        return new InstantField(options);
+    },
+
+    localDate: function(options?: LocalDateFieldOptions): LocalDateField
+    {
+        return new LocalDateField(options);
+    },
+
+    localTime: function(options?: LocalTimeFieldOptions): LocalTimeField
+    {
+        return new LocalTimeField(options);
+    },
+
+    localDateTime: function(options?: LocalDateTimeFieldOptions): LocalDateTimeField
+    {
+        return new LocalDateTimeField(options);
+    },
+
+    zonedDateTime: function(options?: ZonedDateTimeFieldOptions): ZonedDateTimeField
+    {
+        return new ZonedDateTimeField(options);
+    },
+
+    duration: function(options?: DurationFieldOptions): DurationField
+    {
+        return new DurationField(options);
     },
 
     password: function(): PasswordField

@@ -12,6 +12,10 @@ export const appConfig = {
     port: env<number>('APP_PORT', 80),
     url: env<string>('APP_URL', 'http://127.0.0.1:80'),
     timezone: env<string>('APP_TIMEZONE', 'UTC'),
-    locale: env<string>('APP_LOCALE', 'en'),
+    // Currently affects Intl-mediated date/number formatting only
+    // (month names, date ordering, decimal separators). Full i18n
+    // message translation is not yet implemented — setting this to a
+    // non-English locale will not translate any app output.
+    locale: env<string>('APP_LOCALE', 'en-GB'),
     // TODO: key — application encryption key, added when Security module lands
 };

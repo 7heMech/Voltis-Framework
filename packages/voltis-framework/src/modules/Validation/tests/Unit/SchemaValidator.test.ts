@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { LocalDate } from "voltis/datetime";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 
@@ -847,10 +848,10 @@ describe("SchemaValidator", () => {
             }
         });
 
-        test("date field parses ISO strings and enforces ordering", async () => {
+        test("localDate field parses ISO strings and enforces ordering", async () => {
             const schema = v.schema({
-                startsAt: v.date().required(),
-                endsAt:   v.date().required().after(v.ref("startsAt")),
+                startsAt: v.localDate().required(),
+                endsAt:   v.localDate().required().after(v.ref("startsAt")),
             });
 
             const ok = await schema.validateWithoutThrow({ startsAt: "2026-01-01", endsAt: "2026-01-02" });
@@ -864,83 +865,64 @@ describe("SchemaValidator", () => {
             }
         });
 
-        test("date field rejects partial ISO 8601 strings (year-only, year-month, week-only, time-only)", async () => {
-            // Regression: `DateTimeAdapter.parseIso` delegated straight to
-            // Luxon's `DateTime.fromISO`, which is ISO-compliant but
-            // permissive — it accepts reduced-precision inputs like
-            // "2024" (year only), "2024-01" (year-month), and
-            // "2024-W21" (week without day) by silently rounding to
-            // January 1st (or the first day of the week) at midnight.
-            // For `v.date()` that means an API expecting "2024-05-09"
-            // would accept "2024" without complaint. Likewise time-only
-            // inputs like "09:24:15" resolved to "today + that time",
-            // which is rarely what userland means by a date.
-            //
-            // The fix pre-filters input against `FULL_ISO_DATE_FORM` so
-            // anything that doesn't carry at least day-level precision
-            // is rejected before Luxon ever sees it. This test pins
-            // each partial form to a type-error outcome at the field
-            // path.
+        test("localDate field rejects partial and non-canonical ISO forms", async () => {
+            // v.localDate() accepts ONLY the strict extended calendar
+            // form (yyyy-MM-dd). Reduced-precision forms ("2024",
+            // "2024-01"), week dates, ordinal dates, and basic-form
+            // dates are all rejected at the boundary — the type
+            // model deliberately keeps one canonical wire shape per
+            // type so parsers and serialisers are exact inverses.
+            // Anything richer (datetimes, instants, durations) has
+            // its own dedicated validator.
             const schema = v.schema({
-                when: v.date().required(),
+                when: v.localDate().required(),
             });
 
-            const partialInputs = [
-                "2024",          // year only — historically parsed as 2024-01-01
-                "2024-01",       // year-month — historically parsed as 2024-01-01
-                "2024-W21",      // year-week extended (no weekday)
-                "2024W21",       // year-week basic (no weekday)
-                "+002024",       // extended-year only
-                "09:24:15",      // time only — historically resolved against "today"
+            const nonCanonicalInputs = [
+                "2024",                          // year only
+                "2024-01",                       // year-month
+                "2024-W21",                      // week date
+                "2024-W21-3",                    // week date with weekday
+                "2024-130",                      // ordinal date
+                "20240509",                      // basic calendar form
+                "09:24:15",                      // time of day
+                "2024-05-09T12:00:00",           // local datetime
+                "2024-05-09T12:00:00Z",          // instant
             ];
 
-            for (const input of partialInputs)
+            for (const input of nonCanonicalInputs)
             {
                 const fail = await schema.validateWithoutThrow({ when: input });
 
                 expect(fail.success).toBe(false);
                 if (!fail.success)
                 {
-                    expect(fail.errors.first().when).toBe("The when field must be a valid date.");
+                    expect(fail.errors.first().when).toBe("The when field must be a valid calendar date.");
                 }
             }
         });
 
-        test("date field still accepts every full-precision ISO 8601 form Luxon supports", async () => {
-            // The protection side of the same regression: the regex
-            // gate must not be too tight. Every ISO 8601 form that
-            // carries at least day-level precision — extended and
-            // basic calendar dates, extended and basic ordinal dates,
-            // extended and basic week dates with weekday, extended-year
-            // notation, and any of those followed by a `T`-prefixed
-            // time component — must still parse cleanly.
+        test("localDate field accepts the canonical yyyy-MM-dd form", async () => {
             const schema = v.schema({
-                when: v.date().required(),
+                when: v.localDate().required(),
             });
 
-            const fullInputs = [
-                "2024-05-09",                    // extended calendar
-                "2024-05-09T12:00:00Z",          // extended calendar + UTC time
-                "2024-05-09T12:00:00.500+05:30", // extended calendar + offset time
-                "2024-05-09T12",                 // extended calendar + truncated time
-                "20240509",                      // basic calendar
-                "20240509T120000Z",              // basic calendar + UTC time
-                "2024-130",                      // extended ordinal (day-of-year)
-                "2024130",                       // basic ordinal
-                "2024-W21-3",                    // extended week date
-                "2024W213",                      // basic week date
-                "+002024-05-09",                 // extended-year calendar
+            const canonicalInputs = [
+                "2024-05-09",
+                "2024-12-31",
+                "1995-06-15",
+                "0001-01-01",
             ];
 
-            for (const input of fullInputs)
+            for (const input of canonicalInputs)
             {
                 const ok = await schema.validateWithoutThrow({ when: input });
 
                 expect(ok.success).toBe(true);
                 if (ok.success)
                 {
-                    expect(ok.data.when).toBeInstanceOf(Date);
-                    expect(Number.isNaN(ok.data.when.getTime())).toBe(false);
+                    expect(ok.data.when).toBeInstanceOf(LocalDate);
+                    expect(ok.data.when.toIso()).toBe(input);
                 }
             }
         });

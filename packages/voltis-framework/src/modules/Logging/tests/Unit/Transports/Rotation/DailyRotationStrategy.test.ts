@@ -1,3 +1,5 @@
+import { Instant } from "voltis/datetime";
+
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 
@@ -30,8 +32,8 @@ describe("DailyRotationStrategy", () => {
             const decision = strategy.decide(createTestLogRecord(), {
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date("2026-05-01T08:00:00.000Z"),
-                currentTimestamp: new Date("2026-05-01T23:59:59.999Z"),
+                openTimestamp: Instant.fromIso("2026-05-01T08:00:00.000Z"),
+                currentTimestamp: Instant.fromIso("2026-05-01T23:59:59.999Z"),
             });
 
             expect(decision.shouldRotate).toBe(false);
@@ -47,8 +49,8 @@ describe("DailyRotationStrategy", () => {
             const decision = strategy.decide(createTestLogRecord(), {
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date("2026-05-01T23:59:59.999Z"),
-                currentTimestamp: new Date("2026-05-02T00:00:00.000Z"),
+                openTimestamp: Instant.fromIso("2026-05-01T23:59:59.999Z"),
+                currentTimestamp: Instant.fromIso("2026-05-02T00:00:00.000Z"),
             });
 
             expect(decision.shouldRotate).toBe(true);
@@ -62,8 +64,8 @@ describe("DailyRotationStrategy", () => {
             const decision = strategy.decide(createTestLogRecord(), {
                 absolutePath: joinPath(temporaryDirectory, "app.log"),
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date("2026-05-01T08:00:00.000Z"),
-                currentTimestamp: new Date("2026-05-02T00:00:01.000Z"),
+                openTimestamp: Instant.fromIso("2026-05-01T08:00:00.000Z"),
+                currentTimestamp: Instant.fromIso("2026-05-02T00:00:01.000Z"),
             });
 
             expect(decision.shouldRotate).toBe(true);
@@ -76,8 +78,8 @@ describe("DailyRotationStrategy", () => {
             const decision = strategy.decide(createTestLogRecord(), {
                 absolutePath: joinPath(temporaryDirectory, "billing.audit.log"),
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date("2026-05-01T08:00:00.000Z"),
-                currentTimestamp: new Date("2026-05-02T00:00:00.000Z"),
+                openTimestamp: Instant.fromIso("2026-05-01T08:00:00.000Z"),
+                currentTimestamp: Instant.fromIso("2026-05-02T00:00:00.000Z"),
             });
 
             expect(decision.archivePath).toBe(
@@ -105,8 +107,8 @@ describe("DailyRotationStrategy", () => {
             await strategy.afterRotation({
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date(),
-                currentTimestamp: new Date(),
+                openTimestamp: Instant.now(),
+                currentTimestamp: Instant.now(),
             });
 
             const remaining = readdirSync(temporaryDirectory).sort();
@@ -126,8 +128,8 @@ describe("DailyRotationStrategy", () => {
             return strategy.afterRotation({
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date(),
-                currentTimestamp: new Date(),
+                openTimestamp: Instant.now(),
+                currentTimestamp: Instant.now(),
             }).then(() => {
                 const remaining = readdirSync(temporaryDirectory).sort();
                 expect(remaining).toContain("README.md");
@@ -147,8 +149,8 @@ describe("DailyRotationStrategy", () => {
             await strategy.afterRotation({
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date(),
-                currentTimestamp: new Date(),
+                openTimestamp: Instant.now(),
+                currentTimestamp: Instant.now(),
             });
 
             expect(existsSync(joinPath(temporaryDirectory, "app-2026-04-27.log"))).toBe(true);
@@ -168,8 +170,8 @@ describe("DailyRotationStrategy", () => {
             await strategy.afterRotation({
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date(),
-                currentTimestamp: new Date(),
+                openTimestamp: Instant.now(),
+                currentTimestamp: Instant.now(),
             });
 
             const remaining = readdirSync(temporaryDirectory).sort();
@@ -193,8 +195,8 @@ describe("DailyRotationStrategy", () => {
             await strategy.afterRotation({
                 absolutePath: livePath,
                 bytesWrittenSinceOpen: 0,
-                openTimestamp: new Date(),
-                currentTimestamp: new Date(),
+                openTimestamp: Instant.now(),
+                currentTimestamp: Instant.now(),
             });
 
             const remaining = readdirSync(temporaryDirectory)

@@ -22,6 +22,7 @@ import {
 import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import type { IanaTimeZone } from "voltis/datetime";
 
 function buildLogger(): Logger
 {
@@ -574,6 +575,101 @@ describe("LoggerConfigurator", () => {
             expect(() => explicitConfigurator.apply(logger, makeMinimalConfig({
                 transports: [{ driver: "file", path: "logs/sub/app.log" }],
             }))).toThrow(LoggerError);
+        });
+    });
+
+    describe("apply — timestampZone validation", () => {
+        // Regression: `logging.timestampZone` used to be cast straight to
+        // `IanaTimeZone` with `as` and no validation. A typo like
+        // `'Europ/London'` passed boot silently. On the first pretty-
+        // formatted log write, `PrettyFormatter` called `Instant.atZone(zone)`
+        // → `LuxonAdapter.assertValidLuxon` → `InvalidZoneError`. That throw
+        // was caught by `AbstractTransport.handle` and routed to
+        // `console.error`, leaving every subsequent pretty-formatted record
+        // silently dropped — the worst kind of failure: the app is running,
+        // there are no application-visible errors, and the logs simply
+        // stop appearing.
+        //
+        // The fix validates the resolved zone eagerly in
+        // `LoggerConfigurator.resolveTimestampZone` — same defensive posture
+        // as `verifyLogDirectoryIsWritable`. Invalid zones become a fatal
+        // `LoggerError` at boot, with a message that names the bad value.
+
+        test("throws LoggerError when timestampZone is not a valid IANA zone — fails fast at boot", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                // Cast required because the brand correctly rejects
+                // unchecked strings at compile time — this test
+                // exercises the runtime guard that catches the cast.
+                timestampZone: "Europ/London" as IanaTimeZone,
+            }))).toThrow(LoggerError);
+        });
+
+        test("error message names the offending zone so the developer can locate the typo", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                timestampZone: "Bogus/Zone" as IanaTimeZone,
+            }))).toThrow(/Bogus\/Zone/u);
+        });
+
+        test("error message points the developer at the right config file — not the raw DateTime error", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                timestampZone: "Definitely/NotReal" as IanaTimeZone,
+            }))).toThrow(/config\/logging\.ts/u);
+        });
+
+        test("rejects an empty string explicitly — never silently treated as the default", () => {
+            // An empty string is not the same as "omitted"; it's a real
+            // value the user typed. Letting it pass would mean the
+            // formatter receives `''` as a zone and fails at first write.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                timestampZone: "" as IanaTimeZone,
+            }))).toThrow(LoggerError);
+        });
+
+        test("rejects a wrong-case IANA name — canonical case is enforced by the validator", () => {
+            // 'europe/london' is recognised by Intl/Luxon but is not
+            // the canonical IANA form. Letting it through would
+            // leave downstream string comparisons (e.g. checking
+            // `zone === 'Europe/London'`) silently broken. The
+            // validator surfaces this at boot.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                timestampZone: "europe/london" as IanaTimeZone,
+            }))).toThrow(LoggerError);
+        });
+
+        test("accepts a valid IANA zone — happy path, regression guard against false positives", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                timestampZone: "Europe/London" as IanaTimeZone,
+            }))).not.toThrow();
+        });
+
+        test("omitted timestampZone falls back to UTC and does not throw", () => {
+            // The default branch must remain valid — if the assertion
+            // somehow rejected UTC (e.g. by being run against the raw
+            // unbranded type), this would surface immediately.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() => configurator.apply(logger, makeMinimalConfig({
+                // timestampZone deliberately omitted
+            }))).not.toThrow();
         });
     });
 

@@ -1,3 +1,5 @@
+import type { Instant } from "voltis/datetime";
+
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 
 export type RotationDecision = {
@@ -14,8 +16,8 @@ export type RotationDecision = {
 export type RotationContext = {
     readonly absolutePath: string;
     readonly bytesWrittenSinceOpen: number;
-    readonly openTimestamp: Date;
-    readonly currentTimestamp: Date;
+    readonly openTimestamp: Instant;
+    readonly currentTimestamp: Instant;
 };
 
 /**

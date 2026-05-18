@@ -76,6 +76,19 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## DateTime
+
+- [Overview](./datetime/index.md) — the six immutable types, the `Clock` facade, and how the module fits together
+- [The type model](./datetime/type-model.md) — decision rules for `Instant` / `LocalDate` / `LocalTime` / `LocalDateTime` / `ZonedDateTime` / `Duration`
+- [Clock and testing](./datetime/clock-and-testing.md) — the static facade, three backends (`SystemClock`, `FrozenClock`, `OffsetClock`), DI injection, and freeze / travel / restore
+- [Durations](./datetime/durations.md) — construction, arithmetic, structural-fields vs total-time conversion, ISO 8601 wire form
+- [Timezones and DST](./datetime/timezones.md) — IANA zones, the default zone, the four disambiguation policies, transition queries
+- [Formatting](./datetime/formatting.md) — `toIso()` precision, Voltis format tokens, locale handling, `toHumanRelative()` for "5 minutes ago" phrasing
+- [Validation integration](./datetime/validation.md) — `v.instant()` / `v.localDate()` / `v.localTime()` / `v.localDateTime()` / `v.zonedDateTime()` / `v.duration()` and the `{ format }` override
+- [Configuration](./datetime/configuration.md) — `config/datetime.ts`, `config('app.timezone')` / `config('app.locale')`, and the "no hidden config" rule
+
+---
+
 ## Utilities
 
 - [Result](./utilities/result.md) — Rust-inspired `Result<OkType, ErrorType>` for functions where failure is part of the API surface (opt-in, complements the exception system)

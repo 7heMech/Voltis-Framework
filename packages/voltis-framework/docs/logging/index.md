@@ -9,6 +9,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 - Configure logging in `config/logging.ts` at your app root (see [Development vs production](#development-vs-production)).
 - Read logs anywhere at runtime via the global `log()` helper, or constructor-inject a `Logger`.
 - Every log call produces a structured `LogRecord` that flows through processors, then transports.
+- `LogRecord.timestamp` is an [`Instant`](../datetime/type-model.md#instant--a-moment-on-the-global-utc-timeline) sourced from the framework's bound `Clock` — `Clock.freeze(...)` in a test makes log timestamps deterministic.
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
 - `fatal()` bypasses the queue and writes synchronously, so the message lands even if the process is about to exit. Pass `{ exit: true }` to terminate the process immediately after writing.
 - Framework channels (`Application`, `Kernel`, `HTTP`, `Router`, `Container`, `Server`) are reserved and protected from userland config.

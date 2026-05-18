@@ -19,7 +19,7 @@ A condensed lookup table for every rule, grouped by field type. The **Universal*
 | **`BooleanField`** — [jump](#booleanfield)                     | Universal chain only — no extra rules.                                                                                                                                                                                                                                                                                                                                                                            |
 | **`ArrayField`** — [jump](#arrayfield)                         | `.min(n)`, `.max(n)`, `.between(low, high)`, `.size(n)`, `.unique()` / `.unique(selector)` / `.unique({ compare })`, `.uniqueByReference()` / `.uniqueByReference(selector)`                                                                                                                                                                                                                                       |
 | **`EnumField`** — [jump](#enumfield)                           | Universal chain only — the allowed-values check is built into `v.enum(values)` itself.                                                                                                                                                                                                                                                                                                                            |
-| **`DateField`** — [jump](#datefield)                           | `.format(token)`, `.after(d / ref)`, `.before(d / ref)`, `.afterOrEqual(d / ref)`, `.beforeOrEqual(d / ref)`, `.between(low / ref, high / ref)`                                                                                                                                                                                                                                                                    |
+| **DateTime validators** — [jump](#datetime-validators)         | `v.instant({ format?, precision? })`, `v.localDate({ format? })`, `v.localTime({ format?, precision? })`, `v.localDateTime({ format?, precision? })`, `v.zonedDateTime({ format?, requireZoneSuffix? })`, `v.duration({ allowCalendarUnits? })`. Each supports `.after`, `.before`, `.afterOrEqual`, `.beforeOrEqual`, `.between` with bounds typed as the value, an ISO string, or `v.ref(...)`. See [DateTime validation](../datetime/validation.md) for the full surface.                                                                                                                                                                                                                                                                    |
 | **`PasswordField`** — [jump](#passwordfield)                   | `.min(n, options?)`, `.letters()`, `.mixedCase()`, `.numbers()`, `.symbols()`                                                                                                                                                                                                                                                                                                                                     |
 | **Stubs (coming soon)** — [jump](#stub-rules-coming-soon)      | Database: `unique`, `exists` · File: `image`, `mimes`, `mimeTypes`, `dimensions`, `fileSize`, `extensions` · Phone: `phone`                                                                                                                                                                                                                                                                                       |
 
@@ -29,7 +29,7 @@ A condensed lookup table for every rule, grouped by field type. The **Universal*
 
 ## Universal field methods
 
-These are inherited from `FieldValidator` and work on every field type — `StringField`, `NumberField`, `BooleanField`, `ArrayField`, `EnumField`, `DateField`, `PasswordField`, and on `SchemaValidator` (since schemas are fields too).
+These are inherited from `FieldValidator` and work on every field type — `StringField`, `NumberField`, `BooleanField`, `ArrayField`, `EnumField`, `InstantField`, `LocalDateField`, `LocalTimeField`, `LocalDateTimeField`, `ZonedDateTimeField`, `DurationField`, `PasswordField`, and on `SchemaValidator` (since schemas are fields too).
 
 ### Presence and shape
 
@@ -249,7 +249,7 @@ Every comparison method accepts `number | FieldReference<number>`.
 | `.greaterThanOrEqual(value\|ref)`        | `Must be greater than or equal to :reference.`   |
 | `.lessThanOrEqual(value\|ref)`           | `Must be less than or equal to :reference.`      |
 
-`.between(low, high)` rejects an inverted range (`low > high`) at construction time when both bounds are literal numbers — a schema with `.between(10, 1)` throws the moment it's built rather than producing mysterious always-invalid failures at request time. The same guard runs on `ArrayField.between(low, high)` (always literal) and on `DateField.between(low, high)` when both bounds are literal `Date` instances. Bounds expressed via `v.ref(...)` (or string-typed Date bounds parsed at runtime) are intentionally exempt — their values aren't known until validation runs, and a deferred inversion can legitimately depend on user input.
+`.between(low, high)` rejects an inverted range (`low > high`) at construction time when both bounds are literal numbers — a schema with `.between(10, 1)` throws the moment it's built rather than producing mysterious always-invalid failures at request time. The same guard runs on `ArrayField.between(low, high)` (always literal) and on every datetime validator's `.between(low, high)` when both bounds are concrete typed instances (`LocalDate.of(...)`, `Instant.fromIso(...)`, `Duration.ofMinutes(...)`, etc.). Bounds expressed via `v.ref(...)` (or string-typed bounds parsed at runtime) are intentionally exempt — their values aren't known until validation runs, and a deferred inversion can legitimately depend on user input.
 
 **Non-finite literal bounds are also rejected at construction time across every numeric comparison rule.** `.min(NaN)`, `.max(NaN)`, `.between(NaN, _)` / `.between(_, NaN)`, `.greaterThan(NaN)`, `.lessThan(NaN)`, `.greaterThanOrEqual(NaN)`, and `.lessThanOrEqual(NaN)` would all otherwise silently misconfigure the rule — every IEEE 754 comparison with `NaN` returns `false`, so the bound/threshold becomes a no-op and the schema accepts inputs it was never meant to. `Infinity` and `-Infinity` are rejected for the same reason: they almost always indicate a typo or arithmetic accident (use `.finite()` to reject infinite *inputs*, but never as a *bound*; drop the rule entirely if you genuinely want one side unbounded). `v.ref(...)` bounds are exempt — their effective value is resolved at validation time, where a missing or invalid reference produces a clean `Cannot compare to :reference` failure.
 
@@ -371,29 +371,37 @@ No rules beyond the universal chain — the allowed-values check happens at type
 
 ---
 
-## `DateField`
+## DateTime validators
 
-Type check accepts `Date | string` and parses strings to `Date` via the framework's internal date parser. Invalid input fails with `The :attribute field must be a valid date.`
-
-The output is always a native `Date`.
-
-### Parsing options
-
-| Method                  | Behaviour                                                        |
-|-------------------------|------------------------------------------------------------------|
-| (default)               | Parse strings as ISO 8601 with at least day-level precision. Partial forms (`"2024"`, `"2024-01"`, `"2024-W21"`, time-only) are rejected — use `.format(token)` for those. |
-| `.format(token)`        | Switch string parsing to a format token string. Affects field input AND comparison-rule bounds. |
+The validation module exposes **six** chainable datetime validators — one per immutable type in `voltis/datetime`. Each takes an options object at construction and produces an instance of the corresponding type as output (never `Date`, never `string`).
 
 ```typescript
-v.date().format('yyyy-MM-dd');                 // '2026-06-01'
-v.date().format('dd/MM/yyyy HH:mm');           // '01/06/2026 14:30'
+import { Instant, LocalDate, Duration } from 'voltis/datetime';
+
+v.instant({ format?, precision? }).required();           // → Instant
+v.localDate({ format? }).required();                      // → LocalDate
+v.localTime({ format?, precision? }).required();          // → LocalTime
+v.localDateTime({ format?, precision? }).required();      // → LocalDateTime
+v.zonedDateTime({ format?, requireZoneSuffix? }).required();// → ZonedDateTime
+v.duration({ allowCalendarUnits? }).required();           // → Duration
 ```
 
-Tokens use the conventional shorthand — `yyyy` for 4-digit year, `MM` for 2-digit month, `dd` for 2-digit day, `HH`/`mm`/`ss` for time. The underlying parser is an internal implementation detail.
+### Construction options
 
-### Date comparisons
+| Validator | `format` | `precision` | Other |
+|---|---|---|---|
+| `v.instant()` | Voltis token override (interpreted as UTC) | `'seconds'` / `'milliseconds'` | — |
+| `v.localDate()` | Voltis token override | — | — |
+| `v.localTime()` | Voltis token override | `'seconds'` / `'milliseconds'` | — |
+| `v.localDateTime()` | Voltis token override | `'seconds'` / `'milliseconds'` | — |
+| `v.zonedDateTime()` | Voltis token override (interpreted in `config('app.timezone')`) | — | `requireZoneSuffix: boolean` |
+| `v.duration()` | — | — | `allowCalendarUnits: boolean` |
 
-Every comparison rule accepts `Date | string | FieldReference<Date | string>`. Strings are parsed with the same parser as the field's input.
+The format-token grammar is shared with `.format(token)` on each `voltis/datetime` type — see [Formatting](../datetime/formatting.md#format-tokens---formattoken--locale--) for the full reference.
+
+### Comparison rules
+
+Every datetime validator inherits the same five comparison methods. Bounds accept the value type, an ISO string, or a `v.ref('path')`.
 
 | Method                          | Default message                       |
 |---------------------------------|---------------------------------------|
@@ -401,11 +409,15 @@ Every comparison rule accepts `Date | string | FieldReference<Date | string>`. S
 | `.before(boundary)`             | `Must be before :reference.`          |
 | `.afterOrEqual(boundary)`       | `Must be on or after :reference.`     |
 | `.beforeOrEqual(boundary)`      | `Must be on or before :reference.`    |
-| `.between(low, high)`           | `Must be between :min and :max.`      |
+| `.between(low, high, { inclusive? })` | `Must be between :min and :max.` |
 
-`:reference` renders as the path name (for refs) or the ISO-formatted date (for literal `Date` bounds).
+`:reference` renders as the path name (for refs) or the canonical ISO form of the bound (for literal values). The `{ inclusive }` option on `.between` defaults to `true`; pass `false` for a half-open `[low, high)` range.
 
-**Invalid Date bounds are rejected at schema-construction time.** Passing `new Date("not-a-date")` (or any `Date` with `getTime() === NaN`) to `.after / .before / .afterOrEqual / .beforeOrEqual / .between` throws a descriptive error the moment the schema is built. This catches what would otherwise be a runtime crash when the rule's failure message is formatted (`toISOString()` throws on Invalid Date), surfacing the misconfiguration at the schema-definition line instead of as a 500 on the first request. String bounds (`"not-a-date"`) and `v.ref(...)` bounds are exempt — their value isn't known until validation runs, so an unparseable string still produces a clean `Cannot compare to :reference` rule failure at request time.
+**Inverted-range guard.** `between(low, high)` throws at schema-construction time when both bounds are concrete typed instances and `low > high`. Schemas with `.between(LocalDate.of(2024, 12, 31), LocalDate.of(2024, 1, 1))` throw the moment they're built rather than failing at request time. Bounds expressed as ISO strings or `v.ref(...)` are exempt — their effective value is only known at runtime.
+
+**Calendar-units rejection.** `v.duration({ allowCalendarUnits: false })` rejects inputs carrying year or month components with the message `The :attribute field must not contain year or month components.` This is useful for fields that must be a fixed-length duration (e.g. a session timeout).
+
+For the full validator surface — worked examples, format-token integration, error-message customisation — see the dedicated **[DateTime validation](../datetime/validation.md)** doc.
 
 ---
 

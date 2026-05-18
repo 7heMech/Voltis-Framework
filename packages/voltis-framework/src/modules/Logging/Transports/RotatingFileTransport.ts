@@ -2,6 +2,8 @@ import { rename, stat } from "node:fs/promises";
 import { renameSync, statSync } from "node:fs";
 import { basename, dirname, extname, join as joinPath } from "node:path";
 
+import { Clock, Instant } from "voltis/datetime";
+
 import { AbstractTransport } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import type { AbstractTransportOptions } from "@voltis/modules/Logging/Transports/AbstractTransport";
 import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
@@ -33,7 +35,7 @@ export class RotatingFileTransport extends AbstractTransport
     private readonly rotationStrategy: RotationStrategy;
     private readonly absolutePath: string;
     private bytesWrittenSinceOpen: number;
-    private openTimestamp: Date;
+    private openTimestamp: Instant;
 
     public constructor(options: RotatingFileTransportOptions)
     {
@@ -49,7 +51,7 @@ export class RotatingFileTransport extends AbstractTransport
         // Start the byte counter at the current file size so the size-based
         // strategy correctly accounts for content written by previous process runs.
         this.bytesWrittenSinceOpen = this.readExistingFileSizeOrZero();
-        this.openTimestamp = new Date();
+        this.openTimestamp = Clock.now();
     }
 
     public override async flush(): Promise<void>
@@ -82,7 +84,7 @@ export class RotatingFileTransport extends AbstractTransport
             absolutePath: this.absolutePath,
             bytesWrittenSinceOpen: this.bytesWrittenSinceOpen,
             openTimestamp: this.openTimestamp,
-            currentTimestamp: new Date(),
+            currentTimestamp: Clock.now(),
         });
 
         if (!decision.shouldRotate)
@@ -99,7 +101,7 @@ export class RotatingFileTransport extends AbstractTransport
         }
 
         this.bytesWrittenSinceOpen = 0;
-        this.openTimestamp = new Date();
+        this.openTimestamp = Clock.now();
 
         await this.rotationStrategy.afterRotation({
             absolutePath: this.absolutePath,
@@ -115,7 +117,7 @@ export class RotatingFileTransport extends AbstractTransport
             absolutePath: this.absolutePath,
             bytesWrittenSinceOpen: this.bytesWrittenSinceOpen,
             openTimestamp: this.openTimestamp,
-            currentTimestamp: new Date(),
+            currentTimestamp: Clock.now(),
         });
 
         if (!decision.shouldRotate)
@@ -132,7 +134,7 @@ export class RotatingFileTransport extends AbstractTransport
         }
 
         this.bytesWrittenSinceOpen = 0;
-        this.openTimestamp = new Date();
+        this.openTimestamp = Clock.now();
 
         // afterRotation is async (pruning); for the sync escape hatch we must
         // not await — but the returned promise must be rejection-handled so a

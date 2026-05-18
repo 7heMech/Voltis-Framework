@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { Duration, Instant, LocalDate } from "voltis/datetime";
 import { BetweenLengthArrayRule } from "@voltis/modules/Validation/Rules/ArrayRules";
-import { BetweenDatesRule } from "@voltis/modules/Validation/Rules/DateRules";
 import {
     BetweenValueRule,
     GreaterThanOrEqualRule,
@@ -348,64 +348,75 @@ describe("Between* rules — construction-time inverted-bounds guard", () => {
         });
     });
 
-    describe("BetweenDatesRule (DateRules)", () => {
-        test("throws at construction time when both bounds are Date instances and low > high", () => {
-            const earlier = new Date("2024-01-01T00:00:00Z");
-            const later = new Date("2024-12-31T00:00:00Z");
+    describe("DateTimeBetweenRule (datetime fields)", () => {
+        test("throws at construction time when both bounds are concrete LocalDate instances and low > high", () => {
+            const earlier = LocalDate.of(2024, 1, 1);
+            const later = LocalDate.of(2024, 12, 31);
 
-            expect(() => new BetweenDatesRule(later, earlier)).toThrow(
-                /BetweenDatesRule received an inverted range/
+            expect(() => v.schema({ when: v.localDate().between(later, earlier) })).toThrow(
+                /DateTimeBetweenRule received an inverted range/
             );
         });
 
-        test("the thrown message includes both ISO-formatted bounds for diagnosability", () => {
-            // The schema author needs to see which two dates were
-            // inverted to fix the mistake. ISO formatting is
-            // unambiguous across timezones.
-            const earlier = new Date("2024-01-01T00:00:00Z");
-            const later = new Date("2024-12-31T00:00:00Z");
+        test("the throw message names both inverted bound values so a developer can spot the typo without a debugger", () => {
+            // Matches the convention used by `BetweenValueRule` —
+            // `low (X) must not exceed high (Y)`. A previous version
+            // of this rule emitted only the generic `low must not
+            // exceed high` text without the bound values; that
+            // regressed DX because the developer had to read the
+            // schema by eye to find which two bounds were swapped.
+            // Pinning the renderable bound values here keeps that
+            // information in the error.
+            const earlier = LocalDate.of(2024, 1, 1);
+            const later = LocalDate.of(2024, 12, 31);
 
-            expect(() => new BetweenDatesRule(later, earlier)).toThrow(
-                /2024-12-31T00:00:00\.000Z.*2024-01-01T00:00:00\.000Z/
+            expect(() => v.schema({ when: v.localDate().between(later, earlier) })).toThrow(
+                /low \(2024-12-31\) must not exceed high \(2024-01-01\)/
             );
         });
 
-        test("accepts equal Date bounds — a single-instant range is legal", () => {
-            const instant = new Date("2024-06-15T12:00:00Z");
+        test("accepts equal bounds — a single-date range is legal", () => {
+            const same = LocalDate.of(2024, 6, 15);
 
-            expect(() => new BetweenDatesRule(instant, instant)).not.toThrow();
+            expect(() => v.schema({ when: v.localDate().between(same, same) })).not.toThrow();
         });
 
         test("accepts ordinary bounds where low < high", () => {
-            const earlier = new Date("2024-01-01T00:00:00Z");
-            const later = new Date("2024-12-31T00:00:00Z");
+            const earlier = LocalDate.of(2024, 1, 1);
+            const later = LocalDate.of(2024, 12, 31);
 
-            expect(() => new BetweenDatesRule(earlier, later)).not.toThrow();
+            expect(() => v.schema({ when: v.localDate().between(earlier, later) })).not.toThrow();
         });
 
         test("does not check when either bound is a string (deferred to runtime parsing)", () => {
-            // String bounds are parsed by DateTimeAdapter at runtime —
-            // parsing could fail, the parse result could surprise (e.g.
-            // when the parser's strictness contract changes), and the
-            // resulting Dates may include timezone-driven nuance. We
-            // skip the literal check rather than half-validating; the
-            // runtime comparison will surface a problem if there is one.
-            expect(() => new BetweenDatesRule("2024-12-31", "2024-01-01")).not.toThrow();
+            // String bounds are parsed at runtime — parsing could
+            // fail, the parse result could surprise (e.g. when the
+            // parser's strictness contract changes). We skip the
+            // literal check rather than half-validating; the
+            // runtime comparison surfaces a problem if there is one.
+            expect(() => v.schema({ when: v.localDate().between("2024-12-31", "2024-01-01") })).not.toThrow();
         });
 
         test("does not check when either bound is a FieldReference (deferred to runtime)", () => {
-            expect(() => new BetweenDatesRule(
-                new FieldReference<Date>("startsAt"),
-                new Date("2024-01-01T00:00:00Z")
-            )).not.toThrow();
+            expect(() => v.schema({
+                startsAt: v.localDate().required(),
+                when: v.localDate().between(v.ref("startsAt"), LocalDate.of(2024, 1, 1)),
+            })).not.toThrow();
         });
 
-        test("the chain method `v.date().between(low, high)` surfaces the throw at schema build time", () => {
-            const earlier = new Date("2024-01-01T00:00:00Z");
-            const later = new Date("2024-12-31T00:00:00Z");
+        test("applies to other datetime fields the same way (Instant, Duration)", () => {
+            const earlierInstant = Instant.fromIso("2024-01-01T00:00:00Z");
+            const laterInstant = Instant.fromIso("2024-12-31T00:00:00Z");
 
-            expect(() => v.schema({ when: v.date().between(later, earlier) })).toThrow(
-                /BetweenDatesRule received an inverted range/
+            expect(() => v.schema({ when: v.instant().between(laterInstant, earlierInstant) })).toThrow(
+                /DateTimeBetweenRule received an inverted range/
+            );
+
+            const shortDuration = Duration.ofMinutes(15);
+            const longDuration = Duration.ofHours(8);
+
+            expect(() => v.schema({ window: v.duration().between(longDuration, shortDuration) })).toThrow(
+                /DateTimeBetweenRule received an inverted range/
             );
         });
     });

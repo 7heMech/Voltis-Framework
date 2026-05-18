@@ -38,8 +38,8 @@ export class CreateEventRequest extends RequestValidation
         return v.schema({
             title:    v.string().required().min(2).max(255),
             location: v.string().optional().max(255),
-            startsAt: v.date().required(),
-            endsAt:   v.date().required().after(v.ref('startsAt')),
+            startsAt: v.localDate().required(),
+            endsAt:   v.localDate().required().after(v.ref('startsAt')),
         });
     }
 }
@@ -363,8 +363,8 @@ export class CreateEventRequest extends RequestValidation
             location: v.string().optional().max(255),
             status:   v.enum(['draft', 'published', 'cancelled'] as const).default('draft'),
             capacity: v.number().optional().integer().between(1, 1000),
-            startsAt: v.date().required(),
-            endsAt:   v.date().required().after(v.ref('startsAt')),
+            startsAt: v.localDate().required(),
+            endsAt:   v.localDate().required().after(v.ref('startsAt')),
             tags:     v.array(v.string().required().min(2).max(40)).optional().max(10).unique(),
         });
     }

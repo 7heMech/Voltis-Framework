@@ -135,8 +135,14 @@ describe("RequestLoggingMiddleware (integration)", () => {
             const response = await runMiddlewareAndFlush(middleware, context, emptyResponseFor(context, HttpStatus.OK));
 
             const headerValue = response.headers.get("X-Request-Id");
-            expect(headerValue).toBeDefined();
-            expect(headerValue!.length).toBeGreaterThan(0);
+            expect(headerValue).not.toBeNull();
+
+            if (headerValue === null)
+            {
+                throw new Error("X-Request-Id header was not set on the response");
+            }
+
+            expect(headerValue.length).toBeGreaterThan(0);
 
             const record = capturingTransport.records().find((r) => r.channel === "HTTP");
             const recordRequestId = (record?.context as { requestId: string } | undefined)?.requestId;

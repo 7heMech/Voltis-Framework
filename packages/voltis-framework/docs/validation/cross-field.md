@@ -21,8 +21,8 @@ v.schema({
     password:        v.string().required().min(8),
     passwordConfirm: v.string().required().equalTo(v.ref('password')),
 
-    startDate: v.date().required(),
-    endDate:   v.date().required().after(v.ref('startDate')),
+    startDate: v.localDate().required(),
+    endDate:   v.localDate().required().after(v.ref('startDate')),
 
     min: v.number().required(),
     max: v.number().required().greaterThan(v.ref('min')),
@@ -37,7 +37,7 @@ Every comparison-style rule accepts `T | FieldReference<T>` for its operand:
 |--------------------|--------------------------------------------------------------------------------------------------------------------------|
 | Universal          | `equalTo`, `notEqualTo`, `deepEquals`, `notDeepEquals`                                                                   |
 | Number             | `min`, `max`, `between` (both bounds), `greaterThan`, `lessThan`, `greaterThanOrEqual`, `lessThanOrEqual`                |
-| Date               | `after`, `before`, `afterOrEqual`, `beforeOrEqual`, `between` (both bounds)                                              |
+| DateTime           | `after`, `before`, `afterOrEqual`, `beforeOrEqual`, `between` (both bounds) — on every datetime validator (`v.instant()`, `v.localDate()`, `v.localTime()`, `v.localDateTime()`, `v.zonedDateTime()`, `v.duration()`) |
 
 Length rules on `StringField` and `ArrayField` (`.min(n)`, `.max(n)`) accept only literal numbers — they don't accept refs in this release.
 
@@ -266,8 +266,8 @@ Note: this specific case is more naturally expressed with `v.ref('startTime')` o
 
 ```typescript
 v.schema({
-    startTime: v.date().required(),
-    endTime:   v.date().required().after(v.ref('startTime')),
+    startTime: v.instant().required(),
+    endTime:   v.instant().required().after(v.ref('startTime')),
 });
 ```
 

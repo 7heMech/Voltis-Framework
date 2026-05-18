@@ -22,11 +22,16 @@ import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotati
 import type { RotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
 import { SizeRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/SizeRotationStrategy";
 
+import { InvalidZoneError, ZonedDateTime } from "voltis/datetime";
+import type { IanaTimeZone } from "voltis/datetime";
+
 import type {
     LoggingConfigShape,
     LoggingTransportConfig,
     RotatingFileTransportConfig,
 } from "@voltis/modules/Logging/Config/LoggingConfig";
+
+const DEFAULT_TIMESTAMP_ZONE: IanaTimeZone = "UTC" as IanaTimeZone;
 
 export type LoggerConfiguratorOptions = {
     /**
@@ -89,7 +94,10 @@ export class LoggerConfigurator
         logger.setLevel(parseLogLevelName(configShape.level));
         logger.setFrameworkLevel(this.resolveFrameworkLevel(configShape));
 
-        const transports = configShape.transports.map((transportConfig) => this.buildTransport(transportConfig));
+        const timestampZone = this.resolveTimestampZone(configShape);
+        const transports = configShape.transports.map((transportConfig) =>
+            this.buildTransport(transportConfig, timestampZone)
+        );
         logger.setTransports(transports);
 
         const processors = this.buildProcessors(configShape);
@@ -152,7 +160,46 @@ export class LoggerConfigurator
         return parseLogLevelName(frameworkLevel);
     }
 
-    private buildTransport(transportConfig: LoggingTransportConfig): TransportContract
+    /**
+     * Resolves `logging.timestampZone` and validates it as a known IANA
+     * zone at boot — same defensive posture as {@link verifyLogDirectoryIsWritable}.
+     *
+     * An invalid zone (typo like `'Europ/London'`) would otherwise pass
+     * the boot phase silently, then blow up inside the async transport
+     * loop on the very first pretty-formatted record: the formatter
+     * calls `Instant.atZone(zone)` → `InvalidZoneError`, which
+     * `AbstractTransport.handle` catches and routes to `console.error`,
+     * leaving every subsequent log record silently dropped with no
+     * application-visible indication. Surfacing it here as a fatal
+     * `LoggerError` makes the misconfiguration loud at the moment the
+     * developer can act on it.
+     */
+    private resolveTimestampZone(configShape: LoggingConfigShape): IanaTimeZone
+    {
+        const rawZone = configShape.timestampZone ?? DEFAULT_TIMESTAMP_ZONE;
+
+        try
+        {
+            ZonedDateTime.assertValidZone(rawZone);
+        }
+        catch (error)
+        {
+            if (error instanceof InvalidZoneError)
+            {
+                throw new LoggerError(
+                    `'${rawZone}' is not a recognised IANA time zone — logging.timestampZone is invalid. ` +
+                    `Zone names are case-sensitive (e.g. 'Europe/London', 'America/New_York', 'UTC'). ` +
+                    `Fix the value in config/logging.ts and reboot.`
+                );
+            }
+
+            throw error;
+        }
+
+        return rawZone;
+    }
+
+    private buildTransport(transportConfig: LoggingTransportConfig, timestampZone: IanaTimeZone): TransportContract
     {
         if (transportConfig.driver === "null")
         {
@@ -165,7 +212,10 @@ export class LoggerConfigurator
 
             return new ConsoleTransport({
                 formatter: formatName === "pretty"
-                    ? new PrettyFormatter({ timestampFormat: transportConfig.timestampFormat ?? "human" })
+                    ? new PrettyFormatter({
+                        timestampFormat: transportConfig.timestampFormat ?? "human",
+                        timestampZone: timestampZone,
+                    })
                     : new JsonFormatter(),
                 ...(transportConfig.level !== undefined ? { minimumLevel: parseLogLevelName(transportConfig.level) } : {}),
                 ...(transportConfig.bubble !== undefined ? { bubble: transportConfig.bubble } : {}),
@@ -179,7 +229,7 @@ export class LoggerConfigurator
 
             return new FileTransport({
                 absolutePath: absolutePath,
-                formatter: this.buildFormatter(transportConfig.format ?? "json"),
+                formatter: this.buildFormatter(transportConfig.format ?? "json", timestampZone),
                 ...(transportConfig.level !== undefined ? { minimumLevel: parseLogLevelName(transportConfig.level) } : {}),
                 ...(transportConfig.bubble !== undefined ? { bubble: transportConfig.bubble } : {}),
             });
@@ -192,7 +242,7 @@ export class LoggerConfigurator
 
             return new RotatingFileTransport({
                 absolutePath: absolutePath,
-                formatter: this.buildFormatter(transportConfig.format ?? "json"),
+                formatter: this.buildFormatter(transportConfig.format ?? "json", timestampZone),
                 rotationStrategy: this.buildRotationStrategy(transportConfig),
                 ...(transportConfig.level !== undefined ? { minimumLevel: parseLogLevelName(transportConfig.level) } : {}),
                 ...(transportConfig.bubble !== undefined ? { bubble: transportConfig.bubble } : {}),
@@ -236,11 +286,11 @@ export class LoggerConfigurator
         );
     }
 
-    private buildFormatter(formatName: "pretty" | "json"): FormatterContract
+    private buildFormatter(formatName: "pretty" | "json", timestampZone: IanaTimeZone): FormatterContract
     {
         if (formatName === "pretty")
         {
-            return new PrettyFormatter();
+            return new PrettyFormatter({ timestampZone: timestampZone });
         }
 
         return new JsonFormatter();

@@ -1,3 +1,5 @@
+import { Instant } from "voltis/datetime";
+
 import { describe, expect, test } from "bun:test";
 
 import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
@@ -14,7 +16,7 @@ describe("JsonFormatter", () => {
                 message: "Charged invoice",
                 context: { invoiceId: 7 },
                 extra: { env: "production" },
-                timestamp: new Date("2026-05-01T08:36:04.331Z"),
+                timestamp: Instant.fromIso("2026-05-01T08:36:04.331Z"),
             });
 
             const formatted = formatter.format(record);

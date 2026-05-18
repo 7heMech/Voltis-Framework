@@ -8,6 +8,23 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
  * transients) on the service container so that userland classes can declare them as
  * constructor or method parameters and have them auto-injected.
  *
+ * ## Lifecycle
+ *
+ * Two hooks, in order:
+ *
+ *  1. {@link register} — wire injectable services on the container. Called **before**
+ *     userland module discovery and config collection, so this hook MUST NOT read
+ *     `config(...)` values: the config tree is still empty.
+ *  2. {@link boot} — perform any one-shot post-config setup the framework module needs.
+ *     Called **after** userland config files have been merged into the global config
+ *     tree, so this hook MAY read `config.getOrFail(...)` to validate that required
+ *     module-specific keys are present. The default implementation is a no-op.
+ *
+ * Userland modules then boot afterwards, so framework module `boot()` is the right
+ * place to fail loudly if critical framework-side configuration is missing — the
+ * developer sees a clean boot error rather than a deferred `ConfigKeyMissingError`
+ * thrown the first time a framework primitive is used.
+ *
  * ## Registration pattern
  *
  * Override `register` and call `container.registerFrameworkSingleton`,
@@ -41,4 +58,16 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
 export abstract class FrameworkModule
 {
     public abstract register(container: ServiceContainer): void;
+
+    /**
+     * Optional one-shot setup that runs after userland config has been merged
+     * into the global config tree. Override to validate required config keys,
+     * pre-resolve any expensive lookups, or fail boot loudly when the module's
+     * contract isn't satisfied. Default is a no-op so existing modules that
+     * don't need post-config setup are unaffected.
+     */
+    public boot(_container: ServiceContainer): void | Promise<void>
+    {
+        // Default: no post-config work needed.
+    }
 }

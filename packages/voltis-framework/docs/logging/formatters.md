@@ -20,7 +20,7 @@ Designed for terminal output. Emits a single padded-column line per record, opti
 
 Columns from left to right:
 
-1. **Timestamp** — ISO 8601 UTC, dimmed.
+1. **Timestamp** — `YYYY-MM-DD HH:mm:ss` in UTC by default, dimmed. Switch to ISO 8601 with `timestampFormat: 'iso'`, or render in a different zone with `timestampZone`.
 2. **Brand** — `[Voltis]`, magenta. Hide by passing `brand: null` to the constructor.
 3. **Channel** — cyan, padded to a configurable column width (default 12).
 4. **Level** — bold, colour by severity. Padded to 6 characters.
@@ -35,19 +35,33 @@ Subsequent lines for the same record:
 
 ```typescript
 import { PrettyFormatter } from 'voltis/logging';
+import type { IanaTimeZone } from 'voltis/datetime';
 
 const formatter = new PrettyFormatter({
     channelColumnWidth: 16,
     brand: '[my-app]',
-    renderTimestamp: (ts) => ts.toLocaleTimeString(),
+    timestampFormat: 'iso',                          // switch the built-in renderer
+    timestampZone: 'Europe/London' as IanaTimeZone,  // ignored when timestampFormat === 'iso'
 });
 ```
 
-| Option                | Type                              | Default      | Description                                  |
-|-----------------------|-----------------------------------|--------------|----------------------------------------------|
-| `channelColumnWidth`  | `number`                          | `12`         | Width to which `[ChannelName]` is padded.    |
-| `brand`               | `string \| null`                  | `'[Voltis]'` | Brand prefix. `null` removes it.             |
-| `renderTimestamp`     | `(timestamp: Date) => string`     | ISO 8601     | Custom timestamp renderer.                   |
+| Option                | Type                              | Default                                 | Description                                  |
+|-----------------------|-----------------------------------|-----------------------------------------|----------------------------------------------|
+| `channelColumnWidth`  | `number`                          | `12`                                    | Width to which `[ChannelName]` is padded.    |
+| `brand`               | `string \| null`                  | `'[Voltis]'`                            | Brand prefix. `null` removes it.             |
+| `timestampFormat`     | `'human' \| 'iso'`                | `'human'`                               | `'human'` renders `YYYY-MM-DD HH:mm:ss` in `timestampZone`; `'iso'` renders full ISO 8601 with milliseconds in UTC (stable parse target for log aggregators). |
+| `timestampZone`       | `IanaTimeZone`                    | `'UTC'`                                 | IANA zone applied to the `'human'` renderer. Ignored when `timestampFormat: 'iso'` or when `renderTimestamp` is supplied. |
+| `renderTimestamp`     | `(timestamp: Instant) => string`  | derived from `timestampFormat` / `timestampZone` | Override the timestamp renderer entirely. Receives the `LogRecord.timestamp` (an [`Instant`](../datetime/type-model.md#instant--a-moment-on-the-global-utc-timeline)). When provided, `timestampFormat` and `timestampZone` are ignored. |
+
+If the built-in `timestampFormat` / `timestampZone` levers don't cover the shape you need (e.g. a per-line millisecond column, an embedded request id), supply `renderTimestamp` directly:
+
+```typescript
+import type { Instant } from 'voltis/datetime';
+
+const formatter = new PrettyFormatter({
+    renderTimestamp: (timestamp: Instant) => timestamp.toIso({ precision: 'seconds' }),
+});
+```
 
 ### Colour handling
 

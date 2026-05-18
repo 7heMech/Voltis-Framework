@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { Instant } from "voltis/datetime";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 import type { InferSchema } from "@voltis/modules/Validation/Types/InferSchema";
 
@@ -139,11 +140,11 @@ describe(".nullish() — `.optional().nullable()` convenience", () => {
             expect((await schema.validateWithoutThrow({ active: true })).success).toBe(true);
         });
 
-        test("DateField accepts null and absence", async () => {
-            const schema = v.schema({ when: v.date().nullish() });
+        test("InstantField accepts null and absence", async () => {
+            const schema = v.schema({ when: v.instant().nullish() });
             expect((await schema.validateWithoutThrow({})).success).toBe(true);
             expect((await schema.validateWithoutThrow({ when: null })).success).toBe(true);
-            expect((await schema.validateWithoutThrow({ when: new Date() })).success).toBe(true);
+            expect((await schema.validateWithoutThrow({ when: Instant.fromIso("2024-05-09T12:00:00Z") })).success).toBe(true);
         });
 
         test("EnumField accepts null and absence", async () => {

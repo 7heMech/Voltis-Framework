@@ -492,7 +492,8 @@ describe("DataNormaliser", () =>
 
         test("leaves unparseable date strings as the original string", async () =>
         {
-            // Mirrors the toNumber contract: if `v.date()` rejects the
+            // Mirrors the toNumber contract: if the downstream date
+            // validator (`v.instant`, `v.localDate`, etc.) rejects the
             // value, the user wants the failure message to reference
             // the actual input ("not a date"), not "Invalid Date".
             const result = await new DataNormaliser({

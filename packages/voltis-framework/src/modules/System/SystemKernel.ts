@@ -117,6 +117,9 @@ export class SystemKernel
         kernelLog.debug("Collecting module config contributions...");
         moduleRegistrar.collectConfigContributions(this.configRepository);
 
+        kernelLog.debug("Booting framework modules (post-config validation pass)...");
+        await this.bootFrameworkModules(this.serviceContainer);
+
         kernelLog.debug("Registering module bindings...");
         moduleRegistrar.registerAll(this.serviceContainer);
 
@@ -249,6 +252,21 @@ export class SystemKernel
         for (const frameworkModule of this.frameworkModules)
         {
             frameworkModule.register(serviceContainer);
+        }
+    }
+
+    /**
+     * Second-pass hook for framework modules — runs after userland config has
+     * been merged into the global tree, so each module's {@link FrameworkModule.boot}
+     * implementation may read `config(...)` to validate the keys it depends on.
+     * Failures here surface as a fatal boot error rather than a deferred
+     * `ConfigKeyMissingError` at first use.
+     */
+    private async bootFrameworkModules(serviceContainer: ServiceContainer): Promise<void>
+    {
+        for (const frameworkModule of this.frameworkModules)
+        {
+            await frameworkModule.boot(serviceContainer);
         }
     }
 

@@ -1,6 +1,8 @@
 import { readdir, unlink } from "node:fs/promises";
 import { basename, dirname, extname, join as joinPath } from "node:path";
 
+import type { IanaTimeZone, Instant } from "voltis/datetime";
+
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import type {
     RotationContext,
@@ -8,6 +10,8 @@ import type {
     RotationStrategy,
 } from "@voltis/modules/Logging/Transports/Rotation/RotationStrategy";
 import { escapeRegularExpression } from "@voltis/modules/Logging/Transports/Rotation/escapeRegularExpression";
+
+const UTC_ZONE = "UTC" as IanaTimeZone;
 
 export type DailyRotationStrategyOptions = {
     /**
@@ -57,7 +61,7 @@ export class DailyRotationStrategy implements RotationStrategy
         await this.pruneOldArchives(context.absolutePath);
     }
 
-    private buildArchivePath(absolutePath: string, openTimestamp: Date): string
+    private buildArchivePath(absolutePath: string, openTimestamp: Instant): string
     {
         const directory = dirname(absolutePath);
         const extension = extname(absolutePath);
@@ -67,12 +71,13 @@ export class DailyRotationStrategy implements RotationStrategy
         return joinPath(directory, `${baseWithoutExtension}-${dateSuffix}${extension}`);
     }
 
-    private dayKey(timestamp: Date): string
+    private dayKey(timestamp: Instant): string
     {
-        const year = timestamp.getUTCFullYear().toString().padStart(4, "0");
-        const month = (timestamp.getUTCMonth() + 1).toString().padStart(2, "0");
-        const day = timestamp.getUTCDate().toString().padStart(2, "0");
-        return `${year}-${month}-${day}`;
+        // The archive filename uses UTC year/month/day so log rotation
+        // boundaries don't drift with the operating-system timezone —
+        // a server moved from UTC to BST still produces the same
+        // archive names for the same instants.
+        return timestamp.atZone(UTC_ZONE).date.toIso();
     }
 
     private async pruneOldArchives(absolutePath: string): Promise<void>

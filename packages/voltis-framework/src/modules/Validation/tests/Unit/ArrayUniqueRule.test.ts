@@ -66,12 +66,13 @@ describe("ArrayField.unique() — deep structural equality (default)", () => {
         expect(result.success).toBe(true);
     });
 
-    test("two `new Date(...)` instances with the same time are duplicates", async () => {
-        // `Date` is a reference type but JS sees two instances with the
-        // same `getTime()` as semantically equal. Canonical-key hashes
-        // by `getTime()` so dedup matches that semantic.
+    test("two Instant inputs with the same epoch are duplicates", async () => {
+        // `Instant` is value-typed; two distinct constructions with the
+        // same epoch milliseconds are semantically equal. Canonical-key
+        // hashes by the underlying epoch reading so dedup matches that
+        // semantic.
         const schema = v.schema({
-            timestamps: v.array(v.date().required()).unique(),
+            timestamps: v.array(v.instant().required()).unique(),
         });
 
         const result = await schema.validateWithoutThrow({
