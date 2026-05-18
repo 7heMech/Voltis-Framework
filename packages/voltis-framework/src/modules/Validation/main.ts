@@ -16,6 +16,14 @@
 //  - Shape-testers like `isFieldReference`. Userland that needs to
 //    discriminate uses `instanceof FieldReference` instead — narrower
 //    public surface, same expressiveness.
+//  - The internal helper signatures `DateTimeComparer<T>` and
+//    `DateTimeParser<T>` from `Validation/Types/`. These describe the
+//    function shapes the rule infrastructure passes between field
+//    classes and `DateTimeAfterRule`/`...BetweenRule` — they are not
+//    part of any public API and userland never constructs them.
+//    The two *public* datetime types — `DateTimeComparand<T>` and
+//    `DateTimeBetweenOptions` — are re-exported below alongside the
+//    field classes that take them.
 
 // The `v` namespace — primary userland entry point
 export { v } from "@voltis/modules/Validation/Helpers/v";
@@ -88,6 +96,19 @@ export { ZonedDateTimeField } from "@voltis/modules/Validation/Fields/ZonedDateT
 export type { ZonedDateTimeFieldOptions } from "@voltis/modules/Validation/Fields/ZonedDateTimeField";
 export { DurationField } from "@voltis/modules/Validation/Fields/DurationField";
 export type { DurationFieldOptions } from "@voltis/modules/Validation/Fields/DurationField";
+
+// Shared datetime-field parameter types. Both appear in the public
+// signatures of `.after()` / `.before()` / `.afterOrEqual()` /
+// `.beforeOrEqual()` / `.between()` across every datetime field, so
+// userland helpers that wrap those calls — `function bound(value:
+// DateTimeComparand<LocalDate>) { ... }` or
+// `function intervalOptions(): DateTimeBetweenOptions { ... }` — need
+// them in scope. The four-file group in `Validation/Types/` also
+// includes `DateTimeComparer` and `DateTimeParser`, which stay
+// internal because they only describe how the framework passes
+// comparers/parsers around between field classes and rules.
+export type { DateTimeComparand } from "@voltis/modules/Validation/Types/DateTimeComparand";
+export type { DateTimeBetweenOptions } from "@voltis/modules/Validation/Types/DateTimeBetweenOptions";
 export { PasswordField } from "@voltis/modules/Validation/Fields/PasswordField";
 export { FileField } from "@voltis/modules/Validation/Fields/FileField";
 export type { UploadedFile } from "@voltis/modules/Validation/Fields/FileField";

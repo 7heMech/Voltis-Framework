@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { Instant } from "voltis/datetime";
+import { Instant, LocalDate } from "voltis/datetime";
 import {
     DurationField,
     InstantField,
@@ -11,6 +11,8 @@ import {
     ZonedDateTimeField,
 } from "voltis/validation";
 import type {
+    DateTimeBetweenOptions,
+    DateTimeComparand,
     DurationFieldOptions,
     InstantFieldOptions,
     LocalDateFieldOptions,
@@ -158,5 +160,77 @@ describe("Public API — datetime field option types are exported from voltis/va
         {
             expect(result.data.when).toBeInstanceOf(Instant);
         }
+    });
+});
+
+describe("Public API — datetime comparand types are exported from voltis/validation", () =>
+{
+    // `DateTimeComparand<T>` is the parameter type of every bound on
+    // `.after()` / `.before()` / `.afterOrEqual()` / `.beforeOrEqual()`
+    // / `.between()` across all six datetime fields.
+    // `DateTimeBetweenOptions` is the third parameter of `.between()`.
+    // Both appear in public method signatures, so userland helpers
+    // that wrap those calls need them in scope —
+    //
+    //   function ensureAfterMidnight(bound: DateTimeComparand<LocalDate>) { ... }
+    //   function defaultInterval(): DateTimeBetweenOptions { return { inclusive: false }; }
+    //
+    // — and the only sanctioned import path is `voltis/validation`.
+    // The siblings `DateTimeComparer<T>` and `DateTimeParser<T>` in the
+    // same `Validation/Types/` directory describe the function shapes
+    // the framework passes between field classes and comparison rules
+    // internally; they are NOT part of the public API and must stay
+    // unexported. This block pins the public/internal split — if the
+    // two public types ever stop being exported from the barrel, the
+    // import at the top of this file fails to compile and the whole
+    // test file dies before bun runs anything.
+
+    test("DateTimeComparand<LocalDate> is usable in a userland helper signature", () =>
+    {
+        function buildAfterRule(bound: DateTimeComparand<LocalDate>): LocalDateField
+        {
+            return v.localDate().required().after(bound);
+        }
+
+        // All three shapes the union admits: an instance, an ISO
+        // string parsed by the field's parser, and a FieldReference
+        // resolved at runtime. The helper accepting each without a
+        // cast proves the public type carries the full shape.
+        expect(buildAfterRule(LocalDate.of(2024, 6, 15))).toBeInstanceOf(LocalDateField);
+        expect(buildAfterRule("2024-06-15")).toBeInstanceOf(LocalDateField);
+        expect(buildAfterRule(v.ref("startsAt"))).toBeInstanceOf(LocalDateField);
+    });
+
+    test("DateTimeBetweenOptions is usable in a userland helper signature", () =>
+    {
+        function defaultIntervalOptions(): DateTimeBetweenOptions
+        {
+            return { inclusive: false };
+        }
+
+        const field = v.localDate().required().between(
+            LocalDate.of(2024, 1, 1),
+            LocalDate.of(2024, 12, 31),
+            defaultIntervalOptions()
+        );
+
+        expect(field).toBeInstanceOf(LocalDateField);
+    });
+
+    test("DateTimeComparand round-trips through a real .after() comparison at runtime", async () =>
+    {
+        // Belt-and-braces — if the public type ever drifted from the
+        // method signature (e.g. a method tightened its parameter
+        // type), this round-trip would catch the divergence at
+        // compile time. Pinning runtime behaviour too keeps the
+        // assertion meaningful, not just structural.
+        const bound: DateTimeComparand<LocalDate> = LocalDate.of(2024, 6, 15);
+        const schema = v.schema({ when: v.localDate().required().after(bound) });
+
+        const passing = await schema.validateWithoutThrow({ when: "2024-06-16" });
+        const failing = await schema.validateWithoutThrow({ when: "2024-06-15" });
+
+        expect(passing.success).toBe(true);
+        expect(failing.success).toBe(false);
     });
 });
