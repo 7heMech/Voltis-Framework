@@ -1,0 +1,20 @@
+## Summary
+
+<!-- What does this PR change and why? Keep it short — the diff covers the "what", focus on the "why". -->
+
+## Checklist
+
+- [ ] Tests added or updated where appropriate
+- [ ] Documentation updated under `packages/voltis-framework/docs` (and `docs/README.md` index if structure changed)
+- [ ] `apps/example-app/` and `packages/create-voltis/template/` are in sync where applicable
+- [ ] Claude rules under `.claude/rules/` updated if conventions or patterns changed
+- [ ] Security implications considered (input validation, auth, secrets, injection, minification safety)
+- [ ] Built with `bun voltis build --minify` if changes touch DI registration, module discovery, exception dispatch, controllers, routing, or any reflection-adjacent feature
+
+<!-- voltis-pr-commands:start -->
+> **Available PR commands**
+>
+> - `/run-ci` to run the full CI workflow for this PR
+> - `/run-eslint` to run ESLint for this PR
+> - `/claude-review` to ask Claude to review this PR
+<!-- voltis-pr-commands:end -->
