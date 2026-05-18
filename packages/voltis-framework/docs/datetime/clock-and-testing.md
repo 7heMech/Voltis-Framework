@@ -20,7 +20,7 @@ This is the standard test-friendly clock pattern from Java (`java.time.Clock`), 
 ## A quick tour
 
 ```typescript
-import { Clock, Duration, FrozenClock, Instant, SystemClock } from 'voltis/datetime';
+import { Clock, Duration, FrozenClock, type IanaTimeZone, Instant, SystemClock } from 'voltis/datetime';
 
 // Production code — works without any setup. The default-clock factory
 // is registered when the module loads, so `Clock.now()` is always safe
@@ -58,7 +58,7 @@ test('token expires after 1 hour', () => {
 ### Reading the current moment
 
 ```typescript
-import { Clock } from 'voltis/datetime';
+import { Clock, type IanaTimeZone } from 'voltis/datetime';
 
 Clock.now();                                                // → Instant
 Clock.today();                                              // → LocalDate (default zone)
@@ -275,7 +275,7 @@ Userland can subclass `Clock` for scenarios the three built-in backends don't co
 
 ```typescript
 import { config } from 'voltis/config';
-import { Clock, type IanaTimeZone, Instant, LocalDate, ZonedDateTime } from 'voltis/datetime';
+import { Clock, Duration, type IanaTimeZone, Instant, LocalDate, ZonedDateTime } from 'voltis/datetime';
 
 // A clock that advances by a fixed step every call — useful for
 // property-based tests that want N distinct moments without

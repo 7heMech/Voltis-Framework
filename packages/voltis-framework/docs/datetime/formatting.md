@@ -23,7 +23,7 @@ This page covers all four, plus the precision options and locale handling that a
 `toIso()` is the canonical representation for storage, transmission, and any context where round-trip equality matters.
 
 ```typescript
-import { Duration, Instant, LocalDate, LocalDateTime, LocalTime, ZonedDateTime } from 'voltis/datetime';
+import { Duration, type IanaTimeZone, Instant, LocalDate, LocalDateTime, LocalTime, ZonedDateTime } from 'voltis/datetime';
 
 Instant.fromIso('2024-06-15T12:00:00Z').toIso();
 // → '2024-06-15T12:00:00.000Z'    (always UTC with `Z`)

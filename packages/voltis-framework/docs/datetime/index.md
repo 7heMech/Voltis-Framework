@@ -21,7 +21,7 @@ The module is the single source of truth for time across the framework: the vali
 ## A quick tour
 
 ```typescript
-import { Clock, Duration, Instant, LocalDate, ZonedDateTime } from 'voltis/datetime';
+import { Clock, Duration, type IanaTimeZone, Instant, LocalDate, ZonedDateTime } from 'voltis/datetime';
 
 // "When did this happen, globally?" — Instant is a UTC point on the
 // timeline with no calendar fields. Use it for timestamps,
