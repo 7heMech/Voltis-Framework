@@ -44,6 +44,31 @@ export class ZonedDateTimeField<IsOptional extends boolean = false, IsNullable e
     private readonly parseFormat: string | null;
     private readonly requireZoneSuffix: boolean;
 
+    /**
+     * String-bound parser shared by every comparison rule (`after`,
+     * `before`, `afterOrEqual`, `beforeOrEqual`, `between`). Bound to
+     * the instance so it can honour the field's configured `format`
+     * and `requireZoneSuffix`. Mirrors the string-parse branch of
+     * {@link coerceInput} exactly so input and bound parsing share
+     * one source of truth — a bound that fails the field's own input
+     * rules cannot silently slip through as ISO.
+     */
+    private readonly parseStringBound = (input: string): ZonedDateTime | null =>
+    {
+        if (this.requireZoneSuffix && !DateTimeFieldParser.hasZoneBracket(input))
+        {
+            return null;
+        }
+
+        if (this.parseFormat !== null)
+        {
+            return DateTimeFieldParser.parseToZonedDateTime(input, this.parseFormat);
+        }
+
+        const parsed = ZonedDateTime.tryFromIso(input);
+        return parsed.isOk() ? parsed.value : null;
+    };
+
     public constructor(options: ZonedDateTimeFieldOptions = {})
     {
         super();
@@ -87,31 +112,31 @@ export class ZonedDateTimeField<IsOptional extends boolean = false, IsNullable e
 
     public after(bound: DateTimeComparand<ZonedDateTime>): this
     {
-        this.pushRule(new DateTimeAfterRule<ZonedDateTime>(bound, ZonedDateTimeField.parseStringBound, ZonedDateTimeField.compareZonedDateTimes));
+        this.pushRule(new DateTimeAfterRule<ZonedDateTime>(bound, this.parseStringBound, ZonedDateTimeField.compareZonedDateTimes));
         return this;
     }
 
     public before(bound: DateTimeComparand<ZonedDateTime>): this
     {
-        this.pushRule(new DateTimeBeforeRule<ZonedDateTime>(bound, ZonedDateTimeField.parseStringBound, ZonedDateTimeField.compareZonedDateTimes));
+        this.pushRule(new DateTimeBeforeRule<ZonedDateTime>(bound, this.parseStringBound, ZonedDateTimeField.compareZonedDateTimes));
         return this;
     }
 
     public afterOrEqual(bound: DateTimeComparand<ZonedDateTime>): this
     {
-        this.pushRule(new DateTimeAfterOrEqualRule<ZonedDateTime>(bound, ZonedDateTimeField.parseStringBound, ZonedDateTimeField.compareZonedDateTimes));
+        this.pushRule(new DateTimeAfterOrEqualRule<ZonedDateTime>(bound, this.parseStringBound, ZonedDateTimeField.compareZonedDateTimes));
         return this;
     }
 
     public beforeOrEqual(bound: DateTimeComparand<ZonedDateTime>): this
     {
-        this.pushRule(new DateTimeBeforeOrEqualRule<ZonedDateTime>(bound, ZonedDateTimeField.parseStringBound, ZonedDateTimeField.compareZonedDateTimes));
+        this.pushRule(new DateTimeBeforeOrEqualRule<ZonedDateTime>(bound, this.parseStringBound, ZonedDateTimeField.compareZonedDateTimes));
         return this;
     }
 
     public between(low: DateTimeComparand<ZonedDateTime>, high: DateTimeComparand<ZonedDateTime>, options?: DateTimeBetweenOptions): this
     {
-        this.pushRule(new DateTimeBetweenRule<ZonedDateTime>(low, high, ZonedDateTimeField.parseStringBound, ZonedDateTimeField.compareZonedDateTimes, options));
+        this.pushRule(new DateTimeBetweenRule<ZonedDateTime>(low, high, this.parseStringBound, ZonedDateTimeField.compareZonedDateTimes, options));
         return this;
     }
 
@@ -190,12 +215,6 @@ export class ZonedDateTimeField<IsOptional extends boolean = false, IsNullable e
         }
 
         return new ZonedDateTimeField<IsOptional, IsNullable>(options);
-    }
-
-    private static parseStringBound(input: string): ZonedDateTime | null
-    {
-        const parsed = ZonedDateTime.tryFromIso(input);
-        return parsed.isOk() ? parsed.value : null;
     }
 
     private static compareZonedDateTimes(left: ZonedDateTime, right: ZonedDateTime): -1 | 0 | 1

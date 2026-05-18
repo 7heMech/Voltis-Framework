@@ -948,6 +948,208 @@ describe("DateTime field validators", () =>
         });
     });
 
+    /**
+     * Regression: when a datetime field was constructed with a custom
+     * `{ format }`, the string-bound parser used by every comparison
+     * rule (`after`, `before`, `afterOrEqual`, `beforeOrEqual`,
+     * `between`) silently ignored the configured format and fell
+     * through to the canonical ISO parser. A schema author who typed
+     * a bound string in the same shape they configured the field for
+     * (the natural thing to do) would see "Cannot compare to
+     * :reference because it is not provided" with no clue why — the
+     * bound parsed to `null`, the rule reported the bound as
+     * missing, and there was no surface to debug it from.
+     *
+     * The fix makes the bound parser an instance member that mirrors
+     * the field's `coerceInput` string-parse branch exactly: format
+     * is honoured when configured, precision-rejection rules apply
+     * the same way, and ISO is the fallback only when no format is
+     * configured. Bounds and inputs now share one source of truth.
+     */
+    describe("Comparison-rule string bounds — honouring the field's configured { format }", () =>
+    {
+        beforeAll(() =>
+        {
+            const repository = installTestConfigRepository();
+            repository.set("app.locale", "en-GB");
+            repository.set("app.timezone", "UTC");
+        });
+
+        afterAll(() =>
+        {
+            clearGlobalConfigState();
+        });
+
+        test("v.localDate({ format: 'dd/MM/yyyy' }).after('09/05/2024') parses the bound in the same format", async () =>
+        {
+            // The bound string "09/05/2024" reads as 9 May 2024 only
+            // through the field's configured format. Under the old
+            // bug the rule would have ISO-parsed it (→ null) and
+            // reported "Cannot compare to :reference"; with the fix
+            // the bound resolves to a real LocalDate and ordering
+            // comparisons run normally.
+            const schema = v.schema({
+                when: v.localDate({ format: "dd/MM/yyyy" }).required().after("09/05/2024"),
+            });
+
+            const after = await schema.validateWithoutThrow({ when: "10/05/2024" });
+            expect(after.success).toBe(true);
+
+            const before = await schema.validateWithoutThrow({ when: "08/05/2024" });
+            expect(before.success).toBe(false);
+            if (!before.success)
+            {
+                // The error must be the actual ordering message — NOT
+                // the "Cannot compare to :reference because it is
+                // not provided" we'd see if the bound failed to
+                // parse. Pinning the message string here is what
+                // proves the regression is fixed; a generic
+                // `success: false` could pass for the wrong reason.
+                expect(before.errors.first().when).toContain("Must be after");
+            }
+        });
+
+        test("v.localDate({ format }) rejects an ISO-shaped bound — bounds mirror input strictness", async () =>
+        {
+            // Symmetry check: a format-configured field's input
+            // parser does NOT fall back to ISO, so neither does the
+            // bound parser. A schema author who mixes shapes gets a
+            // clear failure rather than a silent ISO acceptance.
+            // Pinning this side of the contract guards against a
+            // well-intentioned "be liberal" patch that would
+            // reintroduce the original confusion.
+            const schema = v.schema({
+                when: v.localDate({ format: "dd/MM/yyyy" }).required().after("2024-05-09"),
+            });
+
+            const result = await schema.validateWithoutThrow({ when: "10/05/2024" });
+            expect(result.success).toBe(false);
+            if (!result.success)
+            {
+                expect(result.errors.first().when).toContain("not provided");
+            }
+        });
+
+        test("v.instant({ format }) honours both format and precision on bounds", async () =>
+        {
+            // The precision-aware fields (Instant, LocalDateTime,
+            // LocalTime) share an extra branch in coerceInput that
+            // rejects sub-second inputs when precision === 'seconds'.
+            // The bound parser must apply the same rule — otherwise
+            // a bound like '2024-05-09T12:00:00.500' would slip past
+            // the field's own precision contract just by being on
+            // the right-hand side of an .after(...) call.
+            const schema = v.schema({
+                when: v.instant({ format: "yyyy-MM-dd'T'HH:mm:ss", precision: "seconds" })
+                    .required()
+                    .after("2024-05-09T12:00:00"),
+            });
+
+            const after = await schema.validateWithoutThrow({ when: "2024-05-09T12:00:01" });
+            expect(after.success).toBe(true);
+
+            // Same field with a bound that violates the precision —
+            // the format string captures milliseconds via SSS, but
+            // the field is locked to seconds; the bound parser
+            // returns null and the rule reports the bound as
+            // missing.
+            const schemaWithMillisBound = v.schema({
+                when: v.instant({ format: "yyyy-MM-dd'T'HH:mm:ss.SSS", precision: "seconds" })
+                    .required()
+                    .after("2024-05-09T12:00:00.500"),
+            });
+            const millisBound = await schemaWithMillisBound.validateWithoutThrow({ when: "2024-05-09T12:00:01.000" });
+            expect(millisBound.success).toBe(false);
+            if (!millisBound.success)
+            {
+                expect(millisBound.errors.first().when).toContain("not provided");
+            }
+        });
+
+        test("v.localDateTime({ format }) parses string bounds in the configured format", async () =>
+        {
+            const schema = v.schema({
+                when: v.localDateTime({ format: "dd/MM/yyyy HH:mm" }).required().before("15/06/2026 12:00"),
+            });
+
+            const before = await schema.validateWithoutThrow({ when: "15/06/2026 11:59" });
+            expect(before.success).toBe(true);
+
+            const equal = await schema.validateWithoutThrow({ when: "15/06/2026 12:00" });
+            expect(equal.success).toBe(false);
+            if (!equal.success)
+            {
+                expect(equal.errors.first().when).toContain("Must be before");
+            }
+        });
+
+        test("v.localTime({ format }) parses string bounds in the configured format", async () =>
+        {
+            const schema = v.schema({
+                when: v.localTime({ format: "h:mm a" }).required().afterOrEqual("9:00 AM"),
+            });
+
+            const after = await schema.validateWithoutThrow({ when: "10:30 AM" });
+            expect(after.success).toBe(true);
+
+            const before = await schema.validateWithoutThrow({ when: "8:59 AM" });
+            expect(before.success).toBe(false);
+            if (!before.success)
+            {
+                // The message must be the actual ordering message
+                // ("on or after :reference") — proving the bound
+                // resolved correctly. A `"not provided"` here would
+                // mean the bound failed to parse, which is the
+                // exact regression this test exists to catch.
+                expect(before.errors.first().when).toContain("Must be on or after");
+            }
+        });
+
+        test("v.zonedDateTime({ format }) parses string bounds in the configured format", async () =>
+        {
+            // ZonedDateTime is the most subtle case — bounds without
+            // a bracket-zone resolve through the configured default
+            // zone (app.timezone), same as inputs. Without the fix
+            // the bound parser would ISO-parse '09/05/2024 12:00'
+            // (which fails because slashes aren't ISO), the rule
+            // would surface "Cannot compare", and the user would
+            // never see the actual ordering check.
+            const schema = v.schema({
+                when: v.zonedDateTime({ format: "dd/MM/yyyy HH:mm" }).required().after("09/05/2024 12:00"),
+            });
+
+            const after = await schema.validateWithoutThrow({ when: "09/05/2024 13:00" });
+            expect(after.success).toBe(true);
+
+            const before = await schema.validateWithoutThrow({ when: "09/05/2024 11:00" });
+            expect(before.success).toBe(false);
+            if (!before.success)
+            {
+                expect(before.errors.first().when).toContain("Must be after");
+            }
+        });
+
+        test("v.localDate({ format }) honours its format on field-reference bounds too", async () =>
+        {
+            // FieldReference bounds flow through the same parser as
+            // literal-string bounds when the resolved value is a
+            // string. Two format-configured fields cross-referencing
+            // each other must both work — the schema author shouldn't
+            // have to think about whether the bound came from a
+            // literal or a reference.
+            const schema = v.schema({
+                startsAt: v.localDate({ format: "dd/MM/yyyy" }).required(),
+                endsAt: v.localDate({ format: "dd/MM/yyyy" }).required().after(v.ref("startsAt")),
+            });
+
+            const good = await schema.validateWithoutThrow({ startsAt: "09/05/2024", endsAt: "10/05/2024" });
+            expect(good.success).toBe(true);
+
+            const bad = await schema.validateWithoutThrow({ startsAt: "09/05/2024", endsAt: "08/05/2024" });
+            expect(bad.success).toBe(false);
+        });
+    });
+
     describe("v.ref(...) on datetime comparisons (via v.localDate())", () =>
     {
         test(".after(v.ref('startsAt')) enforces strict-after across two date fields", async () =>

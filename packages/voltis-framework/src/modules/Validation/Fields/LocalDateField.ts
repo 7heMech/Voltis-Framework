@@ -35,6 +35,28 @@ export class LocalDateField<IsOptional extends boolean = false, IsNullable exten
 {
     private readonly parseFormat: string | null;
 
+    /**
+     * String-bound parser shared by every comparison rule (`after`,
+     * `before`, `afterOrEqual`, `beforeOrEqual`, `between`). Bound to
+     * the instance so it can honour the field's configured `format` —
+     * without this, `v.localDate({ format: 'dd/MM/yyyy' })
+     * .after('09/05/2024')` would silently try to ISO-parse the bound
+     * and surface a confusing "Cannot compare to :reference" error
+     * instead of treating the string as a value in the configured
+     * format. Mirrors the string-parse branch of {@link coerceInput}
+     * exactly so input and bound parsing share one source of truth.
+     */
+    private readonly parseStringBound = (input: string): LocalDate | null =>
+    {
+        if (this.parseFormat !== null)
+        {
+            return DateTimeFieldParser.parseToLocalDate(input, this.parseFormat);
+        }
+
+        const parsed = LocalDate.tryParse(input);
+        return parsed.isOk() ? parsed.value : null;
+    };
+
     public constructor(options: LocalDateFieldOptions = {})
     {
         super();
@@ -77,31 +99,31 @@ export class LocalDateField<IsOptional extends boolean = false, IsNullable exten
 
     public after(bound: DateTimeComparand<LocalDate>): this
     {
-        this.pushRule(new DateTimeAfterRule<LocalDate>(bound, LocalDateField.parseStringBound, LocalDateField.compareLocalDates));
+        this.pushRule(new DateTimeAfterRule<LocalDate>(bound, this.parseStringBound, LocalDateField.compareLocalDates));
         return this;
     }
 
     public before(bound: DateTimeComparand<LocalDate>): this
     {
-        this.pushRule(new DateTimeBeforeRule<LocalDate>(bound, LocalDateField.parseStringBound, LocalDateField.compareLocalDates));
+        this.pushRule(new DateTimeBeforeRule<LocalDate>(bound, this.parseStringBound, LocalDateField.compareLocalDates));
         return this;
     }
 
     public afterOrEqual(bound: DateTimeComparand<LocalDate>): this
     {
-        this.pushRule(new DateTimeAfterOrEqualRule<LocalDate>(bound, LocalDateField.parseStringBound, LocalDateField.compareLocalDates));
+        this.pushRule(new DateTimeAfterOrEqualRule<LocalDate>(bound, this.parseStringBound, LocalDateField.compareLocalDates));
         return this;
     }
 
     public beforeOrEqual(bound: DateTimeComparand<LocalDate>): this
     {
-        this.pushRule(new DateTimeBeforeOrEqualRule<LocalDate>(bound, LocalDateField.parseStringBound, LocalDateField.compareLocalDates));
+        this.pushRule(new DateTimeBeforeOrEqualRule<LocalDate>(bound, this.parseStringBound, LocalDateField.compareLocalDates));
         return this;
     }
 
     public between(low: DateTimeComparand<LocalDate>, high: DateTimeComparand<LocalDate>, options?: DateTimeBetweenOptions): this
     {
-        this.pushRule(new DateTimeBetweenRule<LocalDate>(low, high, LocalDateField.parseStringBound, LocalDateField.compareLocalDates, options));
+        this.pushRule(new DateTimeBetweenRule<LocalDate>(low, high, this.parseStringBound, LocalDateField.compareLocalDates, options));
         return this;
     }
 
@@ -167,12 +189,6 @@ export class LocalDateField<IsOptional extends boolean = false, IsNullable exten
         }
 
         return new LocalDateField<IsOptional, IsNullable>();
-    }
-
-    private static parseStringBound(input: string): LocalDate | null
-    {
-        const parsed = LocalDate.tryParse(input);
-        return parsed.isOk() ? parsed.value : null;
     }
 
     private static compareLocalDates(left: LocalDate, right: LocalDate): -1 | 0 | 1

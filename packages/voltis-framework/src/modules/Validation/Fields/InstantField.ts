@@ -51,6 +51,33 @@ export class InstantField<IsOptional extends boolean = false, IsNullable extends
     private readonly parseFormat: string | null;
     private readonly precision: "seconds" | "milliseconds";
 
+    /**
+     * String-bound parser shared by every comparison rule (`after`,
+     * `before`, `afterOrEqual`, `beforeOrEqual`, `between`). Bound to
+     * the instance so it can honour the field's configured `format`
+     * and `precision` — without this, `v.instant({ format: ... })
+     * .after('09/05/2024')` would silently try to ISO-parse the bound
+     * and surface a confusing "Cannot compare to :reference" error
+     * instead of treating the string as a value in the configured
+     * format. Mirrors the string-parse branch of {@link coerceInput}
+     * exactly so input and bound parsing share one source of truth.
+     */
+    private readonly parseStringBound = (input: string): Instant | null =>
+    {
+        if (this.parseFormat !== null)
+        {
+            return DateTimeFieldParser.parseToInstant(input, this.parseFormat, this.precision);
+        }
+
+        if (this.precision === "seconds" && ISO_HAS_FRACTIONAL_SECOND.test(input))
+        {
+            return null;
+        }
+
+        const parsed = Instant.tryFromIso(input);
+        return parsed.isOk() ? parsed.value : null;
+    };
+
     public constructor(options: InstantFieldOptions = {})
     {
         super();
@@ -94,31 +121,31 @@ export class InstantField<IsOptional extends boolean = false, IsNullable extends
 
     public after(bound: DateTimeComparand<Instant>): this
     {
-        this.pushRule(new DateTimeAfterRule<Instant>(bound, InstantField.parseStringBound, InstantField.compareInstants));
+        this.pushRule(new DateTimeAfterRule<Instant>(bound, this.parseStringBound, InstantField.compareInstants));
         return this;
     }
 
     public before(bound: DateTimeComparand<Instant>): this
     {
-        this.pushRule(new DateTimeBeforeRule<Instant>(bound, InstantField.parseStringBound, InstantField.compareInstants));
+        this.pushRule(new DateTimeBeforeRule<Instant>(bound, this.parseStringBound, InstantField.compareInstants));
         return this;
     }
 
     public afterOrEqual(bound: DateTimeComparand<Instant>): this
     {
-        this.pushRule(new DateTimeAfterOrEqualRule<Instant>(bound, InstantField.parseStringBound, InstantField.compareInstants));
+        this.pushRule(new DateTimeAfterOrEqualRule<Instant>(bound, this.parseStringBound, InstantField.compareInstants));
         return this;
     }
 
     public beforeOrEqual(bound: DateTimeComparand<Instant>): this
     {
-        this.pushRule(new DateTimeBeforeOrEqualRule<Instant>(bound, InstantField.parseStringBound, InstantField.compareInstants));
+        this.pushRule(new DateTimeBeforeOrEqualRule<Instant>(bound, this.parseStringBound, InstantField.compareInstants));
         return this;
     }
 
     public between(low: DateTimeComparand<Instant>, high: DateTimeComparand<Instant>, options?: DateTimeBetweenOptions): this
     {
-        this.pushRule(new DateTimeBetweenRule<Instant>(low, high, InstantField.parseStringBound, InstantField.compareInstants, options));
+        this.pushRule(new DateTimeBetweenRule<Instant>(low, high, this.parseStringBound, InstantField.compareInstants, options));
         return this;
     }
 
@@ -191,12 +218,6 @@ export class InstantField<IsOptional extends boolean = false, IsNullable extends
         }
 
         return new InstantField<IsOptional, IsNullable>(options);
-    }
-
-    private static parseStringBound(input: string): Instant | null
-    {
-        const parsed = Instant.tryFromIso(input);
-        return parsed.isOk() ? parsed.value : null;
     }
 
     private static compareInstants(left: Instant, right: Instant): -1 | 0 | 1

@@ -11,7 +11,7 @@ The validators are deliberately strict by default. Each accepts only the canonic
 - Six validators: `v.instant()`, `v.localDate()`, `v.localTime()`, `v.localDateTime()`, `v.zonedDateTime()`, `v.duration()`.
 - Output is the corresponding `voltis/datetime` type — never `Date`, never `string`.
 - Strict ISO 8601 by default. `{ format: '...' }` opts into Voltis format tokens.
-- Comparison chain: `.after`, `.before`, `.afterOrEqual`, `.beforeOrEqual`, `.between` — bounds can be the type, an ISO string, or a `v.ref('path')`.
+- Comparison chain: `.after`, `.before`, `.afterOrEqual`, `.beforeOrEqual`, `.between` — bounds can be the type, a string parsed by the field's same input parser, or a `v.ref('path')`.
 - Standard optionality chain: `.required()`, `.optional()`, `.nullable()`, `.nullish()`, `.default(value)`.
 - Cross-field constraints via `v.ref('startsAt')` resolve at runtime against the validated root data.
 - Inverted-range bounds (`v.localDate().between(later, earlier)`) throw at schema-build time.
@@ -297,15 +297,20 @@ Equality routes through each type's own `.equals()` method, so two `Instant` val
 All five accept any of:
 
 - An instance of the type (`Instant.fromIso(...)`, `LocalDate.of(...)`, etc.)
-- An ISO 8601 string in the canonical form for the type
+- A string, parsed by the **same parser the field uses for input values**. On a default field that's the canonical ISO 8601 form for the type; on a `{ format: '...' }` field that's the configured format.
 - A `v.ref('path')` resolving to either of the above at runtime
 
 ```typescript
 import { Duration, Instant, LocalDate } from 'voltis/datetime';
 
 v.localDate().required().before(LocalDate.today());
-v.localDate().required().before('2024-12-31');                       // ISO string bound
+v.localDate().required().before('2024-12-31');                       // ISO string bound on a default field
 v.localDate().required().before(v.ref('end'));                       // ref bound
+
+// String bounds on a { format } field are parsed in that format —
+// not ISO. Mixing shapes (an ISO bound on a non-ISO field) rejects
+// the bound, same as it would reject an ISO-shaped input value.
+v.localDate({ format: 'dd/MM/yyyy' }).required().after('09/05/2024');
 
 v.duration().required().between(Duration.ofMinutes(5), Duration.ofHours(8));
 v.instant().required().after(v.ref('createdAt'));

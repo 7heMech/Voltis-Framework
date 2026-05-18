@@ -36,6 +36,30 @@ export class LocalTimeField<IsOptional extends boolean = false, IsNullable exten
     private readonly parseFormat: string | null;
     private readonly precision: "seconds" | "milliseconds";
 
+    /**
+     * String-bound parser shared by every comparison rule (`after`,
+     * `before`, `afterOrEqual`, `beforeOrEqual`, `between`). Bound to
+     * the instance so it can honour the field's configured `format`
+     * and `precision`. Mirrors the string-parse branch of
+     * {@link coerceInput} exactly so input and bound parsing share
+     * one source of truth.
+     */
+    private readonly parseStringBound = (input: string): LocalTime | null =>
+    {
+        if (this.parseFormat !== null)
+        {
+            return DateTimeFieldParser.parseToLocalTime(input, this.parseFormat, this.precision);
+        }
+
+        if (this.precision === "seconds" && ISO_TIME_HAS_FRACTIONAL_SECOND.test(input))
+        {
+            return null;
+        }
+
+        const parsed = LocalTime.tryParse(input);
+        return parsed.isOk() ? parsed.value : null;
+    };
+
     public constructor(options: LocalTimeFieldOptions = {})
     {
         super();
@@ -79,31 +103,31 @@ export class LocalTimeField<IsOptional extends boolean = false, IsNullable exten
 
     public after(bound: DateTimeComparand<LocalTime>): this
     {
-        this.pushRule(new DateTimeAfterRule<LocalTime>(bound, LocalTimeField.parseStringBound, LocalTimeField.compareLocalTimes));
+        this.pushRule(new DateTimeAfterRule<LocalTime>(bound, this.parseStringBound, LocalTimeField.compareLocalTimes));
         return this;
     }
 
     public before(bound: DateTimeComparand<LocalTime>): this
     {
-        this.pushRule(new DateTimeBeforeRule<LocalTime>(bound, LocalTimeField.parseStringBound, LocalTimeField.compareLocalTimes));
+        this.pushRule(new DateTimeBeforeRule<LocalTime>(bound, this.parseStringBound, LocalTimeField.compareLocalTimes));
         return this;
     }
 
     public afterOrEqual(bound: DateTimeComparand<LocalTime>): this
     {
-        this.pushRule(new DateTimeAfterOrEqualRule<LocalTime>(bound, LocalTimeField.parseStringBound, LocalTimeField.compareLocalTimes));
+        this.pushRule(new DateTimeAfterOrEqualRule<LocalTime>(bound, this.parseStringBound, LocalTimeField.compareLocalTimes));
         return this;
     }
 
     public beforeOrEqual(bound: DateTimeComparand<LocalTime>): this
     {
-        this.pushRule(new DateTimeBeforeOrEqualRule<LocalTime>(bound, LocalTimeField.parseStringBound, LocalTimeField.compareLocalTimes));
+        this.pushRule(new DateTimeBeforeOrEqualRule<LocalTime>(bound, this.parseStringBound, LocalTimeField.compareLocalTimes));
         return this;
     }
 
     public between(low: DateTimeComparand<LocalTime>, high: DateTimeComparand<LocalTime>, options?: DateTimeBetweenOptions): this
     {
-        this.pushRule(new DateTimeBetweenRule<LocalTime>(low, high, LocalTimeField.parseStringBound, LocalTimeField.compareLocalTimes, options));
+        this.pushRule(new DateTimeBetweenRule<LocalTime>(low, high, this.parseStringBound, LocalTimeField.compareLocalTimes, options));
         return this;
     }
 
@@ -176,12 +200,6 @@ export class LocalTimeField<IsOptional extends boolean = false, IsNullable exten
         }
 
         return new LocalTimeField<IsOptional, IsNullable>(options);
-    }
-
-    private static parseStringBound(input: string): LocalTime | null
-    {
-        const parsed = LocalTime.tryParse(input);
-        return parsed.isOk() ? parsed.value : null;
     }
 
     private static compareLocalTimes(left: LocalTime, right: LocalTime): -1 | 0 | 1
