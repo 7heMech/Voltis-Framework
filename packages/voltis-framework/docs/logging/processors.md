@@ -102,7 +102,7 @@ Default: **off**.
 
 Attaches `extra.tsHiRes` with a sub-millisecond reading from `performance.now()`. Useful for relative ordering and duration calculations within a single process run.
 
-The record's primary `timestamp` (a `Date`) is set at record creation by the Logger and is always present — `TimestampProcessor` only adds the high-resolution complement.
+The record's primary `timestamp` (an [`Instant`](../datetime/type-model.md#instant--a-moment-on-the-global-utc-timeline) sourced from the framework's bound `Clock`) is set at record creation by the Logger and is always present — `TimestampProcessor` only adds the high-resolution complement. A frozen clock in tests produces deterministic record timestamps automatically.
 
 ```typescript
 processors: { timestamp: true }

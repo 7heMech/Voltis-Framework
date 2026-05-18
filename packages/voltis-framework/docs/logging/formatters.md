@@ -47,7 +47,7 @@ const formatter = new PrettyFormatter({
 |-----------------------|-----------------------------------|--------------|----------------------------------------------|
 | `channelColumnWidth`  | `number`                          | `12`         | Width to which `[ChannelName]` is padded.    |
 | `brand`               | `string \| null`                  | `'[Voltis]'` | Brand prefix. `null` removes it.             |
-| `renderTimestamp`     | `(timestamp: Date) => string`     | ISO 8601     | Custom timestamp renderer.                   |
+| `renderTimestamp`     | `(timestamp: Instant) => string`  | ISO 8601     | Custom timestamp renderer — receives the `LogRecord.timestamp` (an [`Instant`](../datetime/type-model.md#instant--a-moment-on-the-global-utc-timeline)). |
 
 ### Colour handling
 

@@ -109,7 +109,12 @@ import { v } from 'voltis/validation';
 | `v.boolean()`       | `BooleanField`                   |                                                      |
 | `v.array(item)`     | `ArrayField`                     | `item` can be a field validator OR a plain shape object (auto-wrapped in `v.schema()`). |
 | `v.enum(values)`    | `EnumField`                      | Pass `as const` for literal-union narrowing.         |
-| `v.date()`          | `DateField`                      | ISO 8601 input by default. Returns a native `Date`.  |
+| `v.instant()`       | `InstantField`                   | Strict ISO 8601 instant with offset. Returns an `Instant`. See [DateTime validation](../datetime/validation.md). |
+| `v.localDate()`     | `LocalDateField`                 | Strict `yyyy-MM-dd`. Returns a `LocalDate`.          |
+| `v.localTime()`     | `LocalTimeField`                 | Strict `HH:mm:ss[.SSS]`. Returns a `LocalTime`.      |
+| `v.localDateTime()` | `LocalDateTimeField`             | Strict `yyyy-MM-ddTHH:mm:ss[.SSS]`, no offset. Returns a `LocalDateTime`. |
+| `v.zonedDateTime()` | `ZonedDateTimeField`             | ISO 8601 with offset, `[Zone]` suffix optional. Returns a `ZonedDateTime`. |
+| `v.duration()`      | `DurationField`                  | ISO 8601 duration (`P1DT2H` etc.). Returns a `Duration`. |
 | `v.password()`      | `PasswordField`                  | String field plus composition checks.                |
 | `v.file()`          | `FileField` *(stub)*             | Coming soon — file-upload validation is planned.     |
 | `v.phone()`         | `PhoneField` *(stub)*            | Deferred.                                            |
