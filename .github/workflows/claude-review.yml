@@ -108,28 +108,67 @@ jobs:
         #   1. The list of changed files (consumed by Phase 0 when building the dependency map).
         #      Filtering to authored source code is deterministic — done in shell once, exposed
         #      to the prompt verbatim. The orchestrator no longer spends a turn on
-        #      `gh pr diff --name-only` or re-deriving "is this a lockfile / build artifact?"
+        #      `git diff --name-only` or re-deriving "is this a lockfile / build artifact?"
         #      file by file.
         #
-        #   2. The full PR diff, fetched once and written to /tmp/pr-diff.patch. The orchestrator
+        #   2. The full PR diff, computed once and written to /tmp/pr-diff.patch. The orchestrator
         #      and each cluster subagent read it from local disk via the Read tool instead of
-        #      round-tripping to GitHub for `gh pr diff` per cluster (which was the old pattern,
-        #      one network round-trip per spawned subagent).
+        #      round-tripping to GitHub per cluster (the old pattern, one network round-trip per
+        #      spawned subagent).
+        #
+        # Why local `git diff` rather than `gh pr diff`: GitHub's REST `pulls/{n}.diff` endpoint
+        # caps responses at 20,000 lines and returns HTTP 406 above that — unusable for any
+        # sizeable PR (the original failure happened at ~21k lines). Local `git diff` has no
+        # such cap and uses history already on disk: `actions/checkout@v4` with `fetch-depth: 0`
+        # brings down every commit reachable from the PR head, including the merge base.
+        #
+        # SECURITY: how we locate the merge base without re-handling the token.
+        # `actions/checkout@v4` ran with `persist-credentials: false`, so the auth header is
+        # gone from .git/config — a deliberate defense-in-depth choice that prevents the Claude
+        # action's `Read` tool from ever sniffing the token out of `.git/config`. That means we
+        # cannot `git fetch origin <base>` without restoring auth, and restoring auth — even
+        # transiently via `git -c http.<url>.extraheader=...` — would place the encoded token on
+        # git's argv (visible to `ps` / `/proc/<pid>/cmdline` for the lifetime of the command).
+        # On a single-tenant GitHub-hosted runner that's not exploitable, but it's still an
+        # unnecessary exposure.
+        #
+        # Instead we look up the merge-base SHA through `gh api .../compare`, which keeps the
+        # token entirely inside the gh CLI's internal auth path: it never appears on any command
+        # line, never touches .git/config, and never carries into a subsequent step. The
+        # /compare endpoint always returns `merge_base_commit.sha` cheaply — only the response's
+        # `files` array would be truncated for massive PRs, and we don't read that field. With
+        # the SHA in hand, `git diff <merge-base>..HEAD` is a purely local read against history
+        # we already have on disk, with no further network or auth.
         #
         # /tmp persists across steps within a job, so the path is reachable from the Claude
-        # action step that runs next.
+        # action step.
         run: |
           set -euo pipefail
 
-          gh pr diff "$PR_NUMBER" > /tmp/pr-diff.patch
+          BASE_REF="$(gh pr view "$PR_NUMBER" --json baseRefName --jq .baseRefName)"
+          if [ -z "$BASE_REF" ]; then
+            echo "Failed to resolve base ref for PR #$PR_NUMBER" >&2
+            exit 1
+          fi
 
-          gh pr diff "$PR_NUMBER" --name-only > /tmp/pr-files-raw.txt
+          HEAD_SHA="$(git rev-parse HEAD)"
+          MERGE_BASE_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE_REF}...${HEAD_SHA}" --jq .merge_base_commit.sha)"
+          if [ -z "$MERGE_BASE_SHA" ] || [ "$MERGE_BASE_SHA" = "null" ]; then
+            echo "Failed to resolve merge base for PR #$PR_NUMBER (base=$BASE_REF, head=$HEAD_SHA)" >&2
+            exit 1
+          fi
+
+          git diff "${MERGE_BASE_SHA}..HEAD" > /tmp/pr-diff.patch
+          git diff --name-only "${MERGE_BASE_SHA}..HEAD" > /tmp/pr-files-raw.txt
+
           {
             grep -Ev '^(bun\.lockb|package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$|(^|/)(node_modules|dist|build|coverage|\.next|\.turbo)/|\.(snap|lock)$' /tmp/pr-files-raw.txt || true
           } > /tmp/pr-files.txt
 
           file_count=$(wc -l < /tmp/pr-files.txt | tr -d ' ')
+          diff_line_count=$(wc -l < /tmp/pr-diff.patch | tr -d ' ')
           echo "file_count=${file_count}" >> "$GITHUB_OUTPUT"
+          echo "diff_line_count=${diff_line_count}" >> "$GITHUB_OUTPUT"
           echo "diff_path=/tmp/pr-diff.patch" >> "$GITHUB_OUTPUT"
 
           {
@@ -151,10 +190,12 @@ jobs:
           TRIGGER_COMMENT: ${{ github.event.comment.body }}
           # Pre-computed PR inputs from the previous step — substituted into the prompt so the
           # orchestrator reads file lists and diffs from local disk instead of burning turns on
-          # `gh pr diff` round-trips. See the pre-compute step for the filter rules.
+          # `git diff` invocations or GitHub API round-trips. See the pre-compute step for the
+          # filter rules and the rationale for using local git diff.
           CHANGED_FILES: ${{ steps.pr-data.outputs.files }}
           DIFF_PATH: ${{ steps.pr-data.outputs.diff_path }}
           CHANGED_FILE_COUNT: ${{ steps.pr-data.outputs.file_count }}
+          DIFF_LINE_COUNT: ${{ steps.pr-data.outputs.diff_line_count }}
         # The prompt lives in claude-review-prompt.md (a plain markdown file with $REPO and
         # $PR_NUMBER placeholders) so it can grow without hitting the 21k YAML expression limit.
         #
@@ -178,7 +219,7 @@ jobs:
 
           {
             echo "prompt<<__CLAUDE_REVIEW_PROMPT_END__"
-            envsubst '$REPO $PR_NUMBER $TRIGGER_COMMENT $CHANGED_FILES $DIFF_PATH $CHANGED_FILE_COUNT' < /tmp/claude-review-prompt.md
+            envsubst '$REPO $PR_NUMBER $TRIGGER_COMMENT $CHANGED_FILES $DIFF_PATH $CHANGED_FILE_COUNT $DIFF_LINE_COUNT' < /tmp/claude-review-prompt.md
             echo "__CLAUDE_REVIEW_PROMPT_END__"
           } >> "$GITHUB_OUTPUT"
 

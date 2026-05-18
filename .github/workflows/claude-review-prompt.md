@@ -31,9 +31,9 @@ If the comment is just `/claude-review` with no further specific instructions, p
 
 ## Pre-computed inputs (use these — do not re-fetch)
 
-The workflow has already done the boilerplate diff fetching for you. Read from these instead of running `gh pr diff` yourself — every avoided round-trip is orchestrator turn budget you keep.
+The workflow has already done the boilerplate diff fetching for you (via local `git diff` against the PR's merge base, not the GitHub REST `.diff` endpoint — so there is no 20,000-line cap, no matter how large the PR is). Read from these instead of running diff commands yourself — every avoided round-trip is orchestrator turn budget you keep.
 
-- **Full PR diff:** the complete unified diff for this PR is already on local disk at `$DIFF_PATH`. Read it with the Read tool. Slice it per-cluster by filtering for the file headers (`diff --git a/<path> b/<path>`) you need.
+- **Full PR diff:** the complete unified diff for this PR is already on local disk at `$DIFF_PATH`. Slice it per-cluster by filtering for the file headers (`diff --git a/<path> b/<path>`) you need.
 - **Changed files (filtered):** the list below has already had lockfiles, generated output, build artifacts, and snapshot files stripped. These are the files in scope for review:
 
 ```
@@ -41,8 +41,18 @@ $CHANGED_FILES
 ```
 
 - **File count:** $CHANGED_FILE_COUNT files in scope after filtering.
+- **Diff size:** $DIFF_LINE_COUNT lines total in `$DIFF_PATH`.
 
-Only fall back to `Bash(gh pr diff:*)` for edge cases the local diff cannot answer (e.g. running `gh pr view` for PR metadata, or `gh pr diff --stat` for size summaries). For diff content itself, always read `$DIFF_PATH`. The same rule applies to subagents — pass them slices of `$DIFF_PATH` in their prompt rather than instructing them to shell out to `gh pr diff`.
+**Reading strategy by diff size.** Pick the cheapest approach for the PR you have:
+
+- **Small (< 5,000 lines):** Read `$DIFF_PATH` once with `Read` (the default 2,000-line limit is too low — pass an explicit `limit` higher than `$DIFF_LINE_COUNT`). Keep the whole diff in your context and slice in-memory when building per-cluster subagent prompts.
+- **Large (≥ 5,000 lines):** do NOT pull the whole file into context in one call. Instead, first map file boundaries with `Bash(grep:*)`:
+  ```
+  grep -n '^diff --git' $DIFF_PATH
+  ```
+  This gives you `<line-number>:diff --git a/<path> b/<path>` lines. For each cluster you assemble, Read only the relevant ranges of `$DIFF_PATH` with `offset` and `limit` (the line just before the next file header is the inclusive end of the current file's diff). This keeps every tool call's output bounded and avoids burning context on parts of the diff you'll never reference.
+
+Only fall back to `Bash(gh pr diff:*)` for edge cases the local diff cannot answer (e.g. `gh pr view` for PR metadata, `gh pr diff --stat` for line-count summaries on small PRs). For diff content itself, always read `$DIFF_PATH`. The same rule applies to subagents — pass them slices of `$DIFF_PATH` in their prompt rather than instructing them to shell out.
 
 ---
 
@@ -62,7 +72,7 @@ A workflow step runs after you finish and verifies your summary comment begins w
 
 ## Phase 0 — Build the dependency map
 
-1. Read the full diff from `$DIFF_PATH` using the Read tool. The list of in-scope files ($CHANGED_FILE_COUNT after filtering) is already provided above in the **Pre-computed inputs** section — do not re-derive it and do not run `gh pr diff --name-only`.
+1. Inspect the diff at `$DIFF_PATH` using the reading strategy from **Pre-computed inputs** above (small diffs: one Read with a high `limit`; large diffs: `grep` for file headers then Read specific ranges). The list of in-scope files ($CHANGED_FILE_COUNT after filtering) is already provided in that section — do not re-derive it and do not run any form of `diff --name-only`.
 2. For each changed file note:
    - What it imports from other changed files
    - What it exports that other changed files consume
