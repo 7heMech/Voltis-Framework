@@ -1,5 +1,6 @@
 import type { Router } from 'voltis/http';
 import { HttpGroup } from 'voltis/http';
+import { Hash, Hasher, HashAlgorithm } from 'voltis/hashing';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
 import { CalendarMiddlewareGroup } from '@modules/Calendar/Interface/Middleware/CalendarMiddlewareGroups';
 import { CalendarThrottleMiddleware } from '@modules/Calendar/Interface/Middleware/CalendarThrottleMiddleware';
@@ -20,6 +21,54 @@ export function registerCalendarApiRoutes(router: Router): void
         // The export endpoint is more restricted — 5 exports per hour.
         group.get('/export', CalendarController.index)
             .middleware(CalendarThrottleMiddleware.with(5, '1h'));
+
+        // Smoke route for the Hashing module. Exercises both the
+        // password-hashing facade (Hash) and the general-purpose
+        // facade (Hasher) so the e2e minified-build test can prove
+        // that every surface of voltis/hashing — driver dispatch,
+        // PHC inspection, HMAC, secure random, token gen/verify —
+        // survives identifier mangling. Returns deterministic-shape
+        // JSON the smoke test asserts against. Inline closure (no
+        // controller method) because this is build-validation
+        // scaffolding, not a real feature.
+        group.get('/hashing-smoke', async (context) =>
+        {
+            const plaintext = 'smoke-test-password';
+            const stored = await Hash.make(plaintext);
+            const inspectResult = Hash.inspect(stored);
+
+            const tokenPair = Hasher.generateToken();
+
+            return context.response.json({
+                route: 'calendar.hashing-smoke',
+                // Hash facade — driver dispatch + roundtrip.
+                hash: {
+                    algorithmPrefix: stored.startsWith('$argon2id$'),
+                    verifyPositive: await Hash.verify(plaintext, stored),
+                    verifyNegative: await Hash.verify('wrong-password', stored),
+                    inspectAlgorithm: inspectResult.ok ? inspectResult.value.algorithm : null,
+                    needsRehash: Hash.needsRehash(stored),
+                    bcryptDriverDispatch: Hash.driver(HashAlgorithm.Bcrypt).algorithm,
+                },
+                // Hasher facade — digest, HMAC, random, tokens.
+                hasher: {
+                    // The canonical SHA-256 of "smoke" — pinning the
+                    // bytes confirms the digest path didn't silently
+                    // swap algorithms during minification.
+                    sha256: Hasher.sha256('smoke'),
+                    hmacSha256Length: Hasher.hmac('payload', 'secret').length,
+                    randomBytesLength: Hasher.randomBytes(16).length,
+                    randomStringLength: Hasher.randomString(16).length,
+                    uuid: Hasher.randomUuid(),
+                    token: {
+                        tokenLength: tokenPair.token.length,
+                        verifyPositive: Hasher.verifyToken(tokenPair.token, tokenPair.hash),
+                        verifyNegative: Hasher.verifyToken('tampered-token', tokenPair.hash),
+                    },
+                    blake3: Hasher.blake3('smoke'),
+                },
+            });
+        });
 
         group.delete('/:id', CalendarController.destroy);
     });

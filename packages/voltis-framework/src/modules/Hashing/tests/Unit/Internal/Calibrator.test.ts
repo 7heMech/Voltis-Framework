@@ -1,0 +1,110 @@
+import { describe, expect, test } from "bun:test";
+
+import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
+import { CalibrationFailedError } from "@voltis/modules/Hashing/Errors/CalibrationFailedError";
+import { Calibrator } from "@voltis/modules/Hashing/Internal/Calibrator";
+import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+
+/**
+ * Calibrator runs real Argon2id hashes — these tests are slower than
+ * the rest of the suite (each hash is ~5–30ms even at low params,
+ * and the loop probes twice per iteration). Test durations are
+ * bounded by the small memoryCost / timeCost values used here and
+ * a generous tolerance window so the assertions don't flake.
+ */
+function makeDriver(memoryCost = 8192, timeCost = 1): Argon2idDriver
+{
+    return new Argon2idDriver({
+        memoryCost,
+        timeCost,
+    });
+}
+
+describe("Calibrator", () => {
+    describe("happy path", () => {
+        test("converges on parameters and returns a fully-shaped Argon2idHashInfo", async () => {
+            // Generous target — we don't care about hitting it
+            // exactly, we just care that the result shape is right
+            // and the driver state was updated.
+            const driver = makeDriver();
+            const info = await Calibrator.calibrate(driver, {
+                enabled: true,
+                targetMs: 500,
+                maxMemoryMb: 64,
+            });
+
+            expect(info.algorithm).toBe(HashAlgorithm.Argon2id);
+            expect(info.version).toBe(19);
+            expect(info.memoryCost).toBeGreaterThanOrEqual(8192);
+            expect(info.timeCost).toBeGreaterThanOrEqual(1);
+            expect(info.parallelism).toBe(1);
+        }, 30_000);
+
+        test("mutates the driver's parameters in place so subsequent .make calls use the new values", async () => {
+            // The calibrator updates the driver via
+            // updateCalibratedParameters(). The whole point is that
+            // subsequent Hash.make calls (which read driver state
+            // directly) pick up the change without further wiring.
+            const driver = makeDriver();
+            const startingMemory = driver.memoryCost;
+
+            const info = await Calibrator.calibrate(driver, {
+                enabled: true,
+                targetMs: 500,
+                maxMemoryMb: 64,
+            });
+
+            // Either memoryCost was bumped (if 8MB/t=1 came in under
+            // 500ms) or timeCost was — at minimum, the returned info
+            // matches the driver's current state.
+            expect(driver.memoryCost).toBe(info.memoryCost);
+            expect(driver.timeCost).toBe(info.timeCost);
+            // It almost certainly scaled up from the tiny starting
+            // point — assert that direction defensively.
+            const scaledSomething = driver.memoryCost > startingMemory || driver.timeCost > 1;
+            expect(scaledSomething).toBe(true);
+        }, 30_000);
+    });
+
+    describe("failure mode — CalibrationFailedError", () => {
+        test("throws when the memory ceiling makes the target impossible to reach", async () => {
+            // An impossibly tight budget: we want a target of 2000ms
+            // but the cap is 1 MiB. The calibrator can't allocate
+            // enough memory to slow the hash that much, and time
+            // scaling alone won't get there inside the iteration
+            // budget either. The whole point of the error is to
+            // surface this case loudly rather than silently shipping
+            // weak parameters.
+            const driver = makeDriver();
+
+            await expect(
+                Calibrator.calibrate(driver, {
+                    enabled: true,
+                    targetMs: 5000,
+                    maxMemoryMb: 1,
+                })
+            ).rejects.toBeInstanceOf(CalibrationFailedError);
+        }, 30_000);
+
+        test("the thrown error preserves the offending budget so the message is actionable", async () => {
+            const driver = makeDriver();
+
+            try
+            {
+                await Calibrator.calibrate(driver, {
+                    enabled: true,
+                    targetMs: 5000,
+                    maxMemoryMb: 1,
+                });
+                throw new Error("expected CalibrationFailedError to be thrown");
+            }
+            catch (error: unknown)
+            {
+                expect(error).toBeInstanceOf(CalibrationFailedError);
+                const calibrationError = error as CalibrationFailedError;
+                expect(calibrationError.targetMs).toBe(5000);
+                expect(calibrationError.maxMemoryMb).toBe(1);
+            }
+        }, 30_000);
+    });
+});

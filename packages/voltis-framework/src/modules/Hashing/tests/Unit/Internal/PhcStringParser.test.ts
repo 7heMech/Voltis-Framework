@@ -1,0 +1,300 @@
+import { describe, expect, test } from "bun:test";
+
+import { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
+import { PhcStringParser } from "@voltis/modules/Hashing/Internal/PhcStringParser";
+import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+
+describe("PhcStringParser", () => {
+    describe("parse() — Argon2id (the Bun.password.hash output format)", () => {
+        test("parses a canonical Argon2id PHC string into its typed parameters", async () => {
+            // Use a real Bun-produced hash rather than a hand-crafted
+            // string — this also doubles as evidence that the parser
+            // round-trips the exact shape Bun emits today.
+            const stored = await Bun.password.hash(Buffer.from("test", "utf8"), {
+                algorithm: "argon2id",
+                memoryCost: 16384,
+                timeCost: 2,
+            });
+
+            const result = PhcStringParser.parse(stored);
+            expect(result.ok).toBe(true);
+            if (result.ok === false) throw new Error("unreachable");
+
+            expect(result.value.algorithm).toBe(HashAlgorithm.Argon2id);
+            // Argon2 v=19 is the current spec version.
+            expect(result.value.algorithm === HashAlgorithm.Argon2id && result.value.version).toBe(19);
+            if (result.value.algorithm !== HashAlgorithm.Argon2id) throw new Error("type guard failed");
+            expect(result.value.memoryCost).toBe(16384);
+            expect(result.value.timeCost).toBe(2);
+            expect(result.value.parallelism).toBe(1); // libsodium-pinned
+            expect(result.value.salt.length).toBeGreaterThan(0);
+            expect(result.value.hash.length).toBeGreaterThan(0);
+        });
+
+        test("rejects $argon2i$ and $argon2d$ as unsupported variants", () => {
+            // Only Argon2id is supported by the module; sibling
+            // variants exist but have different security trade-offs
+            // and should be migrated rather than silently verified.
+            const argon2i = "$argon2i$v=19$m=65536,t=3,p=4$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo";
+            const argon2d = "$argon2d$v=19$m=65536,t=3,p=4$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo";
+
+            const i = PhcStringParser.parse(argon2i);
+            const d = PhcStringParser.parse(argon2d);
+
+            expect(i.ok).toBe(false);
+            expect(d.ok).toBe(false);
+            if (i.ok === true) throw new Error("unreachable");
+            if (d.ok === true) throw new Error("unreachable");
+            expect(i.error.message).toContain("argon2i");
+            expect(d.error.message).toContain("argon2d");
+        });
+
+        test("rejects an Argon2id string with the wrong number of $-segments", () => {
+            // Truncated input — a real failure mode if a DB column
+            // truncates at e.g. VARCHAR(50).
+            const truncated = "$argon2id$v=19$m=65536,t=3,p=4";
+            const result = PhcStringParser.parse(truncated);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error).toBeInstanceOf(InvalidHashFormatError);
+            expect(result.error.message).toContain("6");
+        });
+
+        test("rejects an Argon2id string with a malformed version segment", () => {
+            const bad = "$argon2id$wrong$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaA";
+            const result = PhcStringParser.parse(bad);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error.message).toContain("version");
+        });
+
+        test("rejects an Argon2id string with a malformed parameters segment", () => {
+            // Missing the `t=` segment.
+            const bad = "$argon2id$v=19$m=65536,p=4$c2FsdHNhbHQ$aGFzaA";
+            const result = PhcStringParser.parse(bad);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error.message).toContain("parameters");
+        });
+    });
+
+    describe("parse() — bcrypt", () => {
+        test("parses each accepted bcrypt version ($2a$, $2b$, $2y$) into its cost", () => {
+            // The three versions all decode the same way at verify
+            // time; we accept all three on read so legacy hashes
+            // continue to work, and the bcrypt driver decides
+            // whether to upgrade based on the version field.
+            const versions = ["2a", "2b", "2y"] as const;
+            // bcrypt's data field is exactly 53 base64-flavoured
+            // chars (22-char salt + 31-char hash, no separator).
+            const fiftyThreeChars = "abcdefghijklmnopqrstuv1234567890123456789012345678901";
+            for (const version of versions)
+            {
+                const hash = `$${version}$12$${fiftyThreeChars}`;
+                const result = PhcStringParser.parse(hash);
+                expect(result.ok).toBe(true);
+                if (result.ok === false) throw new Error("unreachable");
+                if (result.value.algorithm !== HashAlgorithm.Bcrypt) throw new Error("type guard failed");
+                expect(result.value.version).toBe(version);
+                expect(result.value.cost).toBe(12);
+            }
+        });
+
+        test("parses a real Bun-produced bcrypt hash", async () => {
+            // Belt-and-braces: real input from Bun.password validates
+            // the regex against actual production output.
+            const stored = await Bun.password.hash(Buffer.from("test", "utf8"), {
+                algorithm: "bcrypt",
+                cost: 4,
+            });
+
+            const result = PhcStringParser.parse(stored);
+            expect(result.ok).toBe(true);
+            if (result.ok === false) throw new Error("unreachable");
+            if (result.value.algorithm !== HashAlgorithm.Bcrypt) throw new Error("type guard failed");
+            expect(result.value.cost).toBe(4);
+        });
+
+        test("rejects bcrypt cost values outside the legal [4, 31] range", () => {
+            // Bcrypt's cost is a 2-digit field; values like 03 or 32
+            // are parseable as numbers but cryptographically invalid.
+            const tooLow = "$2b$03$abcdefghijklmnopqrstuv1234567890123456789012345678901a";
+            const tooHigh = "$2b$32$abcdefghijklmnopqrstuv1234567890123456789012345678901a";
+            const low = PhcStringParser.parse(tooLow);
+            const high = PhcStringParser.parse(tooHigh);
+            expect(low.ok).toBe(false);
+            expect(high.ok).toBe(false);
+        });
+
+        test("rejects bcrypt strings with the wrong salt+hash length (must be exactly 53 base64 chars)", () => {
+            // Bcrypt's data field is fixed-width; truncation or
+            // padding both indicate corruption.
+            const shortHash = "$2b$12$tooshort";
+            const result = PhcStringParser.parse(shortHash);
+            expect(result.ok).toBe(false);
+        });
+    });
+
+    describe("parse() — scrypt (module-defined PHC format)", () => {
+        test("parses scrypt parameters and converts log2N to N correctly", () => {
+            // log2N=14 means N=16384. This is the conversion the
+            // parser owns — verify it doesn't silently drift.
+            const hash = "$scrypt$ln=14,r=8,p=1$c2FsdHNhbHQ$aGFzaGhhc2g";
+            const result = PhcStringParser.parse(hash);
+            expect(result.ok).toBe(true);
+            if (result.ok === false) throw new Error("unreachable");
+            if (result.value.algorithm !== HashAlgorithm.Scrypt) throw new Error("type guard failed");
+            expect(result.value.cost).toBe(16384);
+            expect(result.value.blockSize).toBe(8);
+            expect(result.value.parallelisation).toBe(1);
+        });
+
+        test("rejects scrypt log2(N) outside the legal [1, 31] range", () => {
+            // 0 is degenerate (N=1, no work); 32+ overflows on 32-bit
+            // counters and is rejected by node:crypto regardless.
+            const tooLow = "$scrypt$ln=0,r=8,p=1$c2FsdA$aGFzaA";
+            const tooHigh = "$scrypt$ln=32,r=8,p=1$c2FsdA$aGFzaA";
+            expect(PhcStringParser.parse(tooLow).ok).toBe(false);
+            expect(PhcStringParser.parse(tooHigh).ok).toBe(false);
+        });
+
+        test("rejects scrypt parameter segments that don't match the canonical 'ln=<n>,r=<n>,p=<n>' shape", () => {
+            const wrong = "$scrypt$cost=14,r=8,p=1$c2FsdA$aGFzaA";
+            const result = PhcStringParser.parse(wrong);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error.message).toContain("ln");
+        });
+
+        test("serialiseScrypt + parse round-trip preserves every parameter and the raw bytes", () => {
+            // The serialiser and parser are inverses by construction;
+            // confirm that contract holds for the scrypt format we
+            // own end-to-end.
+            const salt = Buffer.from([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]);
+            const hash = Buffer.from([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]);
+            const serialised = PhcStringParser.serialiseScrypt(16384, 8, 1, salt, hash);
+
+            const result = PhcStringParser.parse(serialised);
+            expect(result.ok).toBe(true);
+            if (result.ok === false) throw new Error("unreachable");
+            if (result.value.algorithm !== HashAlgorithm.Scrypt) throw new Error("type guard failed");
+            expect(result.value.cost).toBe(16384);
+            expect(result.value.blockSize).toBe(8);
+            expect(result.value.parallelisation).toBe(1);
+            expect(result.value.salt.equals(salt)).toBe(true);
+            expect(result.value.hash.equals(hash)).toBe(true);
+            expect(result.value.keyLength).toBe(hash.length);
+        });
+    });
+
+    describe("parse() — pbkdf2 (module-defined PHC format)", () => {
+        test("parses each accepted inner digest (sha256, sha384, sha512)", () => {
+            const digests = ["sha256", "sha384", "sha512"] as const;
+            for (const digest of digests)
+            {
+                const hash = `$pbkdf2-${digest}$i=600000$c2FsdHNhbHQ$aGFzaGhhc2g`;
+                const result = PhcStringParser.parse(hash);
+                expect(result.ok).toBe(true);
+                if (result.ok === false) throw new Error("unreachable");
+                if (result.value.algorithm !== HashAlgorithm.Pbkdf2) throw new Error("type guard failed");
+                expect(result.value.digest).toBe(digest);
+            }
+        });
+
+        test("rejects unknown inner digests (e.g. sha1, md5) — SHA-2 family only", () => {
+            // PBKDF2-HMAC-SHA1 used to be the default; modern usage
+            // mandates SHA-2 minimum. Our parser refuses to even
+            // recognise the older tags.
+            const sha1 = "$pbkdf2-sha1$i=600000$c2FsdA$aGFzaA";
+            const md5 = "$pbkdf2-md5$i=600000$c2FsdA$aGFzaA";
+            expect(PhcStringParser.parse(sha1).ok).toBe(false);
+            expect(PhcStringParser.parse(md5).ok).toBe(false);
+        });
+
+        test("rejects pbkdf2 strings with zero or negative iteration counts", () => {
+            const zero = "$pbkdf2-sha256$i=0$c2FsdA$aGFzaA";
+            const result = PhcStringParser.parse(zero);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error.message).toContain("positive");
+        });
+
+        test("serialisePbkdf2 + parse round-trip preserves every parameter and the raw bytes", () => {
+            const salt = Buffer.from([0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80]);
+            const hash = Buffer.from([0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]);
+            const serialised = PhcStringParser.serialisePbkdf2("sha512", 250_000, salt, hash);
+
+            const result = PhcStringParser.parse(serialised);
+            expect(result.ok).toBe(true);
+            if (result.ok === false) throw new Error("unreachable");
+            if (result.value.algorithm !== HashAlgorithm.Pbkdf2) throw new Error("type guard failed");
+            expect(result.value.digest).toBe("sha512");
+            expect(result.value.iterations).toBe(250_000);
+            expect(result.value.salt.equals(salt)).toBe(true);
+            expect(result.value.hash.equals(hash)).toBe(true);
+            expect(result.value.keyLength).toBe(hash.length);
+        });
+    });
+
+    describe("parse() — general malformed-input boundary cases", () => {
+        test("returns InvalidHashFormatError for the empty string", () => {
+            // The simplest adversarial input: the empty string. A
+            // common failure when a row has a NULL hash that gets
+            // coerced to "" upstream.
+            const result = PhcStringParser.parse("");
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error).toBeInstanceOf(InvalidHashFormatError);
+            expect(result.error.message).toContain("empty");
+        });
+
+        test("returns InvalidHashFormatError for a string without any PHC prefix we recognise", () => {
+            // Realistic failure mode: someone stored a raw SHA-256
+            // hex digest where the password hash column should have
+            // been. Tell them clearly rather than crash.
+            const sha256Hex = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+            const result = PhcStringParser.parse(sha256Hex);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error.message).toContain("unrecognised PHC prefix");
+        });
+
+        test("returns InvalidHashFormatError for a $-prefixed string with a fake algorithm tag", () => {
+            const fake = "$rot13$1$abc$def";
+            const result = PhcStringParser.parse(fake);
+            expect(result.ok).toBe(false);
+        });
+    });
+
+    describe("inspect() — the user-visible HashInfo projection", () => {
+        test("Argon2id parse + inspect produce the same memoryCost / timeCost / parallelism but inspect omits salt+hash bytes", async () => {
+            const stored = await Bun.password.hash(Buffer.from("test", "utf8"), {
+                algorithm: "argon2id",
+                memoryCost: 16384,
+                timeCost: 2,
+            });
+
+            const inspectResult = PhcStringParser.inspect(stored);
+            expect(inspectResult.ok).toBe(true);
+            if (inspectResult.ok === false) throw new Error("unreachable");
+
+            // HashInfo deliberately doesn't carry salt/hash — call
+            // sites have no business recomputing hashes by hand.
+            // Verify those fields don't bleed into the public shape.
+            expect(inspectResult.value).not.toHaveProperty("salt");
+            expect(inspectResult.value).not.toHaveProperty("hash");
+            expect(inspectResult.value).not.toHaveProperty("raw");
+
+            if (inspectResult.value.algorithm !== HashAlgorithm.Argon2id) throw new Error("type guard failed");
+            expect(inspectResult.value.memoryCost).toBe(16384);
+            expect(inspectResult.value.timeCost).toBe(2);
+        });
+
+        test("inspect propagates the parser's InvalidHashFormatError unchanged", () => {
+            const result = PhcStringParser.inspect("not-a-hash");
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error).toBeInstanceOf(InvalidHashFormatError);
+        });
+    });
+});

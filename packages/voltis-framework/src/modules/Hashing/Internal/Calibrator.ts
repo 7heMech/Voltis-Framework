@@ -42,6 +42,21 @@ export class Calibrator
     public static async calibrate(driver: Argon2idDriver, options: CalibrationConfig): Promise<Argon2idHashInfo>
     {
         const memoryCeilingKib = options.maxMemoryMb * 1024;
+
+        // Preflight: refuse to calibrate when the configured memory
+        // ceiling is below the OWASP-aligned safety floor. Without
+        // this check the loop would silently push `timeCost` to
+        // astronomical values trying to reach `targetMs` purely via
+        // CPU work — producing parameters that miss the security
+        // intent of the budget entirely (the whole point of Argon2id
+        // is the memory cost; a memory-starved hash is the cheaper
+        // attack target). Fail loud at the start so the operator can
+        // either raise the ceiling or disable calibration outright.
+        if (memoryCeilingKib < this.MINIMUM_MEMORY_KIB)
+        {
+            throw new CalibrationFailedError(options.targetMs, options.maxMemoryMb);
+        }
+
         const lowerBoundMs     = options.targetMs * (1 - this.TOLERANCE_RATIO);
         const upperBoundMs     = options.targetMs * (1 + this.TOLERANCE_RATIO);
 
