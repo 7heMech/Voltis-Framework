@@ -53,7 +53,51 @@ APP_HASH_PEPPER=PhKJuZPSkcMqASAcvyKySoUar_Sm_-OZzbqJh4jXA3tm36fBB9b06EN9Qu0GUUaK
 APP_HASH_PEPPER=
 ```
 
-The flow into the framework: `env('APP_HASH_PEPPER')` inside `config/hashing.ts` lands the value in the global config tree under `hashing.pepper`, which the `HashManager` constructor reads at boot.
+The flow into the framework: `env('APP_HASH_PEPPER')` inside `config/hashing.ts` lands the value in the global config tree under `hashing.pepper`, which the framework reads at boot.
+
+---
+
+## Losing the pepper is catastrophic — back it up
+
+**If you lose your production pepper, every password hash in your database becomes unverifiable. Users cannot log in. There is no recovery short of forcing every user through password reset.**
+
+This is the same destructive property that makes the pepper a real defence layer: the HMAC-SHA256 input to every stored hash depends on the pepper, and the algorithm is one-way by design. Knowing the password but not the pepper gives an attacker the same problem you'd have — a hash they cannot reproduce. That's the point. It also means the operational discipline around the pepper has to match.
+
+### What "losing it" actually looks like
+
+Common ways production peppers get lost in the wild:
+
+- **Single source of truth deleted.** Pepper lived only in one engineer's `.env` file or a single Vercel/Fly secret slot. That env got wiped during a redeploy / account migration / typo in a CLI command.
+- **KMS or vault key rotation went wrong.** The wrapping key for the pepper was rotated, the wrapped pepper wasn't re-wrapped under the new key, and the original key is gone.
+- **Backups didn't include the secret store.** The DB has months of backups; the secret store has none.
+- **Pepper was generated as a "temporary dev value", then the production env was copied from dev and the placeholder shipped — followed by someone "cleaning up" the placeholder months later, thinking it was unused.**
+
+The DB backup alone is not enough. Once the pepper is gone, the database is a wall of unverifiable bytes.
+
+### Minimum operational baseline
+
+Treat the pepper exactly like a long-lived signing key:
+
+1. **Store the canonical value in a secret manager with redundant backups.** AWS Secrets Manager, GCP Secret Manager, HashiCorp Vault, Doppler, 1Password Secrets Automation — anything with versioning and recovery. Not a single env var on a single host.
+2. **Verify the secret manager has cross-region replication / point-in-time recovery enabled.** A single-region secret store with no versioning is a single point of failure.
+3. **Document who can read the pepper and how.** A runbook entry covering "if every laptop in the office vanished today, how does the on-call engineer recover production secrets?" — if there's no answer, you're at risk.
+4. **Test the recovery path.** Spinning up a staging environment from cold backups and confirming the staging pepper is reachable is the cheapest way to find out your recovery story is broken before it matters.
+5. **Never store the pepper inline in `config/hashing.ts`.** The pattern in this doc — `env('APP_HASH_PEPPER')` reading from a secret-managed env var — keeps the value out of source control and out of build artefacts.
+
+### If the pepper is genuinely lost
+
+There is no clever recovery. The hashes in your database are mathematically derived from the lost pepper and cannot be cracked back into something verifiable. The realistic recovery sequence is:
+
+1. **Generate a new pepper** (see [Generating a pepper](#generating-a-pepper) below) and deploy it.
+2. **Mark every user's password hash as invalid** at the DB or auth-layer level — typically by setting a "force-reset on next login" flag and clearing the password hash, or by switching the user state to a "pending reset" status.
+3. **Trigger your existing password-reset flow** for every user (email-based reset tokens, magic links, whatever your normal reset mechanism is).
+4. **Communicate clearly with users** about why they need to reset. "Security maintenance" is the honest framing; pretending it's a routine action will erode trust if anyone notices.
+
+This is the **same operational sequence as a deliberate pepper rotation** (see [Rotation semantics](#rotation-semantics) below). The difference is rotation is planned; loss is forced. Either way, the user-facing flow is the same.
+
+### Why this matters more than it might first appear
+
+If you're storing only password hashes (not encrypted user data), losing the pepper is *recoverable* via the reset flow — annoying but not fatal. If you also use the pepper or related secrets for any other application-encrypted column in the DB (a future Encryption module concern), losing the pepper destroys that data with no reset analogue. **Keep peppers and encryption keys in the same operational backup discipline from day one** — even if your app doesn't yet have anything in the second category.
 
 ---
 
