@@ -9,6 +9,11 @@ import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/Unsupp
 import { HashManager } from "@voltis/modules/Hashing/HashManager";
 import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingConfig";
 import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+
+// `calibrate()` runs a real Argon2id benchmark loop — see
+// SlowTestGate.ts for the rationale on gating these.
+const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 function makeConfig(overrides: Partial<HashingConfigShape> = {}): HashingConfigShape
 {
@@ -207,7 +212,7 @@ describe("HashManager", () => {
     });
 
     describe("calibrate — only the Argon2id driver is calibratable", () => {
-        test("returns an Argon2idHashInfo with the post-calibration parameters", async () => {
+        slowTest("returns an Argon2idHashInfo with the post-calibration parameters", async () => {
             const manager = makeManager();
             const info = await manager.calibrate({ targetMs: 500, maxMemoryMb: 64 });
             expect(info.algorithm).toBe(HashAlgorithm.Argon2id);
@@ -215,7 +220,7 @@ describe("HashManager", () => {
             expect(info.timeCost).toBeGreaterThanOrEqual(1);
         }, 30_000);
 
-        test("calibrate options default to targetMs=200, maxMemoryMb=64 when omitted", async () => {
+        slowTest("calibrate options default to targetMs=200, maxMemoryMb=64 when omitted", async () => {
             // Smoke test that the defaults at least run to completion
             // — we don't pin exact post-cal params because they're
             // host-dependent.

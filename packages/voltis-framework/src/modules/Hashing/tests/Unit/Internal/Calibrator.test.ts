@@ -4,6 +4,19 @@ import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
 import { CalibrationFailedError } from "@voltis/modules/Hashing/Errors/CalibrationFailedError";
 import { Calibrator } from "@voltis/modules/Hashing/Internal/Calibrator";
 import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+
+// Convergence tests run real Argon2id calibration loops (multiple
+// iterations × 2 sample hashes each). Cumulative time per file is
+// ~6–10s on a modern host — too much for the default fast-feedback
+// suite. They are gated behind `VOLTIS_TEST_SLOW=true` (which the
+// `test:all:slow` package script sets) so the default `bun test`
+// run stays under a couple of seconds.
+//
+// The CalibrationFailedError preflight tests below are not gated —
+// they exit immediately via the synchronous budget check and add
+// negligible time.
+const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 /**
  * Calibrator runs real Argon2id hashes — these tests are slower than
@@ -22,7 +35,7 @@ function makeDriver(memoryCost = 8192, timeCost = 1): Argon2idDriver
 
 describe("Calibrator", () => {
     describe("happy path", () => {
-        test("converges on parameters and returns a fully-shaped Argon2idHashInfo", async () => {
+        slowTest("converges on parameters and returns a fully-shaped Argon2idHashInfo", async () => {
             // Generous target — we don't care about hitting it
             // exactly, we just care that the result shape is right
             // and the driver state was updated.
@@ -40,7 +53,7 @@ describe("Calibrator", () => {
             expect(info.parallelism).toBe(1);
         }, 30_000);
 
-        test("mutates the driver's parameters in place so subsequent .make calls use the new values", async () => {
+        slowTest("mutates the driver's parameters in place so subsequent .make calls use the new values", async () => {
             // The calibrator updates the driver via
             // updateCalibratedParameters(). The whole point is that
             // subsequent Hash.make calls (which read driver state

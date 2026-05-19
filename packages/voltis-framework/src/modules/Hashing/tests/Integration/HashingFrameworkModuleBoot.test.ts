@@ -13,6 +13,12 @@ import {
 } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+
+// Gate the calibration-enabled case behind `VOLTIS_TEST_SLOW=true` —
+// it runs a real Argon2id benchmark loop and takes several seconds.
+// All other cases here are fast and remain in the default suite.
+const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 describe("HashingFrameworkModule integration", () => {
     afterEach(() =>
@@ -140,7 +146,7 @@ describe("HashingFrameworkModule integration", () => {
             expect(after - before).toBeLessThan(50);
         });
 
-        test("when calibration IS enabled, boot() runs it and the driver's params end up reflecting the result", async () => {
+        slowTest("when calibration IS enabled, boot() runs it and the driver's params end up reflecting the result", async () => {
             // The end-to-end calibration story: opt in via config,
             // and the Argon2id driver's params get mutated. We
             // don't pin exact post-cal values (they're host-dependent)
