@@ -12,25 +12,37 @@ import { Result } from "@voltis/modules/Utilities/Result";
  * generation, PHC serialisation, and verification end-to-end.
  *
  * Parameters this driver respects: `memoryCost` (KiB) and `timeCost`
- * (iterations). The `parallelism` value is retained on the instance
- * for `needsRehash` comparisons and `inspect` reporting, but is not
- * sent to `Bun.password.hash` — libsodium fixes Argon2id's parallelism
- * at 1, and Bun does not expose a knob for it. Hashes produced here
- * therefore carry `p=1` in their PHC strings regardless of the
- * configured `parallelism`. The config field is kept in the public
- * shape because (a) it documents intent — a future Bun release may
- * surface the option, (b) it lets `needsRehash` flag hashes produced
- * by an external Argon2id implementation that used a different `p`,
- * and (c) it keeps the config diff readable when migrating.
+ * (iterations). Parallelism is intentionally pinned internally at
+ * `BUN_LIBSODIUM_PARALLELISM` (1) and not exposed in `Argon2idConfig`
+ * — `Bun.password.hash` does not surface the `p` parameter and
+ * libsodium fixes it at 1, so any user-configurable value would ship
+ * inert and create a footgun (config diff looks meaningful, runtime
+ * behaviour unchanged). The constant is still reported through
+ * `inspect()` (read from the PHC string) and used by `needsRehash`
+ * for forward-compatibility — when the parallelism knob lands the
+ * comparison already does the right thing.
  *
- * TODO: when Bun exposes parallelism on `Bun.password.hash`, wire
- * `this.parallelismValue` into the options object here.
+ * TODO (internal): when `Bun.password.hash` exposes a `parallelism`
+ * option, re-introduce `parallelism` on `Argon2idConfig`, read it
+ * here, and wire it into the options object passed to `Bun.password.hash`
+ * below. `Calibrator` can then also adjust `p` as part of its scaling
+ * loop. The existing `needsRehash` comparison (`parsed.parallelism <
+ * this.parallelismValue`) and the `updateCalibratedParameters`
+ * signature already accommodate the future shape; no other call site
+ * changes are required.
  */
 export class Argon2idDriver extends HashDriver
 {
     public static override readonly displayName: string = "Argon2idDriver";
 
     public override readonly algorithm = HashAlgorithm.Argon2id;
+
+    /**
+     * The Argon2id parallelism (`p`) that `Bun.password.hash` /
+     * libsodium emits today. See the class JSDoc for the rationale on
+     * hardcoding rather than reading from config.
+     */
+    private static readonly BUN_LIBSODIUM_PARALLELISM = 1;
 
     private memoryCostValue: number;
     private timeCostValue: number;
@@ -41,7 +53,7 @@ export class Argon2idDriver extends HashDriver
         super();
         this.memoryCostValue = config.memoryCost;
         this.timeCostValue = config.timeCost;
-        this.parallelismValue = config.parallelism;
+        this.parallelismValue = Argon2idDriver.BUN_LIBSODIUM_PARALLELISM;
     }
 
     public get memoryCost(): number
