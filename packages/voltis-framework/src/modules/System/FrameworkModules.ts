@@ -1,4 +1,5 @@
 import { DateTimeFrameworkModule } from "@voltis/modules/DateTime/DateTimeFrameworkModule";
+import { HashingFrameworkModule } from "@voltis/modules/Hashing/HashingFrameworkModule";
 import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { LoggingFrameworkModule } from "@voltis/modules/Logging/LoggingFrameworkModule";
 import { ValidationFrameworkModule } from "@voltis/modules/Validation/ValidationFrameworkModule";
@@ -22,6 +23,7 @@ export const frameworkModules: readonly FrameworkModule[] = [
     new LoggingFrameworkModule(),
     new DateTimeFrameworkModule(),
     new ValidationFrameworkModule(),
+    new HashingFrameworkModule(),
     // TODO: new DatabaseFrameworkModule(),
     // TODO: new MailFrameworkModule(),
     // TODO: new QueueFrameworkModule(),
