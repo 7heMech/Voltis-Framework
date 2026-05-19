@@ -1,0 +1,376 @@
+import { createHmac, randomBytes as nodeRandomBytes, randomInt as nodeRandomInt, randomUUID, type KeyObject } from "node:crypto";
+
+import { blake3 as nobleBlake3 } from "@noble/hashes/blake3";
+
+import { config } from "@voltis/modules/Config/Helpers/config";
+import { InvalidEncodingError } from "@voltis/modules/Hashing/Errors/InvalidEncodingError";
+import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
+import { CryptoUtilities } from "@voltis/modules/Hashing/Internal/CryptoUtilities";
+import { SupportedAlgorithms } from "@voltis/modules/Hashing/Internal/SupportedAlgorithms";
+import { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
+import { DigestEncoding } from "@voltis/modules/Hashing/Types/DigestEncoding";
+import type { HasherOptions } from "@voltis/modules/Hashing/Types/HasherOptions";
+import type { HmacOptions } from "@voltis/modules/Hashing/Types/HmacOptions";
+import type { TokenPair } from "@voltis/modules/Hashing/Types/TokenPair";
+
+/**
+ * Static facade for general-purpose, fast, deterministic hashing —
+ * the partner of `Hash` for non-password use cases.
+ *
+ *   - Content digesting (file integrity, ETags, content-addressed
+ *     storage) via `digest` and the per-algorithm shorthands.
+ *   - HMAC for webhook signing, API key verification, signed tokens.
+ *   - Secure random for tokens, IDs, salts, CSRF values.
+ *   - High-entropy token generation paired with timing-safe verify
+ *     (a separate API from password hashing — applying Argon2id to a
+ *     32-byte random token is wasted CPU because the entropy is
+ *     already there).
+ *
+ * Stateless: every method is a pure function from inputs to output.
+ * No global state, no DI required, no async init — calling
+ * `Hasher.sha256(...)` from a module's top-level config load works
+ * the same as calling it from inside a request handler.
+ *
+ * Backed by `Bun.CryptoHasher` (SHA family, BLAKE2b), `@noble/hashes`
+ * (BLAKE3, until Bun ships it natively), and `node:crypto` (HMAC,
+ * random APIs).
+ */
+export abstract class Hasher
+{
+    public static readonly displayName: string = "Hasher";
+
+    // Tracks legacy algorithms that have already emitted their
+    // one-shot warning this process. The Set lives at the class
+    // level — re-importing this module from a different bundle gets
+    // a fresh Set, which is harmless (worst case the user sees the
+    // warning twice).
+    private static readonly warnedLegacyAlgorithms: Set<DigestAlgorithm> = new Set();
+
+    /**
+     * Compute a digest with an explicitly-chosen algorithm. The
+     * shorthand methods below (`sha256`, `sha512`, etc.) wrap this
+     * with their algorithm fixed; use `digest` directly when the
+     * algorithm comes from config or a generic dispatch path.
+     */
+    public static digest(input: string | Buffer | Uint8Array, options?: HasherOptions): string
+    {
+        const algorithm = options?.algorithm ?? DigestAlgorithm.Sha256;
+        const encoding = this.requireEncoding(options?.encoding ?? DigestEncoding.Hex);
+
+        if (SupportedAlgorithms.isDigestSupported(algorithm) === false)
+        {
+            throw new UnsupportedAlgorithmError(algorithm, SupportedAlgorithms.digestList() as readonly string[]);
+        }
+
+        this.maybeWarnLegacy(algorithm);
+
+        if (algorithm === DigestAlgorithm.Blake3)
+        {
+            return this.encodeBlake3(input, encoding);
+        }
+
+        return this.bunHasherDigest(algorithm, input, encoding);
+    }
+
+    public static sha256(input: string | Buffer | Uint8Array, options?: { encoding?: DigestEncoding }): string
+    {
+        return this.digest(input, { algorithm: DigestAlgorithm.Sha256, encoding: options?.encoding ?? DigestEncoding.Hex });
+    }
+
+    public static sha384(input: string | Buffer | Uint8Array, options?: { encoding?: DigestEncoding }): string
+    {
+        return this.digest(input, { algorithm: DigestAlgorithm.Sha384, encoding: options?.encoding ?? DigestEncoding.Hex });
+    }
+
+    public static sha512(input: string | Buffer | Uint8Array, options?: { encoding?: DigestEncoding }): string
+    {
+        return this.digest(input, { algorithm: DigestAlgorithm.Sha512, encoding: options?.encoding ?? DigestEncoding.Hex });
+    }
+
+    /**
+     * BLAKE2b. Defaults to the 256-bit variant; pass `{ bits: 512 }`
+     * for the larger output. The bit size is a property of the
+     * algorithm name in `Bun.CryptoHasher` (`blake2b256` vs
+     * `blake2b512`), so the option here is just a more ergonomic
+     * dispatch over the two underlying algorithm strings.
+     */
+    public static blake2b(input: string | Buffer | Uint8Array, options?: { encoding?: DigestEncoding; bits?: 256 | 512 }): string
+    {
+        const bits = options?.bits ?? 256;
+        const algorithm = bits === 512 ? DigestAlgorithm.Blake2b512 : DigestAlgorithm.Blake2b256;
+        return this.digest(input, { algorithm, encoding: options?.encoding ?? DigestEncoding.Hex });
+    }
+
+    public static blake3(input: string | Buffer | Uint8Array, options?: { encoding?: DigestEncoding }): string
+    {
+        return this.digest(input, { algorithm: DigestAlgorithm.Blake3, encoding: options?.encoding ?? DigestEncoding.Hex });
+    }
+
+    /**
+     * MD5. Legacy — non-cryptographic uses only (file checksums,
+     * ETags, cache keys against systems that mandate MD5). Triggers a
+     * one-shot console warning per process unless
+     * `hashing.legacyWarnings` is set to `false`.
+     */
+    public static md5(input: string | Buffer | Uint8Array, options?: { encoding?: DigestEncoding }): string
+    {
+        return this.digest(input, { algorithm: DigestAlgorithm.Md5, encoding: options?.encoding ?? DigestEncoding.Hex });
+    }
+
+    /**
+     * SHA-1. Legacy — git compatibility, older HMAC-SHA1 protocols.
+     * Same one-shot warning behaviour as `md5`.
+     */
+    public static sha1(input: string | Buffer | Uint8Array, options?: { encoding?: DigestEncoding }): string
+    {
+        return this.digest(input, { algorithm: DigestAlgorithm.Sha1, encoding: options?.encoding ?? DigestEncoding.Hex });
+    }
+
+    /**
+     * HMAC. The key may arrive as a `string` (normalised to UTF-8
+     * bytes), a `Buffer`, or a `KeyObject` (the typed alternative
+     * returned by `generateHmacKey`). Output encoded as `hex` by
+     * default; switch to `base64url` for transport-safe tokens.
+     */
+    public static hmac(payload: string | Buffer, key: string | Buffer | KeyObject, options?: HmacOptions): string
+    {
+        const algorithm = options?.algorithm ?? DigestAlgorithm.Sha256;
+        const encoding = this.requireEncoding(options?.encoding ?? DigestEncoding.Hex);
+
+        if (SupportedAlgorithms.isHmacCompatible(algorithm) === false)
+        {
+            throw new UnsupportedAlgorithmError(algorithm, SupportedAlgorithms.hmacList() as readonly string[]);
+        }
+
+        this.maybeWarnLegacy(algorithm);
+
+        const keyBuffer = CryptoUtilities.normaliseKey(key);
+        const hmac = createHmac(algorithm, keyBuffer);
+        hmac.update(payload);
+        return hmac.digest(encoding);
+    }
+
+    /**
+     * Timing-safe HMAC verification. The only sanctioned path for
+     * comparing two MAC values — `===` against an HMAC digest is a
+     * timing oracle and must never appear in framework or userland
+     * code.
+     */
+    public static verifyHmac(payload: string | Buffer, key: string | Buffer | KeyObject, expected: string, options?: HmacOptions): boolean
+    {
+        const computed = this.hmac(payload, key, options);
+        return CryptoUtilities.timingSafeEqual(
+            Buffer.from(computed, "utf8"),
+            Buffer.from(expected, "utf8")
+        );
+    }
+
+    /**
+     * Cryptographically secure random bytes. Sole canonical entry
+     * point for entropy across the framework — modules that need
+     * randomness (validation, session IDs, CSRF, future Security
+     * tokens) import from here rather than reaching for
+     * `crypto.randomBytes` directly.
+     *
+     * Synchronous: `node:crypto.randomBytes(size)` blocks only if the
+     * OS entropy pool is exhausted, which is not a realistic concern
+     * on any modern system. The synchronous shape keeps the most
+     * common use cases (token IDs, CSRF values, salts) ergonomic —
+     * no `await` required at call sites that are otherwise sync.
+     */
+    public static randomBytes(bytes: number): Buffer
+    {
+        if (Number.isInteger(bytes) === false || bytes < 1)
+        {
+            throw new RangeError(`Hasher.randomBytes: 'bytes' must be a positive integer, got ${bytes}`);
+        }
+
+        return nodeRandomBytes(bytes);
+    }
+
+    /**
+     * Random bytes encoded as a string. Defaults to `base64url` —
+     * the right choice for tokens and IDs that may appear in URLs.
+     */
+    public static randomString(bytes: number, encoding: DigestEncoding = DigestEncoding.Base64Url): string
+    {
+        const buffer = this.randomBytes(bytes);
+        return buffer.toString(this.requireEncoding(encoding));
+    }
+
+    public static randomUuid(): string
+    {
+        return randomUUID();
+    }
+
+    /**
+     * Cryptographically secure random integer in the half-open
+     * range `[min, max)`. Wraps `node:crypto.randomInt`. The
+     * `node:crypto` constraints apply: both bounds must be
+     * non-negative integers, the span must not exceed 2^48.
+     */
+    public static randomInt(min: number, max: number): number
+    {
+        if (Number.isInteger(min) === false || Number.isInteger(max) === false)
+        {
+            throw new RangeError(`Hasher.randomInt: both bounds must be integers (got min=${min}, max=${max})`);
+        }
+        if (min < 0 || max < 0)
+        {
+            throw new RangeError(`Hasher.randomInt: bounds must be non-negative (got min=${min}, max=${max})`);
+        }
+        if (min >= max)
+        {
+            throw new RangeError(`Hasher.randomInt: min must be strictly less than max (got min=${min}, max=${max})`);
+        }
+
+        return nodeRandomInt(min, max);
+    }
+
+    /**
+     * Generate a high-entropy token paired with its SHA-256 hash.
+     * Send `token` to the user (it is base64url-encoded and safe to
+     * drop in a URL); store `hash` in your database.
+     *
+     * The hash deliberately uses a single fast SHA-256 — not
+     * Argon2id — because the token's entropy is already
+     * cryptographic-grade and the expensive password-hashing work
+     * factor would just burn CPU per verification with no security
+     * gain. Verify via `verifyToken(submittedToken, storedHash)`.
+     *
+     * Default `bytes` of 32 produces a 256-bit token, which is more
+     * than enough collision resistance for any realistic token table.
+     */
+    public static generateToken(options?: { bytes?: number }): TokenPair
+    {
+        const tokenBytes = options?.bytes ?? 32;
+        const rawBytes = this.randomBytes(tokenBytes);
+        const token = rawBytes.toString("base64url");
+        const hash = this.sha256(token);
+
+        return { token, hash };
+    }
+
+    /**
+     * Timing-safe token verification — hashes the submitted token
+     * the same way `generateToken` did and compares against the
+     * stored hash.
+     */
+    public static verifyToken(submittedToken: string, storedHash: string): boolean
+    {
+        const computed = this.sha256(submittedToken);
+        return CryptoUtilities.timingSafeEqual(
+            Buffer.from(computed, "utf8"),
+            Buffer.from(storedHash, "utf8")
+        );
+    }
+
+    /**
+     * Generate a typed HMAC key as a `KeyObject`. Preferable to a
+     * raw `Buffer` for any code path that will outlive the immediate
+     * call site — `KeyObject` carries `.type === 'secret'` and
+     * cryptographic metadata, and is structured-clonable for transfer
+     * across threads (Bun ≥ 1.2.11). Defaults to a 256-bit key,
+     * which matches the security level of the default HMAC-SHA256
+     * primitive.
+     */
+    public static async generateHmacKey(bits: 256 | 384 | 512 = 256): Promise<KeyObject>
+    {
+        return await CryptoUtilities.generateHmacKeyAsync(bits);
+    }
+
+    // TODO: streaming digest. Designed as `stream(source, options)`
+    // accepting a ReadableStream / async iterable, but the concrete
+    // contract is deferred until the FileSystem module lands and
+    // pins down the stream shape we'll see at the boundary. Track
+    // the addition alongside that module.
+
+    private static bunHasherDigest(
+        algorithm: Exclude<DigestAlgorithm, typeof DigestAlgorithm.Blake3>,
+        input: string | Buffer | Uint8Array,
+        encoding: DigestEncoding
+    ): string
+    {
+        // After excluding 'blake3' (which is routed through @noble/hashes),
+        // every value of `DigestAlgorithm` is a member of Bun.CryptoHasher's
+        // SupportedCryptoAlgorithms union. The cast bridges the two named
+        // unions; the runtime check via SupportedAlgorithms in the public
+        // entry guarantees the value is valid here.
+        const hasher = new Bun.CryptoHasher(algorithm as "sha256" | "sha384" | "sha512" | "blake2b256" | "blake2b512" | "md5" | "sha1");
+        hasher.update(input);
+        return hasher.digest(encoding);
+    }
+
+    private static encodeBlake3(input: string | Buffer | Uint8Array, encoding: DigestEncoding): string
+    {
+        const inputBytes = typeof input === "string"
+            ? new TextEncoder().encode(input)
+            : input;
+        const digestBytes = nobleBlake3(inputBytes);
+        const buffer = Buffer.from(digestBytes);
+
+        switch (encoding)
+        {
+            case DigestEncoding.Hex:
+                return buffer.toString("hex");
+            case DigestEncoding.Base64:
+                return buffer.toString("base64");
+            case DigestEncoding.Base64Url:
+                return buffer.toString("base64url");
+        }
+    }
+
+    private static requireEncoding(value: string): DigestEncoding
+    {
+        if (value === DigestEncoding.Hex || value === DigestEncoding.Base64 || value === DigestEncoding.Base64Url)
+        {
+            return value;
+        }
+        
+        throw new InvalidEncodingError(value);
+    }
+
+    /**
+     * Emit a one-shot console warning the first time a legacy
+     * algorithm is used per process. Suppressed when
+     * `hashing.legacyWarnings` is `false` in config. If the config
+     * tree is not yet bound (e.g. Hasher is called from a config
+     * file during boot), the read defaults to "warn enabled" — a
+     * loud-by-default posture for a deliberately discouraged API.
+     */
+    private static maybeWarnLegacy(algorithm: DigestAlgorithm): void
+    {
+        if (SupportedAlgorithms.isLegacy(algorithm) === false)
+        {
+            return;
+        }
+        
+        if (this.warnedLegacyAlgorithms.has(algorithm) === true)
+        {
+            return;
+        }
+
+        let warningsEnabled = true;
+        try
+        {
+            warningsEnabled = config<boolean>("hashing.legacyWarnings", true);
+        }
+        catch
+        {
+            // Config not yet bound — fall through with the
+            // loud-by-default value.
+        }
+
+        if (warningsEnabled === false)
+        {
+            return;
+        }
+
+        this.warnedLegacyAlgorithms.add(algorithm);
+        console.warn(
+            `[voltis/hashing] '${algorithm}' is a legacy digest algorithm and must not be used for ` +
+            `security-sensitive purposes (passwords, tokens, signatures). Prefer SHA-256 or stronger. ` +
+            `To suppress this warning, set 'hashing.legacyWarnings: false' in 'config/hashing.ts'.`
+        );
+    }
+}
