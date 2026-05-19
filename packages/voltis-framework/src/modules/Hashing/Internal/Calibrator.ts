@@ -1,0 +1,133 @@
+import { CalibrationFailedError } from "@voltis/modules/Hashing/Errors/CalibrationFailedError";
+import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
+import type { CalibrationConfig } from "@voltis/modules/Hashing/Config/HashingConfig";
+import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import type { Argon2idHashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
+
+/**
+ * Tunes the Argon2id driver's parameters to hit a target per-hash
+ * duration on the running host. The motivation: shipping a single
+ * static `memoryCost` / `timeCost` either underspends modern
+ * hardware (weakening hashes on fast hosts) or overspends weak
+ * hardware (impractical login latency on small VPSes). Calibration
+ * fixes that by benchmarking once at boot.
+ *
+ * Strategy: an iterative scaling loop. At each step we measure how
+ * long a sample hash takes under the driver's current parameters,
+ * compute the ratio against `targetMs`, and rescale `memoryCost`
+ * first (memory cost is the primary defence against GPU/ASIC
+ * attacks). When memory bumps up against `maxMemoryMb`, additional
+ * scaling moves to `timeCost`. The loop stops as soon as the
+ * measured duration falls inside the target ± 15% window, or after
+ * a small number of iterations — eight is enough for the search to
+ * converge in practice on every host class the framework supports.
+ *
+ * If the loop exhausts iterations without converging within the
+ * memory budget, `CalibrationFailedError` is thrown so the host
+ * never silently ships under-cost hashes. The boot hook
+ * propagates the error rather than swallowing it because
+ * calibration was an explicit opt-in — a silent fallback would
+ * defeat the purpose.
+ */
+export class Calibrator
+{
+    public static readonly displayName: string = "Calibrator";
+
+    private static readonly TOLERANCE_RATIO       = 0.15;
+    private static readonly MAX_ITERATIONS        = 8;
+    private static readonly SAMPLE_RUNS_PER_PROBE = 2;
+    private static readonly MINIMUM_MEMORY_KIB    = 8 * 1024;   // 8 MiB floor — never weaker than OWASP minimum.
+    private static readonly ARGON2ID_VERSION      = 19;         // Current Argon2 spec version.
+
+    public static async calibrate(driver: Argon2idDriver, options: CalibrationConfig): Promise<Argon2idHashInfo>
+    {
+        const memoryCeilingKib = options.maxMemoryMb * 1024;
+        const lowerBoundMs     = options.targetMs * (1 - this.TOLERANCE_RATIO);
+        const upperBoundMs     = options.targetMs * (1 + this.TOLERANCE_RATIO);
+
+        let memoryCost = driver.memoryCost;
+        let timeCost = driver.timeCost;
+
+        for (let iteration = 0; iteration < this.MAX_ITERATIONS; iteration++)
+        {
+            const elapsedMs = await this.probe(driver);
+
+            if (elapsedMs >= lowerBoundMs && elapsedMs <= upperBoundMs)
+            {
+                return {
+                    algorithm: HashAlgorithm.Argon2id,
+                    version: this.ARGON2ID_VERSION,
+                    memoryCost,
+                    timeCost,
+                    parallelism: driver.parallelism,
+                };
+            }
+
+            const scaleFactor = options.targetMs / elapsedMs;
+
+            if (scaleFactor > 1.0)
+            {
+                // Too fast — increase work. Prefer memory scaling
+                // first; fall back to time when memory hits the
+                // ceiling.
+                const scaledMemory = Math.min(
+                    Math.floor(memoryCost * scaleFactor),
+                    memoryCeilingKib
+                );
+
+                if (scaledMemory > memoryCost)
+                {
+                    const memoryGain = scaledMemory / memoryCost;
+                    memoryCost = scaledMemory;
+                    const residualScale = scaleFactor / memoryGain;
+                    if (residualScale > 1.05)
+                    {
+                        timeCost = Math.max(1, Math.round(timeCost * residualScale));
+                    }
+                }
+                else
+                {
+                    // Memory at ceiling — scale time only.
+                    timeCost = Math.max(1, Math.round(timeCost * scaleFactor));
+                }
+            }
+            else
+            {
+                // Too slow — reduce work. Memory is the primary lever
+                // here too; never drop below the OWASP minimum.
+                memoryCost = Math.max(this.MINIMUM_MEMORY_KIB, Math.floor(memoryCost * scaleFactor));
+            }
+
+            driver.updateCalibratedParameters({ memoryCost, timeCost });
+        }
+
+        // Exhausted iterations without convergence. Surface the
+        // failure rather than shipping params that miss the target.
+        throw new CalibrationFailedError(options.targetMs, options.maxMemoryMb);
+    }
+
+    /**
+     * Probe the driver's current parameters by running a couple of
+     * sample hashes and returning the minimum measured duration. The
+     * minimum (rather than the mean) is robust against system noise
+     * — GC pauses, scheduler slop, transient I/O. Lower is closer to
+     * the steady-state cost the framework cares about.
+     */
+    private static async probe(driver: Argon2idDriver): Promise<number>
+    {
+        const sample = Buffer.from("voltis-hashing-calibration-sample-buffer-padding-up-to-32b", "utf8").subarray(0, 32);
+
+        let bestMs = Number.POSITIVE_INFINITY;
+        for (let run = 0; run < this.SAMPLE_RUNS_PER_PROBE; run++)
+        {
+            const startTime = performance.now();
+            await driver.make(sample);
+            const elapsed = performance.now() - startTime;
+            if (elapsed < bestMs)
+            {
+                bestMs = elapsed;
+            }
+        }
+        return bestMs;
+    }
+}
