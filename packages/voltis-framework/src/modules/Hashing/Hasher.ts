@@ -1,6 +1,6 @@
 import { createHmac, randomBytes as nodeRandomBytes, randomInt as nodeRandomInt, randomUUID, type KeyObject } from "node:crypto";
 
-import { blake3 as nobleBlake3 } from "@noble/hashes/blake3";
+import { blake3 as nobleBlake3 } from "@noble/hashes/blake3.js";
 
 import { config } from "@voltis/modules/Config/Helpers/config";
 import { InvalidEncodingError } from "@voltis/modules/Hashing/Errors/InvalidEncodingError";
