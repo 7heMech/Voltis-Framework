@@ -77,6 +77,18 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## Hashing
+
+- [Overview](./hashing/index.md) — the two surfaces (`Hash` for passwords, `Hasher` for general purpose) and how the module fits together
+- [Configuration](./hashing/configuration.md) — `config/hashing.ts`, env vars, where each value is used, and the static-facade vs constructor-injection choice
+- [Password hashing](./hashing/passwords.md) — the `Hash` facade in depth: `make`, `verify`, `needsRehash`, `inspect`, `driver()`, and the transparent rehash-on-verify pattern
+- [Drivers](./hashing/drivers.md) — the four built-in password drivers (Argon2id, bcrypt, scrypt, PBKDF2), choosing one, PHC wire formats, and the `HashDriver` contract
+- [Pepper](./hashing/pepper.md) — application-wide HMAC-SHA256 pre-hash, rotation semantics, generating and storing the value, and why it sidesteps bcrypt's 72-byte truncation
+- [Calibration](./hashing/calibration.md) — opt-in per-host Argon2id tuning, how the scaling loop converges, and when it fails loud
+- [General-purpose hashing](./hashing/hasher.md) — the `Hasher` facade: digests + encodings, HMAC + timing-safe verify, secure random, token generate/verify, BLAKE3 via `@noble/hashes`
+
+---
+
 ## DateTime
 
 - [Overview](./datetime/index.md) — the six immutable types, the `Clock` facade, and how the module fits together
