@@ -42,6 +42,16 @@ export const envSchema = defineEnvSchema({
         default: 'info',
     },
 
+    // Hashing — password algorithm + pepper + per-host calibration
+    APP_HASH_DRIVER: {
+        type: 'enum',
+        values: ['argon2id', 'bcrypt', 'scrypt', 'pbkdf2'] as const,
+        default: 'argon2id',
+    },
+    APP_HASH_PEPPER:    { type: 'string',  optional: true },
+    APP_HASH_CALIBRATE: { type: 'boolean', default: false },
+    APP_HASH_LEGACY_WARN: { type: 'boolean', default: true },
+
     // Database — optional until voltis/database lands
     DB_CONNECTION: { type: 'string',  optional: true },
     DB_HOST:       { type: 'string',  optional: true },
