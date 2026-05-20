@@ -14,7 +14,7 @@ export const hashingConfig: HashingConfigShape = {
     // `Hash.needsRehash` flags them for upgrade on next login.
     default: env<HashAlgorithm>('APP_HASH_DRIVER', HashAlgorithm.Argon2id),
 
-    // Application-wide pepper applied via HMAC-SHA256 to every
+    // Application-wide pepper applied via HMAC-SHA512 to every
     // password before any driver sees it. Must be stored OUTSIDE the
     // database (env var, KMS, vault) — its whole purpose is to remain
     // unknown to an attacker who has compromised the DB.
