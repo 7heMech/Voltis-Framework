@@ -82,4 +82,14 @@ export class ValidationFrameworkModule extends FrameworkModule
             setGlobalMaxArrayItems(configuredMaxArrayItems);
         }
     }
+
+    public override boot(_container: ServiceContainer): void
+    {
+        // No post-config work required — all wiring and the
+        // `validation.maxArrayItems` lookup are handled in
+        // `register()` against userland `config/validation.ts`.
+        // Hook is declared per the always-declare-`boot`
+        // convention so future post-config work has an obvious
+        // home without a churn diff.
+    }
 }
