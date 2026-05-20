@@ -36,7 +36,7 @@ export class Calibrator
     private static readonly TOLERANCE_RATIO       = 0.15;
     private static readonly MAX_ITERATIONS        = 8;
     private static readonly SAMPLE_RUNS_PER_PROBE = 2;
-    private static readonly MINIMUM_MEMORY_KIB    = 8 * 1024;   // 8 MiB floor — never weaker than OWASP minimum.
+    private static readonly MINIMUM_MEMORY_KIB    = 19 * 1024;  // 19 MiB floor — matches the OWASP recommended m=19456, t=2, p=1 tuple.
     private static readonly ARGON2ID_VERSION      = 19;         // Current Argon2 spec version.
 
     public static async calibrate(driver: Argon2idDriver, options: CalibrationConfig): Promise<Argon2idHashInfo>
@@ -110,15 +110,15 @@ export class Calibrator
             {
                 // Too slow — reduce work. Mirrors the too-fast branch:
                 // memory is the primary lever; when memory clamps at
-                // the OWASP-aligned 8 MiB floor (or the floor stops it
-                // from reducing by the full `scaleFactor`), scale
-                // `timeCost` down for the residual factor too.
+                // the OWASP-recommended 19 MiB floor (or the floor
+                // stops it from reducing by the full `scaleFactor`),
+                // scale `timeCost` down for the residual factor too.
                 //
                 // Without the residual-time step, the loop would spin
-                // on `(8 MiB, unchanged-t)` on hosts that can't reach
+                // on `(19 MiB, unchanged-t)` on hosts that can't reach
                 // `targetMs` at the configured starting `timeCost`,
                 // and falsely throw `CalibrationFailedError` even
-                // though `(8 MiB, t=1)` — the documented floor — is
+                // though `(19 MiB, t=1)` — the documented floor — is
                 // reachable.
                 const scaledMemory = Math.max(this.MINIMUM_MEMORY_KIB, Math.floor(memoryCost * scaleFactor));
 

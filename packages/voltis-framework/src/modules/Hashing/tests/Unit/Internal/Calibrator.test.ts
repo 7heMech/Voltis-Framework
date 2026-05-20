@@ -83,11 +83,12 @@ describe("Calibrator", () => {
         slowTest("memory already at the floor + oversized timeCost converges by scaling timeCost down, not by throwing", async () => {
             // Regression: the too-slow branch used to only scale
             // `memoryCost` down, never `timeCost`. Once memory
-            // clamped at MINIMUM_MEMORY_KIB (8 MiB), subsequent
-            // iterations re-applied the same (8 MiB, unchanged-t)
+            // clamped at MINIMUM_MEMORY_KIB (19 MiB), subsequent
+            // iterations re-applied the same (19 MiB, unchanged-t)
             // params, the loop exhausted its 8 iterations, and
-            // CalibrationFailedError fired even though (8 MiB, t=1)
-            // — the documented OWASP-aligned floor — was reachable.
+            // CalibrationFailedError fired even though (19 MiB, t=1)
+            // — the documented OWASP-recommended floor — was
+            // reachable.
             //
             // To exercise the fix deterministically, start the
             // driver with memory ALREADY at the floor and a
@@ -95,33 +96,33 @@ describe("Calibrator", () => {
             // forced down the "memory cannot reduce further" branch
             // — and with the bug, that branch was a no-op. The fix
             // makes it scale `timeCost` down for the residual
-            // factor, so the loop converges on `(8 MiB, small-t)`.
+            // factor, so the loop converges on `(19 MiB, small-t)`.
             //
-            // `maxMemoryMb: 8` matches the floor, removing any
+            // `maxMemoryMb: 19` matches the floor, removing any
             // ambiguity about whether memory could go lower.
             // Pre-fix this test would throw CalibrationFailedError;
             // post-fix it returns a valid HashInfo.
-            const eightMiBKib = 8 * 1024;
-            // Start `timeCost` so high that even the fastest host
-            // would put `(8 MiB, 200)` well above any reasonable
-            // `targetMs` — guarantees the calibrator takes the
-            // too-slow branch on every iteration, never the too-fast
-            // one. Combined with memory already at the floor, every
-            // step is forced down the "memory cannot reduce, scale
-            // time" path the fix repairs.
-            const startingTimeCost = 200;
-            const driver = makeDriver(eightMiBKib, startingTimeCost);
+            const nineteenMiBKib = 19 * 1024;
+            // Start `timeCost` high enough that `(19 MiB, t)` is
+            // well above any reasonable `targetMs` on any host —
+            // guarantees the calibrator takes the too-slow branch
+            // on every iteration, never the too-fast one. Combined
+            // with memory already at the floor, every step is
+            // forced down the "memory cannot reduce, scale time"
+            // path the fix repairs.
+            const startingTimeCost = 80;
+            const driver = makeDriver(nineteenMiBKib, startingTimeCost);
 
             const info = await Calibrator.calibrate(driver, {
                 enabled: true,
                 targetMs: 50,
-                maxMemoryMb: 8,
+                maxMemoryMb: 19,
             });
 
             expect(info.algorithm).toBe(HashAlgorithm.Argon2id);
             // Memory should remain at the floor — the calibrator
             // never had room to lower it further.
-            expect(info.memoryCost).toBe(eightMiBKib);
+            expect(info.memoryCost).toBe(nineteenMiBKib);
             // The fix's effect: `timeCost` came down from the
             // oversized starting value. Pre-fix this branch was a
             // no-op, the loop exhausted its iterations, and

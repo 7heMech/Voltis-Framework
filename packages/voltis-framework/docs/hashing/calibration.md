@@ -70,7 +70,7 @@ Returns an `Argon2idHashInfo` with the post-calibration parameters. The driver i
 2. **In-window check** — if the measured time is within `targetMs ± 15%`, return success with the current parameters.
 3. **Scale** — compute `scaleFactor = targetMs / elapsed`:
    - **Scale up** (`scaleFactor > 1`, hash too fast): multiply `memoryCost` by the factor, capped at `maxMemoryMb`. If memory hits the ceiling, scale `timeCost` for the remaining factor.
-   - **Scale down** (`scaleFactor < 1`, hash too slow): reduce `memoryCost`, never below the OWASP-aligned 8 MiB floor.
+   - **Scale down** (`scaleFactor < 1`, hash too slow): reduce `memoryCost`, never below the OWASP-recommended 19 MiB floor. If memory clamps at the floor, `timeCost` is scaled down for the residual factor.
 4. **Mutate the driver** via `updateCalibratedParameters` so the next probe uses the new params.
 5. After 8 iterations without convergence, throw `CalibrationFailedError`.
 
@@ -88,11 +88,11 @@ Two scenarios produce this error:
 calibrate: {
     enabled: true,
     targetMs: 200,
-    maxMemoryMb: 4,   // ← below the 8 MiB floor
+    maxMemoryMb: 16,  // ← below the 19 MiB floor
 },
 ```
 
-The calibrator refuses to start if `maxMemoryMb * 1024 < MINIMUM_MEMORY_KIB` (8 MiB). Without this preflight check, the loop would silently push `timeCost` to enormous values trying to reach `targetMs` purely via CPU work — producing parameters that miss the security intent of the budget entirely (Argon2id's whole defence is memory cost; a memory-starved hash is the cheaper attack target).
+The calibrator refuses to start if `maxMemoryMb * 1024 < MINIMUM_MEMORY_KIB` (19 MiB — matches the OWASP recommended Argon2id tuple `m=19456, t=2, p=1`). Without this preflight check, the loop would silently push `timeCost` to enormous values trying to reach `targetMs` purely via CPU work — producing parameters that miss the security intent of the budget entirely (Argon2id's whole defence is memory cost; a memory-starved hash is the cheaper attack target).
 
 ### Iteration budget exhausted
 
