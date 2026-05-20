@@ -220,6 +220,12 @@ export class PhcStringParser
         const saltBuffer = this.decodeBase64Loose(saltSegment);
         const hashBuffer = this.decodeBase64Loose(hashSegment);
 
+        const emptyBytesError = this.rejectEmptySaltOrHash(input, saltBuffer, hashBuffer, "argon2id");
+        if (emptyBytesError !== null)
+        {
+            return Result.error(emptyBytesError);
+        }
+
         return Result.ok({
             algorithm: HashAlgorithm.Argon2id,
             version: Number.parseInt(versionMatch[1] as string, 10),
@@ -295,14 +301,37 @@ export class PhcStringParser
             return Result.error(new InvalidHashFormatError(input, `scrypt log2(N) value ${log2N} is outside the legal [1, 31] range`));
         }
 
+        // scrypt requires every parameter to be ≥ 1. The regex above
+        // accepts `r=0` / `p=0` as legal digits, but `node:crypto.scrypt`
+        // rejects those at runtime with a generic out-of-range throw —
+        // we'd rather refuse the malformed PHC string here and let
+        // `Hash.verify` honour its no-throw contract.
+        const blockSize = Number.parseInt(paramsMatch[2] as string, 10);
+        if (blockSize < 1)
+        {
+            return Result.error(new InvalidHashFormatError(input, `scrypt blockSize must be ≥ 1, got ${blockSize}`));
+        }
+
+        const parallelisation = Number.parseInt(paramsMatch[3] as string, 10);
+        if (parallelisation < 1)
+        {
+            return Result.error(new InvalidHashFormatError(input, `scrypt parallelisation must be ≥ 1, got ${parallelisation}`));
+        }
+
         const saltBuffer = this.decodeBase64Loose(saltSegment);
         const hashBuffer = this.decodeBase64Loose(hashSegment);
+
+        const emptyBytesError = this.rejectEmptySaltOrHash(input, saltBuffer, hashBuffer, "scrypt");
+        if (emptyBytesError !== null)
+        {
+            return Result.error(emptyBytesError);
+        }
 
         return Result.ok({
             algorithm: HashAlgorithm.Scrypt,
             cost: 2 ** log2N,
-            blockSize: Number.parseInt(paramsMatch[2] as string, 10),
-            parallelisation: Number.parseInt(paramsMatch[3] as string, 10),
+            blockSize,
+            parallelisation,
             keyLength: hashBuffer.length,
             salt: saltBuffer,
             hash: hashBuffer,
@@ -347,6 +376,12 @@ export class PhcStringParser
 
         const saltBuffer = this.decodeBase64Loose(saltSegment);
         const hashBuffer = this.decodeBase64Loose(hashSegment);
+
+        const emptyBytesError = this.rejectEmptySaltOrHash(input, saltBuffer, hashBuffer, "pbkdf2");
+        if (emptyBytesError !== null)
+        {
+            return Result.error(emptyBytesError);
+        }
 
         return Result.ok({
             algorithm: HashAlgorithm.Pbkdf2,
@@ -407,6 +442,35 @@ export class PhcStringParser
     private static decodeBase64Loose(segment: string): Buffer
     {
         return Buffer.from(segment, "base64");
+    }
+
+    /**
+     * Reject a parsed PHC string whose salt or hash segment decoded
+     * to zero bytes — a crafted input like `$scrypt$ln=14,r=8,p=1$c2FsdA$`
+     * (trailing empty hash segment) splits cleanly on `$` and survives
+     * the segment-count guard, but `Buffer.from("", "base64")` returns
+     * an empty Buffer. Letting that through would corrupt the
+     * downstream `keyLength` value (which is derived from
+     * `hashBuffer.length`) and feed `0` into `node:crypto.scrypt` /
+     * `pbkdf2`, both of which throw on a zero `keylen` —
+     * silently breaking the documented `Hash.verify` no-throw
+     * contract.
+     */
+    private static rejectEmptySaltOrHash(
+        input: string,
+        saltBuffer: Buffer,
+        hashBuffer: Buffer,
+        algorithmLabel: string,
+    ): InvalidHashFormatError | null
+    {
+        if (saltBuffer.length === 0 || hashBuffer.length === 0)
+        {
+            return new InvalidHashFormatError(
+                input,
+                `${algorithmLabel} salt or hash segment decoded to zero bytes`,
+            );
+        }
+        return null;
     }
 }
 

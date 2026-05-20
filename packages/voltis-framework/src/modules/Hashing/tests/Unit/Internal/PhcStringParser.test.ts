@@ -76,6 +76,35 @@ describe("PhcStringParser", () => {
             if (result.ok === true) throw new Error("unreachable");
             expect(result.error.message).toContain("parameters");
         });
+
+        test("rejects an Argon2id string whose salt segment decodes to zero bytes", () => {
+            // The crafted input below splits into exactly 6 '$'-segments
+            // (passing the segment-count guard) but the salt segment is
+            // empty — `Buffer.from("", "base64")` yields a 0-byte
+            // Buffer. Without this guard the parsed entry would carry
+            // an empty salt into the verify path. We keep the failure
+            // at the parser to honour the documented `Hash.verify`
+            // no-throw contract.
+            const emptySalt = "$argon2id$v=19$m=65536,t=3,p=1$$aGFzaGhhc2g";
+            const result = PhcStringParser.parse(emptySalt);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error).toBeInstanceOf(InvalidHashFormatError);
+            expect(result.error.message).toContain("zero bytes");
+        });
+
+        test("rejects an Argon2id string whose hash segment decodes to zero bytes", () => {
+            // Symmetric mirror of the empty-salt case — same root cause
+            // (a trailing `$` makes `Buffer.from("", "base64")` return
+            // a 0-byte Buffer), same downstream risk if the parser lets
+            // it through.
+            const emptyHash = "$argon2id$v=19$m=65536,t=3,p=1$c2FsdHNhbHQ$";
+            const result = PhcStringParser.parse(emptyHash);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error).toBeInstanceOf(InvalidHashFormatError);
+            expect(result.error.message).toContain("zero bytes");
+        });
     });
 
     describe("parse() — bcrypt", () => {
@@ -166,6 +195,55 @@ describe("PhcStringParser", () => {
             expect(result.error.message).toContain("ln");
         });
 
+        test("rejects scrypt strings with blockSize (`r`) of 0 — would otherwise reach node:crypto and throw", () => {
+            // The parser's regex matches `r=0` as legal digits, but
+            // `node:crypto.scrypt` rejects `r < 1` with a generic
+            // out-of-range error that propagates out of the verify
+            // path and contradicts `Hash.verify`'s no-throw contract.
+            // We refuse it here at the parser so the failure becomes a
+            // `Result.error` instead.
+            const zeroBlockSize = "$scrypt$ln=14,r=0,p=1$c2FsdHNhbHQ$aGFzaGhhc2g";
+            const result = PhcStringParser.parse(zeroBlockSize);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error.message).toContain("blockSize");
+        });
+
+        test("rejects scrypt strings with parallelisation (`p`) of 0 — would otherwise reach node:crypto and throw", () => {
+            // Mirror of the r=0 case for the `p` parameter.
+            const zeroParallel = "$scrypt$ln=14,r=8,p=0$c2FsdHNhbHQ$aGFzaGhhc2g";
+            const result = PhcStringParser.parse(zeroParallel);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error.message).toContain("parallelisation");
+        });
+
+        test("rejects a scrypt string whose salt segment decodes to zero bytes", () => {
+            const emptySalt = "$scrypt$ln=14,r=8,p=1$$aGFzaGhhc2g";
+            const result = PhcStringParser.parse(emptySalt);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error).toBeInstanceOf(InvalidHashFormatError);
+            expect(result.error.message).toContain("zero bytes");
+        });
+
+        test("rejects a scrypt string whose hash segment decodes to zero bytes (the headline crafted input)", () => {
+            // `$scrypt$ln=14,r=8,p=1$c2FsdA$` — split on `$` yields 5
+            // segments, passes the segment-count guard, and the
+            // trailing empty segment decodes to a 0-byte Buffer.
+            // Before the fix, this stored `keyLength: 0` on the
+            // parsed entry and made `crypto.scrypt(..., 0, ...)` throw
+            // "The value of 'keylen' is out of range" — the throw
+            // propagated through `HashManager.verify` and broke the
+            // documented no-throw contract.
+            const emptyHash = "$scrypt$ln=14,r=8,p=1$c2FsdA$";
+            const result = PhcStringParser.parse(emptyHash);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error).toBeInstanceOf(InvalidHashFormatError);
+            expect(result.error.message).toContain("zero bytes");
+        });
+
         test("serialiseScrypt + parse round-trip preserves every parameter and the raw bytes", () => {
             // The serialiser and parser are inverses by construction;
             // confirm that contract holds for the scrypt format we
@@ -217,6 +295,29 @@ describe("PhcStringParser", () => {
             expect(result.ok).toBe(false);
             if (result.ok === true) throw new Error("unreachable");
             expect(result.error.message).toContain("positive");
+        });
+
+        test("rejects a pbkdf2 string whose salt segment decodes to zero bytes", () => {
+            const emptySalt = "$pbkdf2-sha256$i=600000$$aGFzaGhhc2g";
+            const result = PhcStringParser.parse(emptySalt);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error).toBeInstanceOf(InvalidHashFormatError);
+            expect(result.error.message).toContain("zero bytes");
+        });
+
+        test("rejects a pbkdf2 string whose hash segment decodes to zero bytes", () => {
+            // `keyLength` is recovered from `hashBuffer.length` — a
+            // 0-byte hash would feed `0` into `pbkdf2Async`'s keylen
+            // parameter, which `node:crypto.pbkdf2` rejects with the
+            // same out-of-range throw as scrypt. Catch it here so
+            // `Hash.verify` returns `false` instead of throwing.
+            const emptyHash = "$pbkdf2-sha256$i=600000$c2FsdA$";
+            const result = PhcStringParser.parse(emptyHash);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error).toBeInstanceOf(InvalidHashFormatError);
+            expect(result.error.message).toContain("zero bytes");
         });
 
         test("serialisePbkdf2 + parse round-trip preserves every parameter and the raw bytes", () => {
