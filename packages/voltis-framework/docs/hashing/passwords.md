@@ -23,8 +23,8 @@ const stale = Hash.needsRehash(stored);
 // Parse a stored hash into its typed parameters (returns Result<HashInfo, …>).
 const info = Hash.inspect(stored);
 
-// Pick a non-default driver explicitly.
-const bcryptHash = await Hash.driver('bcrypt').make('hunter2');
+// Look up a specific driver (diagnostic — see `Hash.driver()` below).
+const bcryptDriver = Hash.driver('bcrypt');
 ```
 
 Every method on the facade is a one-line delegation to the bound `HashManager`. The full inventory:
@@ -35,7 +35,7 @@ Every method on the facade is a one-line delegation to the bound `HashManager`. 
 | `Hash.verify(plaintext, storedHash)`         | `Promise<boolean>`                           | Algorithm inferred from `storedHash`. Constant-time. Never throws. |
 | `Hash.needsRehash(storedHash)`               | `boolean`                                    | True if the algorithm or params differ from current config.    |
 | `Hash.inspect(storedHash)`                   | `Result<HashInfo, InvalidHashFormatError>`   | Parser-style — never throws.                                   |
-| `Hash.driver(name)`                          | `HashDriver`                                 | Explicit driver lookup by `HashAlgorithm` token or string.     |
+| `Hash.driver(name)`                          | `HashDriver`                                 | Diagnostic — looks up the live driver. Not the path for producing hashes (see `Hash.make`). |
 | `Hash.calibrate(options?)`                   | `Promise<Argon2idHashInfo>`                  | Re-tunes Argon2id on the host. See [Calibration](./calibration.md). |
 | `Hash.bind(manager)` / `Hash.current()`      | `void` / `HashManager`                       | Test hooks for binding a stub.                                 |
 
@@ -186,22 +186,50 @@ type HashInfo =
 
 ---
 
-## `driver()` — explicit driver selection
+## `driver()` — explicit driver lookup (diagnostic surface)
+
+`Hash.driver(name)` returns the live `HashDriver` instance the manager holds for that algorithm. It is **not the recommended path for producing hashes** — that's what `Hash.make()` is for. Driver-direct calls bypass the manager's pepper layer (see "Driver-direct `.make()` bypasses the pepper" below), so they produce a different hash for the same plaintext than `Hash.make()` would.
+
+What `Hash.driver()` is genuinely useful for:
+
+- **Confirming a driver is wired** and inspecting its identity from a controller, health check, or admin route.
+- **Reading the current parameters** of a specific driver (e.g. the calibrated Argon2id `memoryCost` / `timeCost`).
+- **Cross-checking a stored hash against a specific driver's `needsRehash`** rules, independent of the manager's algorithm-mismatch check.
 
 ```typescript
 import { Hash, HashAlgorithm } from 'voltis/hashing';
 
-const bcryptHash = await Hash.driver(HashAlgorithm.Bcrypt).make('hunter2');
-const argon2idHash = await Hash.driver('argon2id').make('hunter2');
+// Look up the bcrypt driver and report its identity.
+const bcryptDriver = Hash.driver(HashAlgorithm.Bcrypt);
+console.log(bcryptDriver.algorithm); // → 'bcrypt'
+
+// Cross-check whether a stored bcrypt hash would be flagged for
+// upgrade under bcrypt-specific rules.
+const stale = bcryptDriver.needsRehash(storedBcryptHash);
+
+// String literal also type-checks — useful when the name comes from
+// config or an env var. See [Drivers](./drivers.md) for the full
+// `HashAlgorithm` surface.
+const argon2idDriver = Hash.driver('argon2id');
 ```
 
-Both the enum-style accessor (`HashAlgorithm.Bcrypt`) and the string literal (`'bcrypt'`) type-check — see [Drivers](./drivers.md) for the full surface.
+### Driver-direct `.make()` bypasses the pepper
 
-### Pepper still applies
+The driver's `make()` method takes a `Buffer` — not a `string` — because by the time a driver normally sees an input, the manager has already applied the pepper at its boundary and handed the driver a `Buffer`. If you call a driver's `make()` directly, you take on two responsibilities:
 
-When you reach a driver via `Hash.driver(...)` and call `.make()` directly, you're calling a method on the driver itself, **not on the manager**. The driver doesn't apply the pepper — that's the manager's job. If you need peppered hashing with a non-default algorithm, the simplest path is to set `hashing.default` to that algorithm in config and use `Hash.make()`. Most apps never need `Hash.driver()` for `make` calls.
+1. **Encoding the input as `Buffer` yourself** — the type signature won't let you pass a `string`.
+2. **Accepting that no pepper is applied** — the hash you get back is not equivalent to one `Hash.make()` would produce, and it will not verify against a `Hash.verify()` call when a pepper is configured.
 
-`Hash.driver()` is primarily useful for diagnostics — reading a driver's current parameters, or inspecting the registry contents from a controller.
+```typescript
+// Bypasses the manager pepper. Use only when you've genuinely
+// thought through the implication — typically one-off migration
+// or rehash tooling, not request-path code.
+const raw = await Hash.driver('bcrypt').make(Buffer.from('hunter2', 'utf8'));
+```
+
+If you want a peppered hash on a non-default algorithm, set `hashing.default` to that algorithm in `config/hashing.ts` and call `Hash.make()` — the manager will apply the pepper and dispatch to the right driver.
+
+Most apps will never reach for `Hash.driver().make()`. If you're tempted to, double-check that `Hash.make()` paired with a config change or the transparent rehash-on-verify pattern (see [`needsRehash`](#needsrehash--transparent-upgrade-detection) above) doesn't cover the case more cleanly.
 
 ---
 
