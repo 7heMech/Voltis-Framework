@@ -212,9 +212,18 @@ Any violation throws `RangeError`.
 
 `Hasher.generateToken` and `Hasher.verifyToken` are a separate API from password hashing because **token verification has completely different cost characteristics**.
 
-A password is low-entropy and human-chosen, which is why Argon2id's expensive work factor exists — to defend against GPU-accelerated dictionary attacks. A token is already 32 random bytes (256 bits of entropy) — applying Argon2id to it would burn ~200ms per verify call without buying any security. A single SHA-256 is sufficient and orders of magnitude cheaper.
+A password is low-entropy and human-chosen, which is why Argon2id's expensive work factor exists — to defend against GPU-accelerated dictionary attacks. A token is already 32 random bytes (256 bits of entropy) — applying Argon2id to it would burn ~200ms per verify call without buying any security. A single fast SHA-2 digest is sufficient and orders of magnitude cheaper.
 
 Exposing both surfaces with different names prevents the "developer reaches for `Hash.make(token)` and accidentally pays 200ms per token-verify request" footgun.
+
+### Why SHA-512 specifically (not SHA-256)
+
+The token hash is **SHA-512**, not SHA-256. The reasoning is operational, not cryptographic:
+
+- **Speed on 64-bit platforms.** SHA-512 operates on 64-bit words natively, so on Bun (64-bit) it is typically ~1.3–1.6× faster than SHA-256 despite the larger output. Token-verify is a hot path on most apps with a reset / API-key flow.
+- **Compliance optics.** Some audit frameworks mandate "largest available SHA-2 digest"; SHA-512 satisfies that prescription cleanly.
+
+**SHA-512 is not cryptographically stronger than SHA-256 for this use case.** Both digests offer preimage resistance well beyond any practical attack — `2^256` vs `2^512` operations respectively, with neither broken in any meaningful sense. The actual ceiling on an attacker who has the hash column but not the token is the **token's own 256-bit entropy**, not the digest function. Either digest would be safe; SHA-512 is the marginally better technical default for this runtime, no more, no less. Don't read this section as a general "SHA-512 > SHA-256" claim — that framing is misleading anywhere outside this specific use case (hashing high-entropy inputs).
 
 ### Generate
 
@@ -225,7 +234,7 @@ const { token, hash } = Hasher.generateToken({ bytes: 64 }); // longer token
 
 Send `token` to the user (in a reset email, an API response, a magic-link URL). Store `hash` in the database. **Never store the raw token** — if the database is compromised, every active token is immediately usable; storing only the hash mitigates the leak.
 
-The `token` is base64url-encoded (43 chars for the default 32-byte length); the `hash` is hex-encoded SHA-256 of that token string.
+The `token` is base64url-encoded (43 chars for the default 32-byte length); the `hash` is hex-encoded SHA-512 of that token string (128 chars). See ["Why SHA-512 specifically"](#why-sha-512-specifically-not-sha-256) above for the rationale.
 
 ### Verify
 
@@ -259,7 +268,8 @@ async function consumeResetToken(submittedToken: string, newPassword: string): P
 {
     // Find a candidate token — the WHERE here uses a (cheap) hash of
     // the submitted token, so the DB query doesn't reveal length info.
-    const candidate = await resetTokens.findByHash(Hasher.sha256(submittedToken));
+    // SHA-512 here matches what generateToken stored.
+    const candidate = await resetTokens.findByHash(Hasher.sha512(submittedToken));
     if (candidate === null) return false;
     if (candidate.expiresAt.isBefore(Clock.now())) return false;
 

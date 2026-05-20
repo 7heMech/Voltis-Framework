@@ -320,10 +320,22 @@ describe("Hasher (static facade)", () => {
     });
 
     describe("token surface (generateToken + verifyToken)", () => {
-        test("generateToken returns a base64url-encoded token and a hex-encoded SHA-256 hash of it", () => {
+        test("generateToken returns a base64url-encoded token and a hex-encoded SHA-512 hash of it", () => {
+            // The digest is SHA-512 (not SHA-256) for the operational
+            // reasons documented on `Hasher.generateToken` — faster on
+            // 64-bit platforms, plus compliance optics. The choice is
+            // not security-driven: both digests offer preimage
+            // resistance well beyond any practical attack on a
+            // 256-bit-entropy input. Pinning the algorithm here means
+            // a silent switch back to SHA-256 (or accidental drift to
+            // another digest) fails this test loudly.
             const { token, hash: storedHash } = Hasher.generateToken();
             expect(token).toMatch(/^[A-Za-z0-9_-]+$/);
-            expect(storedHash).toBe(Hasher.sha256(token));
+            expect(storedHash).toBe(Hasher.sha512(token));
+            // SHA-512 hex output is 128 chars (64 bytes × 2). Pinning
+            // the length too makes a regression where the digest
+            // shrinks to SHA-256 (64 chars) caught immediately.
+            expect(storedHash.length).toBe(128);
         });
 
         test("generateToken's default produces a 32-byte token (43 base64url chars before padding strip)", () => {

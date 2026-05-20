@@ -256,15 +256,31 @@ export abstract class Hasher
     }
 
     /**
-     * Generate a high-entropy token paired with its SHA-256 hash.
+     * Generate a high-entropy token paired with its SHA-512 hash.
      * Send `token` to the user (it is base64url-encoded and safe to
      * drop in a URL); store `hash` in your database.
      *
-     * The hash deliberately uses a single fast SHA-256 — not
-     * Argon2id — because the token's entropy is already
-     * cryptographic-grade and the expensive password-hashing work
-     * factor would just burn CPU per verification with no security
-     * gain. Verify via `verifyToken(submittedToken, storedHash)`.
+     * Deliberately uses a single fast digest — not Argon2id — because
+     * the token's entropy is already cryptographic-grade and the
+     * expensive password-hashing work factor would just burn CPU per
+     * verification with no security gain. Verify via
+     * `verifyToken(submittedToken, storedHash)`.
+     *
+     * Why SHA-512 (and not SHA-256): on a 64-bit runtime like Bun,
+     * SHA-512 is typically ~1.3–1.6× faster than SHA-256 because it
+     * operates on 64-bit words natively. It is also the choice some
+     * compliance frameworks prefer when the SHA-2 family is mandated.
+     *
+     * **Important: SHA-512 is not cryptographically stronger than
+     * SHA-256 for this use case.** Both digests offer preimage
+     * resistance well beyond any practical attack (`2^256` and
+     * `2^512` respectively, neither broken). The real ceiling on an
+     * attacker who steals the hash column is the token's own 256-bit
+     * entropy — not the digest function. The choice between the two
+     * is operational (speed + audit optics), not security-driven, so
+     * anyone reading this should not generalise "use SHA-512 because
+     * it's more secure" to other places where the security analysis
+     * actually differs.
      *
      * Default `bytes` of 32 produces a 256-bit token, which is more
      * than enough collision resistance for any realistic token table.
@@ -274,19 +290,20 @@ export abstract class Hasher
         const tokenBytes = options?.bytes ?? 32;
         const rawBytes = this.randomBytes(tokenBytes);
         const token = rawBytes.toString("base64url");
-        const hash = this.sha256(token);
+        const hash = this.sha512(token);
 
         return { token, hash };
     }
 
     /**
      * Timing-safe token verification — hashes the submitted token
-     * the same way `generateToken` did and compares against the
-     * stored hash.
+     * with SHA-512 (matching `generateToken`) and compares against
+     * the stored hash. Returns `false` (never throws) on tampered
+     * tokens, wrong-length stored hashes, or any other failure mode.
      */
     public static verifyToken(submittedToken: string, storedHash: string): boolean
     {
-        const computed = this.sha256(submittedToken);
+        const computed = this.sha512(submittedToken);
         return CryptoUtilities.timingSafeEqual(
             Buffer.from(computed, "utf8"),
             Buffer.from(storedHash, "utf8")
