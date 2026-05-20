@@ -68,6 +68,44 @@ export type Pbkdf2Parsed = {
 const BCRYPT_PREFIX_REGEX = /^\$2[ayb]\$/;
 const BCRYPT_FULL_REGEX   = /^\$2([ayb])\$(\d{2})\$([./A-Za-z0-9]{53})$/;
 
+// ---------------------------------------------------------------------
+// Parser defence-in-depth caps
+//
+// Upper bounds the parser refuses to traverse, even if the regex
+// admits the value as legal digits. These exist to defend against
+// DoS via crafted PHC strings reaching `Hash.verify` or `Hash.inspect`
+// — the most realistic attack surface is an API endpoint that accepts
+// a hash string from a request body, a session/cookie path that
+// round-trips a hash, or an admin debug surface. Without a ceiling,
+// a string like `$argon2id$v=19$m=9999999999,t=999999,p=1$<salt>$<hash>`
+// parses successfully and is then handed to `Bun.password.verify`,
+// which attempts to allocate the requested memory.
+//
+// Caps are set well above any legitimate use:
+//
+//   - `MAX_ARGON2ID_MEMORY_COST_KIB` (4 GiB) is ~64× OWASP's
+//     recommended top-end tuple (m=64 MiB at t=1).
+//   - `MAX_ARGON2ID_TIME_COST` (1024) is ~200× OWASP's tuples.
+//   - `MAX_ARGON2ID_PARALLELISATION` (64) is well above what
+//     `Bun.password.hash` / libsodium will ever emit (pinned at 1
+//     today). Future-proofs for when the parallelism knob is exposed.
+//   - `MAX_SCRYPT_BLOCK_SIZE` (32) is 4× RFC 7914's recommended r=8.
+//   - `MAX_SCRYPT_PARALLELISATION` (64) mirrors the Argon2id cap.
+//
+// scrypt's `N` (cost) is already implicitly capped at `2^31` via the
+// existing `log2N <= 31` check — no separate constant needed.
+//
+// Hits these caps return `InvalidHashFormatError` so the consumer
+// (driver, manager) sees the same "this string is unparseable"
+// signal it already handles, rather than a new error class.
+// ---------------------------------------------------------------------
+
+const MAX_ARGON2ID_MEMORY_COST_KIB     = 4 * 1024 * 1024; // 4 GiB
+const MAX_ARGON2ID_TIME_COST           = 1024;
+const MAX_ARGON2ID_PARALLELISATION     = 64;
+const MAX_SCRYPT_BLOCK_SIZE            = 32;
+const MAX_SCRYPT_PARALLELISATION       = 64;
+
 /**
  * Parses (and serialises) the PHC-shaped strings produced by every
  * driver in this module.
@@ -250,6 +288,37 @@ export class PhcStringParser
             return Result.error(new InvalidHashFormatError(input, `malformed parameters segment '${paramsTag}' — expected 'm=<n>,t=<n>,p=<n>'`));
         }
 
+        // Parser defence-in-depth: refuse to traverse crafted PHC
+        // strings whose parameters would cause a downstream allocator
+        // blow-up. See the module-level cap constants for rationale —
+        // every cap sits well above any legitimate Argon2id config.
+        const memoryCost = Number.parseInt(paramsMatch[1] as string, 10);
+        if (memoryCost > MAX_ARGON2ID_MEMORY_COST_KIB)
+        {
+            return Result.error(new InvalidHashFormatError(
+                input,
+                `argon2id memoryCost ${memoryCost} KiB exceeds the parser's defence-in-depth cap of ${MAX_ARGON2ID_MEMORY_COST_KIB} KiB (4 GiB) — refusing to parse to avoid allocator DoS via crafted PHC input`,
+            ));
+        }
+
+        const timeCost = Number.parseInt(paramsMatch[2] as string, 10);
+        if (timeCost > MAX_ARGON2ID_TIME_COST)
+        {
+            return Result.error(new InvalidHashFormatError(
+                input,
+                `argon2id timeCost ${timeCost} exceeds the parser's defence-in-depth cap of ${MAX_ARGON2ID_TIME_COST} — refusing to parse to avoid compute-bound DoS via crafted PHC input`,
+            ));
+        }
+
+        const parallelisation = Number.parseInt(paramsMatch[3] as string, 10);
+        if (parallelisation > MAX_ARGON2ID_PARALLELISATION)
+        {
+            return Result.error(new InvalidHashFormatError(
+                input,
+                `argon2id parallelism ${parallelisation} exceeds the parser's defence-in-depth cap of ${MAX_ARGON2ID_PARALLELISATION} — refusing to parse to avoid thread-spawn DoS via crafted PHC input`,
+            ));
+        }
+
         const saltBuffer = this.decodeBase64Loose(saltSegment);
         const hashBuffer = this.decodeBase64Loose(hashSegment);
 
@@ -262,9 +331,9 @@ export class PhcStringParser
         return Result.ok({
             algorithm: HashAlgorithm.Argon2id,
             version: Number.parseInt(versionMatch[1] as string, 10),
-            memoryCost: Number.parseInt(paramsMatch[1] as string, 10),
-            timeCost: Number.parseInt(paramsMatch[2] as string, 10),
-            parallelisation: Number.parseInt(paramsMatch[3] as string, 10),
+            memoryCost,
+            timeCost,
+            parallelisation,
             salt: saltBuffer,
             hash: hashBuffer,
             raw: input,
@@ -340,15 +409,21 @@ export class PhcStringParser
         // we'd rather refuse the malformed PHC string here and let
         // `Hash.verify` honour its no-throw contract.
         const blockSize = Number.parseInt(paramsMatch[2] as string, 10);
-        if (blockSize < 1)
+        if (blockSize < 1 || blockSize > MAX_SCRYPT_BLOCK_SIZE)
         {
-            return Result.error(new InvalidHashFormatError(input, `scrypt blockSize must be ≥ 1, got ${blockSize}`));
+            return Result.error(new InvalidHashFormatError(
+                input,
+                `scrypt blockSize ${blockSize} is outside the parser's accepted [1, ${MAX_SCRYPT_BLOCK_SIZE}] range — the upper bound is a defence-in-depth cap against allocator DoS via crafted PHC input; scrypt's memory cost is \`128 × N × r × p\` bytes and crafted \`r\` values can multiply the working set by orders of magnitude`,
+            ));
         }
 
         const parallelisation = Number.parseInt(paramsMatch[3] as string, 10);
-        if (parallelisation < 1)
+        if (parallelisation < 1 || parallelisation > MAX_SCRYPT_PARALLELISATION)
         {
-            return Result.error(new InvalidHashFormatError(input, `scrypt parallelisation must be ≥ 1, got ${parallelisation}`));
+            return Result.error(new InvalidHashFormatError(
+                input,
+                `scrypt parallelisation ${parallelisation} is outside the parser's accepted [1, ${MAX_SCRYPT_PARALLELISATION}] range — the upper bound is a defence-in-depth cap against thread-spawn / memory-multiplication DoS via crafted PHC input`,
+            ));
         }
 
         const saltBuffer = this.decodeBase64Loose(saltSegment);

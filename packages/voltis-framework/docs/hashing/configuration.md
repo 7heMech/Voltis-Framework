@@ -130,9 +130,25 @@ PBKDF2's floor is digest-specific because SHA-512 needs fewer iterations than SH
 | -------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | `hashing.scrypt.cost`            | must be a power of two   | The PHC scrypt format encodes `cost` as `log2(N)`; `node:crypto.scrypt` also rejects non-PoT values at runtime. |
 
-Argon2id work factors are intentionally not in either table — its security floor is enforced inside `Calibrator` (see [Calibration](./calibration.md)), and the static-config path's threat surface is narrower because the userland template ships well above any plausible floor.
+Argon2id static-config floor (memory / time / parallelism) is intentionally not in either table — Argon2id's security minimum is enforced inside `Calibrator` (see [Calibration](./calibration.md)), and the userland template ships well above any plausible floor.
 
 Both error types extend `HashingError`, so a single `{ exceptions: [HashingError], handler: ... }` mapping on the userland HttpKernel catches the missing-key, below-minimum, and invalid-structural cases through prototype-chain dispatch.
+
+### Parser-side defence: upper bounds on parsed PHC parameters
+
+Separate from boot-time *config* validation, the framework's `PhcStringParser` also enforces **upper bounds** on numeric parameters when parsing any stored PHC string — not just the ones the framework produced. This is defence-in-depth against DoS via crafted PHC input that reaches `Hash.verify` / `Hash.inspect` (e.g. an API endpoint accepting a hash from a request body, a session/cookie path that round-trips a stored hash, an admin debug surface).
+
+Without a ceiling, a crafted input like `$argon2id$v=19$m=9999999999,t=999999,p=1$<salt>$<hash>` would parse successfully and reach `Bun.password.verify`, which would attempt to allocate ~10 GiB of memory per request.
+
+| Parameter                       | Upper bound        | Headroom over realistic use                                |
+| ------------------------------- | ------------------ | ---------------------------------------------------------- |
+| Argon2id `m` (KiB)              | `4_194_304` (4 GiB) | ~64× OWASP's largest recommended tuple (64 MiB)            |
+| Argon2id `t`                    | `1024`             | ~200× OWASP's tuples (t ≤ 5)                               |
+| Argon2id `p`                    | `64`               | Well above what `Bun.password.hash` / libsodium emit       |
+| scrypt `r` (blockSize)          | `32`               | 4× RFC 7914 baseline (r=8)                                 |
+| scrypt `p` (parallelisation)    | `64`               | Mirrors Argon2id `p` cap                                   |
+
+scrypt's `N` (cost) is implicitly bounded by the existing `log2N ≤ 31` check; no separate constant. Crossing any of these returns `InvalidHashFormatError` from the parser, so the existing "Hash.verify returns false on malformed input, never throws" contract is preserved — the manager and drivers see the same parse-failure signal they already handle.
 
 ---
 

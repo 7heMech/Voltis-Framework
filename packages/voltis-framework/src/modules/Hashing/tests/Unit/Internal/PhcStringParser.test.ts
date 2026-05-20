@@ -79,6 +79,71 @@ describe("PhcStringParser", () => {
             expect(result.error.message).toContain("parameters");
         });
 
+        test("rejects an Argon2id string whose memoryCost exceeds the parser's 4 GiB defence cap — DoS via crafted PHC input", () => {
+            // Crafted input: m = 9,999,999,999 KiB (~9.3 TiB) — would
+            // hand a huge allocation request to `Bun.password.verify`
+            // if it ever reached the driver. Pre-fix, the parser's
+            // only regex `\d+` admitted it and the only downstream
+            // check was the underlying primitive at allocation time.
+            // Post-fix, the parser refuses at the bounds check.
+            //
+            // Per the "pin the failure path" rule: assert on the
+            // message phrase that uniquely identifies the memoryCost
+            // branch, so a regression that moved the rejection
+            // elsewhere (or removed it) would fail this test rather
+            // than silently pass under a different validator.
+            const oversized = "$argon2id$v=19$m=9999999999,t=3,p=1$c2FsdHNhbHQ$aGFzaGhhc2g";
+            const result = PhcStringParser.parse(oversized);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error).toBeInstanceOf(InvalidHashFormatError);
+            expect(result.error.message).toContain("memoryCost");
+            expect(result.error.message).toContain("4 GiB");
+        });
+
+        test("rejects an Argon2id string whose timeCost exceeds the parser's 1024 defence cap — compute-bound DoS via crafted PHC input", () => {
+            // OWASP tuples cap at t=5. A crafted t=999999 would
+            // cause `Bun.password.verify` to run for an absurd amount
+            // of wall-clock time before failing — denial of service
+            // by CPU exhaustion.
+            const oversized = "$argon2id$v=19$m=65536,t=999999,p=1$c2FsdHNhbHQ$aGFzaGhhc2g";
+            const result = PhcStringParser.parse(oversized);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error.message).toContain("timeCost");
+            expect(result.error.message).toContain("1024");
+        });
+
+        test("rejects an Argon2id string whose parallelism exceeds the parser's 64 defence cap — thread-spawn DoS via crafted PHC input", () => {
+            // libsodium pins parallelism to 1 today, but the field
+            // exists in the PHC format. A crafted p=9999 in a future
+            // world where the parameter is honoured would attempt
+            // ~10k threads. Cap defends against that pre-emptively.
+            const oversized = "$argon2id$v=19$m=65536,t=3,p=9999$c2FsdHNhbHQ$aGFzaGhhc2g";
+            const result = PhcStringParser.parse(oversized);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error.message).toContain("parallelism");
+            expect(result.error.message).toContain("64");
+        });
+
+        test("accepts an Argon2id string with parameters exactly at the parser's defence caps — confirms the bounds are inclusive (≤, not <)", () => {
+            // Boundary safety pin: a `<` instead of `<=` in any of the
+            // three checks would have rejected legitimate-but-near-cap
+            // configs. The check uses `> CAP` not `>= CAP`, so each
+            // cap is the maximum legal value. Use a real Bun-produced
+            // hash so the rest of the parse path (salt/hash bytes,
+            // version, etc.) is valid by construction; only the
+            // parameter segment is hand-crafted.
+            const realHash = "$argon2id$v=19$m=4194304,t=1024,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo";
+            const result = PhcStringParser.parse(realHash);
+            expect(result.ok).toBe(true);
+            if (result.ok === false) throw new Error("unreachable");
+            if (result.value.algorithm !== HashAlgorithm.Argon2id) throw new Error("type guard failed");
+            expect(result.value.memoryCost).toBe(4_194_304);
+            expect(result.value.timeCost).toBe(1024);
+        });
+
         test("rejects an Argon2id string whose salt segment decodes to zero bytes", () => {
             // The crafted input below splits into exactly 6 '$'-segments
             // (passing the segment-count guard) but the salt segment is
@@ -269,6 +334,45 @@ describe("PhcStringParser", () => {
             expect(result.ok).toBe(false);
             if (result.ok === true) throw new Error("unreachable");
             expect(result.error.message).toContain("parallelisation");
+        });
+
+        test("rejects scrypt strings with blockSize (`r`) above the parser's 32 defence cap — DoS via crafted PHC input", () => {
+            // scrypt's memory cost is `128 × N × r × p` bytes —
+            // crafted `r` values multiply the working set linearly.
+            // RFC 7914 baseline is r=8; the parser's cap is 32 (4×
+            // headroom). A crafted r=9999 would multiply memory by
+            // ~1250× the baseline.
+            const oversized = "$scrypt$ln=14,r=9999,p=1$c2FsdHNhbHQ$aGFzaGhhc2g";
+            const result = PhcStringParser.parse(oversized);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error.message).toContain("blockSize");
+            expect(result.error.message).toContain("[1, 32]");
+        });
+
+        test("rejects scrypt strings with parallelisation (`p`) above the parser's 64 defence cap — DoS via crafted PHC input", () => {
+            // Symmetric upper bound for `p`. Same memory-multiplication
+            // logic as `r`; also thread-spawn pressure depending on
+            // the implementation.
+            const oversized = "$scrypt$ln=14,r=8,p=9999$c2FsdHNhbHQ$aGFzaGhhc2g";
+            const result = PhcStringParser.parse(oversized);
+            expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error.message).toContain("parallelisation");
+            expect(result.error.message).toContain("[1, 64]");
+        });
+
+        test("accepts scrypt with blockSize and parallelisation exactly at the parser's defence caps — confirms inclusive bounds", () => {
+            // Boundary safety pin: r=32 and p=64 are the maximum
+            // legal values. A `> CAP` check (what's there now) treats
+            // these as valid; a `>= CAP` regression would reject them.
+            const atCaps = "$scrypt$ln=14,r=32,p=64$c2FsdHNhbHQ$aGFzaGhhc2g";
+            const result = PhcStringParser.parse(atCaps);
+            expect(result.ok).toBe(true);
+            if (result.ok === false) throw new Error("unreachable");
+            if (result.value.algorithm !== HashAlgorithm.Scrypt) throw new Error("type guard failed");
+            expect(result.value.blockSize).toBe(32);
+            expect(result.value.parallelisation).toBe(64);
         });
 
         test("rejects a scrypt string whose salt segment decodes to zero bytes", () => {
