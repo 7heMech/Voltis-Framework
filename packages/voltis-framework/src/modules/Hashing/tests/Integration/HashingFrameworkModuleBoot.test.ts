@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
 import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
 import { HashingConfigBelowMinimumError } from "@voltis/modules/Hashing/Errors/HashingConfigBelowMinimumError";
+import { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
 import { HashingConfigMissingError } from "@voltis/modules/Hashing/Errors/HashingConfigMissingError";
 import { HashingFrameworkModule } from "@voltis/modules/Hashing/HashingFrameworkModule";
 import { HashManager } from "@voltis/modules/Hashing/HashManager";
@@ -211,6 +212,81 @@ describe("HashingFrameworkModule integration", () => {
             const module = new HashingFrameworkModule();
             const container = createTestServiceContainer();
             expect(() => module.register(container)).not.toThrow();
+        });
+
+        test("scrypt cost above the floor but NOT a power of two is rejected at boot — RFC 7914 requires N to be a power of two", () => {
+            // The reviewer's flagged case: a hand-edited `cost: 16000`
+            // gets past the >= 16384 minimum check (well, 16000 doesn't
+            // — but 16385 / 25000 do, and they're not powers of two).
+            // The PHC scrypt format encodes cost as log2(N) and
+            // `node:crypto.scrypt` rejects non-PoT values at runtime,
+            // but only on the first `Hash.make` call, with an opaque
+            // node:crypto error. Boot-time rejection with a
+            // module-specific error names the offending config key
+            // and the constraint clearly.
+            //
+            // Pin the rejection path via the typed error fields
+            // (per the "pin the failure path" rule) so a regression
+            // that absorbed this case into the below-minimum error
+            // type would fail this test loudly.
+            installFullHashingConfigWithScrypt({ cost: 25_000 });
+            const module = new HashingFrameworkModule();
+            const container = createTestServiceContainer();
+
+            try
+            {
+                module.register(container);
+                throw new Error("expected HashingConfigInvalidError to be thrown");
+            }
+            catch (error: unknown)
+            {
+                expect(error).toBeInstanceOf(HashingConfigInvalidError);
+                const typed = error as HashingConfigInvalidError;
+                expect(typed.key).toBe("hashing.scrypt.cost");
+                expect(typed.suppliedValue).toBe(25_000);
+                expect(typed.requirement).toBe("must be a power of two");
+                expect(typed.message).toContain("RFC 7914");
+            }
+        });
+
+        test("scrypt cost just-above-floor non-power-of-two (16385) is also rejected — the check fires on the value, not on how close it is to a power of two", () => {
+            // 16385 is exactly the floor + 1. Confirms the predicate
+            // is "is cost a power of two?" not "is cost within some
+            // tolerance of a power of two?" — `Number.isInteger(Math.log2(16385))`
+            // is `false` because log2(16385) ≈ 14.0001.
+            installFullHashingConfigWithScrypt({ cost: 16_385 });
+            const module = new HashingFrameworkModule();
+            const container = createTestServiceContainer();
+
+            try
+            {
+                module.register(container);
+                throw new Error("expected HashingConfigInvalidError to be thrown");
+            }
+            catch (error: unknown)
+            {
+                expect(error).toBeInstanceOf(HashingConfigInvalidError);
+                expect((error as HashingConfigInvalidError).suppliedValue).toBe(16_385);
+            }
+        });
+
+        test("scrypt cost = 32768 (next legal power of two above the floor) passes — confirms the check accepts every power of two, not just the floor value", () => {
+            // Without this, the previous boundary test (16384 passes)
+            // would leave open the question "does only the exact floor
+            // value pass, or does the predicate genuinely accept all
+            // powers of two ≥ 16384?". Pinning a different PoT
+            // closes that gap.
+            installFullHashingConfigWithScrypt({ cost: 32_768 });
+            const module = new HashingFrameworkModule();
+            const container = createTestServiceContainer();
+            expect(() => module.register(container)).not.toThrow();
+        });
+
+        test("HashingConfigInvalidError is catchable as the module-level HashingError base — single-handler dispatch covers it alongside missing/below-minimum failures", () => {
+            installFullHashingConfigWithScrypt({ cost: 25_000 });
+            const module = new HashingFrameworkModule();
+            const container = createTestServiceContainer();
+            expect(() => module.register(container)).toThrow(HashingError);
         });
 
         test("HashingConfigBelowMinimumError is catchable as the module-level HashingError base — one userland handler covers it", () => {

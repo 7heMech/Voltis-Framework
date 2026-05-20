@@ -127,7 +127,9 @@ scrypt: {
 
 Memory cost is `128 × N × r × p` bytes. The driver computes a `maxmem` ceiling of `2 ×` that value (with a 32 MiB floor) and passes it to `node:crypto.scrypt` — important because Node's default `maxmem` is 32 MiB and would reject anything `N ≥ 2^15`.
 
-**The framework enforces `cost >= 16384` (`2^14`) at boot** (see [Configuration → Enforced security minimums](./configuration.md#enforced-security-minimums)) — matching RFC 7914 §2's interactive baseline. Below that, `HashingFrameworkModule.register()` throws `HashingConfigBelowMinimumError` before constructing the driver.
+**The framework enforces two boot-time constraints on `cost`** (see [Configuration → Enforced security minimums](./configuration.md#enforced-security-minimums)):
+- **`cost >= 16384`** (`2^14`) — RFC 7914 §2's interactive baseline. Below that, `HashingFrameworkModule.register()` throws `HashingConfigBelowMinimumError`.
+- **`cost` must be a power of two** — the PHC scrypt format encodes `cost` as `log2(N)` and `node:crypto.scrypt` rejects non-PoT values. A hand-edited `cost: 16000` (or any non-power-of-two value) throws `HashingConfigInvalidError` with a message naming the constraint, rather than failing later as an opaque `node:crypto` error on the first `Hash.make` call.
 
 ### Wire format (module-defined)
 

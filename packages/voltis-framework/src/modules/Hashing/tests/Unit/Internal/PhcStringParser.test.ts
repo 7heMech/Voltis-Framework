@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
+import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
 import { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
 import { PhcStringParser } from "@voltis/modules/Hashing/Internal/PhcStringParser";
 import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
@@ -313,6 +315,70 @@ describe("PhcStringParser", () => {
             expect(result.value.salt.equals(salt)).toBe(true);
             expect(result.value.hash.equals(hash)).toBe(true);
             expect(result.value.keyLength).toBe(hash.length);
+        });
+
+        test("serialiseScrypt throws HashingConfigInvalidError when given a non-power-of-two cost — defence-in-depth against a bypassed boot guard", () => {
+            // The framework's `MinimumWorkFactorEnforcer` rejects
+            // non-power-of-two scrypt costs at boot. This test pins
+            // the *serialiser's* independent assertion — if a future
+            // refactor introduced a path that constructed
+            // `ScryptDriver` outside the framework module (e.g. a
+            // userland custom-driver registration), the serialiser
+            // would still refuse to encode a non-PoT cost rather than
+            // silently rounding via `Math.round(Math.log2(cost))` and
+            // emitting a PHC string whose `ln=` token disagreed with
+            // the actual derivation parameters.
+            //
+            // Before the fix, `Math.round(Math.log2(16385))` returned
+            // `14`, so a `cost: 16385` would have serialised as
+            // `ln=14` — identical to a `cost: 16384` hash — even
+            // though the underlying derived key was produced under
+            // different parameters. That's the silent-misconfig
+            // footgun the assertion exists to surface loudly.
+            //
+            // The assertion throws `HashingConfigInvalidError` (the
+            // same typed error the boot guard uses) rather than a
+            // generic `Error`, so a userland `{ exceptions: [HashingError],
+            // handler: ... }` mapping catches both code paths
+            // uniformly. Pinning the typed error + key + requirement
+            // fields per the "pin the failure path" rule means a
+            // regression that downgraded to a generic Error would
+            // fail this test loudly.
+            const salt = Buffer.from([0x01, 0x02, 0x03, 0x04]);
+            const hash = Buffer.from([0xaa, 0xbb, 0xcc, 0xdd]);
+
+            try
+            {
+                PhcStringParser.serialiseScrypt(16_385, 8, 1, salt, hash);
+                throw new Error("expected HashingConfigInvalidError to be thrown");
+            }
+            catch (error: unknown)
+            {
+                expect(error).toBeInstanceOf(HashingConfigInvalidError);
+                // Also catchable as the module-level family base —
+                // single-handler dispatch works across both the boot
+                // guard and this serialiser branch.
+                expect(error).toBeInstanceOf(HashingError);
+                const typed = error as HashingConfigInvalidError;
+                expect(typed.key).toBe("hashing.scrypt.cost");
+                expect(typed.suppliedValue).toBe(16_385);
+                expect(typed.requirement).toBe("must be a power of two");
+            }
+        });
+
+        test("serialiseScrypt accepts every legitimate power-of-two cost — the assertion doesn't over-reject", () => {
+            // Symmetric safety pin: the defence must not turn the
+            // serialiser into a tautology that always throws. Walk a
+            // few real powers of two and confirm each serialises
+            // cleanly. Includes the framework default (16384) and
+            // values typical production deployments might use.
+            const salt = Buffer.from([0x01, 0x02, 0x03, 0x04]);
+            const hash = Buffer.from([0xaa, 0xbb, 0xcc, 0xdd]);
+            for (const cost of [16_384, 32_768, 65_536, 131_072])
+            {
+                expect(() => PhcStringParser.serialiseScrypt(cost, 8, 1, salt, hash))
+                    .not.toThrow();
+            }
         });
     });
 

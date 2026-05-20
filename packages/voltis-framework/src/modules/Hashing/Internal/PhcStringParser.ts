@@ -1,3 +1,4 @@
+import { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
 import { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
 import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
 import type { HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
@@ -163,7 +164,38 @@ export class PhcStringParser
         hash: Buffer
     ): string
     {
-        const log2N = Math.round(Math.log2(cost));
+        // Defence-in-depth invariant: the PHC scrypt format encodes
+        // `cost` as `log2(N)`, so a non-power-of-two value cannot be
+        // represented losslessly. The framework's
+        // `MinimumWorkFactorEnforcer` already rejects non-PoT values
+        // at boot via `HashingConfigInvalidError`, so reaching this
+        // branch indicates the boot guard was bypassed (or a future
+        // refactor introduced a path that constructs `ScryptDriver`
+        // outside the framework module). Either case is a bug —
+        // throw rather than silently rounding via `Math.round(Math.log2(cost))`,
+        // which would produce PHC strings whose `ln=` token
+        // disagrees with the actual derivation parameters.
+        //
+        // Uses the same `Number.isInteger(Math.log2(cost))` predicate
+        // as the boot enforcer for consistency; both sites accept
+        // exactly the same set of legal values.
+        if (Number.isInteger(Math.log2(cost)) === false)
+        {
+            throw new HashingConfigInvalidError(
+                "hashing.scrypt.cost",
+                cost,
+                "must be a power of two",
+                `Reached PhcStringParser.serialiseScrypt with a non-power-of-two cost — ` +
+                `this should have been caught at boot by MinimumWorkFactorEnforcer. The ` +
+                `PHC scrypt format encodes cost as log2(N) and cannot represent ` +
+                `non-power-of-two values losslessly. If you're seeing this error, the boot ` +
+                `guard was bypassed (e.g. direct ScryptDriver construction in a test, or a ` +
+                `future architectural path that doesn't go through ` +
+                `HashingFrameworkModule.register).`,
+            );
+        }
+
+        const log2N = Math.log2(cost);
         const saltEncoded = salt.toString("base64");
         const hashEncoded = hash.toString("base64");
         return `$scrypt$ln=${log2N},r=${blockSize},p=${parallelisation}$${saltEncoded}$${hashEncoded}`;

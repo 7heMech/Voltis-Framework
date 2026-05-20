@@ -105,9 +105,14 @@ The validator targets the *driver-level* keys rather than every leaf. Once `hash
 
 ## Enforced security minimums
 
-In addition to checking *presence*, the framework refuses to construct a driver under work-factor parameters below documented security floors. A misconfigured iteration count or rounds value should surface as a boot error pointing at the offending key — not as the first hash being silently weak. The check fires inside `HashingFrameworkModule.register()` (before any driver is constructed) and throws `HashingConfigBelowMinimumError` with the key, the supplied value, and the minimum.
+In addition to checking *presence*, the framework refuses to construct a driver under work-factor parameters below documented security floors — or under values that violate structural invariants the algorithm requires. A misconfigured iteration count, rounds value, or non-power-of-two scrypt cost should surface as a boot error pointing at the offending key, not as the first hash being silently weak or as an opaque `node:crypto` runtime error. The check fires inside `HashingFrameworkModule.register()` (before any driver is constructed).
 
-The enforced floors per driver:
+Two distinct error types depending on the failure mode:
+
+- **`HashingConfigBelowMinimumError`** — the value is present but **below a numeric security floor**. Fix: raise the value.
+- **`HashingConfigInvalidError`** — the value is present and possibly above any floor, but **violates a structural invariant** (e.g. `scrypt.cost` must be a power of two). Fix: choose a different value entirely.
+
+### Numeric floors (`HashingConfigBelowMinimumError`)
 
 | Key                                            | Minimum                                 | Source                                                          |
 | ---------------------------------------------- | --------------------------------------- | --------------------------------------------------------------- |
@@ -119,9 +124,15 @@ The enforced floors per driver:
 
 PBKDF2's floor is digest-specific because SHA-512 needs fewer iterations than SHA-256 to hit the same target hash duration (SHA-512 is more expensive per iteration on 64-bit CPUs). If you change `hashing.pbkdf2.digest`, the enforced minimum changes with it.
 
-Argon2id work factors are intentionally not in this table — its security floor is enforced inside `Calibrator` (see [Calibration](./calibration.md)), and the static-config path's threat surface is narrower because the userland template ships well above any plausible floor.
+### Structural invariants (`HashingConfigInvalidError`)
 
-`HashingConfigBelowMinimumError` extends `HashingError` like every other error in the module, so a single `{ exceptions: [HashingError], handler: ... }` mapping on the userland HttpKernel catches both the missing-key and below-minimum cases through prototype-chain dispatch.
+| Key                              | Requirement              | Why                                                                                                              |
+| -------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `hashing.scrypt.cost`            | must be a power of two   | The PHC scrypt format encodes `cost` as `log2(N)`; `node:crypto.scrypt` also rejects non-PoT values at runtime. |
+
+Argon2id work factors are intentionally not in either table — its security floor is enforced inside `Calibrator` (see [Calibration](./calibration.md)), and the static-config path's threat surface is narrower because the userland template ships well above any plausible floor.
+
+Both error types extend `HashingError`, so a single `{ exceptions: [HashingError], handler: ... }` mapping on the userland HttpKernel catches the missing-key, below-minimum, and invalid-structural cases through prototype-chain dispatch.
 
 ---
 

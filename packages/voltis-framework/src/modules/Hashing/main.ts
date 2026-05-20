@@ -24,6 +24,7 @@ export { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/Unsupp
 export { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
 export { HashingConfigMissingError } from "@voltis/modules/Hashing/Errors/HashingConfigMissingError";
 export { HashingConfigBelowMinimumError } from "@voltis/modules/Hashing/Errors/HashingConfigBelowMinimumError";
+export { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
 export { CalibrationFailedError } from "@voltis/modules/Hashing/Errors/CalibrationFailedError";
 export { InvalidEncodingError } from "@voltis/modules/Hashing/Errors/InvalidEncodingError";
 

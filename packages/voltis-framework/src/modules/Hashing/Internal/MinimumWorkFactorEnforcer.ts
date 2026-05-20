@@ -1,4 +1,5 @@
 import { HashingConfigBelowMinimumError } from "@voltis/modules/Hashing/Errors/HashingConfigBelowMinimumError";
+import { HashingConfigInvalidError } from "@voltis/modules/Hashing/Errors/HashingConfigInvalidError";
 import type { BcryptConfig, Pbkdf2Config, ScryptConfig } from "@voltis/modules/Hashing/Config/HashingConfig";
 import type { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
 
@@ -154,6 +155,38 @@ export class MinimumWorkFactorEnforcer
                 `scrypt's cost parameter (\`N\`) must be at least ${this.SCRYPT_MINIMUM_COST} ` +
                 `(2^14) — the RFC 7914 §2 baseline for interactive password hashing and ` +
                 `the framework default. Below this the memory-hardness property degrades.`,
+            );
+        }
+
+        // scrypt's `N` MUST be a power of two by RFC 7914 — both
+        // `node:crypto.scrypt` and the algorithm spec reject non-PoT
+        // values, but at *runtime* (first `Hash.make` call), not at
+        // boot. Worse: our own `PhcStringParser.serialiseScrypt`
+        // would silently round a non-PoT cost via `Math.round(Math.log2(cost))`
+        // if the serialiser were ever reached with a bad value,
+        // producing PHC strings that disagree with the configured
+        // params. Reject at boot with a clear, key-naming error so
+        // a hand-edited `cost: 16000` (or any non-PoT value) fails
+        // immediately with module-specific context instead of as an
+        // opaque `node:crypto` error on the first request.
+        //
+        // `Number.isInteger(Math.log2(n))` is the cleanest predicate:
+        //   - log2(power of two) → exact integer
+        //   - log2(non-power of two) → non-integer
+        //   - log2(0) → -Infinity → not integer
+        //   - log2(negative) → NaN → not integer
+        // — covering every edge case in one expression.
+        if (Number.isInteger(Math.log2(config.cost)) === false)
+        {
+            throw new HashingConfigInvalidError(
+                "hashing.scrypt.cost",
+                config.cost,
+                "must be a power of two",
+                `scrypt's cost parameter (\`N\`) must be a power of two by RFC 7914 ` +
+                `(e.g. 16384, 32768, 65536). Non-power-of-two values are rejected by ` +
+                `\`node:crypto.scrypt\` at runtime and silently rounded by the framework's ` +
+                `PHC serialiser — neither is acceptable. Pick the nearest power of two ` +
+                `at or above ${this.SCRYPT_MINIMUM_COST}.`,
             );
         }
     }
