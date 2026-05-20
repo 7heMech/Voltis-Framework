@@ -7,6 +7,7 @@ import type { HashDriver } from "@voltis/modules/Hashing/Drivers/HashDriver";
 import { Pbkdf2Driver } from "@voltis/modules/Hashing/Drivers/Pbkdf2Driver";
 import { ScryptDriver } from "@voltis/modules/Hashing/Drivers/ScryptDriver";
 import { HashingConfigMissingError } from "@voltis/modules/Hashing/Errors/HashingConfigMissingError";
+import { MinimumWorkFactorEnforcer } from "@voltis/modules/Hashing/Internal/MinimumWorkFactorEnforcer";
 import { getGlobalHashManager, setGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
 import { HashManager } from "@voltis/modules/Hashing/HashManager";
 import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingConfig";
@@ -74,6 +75,19 @@ export class HashingFrameworkModule extends FrameworkModule
         }
 
         const hashingConfig = config.getOrFail<HashingConfigShape>("hashing");
+
+        // Enforce work-factor minimums BEFORE driver construction so a
+        // misconfigured iteration count / rounds value / scrypt cost
+        // surfaces as a clear boot error pointing at the offending
+        // `config/hashing.ts` key, not as the first hash being silently
+        // weak. Matches the fail-fast posture of the presence check
+        // above. See `MinimumWorkFactorEnforcer` for the floors and
+        // their justification.
+        MinimumWorkFactorEnforcer.enforce(
+            hashingConfig.pbkdf2,
+            hashingConfig.bcrypt,
+            hashingConfig.scrypt,
+        );
 
         const drivers: Readonly<Record<HashAlgorithm, HashDriver>> = {
             [HashAlgorithm.Argon2id]: new Argon2idDriver(hashingConfig.argon2id),

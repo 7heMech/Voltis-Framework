@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
 import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
+import { HashingConfigBelowMinimumError } from "@voltis/modules/Hashing/Errors/HashingConfigBelowMinimumError";
 import { HashingConfigMissingError } from "@voltis/modules/Hashing/Errors/HashingConfigMissingError";
 import { HashingFrameworkModule } from "@voltis/modules/Hashing/HashingFrameworkModule";
 import { HashManager } from "@voltis/modules/Hashing/HashManager";
@@ -89,6 +90,135 @@ describe("HashingFrameworkModule integration", () => {
             // and catch every hashing failure mode. Confirm the
             // prototype chain.
             installTestConfigRepository();
+            const module = new HashingFrameworkModule();
+            const container = createTestServiceContainer();
+            expect(() => module.register(container)).toThrow(HashingError);
+        });
+    });
+
+    describe("register() — work-factor minimum enforcement (security floors per OWASP / RFC)", () => {
+        // The enforcement runs BEFORE driver construction; each test
+        // installs a full config tree with exactly one knob below its
+        // floor and confirms the framework module refuses to register
+        // a driver under those parameters. Per the "Pin the failure
+        // path" rule: every assertion names the offending config key
+        // + the offending value via the error's typed fields, so a
+        // refactor that moved the rejection elsewhere would fail
+        // these tests rather than silently pass under a different
+        // rejection.
+
+        test("PBKDF2-HMAC-SHA256 below 600_000 iterations is rejected at boot — OWASP minimum for SHA-256", () => {
+            installFullHashingConfigWithPbkdf2({ iterations: 599_999, digest: "sha256" });
+            const module = new HashingFrameworkModule();
+            const container = createTestServiceContainer();
+
+            try
+            {
+                module.register(container);
+                throw new Error("expected HashingConfigBelowMinimumError to be thrown");
+            }
+            catch (error: unknown)
+            {
+                expect(error).toBeInstanceOf(HashingConfigBelowMinimumError);
+                const typed = error as HashingConfigBelowMinimumError;
+                expect(typed.key).toBe("hashing.pbkdf2.iterations");
+                expect(typed.suppliedValue).toBe(599_999);
+                expect(typed.minimum).toBe(600_000);
+                expect(typed.message).toContain("SHA256");
+            }
+        });
+
+        test("PBKDF2-HMAC-SHA512 below 210_000 iterations is rejected at boot — OWASP minimum for SHA-512 (lower than SHA-256 because each iteration is more expensive)", () => {
+            installFullHashingConfigWithPbkdf2({ iterations: 209_999, digest: "sha512" });
+            const module = new HashingFrameworkModule();
+            const container = createTestServiceContainer();
+
+            try
+            {
+                module.register(container);
+                throw new Error("expected HashingConfigBelowMinimumError to be thrown");
+            }
+            catch (error: unknown)
+            {
+                expect(error).toBeInstanceOf(HashingConfigBelowMinimumError);
+                const typed = error as HashingConfigBelowMinimumError;
+                expect(typed.key).toBe("hashing.pbkdf2.iterations");
+                expect(typed.minimum).toBe(210_000);
+                expect(typed.message).toContain("SHA512");
+            }
+        });
+
+        test("PBKDF2 at the OWASP minimum passes — boundary case, must not over-reject", () => {
+            // Exact-equal-to-floor must succeed; a `<=` instead of `<`
+            // in the validator would have flipped this to a rejection
+            // and broken every userland app sitting exactly at OWASP.
+            installFullHashingConfigWithPbkdf2({ iterations: 210_000, digest: "sha512" });
+            const module = new HashingFrameworkModule();
+            const container = createTestServiceContainer();
+            expect(() => module.register(container)).not.toThrow();
+        });
+
+        test("bcrypt rounds below 10 are rejected at boot — practical industry baseline", () => {
+            installFullHashingConfigWithBcrypt({ rounds: 9 });
+            const module = new HashingFrameworkModule();
+            const container = createTestServiceContainer();
+
+            try
+            {
+                module.register(container);
+                throw new Error("expected HashingConfigBelowMinimumError to be thrown");
+            }
+            catch (error: unknown)
+            {
+                expect(error).toBeInstanceOf(HashingConfigBelowMinimumError);
+                const typed = error as HashingConfigBelowMinimumError;
+                expect(typed.key).toBe("hashing.bcrypt.rounds");
+                expect(typed.suppliedValue).toBe(9);
+                expect(typed.minimum).toBe(10);
+            }
+        });
+
+        test("bcrypt rounds exactly at the floor (10) passes — boundary case", () => {
+            installFullHashingConfigWithBcrypt({ rounds: 10 });
+            const module = new HashingFrameworkModule();
+            const container = createTestServiceContainer();
+            expect(() => module.register(container)).not.toThrow();
+        });
+
+        test("scrypt cost below 16384 is rejected at boot — RFC 7914 §2 interactive baseline", () => {
+            installFullHashingConfigWithScrypt({ cost: 8192 });
+            const module = new HashingFrameworkModule();
+            const container = createTestServiceContainer();
+
+            try
+            {
+                module.register(container);
+                throw new Error("expected HashingConfigBelowMinimumError to be thrown");
+            }
+            catch (error: unknown)
+            {
+                expect(error).toBeInstanceOf(HashingConfigBelowMinimumError);
+                const typed = error as HashingConfigBelowMinimumError;
+                expect(typed.key).toBe("hashing.scrypt.cost");
+                expect(typed.suppliedValue).toBe(8192);
+                expect(typed.minimum).toBe(16384);
+                expect(typed.message).toContain("RFC 7914");
+            }
+        });
+
+        test("scrypt cost exactly at the floor (16384) passes — boundary case", () => {
+            installFullHashingConfigWithScrypt({ cost: 16384 });
+            const module = new HashingFrameworkModule();
+            const container = createTestServiceContainer();
+            expect(() => module.register(container)).not.toThrow();
+        });
+
+        test("HashingConfigBelowMinimumError is catchable as the module-level HashingError base — one userland handler covers it", () => {
+            // Same family-base property as HashingConfigMissingError —
+            // a userland mapping for HashingError catches the
+            // below-minimum case too, so the auth layer only needs
+            // one mapping to cover every hashing boot failure.
+            installFullHashingConfigWithPbkdf2({ iterations: 1, digest: "sha256" });
             const module = new HashingFrameworkModule();
             const container = createTestServiceContainer();
             expect(() => module.register(container)).toThrow(HashingError);
@@ -258,6 +388,48 @@ function installFullHashingConfig(argon2idOverrides: { calibrate?: { enabled: bo
     repository.set("hashing.argon2id", argon2idConfig);
     repository.set("hashing.bcrypt", fixtureDefaults.bcrypt);
     repository.set("hashing.scrypt", fixtureDefaults.scrypt);
+    repository.set("hashing.pbkdf2", fixtureDefaults.pbkdf2);
+    repository.set("hashing.legacyWarnings", fixtureDefaults.legacyWarnings);
+}
+
+/**
+ * Variants of `installFullHashingConfig` that override one driver's
+ * config block to a specific shape (used by the work-factor-minimum
+ * enforcement tests, which need to install a config where exactly one
+ * knob is below its floor while the others remain valid).
+ */
+function installFullHashingConfigWithPbkdf2(pbkdf2Overrides: { iterations: number; digest: "sha256" | "sha384" | "sha512" }): void
+{
+    const repository = installTestConfigRepository();
+    repository.set("hashing.default", fixtureDefaults.default);
+    repository.set("hashing.pepper", fixtureDefaults.pepper);
+    repository.set("hashing.argon2id", fixtureDefaults.argon2id);
+    repository.set("hashing.bcrypt", fixtureDefaults.bcrypt);
+    repository.set("hashing.scrypt", fixtureDefaults.scrypt);
+    repository.set("hashing.pbkdf2", { ...fixtureDefaults.pbkdf2, ...pbkdf2Overrides });
+    repository.set("hashing.legacyWarnings", fixtureDefaults.legacyWarnings);
+}
+
+function installFullHashingConfigWithBcrypt(bcryptOverrides: { rounds: number }): void
+{
+    const repository = installTestConfigRepository();
+    repository.set("hashing.default", fixtureDefaults.default);
+    repository.set("hashing.pepper", fixtureDefaults.pepper);
+    repository.set("hashing.argon2id", fixtureDefaults.argon2id);
+    repository.set("hashing.bcrypt", { ...fixtureDefaults.bcrypt, ...bcryptOverrides });
+    repository.set("hashing.scrypt", fixtureDefaults.scrypt);
+    repository.set("hashing.pbkdf2", fixtureDefaults.pbkdf2);
+    repository.set("hashing.legacyWarnings", fixtureDefaults.legacyWarnings);
+}
+
+function installFullHashingConfigWithScrypt(scryptOverrides: { cost: number }): void
+{
+    const repository = installTestConfigRepository();
+    repository.set("hashing.default", fixtureDefaults.default);
+    repository.set("hashing.pepper", fixtureDefaults.pepper);
+    repository.set("hashing.argon2id", fixtureDefaults.argon2id);
+    repository.set("hashing.bcrypt", fixtureDefaults.bcrypt);
+    repository.set("hashing.scrypt", { ...fixtureDefaults.scrypt, ...scryptOverrides });
     repository.set("hashing.pbkdf2", fixtureDefaults.pbkdf2);
     repository.set("hashing.legacyWarnings", fixtureDefaults.legacyWarnings);
 }

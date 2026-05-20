@@ -103,6 +103,28 @@ The validator targets the *driver-level* keys rather than every leaf. Once `hash
 
 ---
 
+## Enforced security minimums
+
+In addition to checking *presence*, the framework refuses to construct a driver under work-factor parameters below documented security floors. A misconfigured iteration count or rounds value should surface as a boot error pointing at the offending key — not as the first hash being silently weak. The check fires inside `HashingFrameworkModule.register()` (before any driver is constructed) and throws `HashingConfigBelowMinimumError` with the key, the supplied value, and the minimum.
+
+The enforced floors per driver:
+
+| Key                                            | Minimum                                 | Source                                                          |
+| ---------------------------------------------- | --------------------------------------- | --------------------------------------------------------------- |
+| `hashing.pbkdf2.iterations` (digest `sha256`)  | `600_000`                               | OWASP 2023 minimum for PBKDF2-HMAC-SHA256                       |
+| `hashing.pbkdf2.iterations` (digest `sha384`)  | `600_000`                               | OWASP 2023 minimum for PBKDF2-HMAC-SHA384                       |
+| `hashing.pbkdf2.iterations` (digest `sha512`)  | `210_000`                               | OWASP 2023 minimum for PBKDF2-HMAC-SHA512                       |
+| `hashing.bcrypt.rounds`                        | `10`                                    | Practical industry baseline (template default is `12`)          |
+| `hashing.scrypt.cost`                          | `16384` (`2^14`)                        | RFC 7914 §2 interactive baseline                                |
+
+PBKDF2's floor is digest-specific because SHA-512 needs fewer iterations than SHA-256 to hit the same target hash duration (SHA-512 is more expensive per iteration on 64-bit CPUs). If you change `hashing.pbkdf2.digest`, the enforced minimum changes with it.
+
+Argon2id work factors are intentionally not in this table — its security floor is enforced inside `Calibrator` (see [Calibration](./calibration.md)), and the static-config path's threat surface is narrower because the userland template ships well above any plausible floor.
+
+`HashingConfigBelowMinimumError` extends `HashingError` like every other error in the module, so a single `{ exceptions: [HashingError], handler: ... }` mapping on the userland HttpKernel catches both the missing-key and below-minimum cases through prototype-chain dispatch.
+
+---
+
 ## Where each value is used
 
 | Config key                                                  | Effect                                                                                          |

@@ -86,7 +86,7 @@ bcrypt: {
 },
 ```
 
-Practical range is 10–14 for interactive paths. The driver enforces nothing — bcrypt itself rejects `cost < 4` or `cost > 31`.
+Practical range is 10–14 for interactive paths. **The framework enforces `rounds >= 10` at boot** (see [Configuration → Enforced security minimums](./configuration.md#enforced-security-minimums)); below that, `HashingFrameworkModule.register()` throws `HashingConfigBelowMinimumError` before constructing the driver. bcrypt itself separately rejects `cost < 4` or `cost > 31`.
 
 ### Wire format
 
@@ -127,6 +127,8 @@ scrypt: {
 
 Memory cost is `128 × N × r × p` bytes. The driver computes a `maxmem` ceiling of `2 ×` that value (with a 32 MiB floor) and passes it to `node:crypto.scrypt` — important because Node's default `maxmem` is 32 MiB and would reject anything `N ≥ 2^15`.
 
+**The framework enforces `cost >= 16384` (`2^14`) at boot** (see [Configuration → Enforced security minimums](./configuration.md#enforced-security-minimums)) — matching RFC 7914 §2's interactive baseline. Below that, `HashingFrameworkModule.register()` throws `HashingConfigBelowMinimumError` before constructing the driver.
+
 ### Wire format (module-defined)
 
 scrypt has no universally-agreed PHC encoding, so the framework defines its own:
@@ -156,6 +158,8 @@ pbkdf2: {
 The framework defaults to **PBKDF2-HMAC-SHA512 at 210,000 iterations** — OWASP 2023's recommended tuple for that inner digest, matching the framework's other SHA-512 defaults (pepper, `Hasher.hmac`, token hashing). The choice is operational (faster per iteration on a 64-bit runtime, audit-friendly), not a security upgrade over SHA-256 at its OWASP-equivalent iteration count of 600,000 — both pairings target the same per-hash duration.
 
 The inner digest is part of the algorithm identity for PBKDF2 — switching between `sha256`, `sha384`, and `sha512` is a meaningful change that `needsRehash` will flag. If you switch the digest, switch the iteration count to match the OWASP recommendation for the new tuple.
+
+**The framework enforces digest-specific iteration minimums at boot** (see [Configuration → Enforced security minimums](./configuration.md#enforced-security-minimums)): `600_000` for `sha256` / `sha384`, `210_000` for `sha512`. Below those, `HashingFrameworkModule.register()` throws `HashingConfigBelowMinimumError` before constructing the driver — the floor follows whichever digest you set, so changing one without the other fails loud.
 
 ### Wire format (module-defined)
 
