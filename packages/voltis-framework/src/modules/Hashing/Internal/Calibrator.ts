@@ -108,9 +108,35 @@ export class Calibrator
             }
             else
             {
-                // Too slow — reduce work. Memory is the primary lever
-                // here too; never drop below the OWASP minimum.
-                memoryCost = Math.max(this.MINIMUM_MEMORY_KIB, Math.floor(memoryCost * scaleFactor));
+                // Too slow — reduce work. Mirrors the too-fast branch:
+                // memory is the primary lever; when memory clamps at
+                // the OWASP-aligned 8 MiB floor (or the floor stops it
+                // from reducing by the full `scaleFactor`), scale
+                // `timeCost` down for the residual factor too.
+                //
+                // Without the residual-time step, the loop would spin
+                // on `(8 MiB, unchanged-t)` on hosts that can't reach
+                // `targetMs` at the configured starting `timeCost`,
+                // and falsely throw `CalibrationFailedError` even
+                // though `(8 MiB, t=1)` — the documented floor — is
+                // reachable.
+                const scaledMemory = Math.max(this.MINIMUM_MEMORY_KIB, Math.floor(memoryCost * scaleFactor));
+
+                if (scaledMemory < memoryCost)
+                {
+                    const memoryReduction = scaledMemory / memoryCost;
+                    memoryCost = scaledMemory;
+                    const residualScale = scaleFactor / memoryReduction;
+                    if (residualScale < 0.95)
+                    {
+                        timeCost = Math.max(1, Math.round(timeCost * residualScale));
+                    }
+                }
+                else
+                {
+                    // Memory already at the floor — scale time only.
+                    timeCost = Math.max(1, Math.round(timeCost * scaleFactor));
+                }
             }
 
             driver.updateCalibratedParameters({ memoryCost, timeCost });
