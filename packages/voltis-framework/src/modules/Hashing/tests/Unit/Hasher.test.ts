@@ -165,6 +165,73 @@ describe("Hasher (static facade)", () => {
             expect(Hasher.verifyHmac("payload", "secret", computed.slice(0, 10))).toBe(false);
         });
 
+        test("verifyHmac accepts an uppercase-hex `expected` against the lowercase-hex MAC (RFC 4648 §8 — hex is case-insensitive)", () => {
+            // Real-world footgun before this normalisation landed: a
+            // webhook provider that emits uppercase signatures, a
+            // database column that uppercases on read, or a manually-
+            // typed test fixture would silently fail verification
+            // against the lowercase digest `node:crypto` emits — with
+            // no error message and no hint about why. Hex is case-
+            // insensitive by spec, so lower-casing the caller-supplied
+            // `expected` before the byte-exact compare is the
+            // documented and safe fix.
+            const computed = Hasher.hmac("payload", "secret");
+            expect(Hasher.verifyHmac("payload", "secret", computed.toUpperCase())).toBe(true);
+        });
+
+        test("verifyHmac accepts a mixed-case-hex `expected` — partial uppercasing must also normalise", () => {
+            // Defensive case: half-uppercased values (e.g. from
+            // `String.prototype.replace` in a downstream system, or
+            // a flaky data-pipeline transformer that touched some
+            // chars but not others) must verify too. The normalisation
+            // is a single .toLowerCase() pass, so any mix lands at the
+            // canonical lowercase form.
+            const computed = Hasher.hmac("payload", "secret");
+            const mixed = computed
+                .split("")
+                .map((character, index) => index % 2 === 0 ? character.toUpperCase() : character)
+                .join("");
+            expect(Hasher.verifyHmac("payload", "secret", mixed)).toBe(true);
+        });
+
+        test("verifyHmac STILL returns false for a wrong MAC, even after case-folding — normalisation must not turn the check into a tautology", () => {
+            // Safety pin: confirms the case-folding only fixes the
+            // case-mismatch class of failure; it does not silently
+            // accept any input that happens to share the canonical
+            // form's character set. A genuinely wrong MAC (entirely
+            // different bytes) still fails the timing-safe compare.
+            const computed = Hasher.hmac("payload", "secret");
+            const wrongMac = "f".repeat(computed.length).toUpperCase();
+            expect(wrongMac.length).toBe(computed.length); // sanity: same shape, different bytes
+            expect(Hasher.verifyHmac("payload", "secret", wrongMac)).toBe(false);
+        });
+
+        test("verifyHmac with base64 encoding is byte-exact — does NOT normalise case (RFC 4648 §4 — base64 alphabet is case-sensitive)", () => {
+            // The case-fold applies ONLY to hex. base64's alphabet
+            // distinguishes uppercase and lowercase as different
+            // characters ('A' is value 0; 'a' is value 26), so a
+            // case-folded base64 string is a different binary value.
+            // Lower-casing here would silently accept invalid encodings
+            // — exactly the opposite of the safety improvement the hex
+            // path delivers.
+            const computed = Hasher.hmac("payload", "secret", { encoding: DigestEncoding.Base64 });
+            expect(Hasher.verifyHmac("payload", "secret", computed, { encoding: DigestEncoding.Base64 })).toBe(true);
+            // Toggling case on a real base64 MAC produces a different
+            // binary value — must fail. (A MAC with no alpha chars
+            // would be a degenerate case; sha256 base64 output always
+            // contains letters, so this is realistic.)
+            expect(Hasher.verifyHmac("payload", "secret", computed.toUpperCase(), { encoding: DigestEncoding.Base64 })).toBe(false);
+        });
+
+        test("verifyHmac with base64url encoding is byte-exact — does NOT normalise case either", () => {
+            // Same property as base64: the base64url alphabet
+            // (RFC 4648 §5, URL-safe variant) is case-sensitive.
+            // Lower-casing would corrupt the value.
+            const computed = Hasher.hmac("payload", "secret", { encoding: DigestEncoding.Base64Url });
+            expect(Hasher.verifyHmac("payload", "secret", computed, { encoding: DigestEncoding.Base64Url })).toBe(true);
+            expect(Hasher.verifyHmac("payload", "secret", computed.toUpperCase(), { encoding: DigestEncoding.Base64Url })).toBe(false);
+        });
+
         test("hmac throws UnsupportedAlgorithmError when given BLAKE2 or BLAKE3 — they aren't HMAC-compatible", () => {
             // The hmac surface only accepts the SHA family + MD5 +
             // SHA-1 (the node:crypto.createHmac set). BLAKE2/3 have

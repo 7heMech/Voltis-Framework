@@ -155,13 +155,41 @@ export abstract class Hasher
      * comparing two MAC values — `===` against an HMAC digest is a
      * timing oracle and must never appear in framework or userland
      * code.
+     *
+     * Hex case-handling: hex MACs are case-insensitive by spec
+     * (RFC 4648 §8 — "16 → 'F' or 'f'"), so the caller-supplied
+     * `expected` is lower-cased before the byte-exact compare. This
+     * eliminates a real-world footgun — webhook providers that emit
+     * uppercase MACs, database columns that uppercase on read, and
+     * manually-typed test fixtures all verify against the
+     * `node:crypto`-emitted lowercase digest without the caller
+     * having to remember to normalise.
+     *
+     * Normalisation is **only** applied to hex. base64 and base64url
+     * alphabets are case-sensitive (an uppercase / lowercase variant
+     * of the same MAC are different bytes), so those encodings stay
+     * byte-exact — silently lower-casing them would accept invalid
+     * inputs.
+     *
+     * Timing safety: `String.prototype.toLowerCase()` runs in time
+     * proportional to `expected.length` only, with no content-
+     * dependent branching — and it's applied to the caller-supplied
+     * value, never to the secret-derived `computed`. The actual
+     * comparison still goes through `CryptoUtilities.timingSafeEqual`,
+     * which delegates to `crypto.timingSafeEqual`.
      */
     public static verifyHmac(payload: string | Buffer, key: string | Buffer | KeyObject, expected: string, options?: HmacOptions): boolean
     {
         const computed = this.hmac(payload, key, options);
+
+        const encoding = options?.encoding ?? DigestEncoding.Hex;
+        const normalisedExpected = encoding === DigestEncoding.Hex
+            ? expected.toLowerCase()
+            : expected;
+
         return CryptoUtilities.timingSafeEqual(
             Buffer.from(computed, "utf8"),
-            Buffer.from(expected, "utf8")
+            Buffer.from(normalisedExpected, "utf8")
         );
     }
 
