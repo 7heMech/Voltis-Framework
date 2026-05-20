@@ -12,18 +12,31 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
  *
  * Two hooks, in order:
  *
- *  1. {@link register} — wire injectable services on the container. Called **before**
- *     userland module discovery and config collection, so this hook MUST NOT read
- *     `config(...)` values: the config tree is still empty.
- *  2. {@link boot} — perform any one-shot post-config setup the framework module needs.
- *     Called **after** userland config files have been merged into the global config
- *     tree, so this hook MAY read `config.getOrFail(...)` to validate that required
- *     module-specific keys are present. The default implementation is a no-op.
+ *  1. {@link register} — wire injectable services on the container. Called **after**
+ *     the validated env tree and userland `config/*.ts` files have been merged into
+ *     the global config tree (both happen during `ConfigBootstrapper.bootstrap()`,
+ *     well before the system kernel constructs), so this hook MAY read
+ *     `config(...)` / `config.getOrFail(...)` for any value supplied by those
+ *     sources. The typical pattern is: validate the keys the module relies on,
+ *     then construct services against the typed config shape.
  *
- * Userland modules then boot afterwards, so framework module `boot()` is the right
- * place to fail loudly if critical framework-side configuration is missing — the
- * developer sees a clean boot error rather than a deferred `ConfigKeyMissingError`
- * thrown the first time a framework primitive is used.
+ *     What is **not** yet available at register time: contributions from userland
+ *     `<Name>Module.config()` hooks. Those are collected between `register` and
+ *     `boot`. Framework-owned namespaces (`hashing.*`, `validation.*`, etc.) live
+ *     in userland `config/*.ts` files rather than module `config()` hooks, so in
+ *     practice this asymmetry doesn't bite framework-module work — but it's the
+ *     reason `boot` exists as a second hook.
+ *
+ *  2. {@link boot} — optional one-shot setup that runs **after every config source
+ *     has been merged**, including userland `Module.config()` contributions. The
+ *     right place for work that depends on the fully-assembled tree (e.g. the
+ *     Hashing module's calibration step keys off a userland-overridable flag),
+ *     and the right place to fail loudly if a critical key the framework module
+ *     needs is missing — the developer sees a clean boot error rather than a
+ *     deferred `ConfigKeyMissingError` thrown the first time a framework
+ *     primitive is used. The default implementation is a no-op.
+ *
+ * Userland modules then register and boot afterwards.
  *
  * ## Registration pattern
  *
@@ -60,11 +73,14 @@ export abstract class FrameworkModule
     public abstract register(container: ServiceContainer): void;
 
     /**
-     * Optional one-shot setup that runs after userland config has been merged
-     * into the global config tree. Override to validate required config keys,
-     * pre-resolve any expensive lookups, or fail boot loudly when the module's
-     * contract isn't satisfied. Default is a no-op so existing modules that
-     * don't need post-config setup are unaffected.
+     * Optional one-shot setup that runs after every config source has been
+     * merged into the global tree (env + userland `config/*.ts` + userland
+     * `Module.config()` contributions). Override to validate required config
+     * keys that only become available at this stage (anything contributed by a
+     * userland `Module.config()` hook), pre-resolve expensive lookups, or fail
+     * boot loudly when the module's contract isn't satisfied. Default is a
+     * no-op so existing modules that don't need post-config setup are
+     * unaffected.
      */
     public boot(_container: ServiceContainer): void | Promise<void>
     {
