@@ -438,6 +438,81 @@ const smokeTests: Array<{
                 && headers.get("X-Calendar-Admin") === "true";
         },
     },
+
+    // Proves the whole `voltis/hashing` surface survives minification:
+    //   - `Hash.make` produced an `$argon2id$` PHC string (the default
+    //     driver was correctly looked up by HashAlgorithm token, not
+    //     by mangled class name).
+    //   - `Hash.verify` round-trips positive AND negative inputs (the
+    //     parser-based algorithm dispatch picked the right driver
+    //     from the PHC prefix even with mangled class identifiers).
+    //   - `Hash.inspect` parsed the PHC string back to the typed
+    //     `argon2id` algorithm tag (the discriminated-union narrowing
+    //     survives bundling).
+    //   - `Hash.driver(HashAlgorithm.Bcrypt)` resolves the explicit
+    //     non-default driver — proves the registry key is the string
+    //     literal `"bcrypt"` and not a class-name-derived value.
+    //   - `Hasher.sha256("smoke")` emits the canonical hex digest
+    //     `04d588cb41b8022d1233924f0fe8280d9e2bb92cdc81658eb102ef9c42fc9452`
+    //     — pinning the bytes catches a regression where the digest
+    //     path silently swapped algorithms during minification.
+    //     (Reproducible: `printf '%s' smoke | shasum -a 256`.)
+    //   - Token generation + timing-safe verify works end-to-end.
+    //   - BLAKE3 (the @noble/hashes-routed path) is reachable from
+    //     the bundled output.
+    {
+        description: "GET /api/calendar/hashing-smoke — full voltis/hashing surface survives minification",
+        method: "GET",
+        path: "/api/calendar/hashing-smoke",
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            if (record["route"] !== "calendar.hashing-smoke")
+            {
+                return false;
+            }
+
+            const hash = record["hash"] as Record<string, unknown> | undefined;
+            const hasher = record["hasher"] as Record<string, unknown> | undefined;
+            if (hash === undefined || hasher === undefined)
+            {
+                return false;
+            }
+
+            const passwordHashOk =
+                hash["algorithmPrefix"] === true
+                && hash["verifyPositive"] === true
+                && hash["verifyNegative"] === false
+                && hash["inspectAlgorithm"] === "argon2id"
+                && hash["needsRehash"] === false
+                && hash["bcryptDriverDispatch"] === "bcrypt";
+
+            const expectedSha256 = "04d588cb41b8022d1233924f0fe8280d9e2bb92cdc81658eb102ef9c42fc9452";
+            const expectedBlake3 = "1a33b06ea45e7012643bbdb22e58add6a60b2b2028c23e1e73b36e9b3cfa12ac";
+
+            const token = hasher["token"] as Record<string, unknown> | undefined;
+
+            const hasherOk =
+                hasher["sha256"] === expectedSha256
+                && hasher["blake3"] === expectedBlake3
+                && hasher["hmacSha512Length"] === 128
+                && hasher["randomBytesLength"] === 16
+                && hasher["randomStringLength"] === 22 // 16 bytes -> 22 base64url chars (no padding)
+                && typeof hasher["uuid"] === "string"
+                && (hasher["uuid"] as string).length === 36
+                && token !== undefined
+                && token["tokenLength"] === 43
+                && token["verifyPositive"] === true
+                && token["verifyNegative"] === false;
+
+            return passwordHashOk && hasherOk;
+        },
+    },
 ];
 
 let allPassed = true;

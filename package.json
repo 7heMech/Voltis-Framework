@@ -9,6 +9,7 @@
         "lint": "eslint .",
         "build:voltis": "cd packages/voltis-framework && bun run build",
         "test:all": "cd packages/voltis-framework && bun test ./src/modules",
+        "test:all:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test ./src/modules",
         "test:coverage": "cd packages/voltis-framework && bun test --coverage ./src/modules",
         "test:http": "cd packages/voltis-framework && bun test ./src/modules/Http/tests",
         "test:http:only": "cd packages/voltis-framework && FILES=$(find ./src/modules/Http/tests/Unit ./src/modules/Http/tests/Integration -maxdepth 1 -name '*.test.ts' 2>/dev/null); if [ -n \"$FILES\" ]; then bun test $FILES; else echo 'No top-level Http module tests are defined yet.'; fi",
@@ -19,6 +20,8 @@
         "test:container": "cd packages/voltis-framework && bun test ./src/modules/Container/tests",
         "test:cli": "cd packages/voltis-framework && bun test ./src/modules/Cli/tests",
         "test:logging": "cd packages/voltis-framework && bun test ./src/modules/Logging/tests",
+        "test:hashing": "cd packages/voltis-framework && bun test ./src/modules/Hashing/tests",
+        "test:hashing:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test ./src/modules/Hashing/tests",
         "test:e2e:build": "cd apps/example-app && bun run test:e2e:build"
     },
     "devDependencies": {
