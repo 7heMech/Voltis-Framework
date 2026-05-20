@@ -38,19 +38,20 @@ import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingC
  * list of divergences (kept here so the reasoning survives even when
  * the values drift apart over time):
  *
- * | Field                         | Template      | Fixture | Why                                              |
- * | ----------------------------- | ------------- | ------- | ------------------------------------------------ |
- * | `argon2id.memoryCost` (KiB)   | 65536 (64MiB) | 16384   | Reduce per-hash memory pressure in tests         |
- * | `argon2id.timeCost`           | 3             | 2       | Fewer Argon2id passes per hash                   |
- * | `bcrypt.rounds`               | 12            | 4       | bcrypt's lowest legal cost — fast test hashes    |
- * | `scrypt.cost` (`N`)           | 16384         | 1024    | Lower scrypt CPU/memory cost for tests           |
- * | `pbkdf2.iterations`           | 600_000       | 1000    | OWASP minimum is for production; tests don't need it |
- * | `legacyWarnings`              | env / `true`  | `false` | Tests exercise `Hasher.md5` / `sha1` — silence the per-process warning so suite output stays clean |
+ * | Field                         | Template       | Fixture | Why                                              |
+ * | ----------------------------- | -------------- | ------- | ------------------------------------------------ |
+ * | `argon2id.memoryCost` (KiB)   | 65536 (64MiB)  | 16384   | Reduce per-hash memory pressure in tests         |
+ * | `argon2id.timeCost`           | 3              | 2       | Fewer Argon2id passes per hash                   |
+ * | `bcrypt.rounds`               | 12             | 4       | bcrypt's lowest legal cost — fast test hashes    |
+ * | `scrypt.cost` (`N`)           | 16384          | 1024    | Lower scrypt CPU/memory cost for tests           |
+ * | `pbkdf2.iterations`           | 210_000        | 1000    | OWASP recommendation is for production; tests don't need it |
+ * | `pbkdf2.digest`               | `"sha512"`     | `"sha256"` | Fixture pairs sha256 with low iterations so tests stay fast; switching to sha512 here would not affect boot but breaks the matched-pairing convention |
+ * | `legacyWarnings`              | env / `true`   | `false` | Tests exercise `Hasher.md5` / `sha1` — silence the per-process warning so suite output stays clean |
  *
  * Fields NOT listed above (including `scrypt.keyLength: 64`,
- * `pbkdf2.keyLength: 32`, `pbkdf2.digest: "sha256"`, and the
- * `default` algorithm) match the template exactly. When the
- * template defaults change, update both files together unless
+ * `pbkdf2.keyLength: 32`, and the `default` algorithm) match the
+ * template exactly. When the template defaults change, update both
+ * files together unless
  * there's a fixture-specific reason not to — and if there is, add a
  * row to the table above so the next maintainer reading this knows
  * the divergence is intentional.

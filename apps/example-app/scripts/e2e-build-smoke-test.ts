@@ -500,7 +500,7 @@ const smokeTests: Array<{
             const hasherOk =
                 hasher["sha256"] === expectedSha256
                 && hasher["blake3"] === expectedBlake3
-                && hasher["hmacSha256Length"] === 64
+                && hasher["hmacSha512Length"] === 128
                 && hasher["randomBytesLength"] === 16
                 && hasher["randomStringLength"] === 22 // 16 bytes -> 22 base64url chars (no padding)
                 && typeof hasher["uuid"] === "string"

@@ -82,15 +82,21 @@ export const hashingConfig: HashingConfigShape = {
     },
 
     pbkdf2: {
-        // Iteration count. Default 600000 — OWASP 2023 minimum for
-        // PBKDF2-HMAC-SHA256.
-        iterations: 600_000,
+        // Iteration count. Default 210000 — OWASP 2023 recommendation
+        // for the PBKDF2-HMAC-SHA512 tuple below. Use 600_000 if you
+        // override `digest` back to 'sha256'; the two pairings target
+        // roughly the same per-hash duration.
+        iterations: 210_000,
 
         // Derived key length in bytes. Default 32.
         keyLength: 32,
 
         // Inner HMAC primitive. Constrained to the SHA-2 family.
-        digest: 'sha256',
+        // SHA-512 is the framework default for consistency with the
+        // pepper layer + Hasher.hmac default — operational choice
+        // (~1.3–1.6× faster on a 64-bit runtime, compliance optics),
+        // not a security upgrade over SHA-256 for this use case.
+        digest: 'sha512',
     },
 
     // Controls whether `Hasher.md5` / `Hasher.sha1` (and HMAC with

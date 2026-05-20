@@ -134,10 +134,21 @@ describe("Hasher (static facade)", () => {
             expect(computed).toBe(reference);
         });
 
-        test("hmac defaults to SHA-256 + hex encoding", () => {
-            const explicit = Hasher.hmac("payload", "secret", { algorithm: DigestAlgorithm.Sha256, encoding: DigestEncoding.Hex });
+        test("hmac defaults to SHA-512 + hex encoding (operational choice — faster on 64-bit, audit-friendly)", () => {
+            // Pin the default algorithm + encoding pair. A silent
+            // change of either side would slip past tests that only
+            // round-trip through `hmac` + `verifyHmac`. See the
+            // `Hasher.hmac` JSDoc for the operational reasoning (it
+            // is NOT a security upgrade over SHA-256 — both are well
+            // beyond breakable as HMAC primitives).
+            const explicit = Hasher.hmac("payload", "secret", { algorithm: DigestAlgorithm.Sha512, encoding: DigestEncoding.Hex });
             const defaulted = Hasher.hmac("payload", "secret");
             expect(defaulted).toBe(explicit);
+            // SHA-512 hex output is exactly 128 chars (64 bytes × 2).
+            // Pinning the length too means a silent regression back
+            // to SHA-256 (64-char output) would fail this test loudly
+            // — even if the algorithm token somehow stayed correct.
+            expect(defaulted.length).toBe(128);
         });
 
         test("verifyHmac returns true for a matching expected value", () => {

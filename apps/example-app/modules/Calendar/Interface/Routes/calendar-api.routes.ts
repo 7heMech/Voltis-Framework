@@ -73,7 +73,7 @@ export function registerCalendarApiRoutes(router: Router): void
                     // bytes confirms the digest path didn't silently
                     // swap algorithms during minification.
                     sha256: Hasher.sha256('smoke'),
-                    hmacSha256Length: Hasher.hmac('payload', 'secret').length,
+                    hmacSha512Length: Hasher.hmac('payload', 'secret').length,
                     randomBytesLength: Hasher.randomBytes(16).length,
                     randomStringLength: Hasher.randomString(16).length,
                     uuid: Hasher.randomUuid(),

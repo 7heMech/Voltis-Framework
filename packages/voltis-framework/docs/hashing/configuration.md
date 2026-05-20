@@ -48,9 +48,9 @@ export const hashingConfig: HashingConfigShape = {
     },
 
     pbkdf2: {
-        iterations: 600_000,  // OWASP 2023 minimum for SHA-256.
+        iterations: 210_000,  // OWASP 2023 recommendation for SHA-512 (use 600_000 with 'sha256').
         keyLength: 32,
-        digest: 'sha256',     // sha256 | sha384 | sha512.
+        digest: 'sha512',     // sha256 | sha384 | sha512.
     },
 
     // Whether Hasher.md5 / Hasher.sha1 (and HMAC-MD5/HMAC-SHA1) emit

@@ -20,10 +20,14 @@ import { Result } from "@voltis/modules/Utilities/Result";
  * as a separate parameter — the tag is what `needsRehash` and the
  * driver's own dispatch logic compare against.
  *
- * Iteration count defaults to 600,000 with SHA-256 in the userland
- * config template — the OWASP 2023 minimum. The driver enforces this
- * indirectly via `needsRehash`: any stored hash with fewer iterations
- * than the current config is flagged for upgrade.
+ * Iteration count defaults to 210,000 with SHA-512 in the userland
+ * config template — the OWASP 2023 recommendation for the SHA-512
+ * inner-digest tuple (PBKDF2-HMAC-SHA256's equivalent is 600,000;
+ * the two pairings target roughly the same per-hash duration because
+ * SHA-512 is the slower primitive per iteration). The driver enforces
+ * this indirectly via `needsRehash`: any stored hash with fewer
+ * iterations than the current config — or a different inner digest —
+ * is flagged for upgrade.
  */
 export class Pbkdf2Driver extends HashDriver
 {

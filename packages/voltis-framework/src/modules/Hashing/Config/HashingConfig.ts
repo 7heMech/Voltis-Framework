@@ -121,8 +121,11 @@ export type ScryptConfig = {
 
 export type Pbkdf2Config = {
     /**
-     * PBKDF2 iteration count. Default `600_000` — OWASP 2023 minimum
-     * for PBKDF2-HMAC-SHA256.
+     * PBKDF2 iteration count. Default `210_000` — OWASP 2023
+     * recommendation for the SHA-512 inner-digest tuple. (SHA-256's
+     * equivalent recommendation is `600_000`; the two pairings target
+     * roughly the same per-hash duration because SHA-512 is the
+     * slower primitive per iteration on a 64-bit runtime.)
      */
     readonly iterations: number;
 

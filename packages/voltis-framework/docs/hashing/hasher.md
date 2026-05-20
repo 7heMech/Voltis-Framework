@@ -102,18 +102,35 @@ Set `legacyWarnings: false` in `config/hashing.ts` only after auditing every cal
 ```typescript
 import { Hasher } from 'voltis/hashing';
 
-// Compute (default: HMAC-SHA256, hex output)
+// Compute (default: HMAC-SHA512, hex output — 128-char digest)
 const mac = Hasher.hmac('payload-to-sign', 'secret-key');
 
 // Timing-safe verify — the ONLY sanctioned path for comparing HMACs
 const valid = Hasher.verifyHmac('payload-to-sign', 'secret-key', mac);
 ```
 
+### Why HMAC-SHA512 as the default (not HMAC-SHA256)
+
+The framework defaults to HMAC-SHA512 for the same reasons it defaults to SHA-512 for [the pepper layer](./pepper.md#why-sha-512-specifically-not-sha-256) and [token hashing](#why-sha-512-specifically-not-sha-256-2):
+
+- **Speed on 64-bit platforms.** SHA-512 operates on 64-bit words natively, so on Bun it is typically ~1.3–1.6× faster than SHA-256 per HMAC call.
+- **Compliance optics.** Audit frameworks that mandate "largest available SHA-2 digest" satisfy cleanly.
+
+**HMAC-SHA512 is not cryptographically stronger than HMAC-SHA256 for general use.** Both offer forgery resistance well beyond any practical attack with a sensibly-sized key. The choice is operational, not security-driven.
+
+When you need to **match a wire format you don't control** — e.g. verifying a webhook signature from a provider that emits HMAC-SHA256 — pass the algorithm explicitly:
+
+```typescript
+const valid = Hasher.verifyHmac(payload, sharedSecret, providerSignature, {
+    algorithm: DigestAlgorithm.Sha256,
+});
+```
+
 ### Algorithm and encoding options
 
 ```typescript
 const mac = Hasher.hmac('payload', 'key', {
-    algorithm: DigestAlgorithm.Sha512,
+    algorithm: DigestAlgorithm.Sha256,         // override default (SHA-512) when wire-compatibility requires it
     encoding: DigestEncoding.Base64Url,
 });
 ```

@@ -131,10 +131,23 @@ export abstract class Hasher
      * bytes), a `Buffer`, or a `KeyObject` (the typed alternative
      * returned by `generateHmacKey`). Output encoded as `hex` by
      * default; switch to `base64url` for transport-safe tokens.
+     *
+     * Default algorithm is **HMAC-SHA512**. The reasoning matches the
+     * framework's other digest-algorithm choices (token hashing and
+     * the pepper layer) and is operational, not security-driven:
+     * SHA-512 is typically ~1.3–1.6× faster than SHA-256 on a 64-bit
+     * runtime like Bun (it operates on 64-bit words natively), and
+     * audit frameworks that mandate "largest available SHA-2"
+     * satisfy cleanly under SHA-512. Both digests offer forgery
+     * resistance well beyond any practical attack with a sensibly-
+     * sized key — SHA-512 is **not** cryptographically stronger than
+     * SHA-256 for HMAC. Pass `{ algorithm: DigestAlgorithm.Sha256 }`
+     * explicitly when wire-compatibility with a peer that emits
+     * HMAC-SHA256 (e.g. a webhook provider) requires it.
      */
     public static hmac(payload: string | Buffer, key: string | Buffer | KeyObject, options?: HmacOptions): string
     {
-        const algorithm = options?.algorithm ?? DigestAlgorithm.Sha256;
+        const algorithm = options?.algorithm ?? DigestAlgorithm.Sha512;
         const encoding = this.requireEncoding(options?.encoding ?? DigestEncoding.Hex);
 
         if (SupportedAlgorithms.isHmacCompatible(algorithm) === false)
@@ -315,9 +328,12 @@ export abstract class Hasher
      * raw `Buffer` for any code path that will outlive the immediate
      * call site — `KeyObject` carries `.type === 'secret'` and
      * cryptographic metadata, and is structured-clonable for transfer
-     * across threads (Bun ≥ 1.2.11). Defaults to a 256-bit key,
-     * which matches the security level of the default HMAC-SHA256
-     * primitive.
+     * across threads (Bun ≥ 1.2.11). Defaults to a 256-bit key —
+     * generous for any HMAC-SHA2 use (HMAC's effective key size is
+     * capped at the hash block size, which is 64 bytes / 512 bits
+     * for SHA-256 and 128 bytes / 1024 bits for SHA-512, so a 256-bit
+     * key sits comfortably under both caps with full effective
+     * entropy).
      */
     public static async generateHmacKey(bits: 256 | 384 | 512 = 256): Promise<KeyObject>
     {

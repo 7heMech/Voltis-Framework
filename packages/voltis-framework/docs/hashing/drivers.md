@@ -147,18 +147,20 @@ Backed by `node:crypto.pbkdf2`. Supported primarily for compliance regimes (NIST
 
 ```typescript
 pbkdf2: {
-    iterations: 600_000,  // OWASP 2023 minimum for SHA-256.
+    iterations: 210_000,  // OWASP 2023 recommendation for SHA-512 (use 600_000 if you set digest: 'sha256').
     keyLength: 32,        // bytes.
-    digest: 'sha256',     // sha256 | sha384 | sha512.
+    digest: 'sha512',     // sha256 | sha384 | sha512.
 },
 ```
 
-The inner digest is part of the algorithm identity for PBKDF2 — switching from `sha256` to `sha512` is a meaningful change that `needsRehash` will flag.
+The framework defaults to **PBKDF2-HMAC-SHA512 at 210,000 iterations** — OWASP 2023's recommended tuple for that inner digest, matching the framework's other SHA-512 defaults (pepper, `Hasher.hmac`, token hashing). The choice is operational (faster per iteration on a 64-bit runtime, audit-friendly), not a security upgrade over SHA-256 at its OWASP-equivalent iteration count of 600,000 — both pairings target the same per-hash duration.
+
+The inner digest is part of the algorithm identity for PBKDF2 — switching between `sha256`, `sha384`, and `sha512` is a meaningful change that `needsRehash` will flag. If you switch the digest, switch the iteration count to match the OWASP recommendation for the new tuple.
 
 ### Wire format (module-defined)
 
 ```
-$pbkdf2-sha256$i=600000$<salt_b64>$<hash_b64>
+$pbkdf2-sha512$i=210000$<salt_b64>$<hash_b64>
 ```
 
 The inner digest is encoded in the algorithm tag itself rather than as a separate parameter. SHA-1 and MD5 inner digests are **rejected by the parser** — modern PBKDF2 deployments mandate SHA-2 minimum.
