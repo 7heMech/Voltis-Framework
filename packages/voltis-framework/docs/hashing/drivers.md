@@ -58,7 +58,7 @@ argon2id: {
 },
 ```
 
-`parallelism` is **not** exposed in config. `Bun.password.hash` does not surface the option, and libsodium fixes Argon2id parallelism at `p=1` regardless of what you'd pass. The driver pins the value internally; the field is kept inside `HashInfo` so `inspect()` reports the real `p` from any stored PHC string (including externally-produced ones), but a user-configurable value here would ship inert and create a footgun. Re-introducing it is tracked as a TODO on `Argon2idDriver` — when Bun exposes the knob, the config field returns.
+`parallelisation` is **not** exposed in config. `Bun.password.hash` does not surface the option, and libsodium fixes Argon2id parallelisation at `p=1` regardless of what you'd pass. The driver pins the value internally; the field is kept inside `HashInfo` so `inspect()` reports the real `p` from any stored PHC string (including externally-produced ones), but a user-configurable value here would ship inert and create a footgun. Re-introducing it is tracked as a TODO on `Argon2idDriver` — when Bun exposes the knob, the config field returns.
 
 ### Wire format
 

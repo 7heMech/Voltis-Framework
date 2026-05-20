@@ -23,7 +23,7 @@ import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
  * The list intentionally targets the *driver-level* keys rather than
  * each leaf — once `hashing.argon2id` is present and typed, the
  * Argon2idDriver constructor reads `memoryCost` / `timeCost` /
- * `parallelism` from it under the typed shape, and any leaf-level
+ * `parallelisation` from it under the typed shape, and any leaf-level
  * misconfiguration shows up as a clear TypeScript error in
  * `config/hashing.ts`.
  */
@@ -122,7 +122,7 @@ export class HashingFrameworkModule extends FrameworkModule
         });
 
         log().info(
-            `Argon2id calibrated: m=${info.memoryCost}, t=${info.timeCost}, p=${info.parallelism} ` +
+            `Argon2id calibrated: m=${info.memoryCost}, t=${info.timeCost}, p=${info.parallelisation} ` +
             `(target ~${calibrationOptions.targetMs}ms, cap ${calibrationOptions.maxMemoryMb} MiB)`
         );
     }

@@ -26,7 +26,7 @@ export type Argon2idParsed = {
     readonly version: number;
     readonly memoryCost: number;
     readonly timeCost: number;
-    readonly parallelism: number;
+    readonly parallelisation: number;
     readonly salt: Buffer;
     readonly hash: Buffer;
     readonly raw: string;
@@ -232,7 +232,7 @@ export class PhcStringParser
             version: Number.parseInt(versionMatch[1] as string, 10),
             memoryCost: Number.parseInt(paramsMatch[1] as string, 10),
             timeCost: Number.parseInt(paramsMatch[2] as string, 10),
-            parallelism: Number.parseInt(paramsMatch[3] as string, 10),
+            parallelisation: Number.parseInt(paramsMatch[3] as string, 10),
             salt: saltBuffer,
             hash: hashBuffer,
             raw: input,
@@ -410,7 +410,7 @@ export class PhcStringParser
                     version: parsed.version,
                     memoryCost: parsed.memoryCost,
                     timeCost: parsed.timeCost,
-                    parallelism: parsed.parallelism,
+                    parallelisation: parsed.parallelisation,
                 };
             case HashAlgorithm.Bcrypt:
                 return {

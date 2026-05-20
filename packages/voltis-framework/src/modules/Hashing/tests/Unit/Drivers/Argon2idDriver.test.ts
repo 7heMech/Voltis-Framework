@@ -26,13 +26,13 @@ describe("Argon2idDriver", () => {
             expect(driver.timeCost).toBe(2);
         });
 
-        test("parallelism is pinned internally at 1 regardless of construction state (libsodium constraint)", () => {
-            // The constructor doesn't accept a parallelism field
+        test("parallelisation is pinned internally at 1 regardless of construction state (libsodium constraint)", () => {
+            // The constructor doesn't accept a parallelisation field
             // anymore — `Bun.password.hash` ignores it — and the
             // driver advertises the value that `Bun.password.hash`
             // actually emits in produced PHC strings.
             const driver = makeDriver();
-            expect(driver.parallelism).toBe(1);
+            expect(driver.parallelisation).toBe(1);
         });
     });
 
@@ -144,8 +144,8 @@ describe("Argon2idDriver", () => {
             expect(driver.needsRehash(bcryptString)).toBe(true);
         });
 
-        test("returns true when the stored hash uses a smaller parallelism than the (calibrated) current driver", async () => {
-            // The parallelism branch is currently not reachable via
+        test("returns true when the stored hash uses a smaller parallelisation than the (calibrated) current driver", async () => {
+            // The parallelisation branch is currently not reachable via
             // userland config — `Bun.password.hash` doesn't surface
             // the `p` parameter and libsodium pins it at 1 — but the
             // branch *does* exist in production code and IS reachable
@@ -155,7 +155,7 @@ describe("Argon2idDriver", () => {
             //
             // This test pins the branch through that internal mutation
             // surface: produce a hash at the libsodium-pinned `p=1`,
-            // then bump the live driver's `parallelism` to 2 via
+            // then bump the live driver's `parallelisation` to 2 via
             // `updateCalibratedParameters` and confirm the stored
             // value is flagged as stale. Pre-fix, this branch was
             // entirely uncovered — a regression that deleted the
@@ -163,11 +163,11 @@ describe("Argon2idDriver", () => {
             const driver = makeDriver(8192, 1);
             const stored = await driver.make(Buffer.from("test", "utf8"));
 
-            // Bump parallelism via the calibration mutation surface —
-            // the only way to drive `parallelismValue` above the
+            // Bump parallelisation via the calibration mutation surface —
+            // the only way to drive `parallelisationValue` above the
             // libsodium-pinned 1 today.
-            driver.updateCalibratedParameters({ memoryCost: 8192, timeCost: 1, parallelism: 2 });
-            expect(driver.parallelism).toBe(2);
+            driver.updateCalibratedParameters({ memoryCost: 8192, timeCost: 1, parallelisation: 2 });
+            expect(driver.parallelisation).toBe(2);
 
             expect(driver.needsRehash(stored)).toBe(true);
         });
@@ -200,10 +200,10 @@ describe("Argon2idDriver", () => {
             expect(driver.timeCost).toBe(3);
         });
 
-        test("leaves parallelism untouched when the optional field is omitted (today's typical case)", () => {
+        test("leaves parallelisation untouched when the optional field is omitted (today's typical case)", () => {
             const driver = makeDriver();
             driver.updateCalibratedParameters({ memoryCost: 32768, timeCost: 3 });
-            expect(driver.parallelism).toBe(1);
+            expect(driver.parallelisation).toBe(1);
         });
 
         test("subsequent make() calls use the updated parameters — the link between Calibrator and driver state", async () => {

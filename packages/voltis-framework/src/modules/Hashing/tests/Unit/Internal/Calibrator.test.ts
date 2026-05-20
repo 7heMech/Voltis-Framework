@@ -50,7 +50,7 @@ describe("Calibrator", () => {
             expect(info.version).toBe(19);
             expect(info.memoryCost).toBeGreaterThanOrEqual(8192);
             expect(info.timeCost).toBeGreaterThanOrEqual(1);
-            expect(info.parallelism).toBe(1);
+            expect(info.parallelisation).toBe(1);
         }, 30_000);
 
         slowTest("mutates the driver's parameters in place so subsequent .make calls use the new values", async () => {

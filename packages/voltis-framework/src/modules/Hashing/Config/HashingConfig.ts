@@ -62,12 +62,12 @@ export type Argon2idConfig = {
      */
     readonly timeCost: number;
 
-    // NOTE: `parallelism` is intentionally not exposed in this config.
-    // `Bun.password.hash` does not surface the Argon2id parallelism
+    // NOTE: `parallelisation` is intentionally not exposed in this config.
+    // `Bun.password.hash` does not surface the Argon2id parallelisation
     // (`p`) parameter — libsodium fixes it at 1 — so every hash this
     // module produces today carries `p=1` regardless of any value a
     // user could set. Hiding the field avoids the footgun where a
-    // userland change like `parallelism: 4` would look meaningful in
+    // userland change like `parallelisation: 4` would look meaningful in
     // a PR diff but ship inert. When Bun exposes the parameter, this
     // field will be reintroduced and the driver wired up accordingly
     // — see the internal TODO in `Argon2idDriver.ts`.

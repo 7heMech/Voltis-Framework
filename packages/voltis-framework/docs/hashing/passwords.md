@@ -161,7 +161,7 @@ if (result.ok)
     const info = result.value;
     if (info.algorithm === 'argon2id')
     {
-        console.log(info.memoryCost, info.timeCost, info.parallelism);
+        console.log(info.memoryCost, info.timeCost, info.parallelisation);
     }
 }
 else
@@ -176,7 +176,7 @@ else
 
 ```typescript
 type HashInfo =
-    | { algorithm: 'argon2id'; version: number; memoryCost: number; timeCost: number; parallelism: number }
+    | { algorithm: 'argon2id'; version: number; memoryCost: number; timeCost: number; parallelisation: number }
     | { algorithm: 'bcrypt';   version: string; cost: number }
     | { algorithm: 'scrypt';   cost: number; blockSize: number; parallelisation: number; keyLength: number }
     | { algorithm: 'pbkdf2';   iterations: number; keyLength: number; digest: string };

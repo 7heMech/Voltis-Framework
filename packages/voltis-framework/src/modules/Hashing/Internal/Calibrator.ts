@@ -74,7 +74,7 @@ export class Calibrator
                     version: this.ARGON2ID_VERSION,
                     memoryCost,
                     timeCost,
-                    parallelism: driver.parallelism,
+                    parallelisation: driver.parallelisation,
                 };
             }
 

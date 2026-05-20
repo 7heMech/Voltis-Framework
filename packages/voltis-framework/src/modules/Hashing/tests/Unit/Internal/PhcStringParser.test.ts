@@ -26,7 +26,7 @@ describe("PhcStringParser", () => {
             if (result.value.algorithm !== HashAlgorithm.Argon2id) throw new Error("type guard failed");
             expect(result.value.memoryCost).toBe(16384);
             expect(result.value.timeCost).toBe(2);
-            expect(result.value.parallelism).toBe(1); // libsodium-pinned
+            expect(result.value.parallelisation).toBe(1); // libsodium-pinned
             expect(result.value.salt.length).toBeGreaterThan(0);
             expect(result.value.hash.length).toBeGreaterThan(0);
         });
@@ -436,7 +436,7 @@ describe("PhcStringParser", () => {
     });
 
     describe("inspect() — the user-visible HashInfo projection", () => {
-        test("Argon2id parse + inspect produce the same memoryCost / timeCost / parallelism but inspect omits salt+hash bytes", async () => {
+        test("Argon2id parse + inspect produce the same memoryCost / timeCost / parallelisation but inspect omits salt+hash bytes", async () => {
             const stored = await Bun.password.hash(Buffer.from("test", "utf8"), {
                 algorithm: "argon2id",
                 memoryCost: 16384,

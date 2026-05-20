@@ -13,21 +13,21 @@ import { Result } from "@voltis/modules/Utilities/Result";
  *
  * Parameters this driver respects: `memoryCost` (KiB) and `timeCost`
  * (iterations). Parallelism is intentionally pinned internally at
- * `BUN_LIBSODIUM_PARALLELISM` (1) and not exposed in `Argon2idConfig`
+ * `BUN_LIBSODIUM_PARALLELISATION` (1) and not exposed in `Argon2idConfig`
  * — `Bun.password.hash` does not surface the `p` parameter and
  * libsodium fixes it at 1, so any user-configurable value would ship
  * inert and create a footgun (config diff looks meaningful, runtime
  * behaviour unchanged). The constant is still reported through
  * `inspect()` (read from the PHC string) and used by `needsRehash`
- * for forward-compatibility — when the parallelism knob lands the
+ * for forward-compatibility — when the parallelisation knob lands the
  * comparison already does the right thing.
  *
- * TODO (internal): when `Bun.password.hash` exposes a `parallelism`
- * option, re-introduce `parallelism` on `Argon2idConfig`, read it
+ * TODO (internal): when `Bun.password.hash` exposes a `parallelisation`
+ * option, re-introduce `parallelisation` on `Argon2idConfig`, read it
  * here, and wire it into the options object passed to `Bun.password.hash`
  * below. `Calibrator` can then also adjust `p` as part of its scaling
- * loop. The existing `needsRehash` comparison (`parsed.parallelism <
- * this.parallelismValue`) and the `updateCalibratedParameters`
+ * loop. The existing `needsRehash` comparison (`parsed.parallelisation <
+ * this.parallelisationValue`) and the `updateCalibratedParameters`
  * signature already accommodate the future shape; no other call site
  * changes are required.
  */
@@ -38,22 +38,31 @@ export class Argon2idDriver extends HashDriver
     public override readonly algorithm = HashAlgorithm.Argon2id;
 
     /**
-     * The Argon2id parallelism (`p`) that `Bun.password.hash` /
+     * The Argon2id parallelisation (`p`) that `Bun.password.hash` /
      * libsodium emits today. See the class JSDoc for the rationale on
      * hardcoding rather than reading from config.
+     *
+     * Spelling note: the identifier uses British "parallelisation" for
+     * codebase-wide consistency (matching `ScryptConfig.parallelisation`
+     * and the project's British-English naming rule). The Argon2 RFC
+     * describes the same parameter in prose as "parallelism", and the
+     * PHC wire format uses just `p=<value>` — neither name is
+     * externally mandated, so the framework picks the spelling that
+     * matches everything else in the module. The wire format on the
+     * stored PHC string is unchanged.
      */
-    private static readonly BUN_LIBSODIUM_PARALLELISM = 1;
+    private static readonly BUN_LIBSODIUM_PARALLELISATION = 1;
 
     private memoryCostValue: number;
     private timeCostValue: number;
-    private parallelismValue: number;
+    private parallelisationValue: number;
 
     public constructor(config: Argon2idConfig)
     {
         super();
         this.memoryCostValue = config.memoryCost;
         this.timeCostValue = config.timeCost;
-        this.parallelismValue = Argon2idDriver.BUN_LIBSODIUM_PARALLELISM;
+        this.parallelisationValue = Argon2idDriver.BUN_LIBSODIUM_PARALLELISATION;
     }
 
     public get memoryCost(): number
@@ -66,9 +75,9 @@ export class Argon2idDriver extends HashDriver
         return this.timeCostValue;
     }
 
-    public get parallelism(): number
+    public get parallelisation(): number
     {
-        return this.parallelismValue;
+        return this.parallelisationValue;
     }
 
     /**
@@ -77,14 +86,14 @@ export class Argon2idDriver extends HashDriver
      * single driver instance, so mutating its fields here propagates
      * to every subsequent `Hash.make` call without any further wiring.
      */
-    public updateCalibratedParameters(parameters: { readonly memoryCost: number; readonly timeCost: number; readonly parallelism?: number }): void
+    public updateCalibratedParameters(parameters: { readonly memoryCost: number; readonly timeCost: number; readonly parallelisation?: number }): void
     {
         this.memoryCostValue = parameters.memoryCost;
         this.timeCostValue = parameters.timeCost;
         
-        if (parameters.parallelism !== undefined)
+        if (parameters.parallelisation !== undefined)
         {
-            this.parallelismValue = parameters.parallelism;
+            this.parallelisationValue = parameters.parallelisation;
         }
     }
 
@@ -156,7 +165,7 @@ export class Argon2idDriver extends HashDriver
         {
             return true;
         }
-        if (parsed.parallelism < this.parallelismValue)
+        if (parsed.parallelisation < this.parallelisationValue)
         {
             return true;
         }

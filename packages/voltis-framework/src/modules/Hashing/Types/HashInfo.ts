@@ -30,7 +30,7 @@ export type Argon2idHashInfo = {
     readonly version: number;
     readonly memoryCost: number;
     readonly timeCost: number;
-    readonly parallelism: number;
+    readonly parallelisation: number;
 };
 
 export type BcryptHashInfo = {
