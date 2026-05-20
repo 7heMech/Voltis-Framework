@@ -1,6 +1,7 @@
 import type { Router } from 'voltis/http';
-import { HttpGroup } from 'voltis/http';
+import { HttpGroup, NotFoundException } from 'voltis/http';
 import { Hash, Hasher, HashAlgorithm } from 'voltis/hashing';
+import { ApplicationEnvironment, config } from 'voltis/config';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
 import { CalendarMiddlewareGroup } from '@modules/Calendar/Interface/Middleware/CalendarMiddlewareGroups';
 import { CalendarThrottleMiddleware } from '@modules/Calendar/Interface/Middleware/CalendarThrottleMiddleware';
@@ -31,8 +32,24 @@ export function registerCalendarApiRoutes(router: Router): void
         // JSON the smoke test asserts against. Inline closure (no
         // controller method) because this is build-validation
         // scaffolding, not a real feature.
+        //
+        // Gated to APP_ENV=development: every invocation runs a full
+        // Argon2id KDF at the OWASP-aligned baseline (~200 ms /
+        // 64 MiB), with no authentication and no rate limit. Reachable
+        // in any other deployed environment, this route would be a
+        // trivial unauthenticated DoS vector — a `for i in {1..N}; do
+        // curl …; done` exhausts the host. The e2e build smoke test
+        // boots the minified bundle with APP_ENV=development (inherits
+        // from the example-app's `.env`), so the validator still
+        // exercises the route; every other environment gets a 404 from
+        // the framework's exception handler chain.
         group.get('/hashing-smoke', async (context) =>
         {
+            if (config<ApplicationEnvironment>('app.environment') !== ApplicationEnvironment.DEVELOPMENT)
+            {
+                throw new NotFoundException();
+            }
+
             const plaintext = 'smoke-test-password';
             const stored = await Hash.make(plaintext);
             const inspectResult = Hash.inspect(stored);
