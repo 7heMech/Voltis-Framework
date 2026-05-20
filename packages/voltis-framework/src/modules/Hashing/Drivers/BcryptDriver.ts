@@ -17,9 +17,9 @@ import { Result } from "@voltis/modules/Utilities/Result";
  * will flag every existing bcrypt hash for upgrade on next login.
  *
  * bcrypt's documented 72-byte input truncation does not affect this
- * driver because the manager applies the pepper as `HMAC-SHA256` —
- * the input the driver actually sees is the 32-byte HMAC digest,
- * well under bcrypt's truncation boundary. When the pepper is
+ * driver because the manager applies the pepper as `HMAC-SHA512` —
+ * the input the driver actually sees is the 64-byte HMAC digest,
+ * still well under bcrypt's truncation boundary. When the pepper is
  * disabled, the raw password bytes are passed in, and bcrypt's
  * 72-byte truncation applies as it would anywhere.
  */

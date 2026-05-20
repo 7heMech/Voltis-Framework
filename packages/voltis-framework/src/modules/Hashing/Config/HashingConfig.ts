@@ -23,7 +23,7 @@ export type HashingConfigShape = {
     readonly default: HashAlgorithm;
 
     /**
-     * Application-wide secret applied via HMAC-SHA256 to every
+     * Application-wide secret applied via HMAC-SHA512 to every
      * password before the driver sees it: `prepared = HMAC(pepper, password)`.
      * An empty string disables peppering. The value must be stored
      * outside the database (env var, KMS, vault) — its whole purpose

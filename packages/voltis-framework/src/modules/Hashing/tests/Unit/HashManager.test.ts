@@ -110,7 +110,7 @@ describe("HashManager", () => {
         });
     });
 
-    describe("pepper application — HMAC-SHA256 at the manager boundary", () => {
+    describe("pepper application — HMAC-SHA512 at the manager boundary", () => {
         test("two managers with different peppers produce non-verifying hashes of the same plaintext", async () => {
             // The contract: the pepper changes the input the driver
             // sees, so hashes produced under pepper A do not verify

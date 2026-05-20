@@ -14,7 +14,7 @@ import type { Result } from "@voltis/modules/Utilities/Result";
  * The four-method surface is intentionally minimal:
  *
  *   - `make` receives a `Buffer` rather than a `string`. The manager
- *     applies the pepper (HMAC-SHA256 of the password) before
+ *     applies the pepper (HMAC-SHA512 of the password) before
  *     handing input to the driver, so the driver never sees raw
  *     plaintext — and never has to decide how to encode it.
  *   - `verify` returns `boolean` and collapses every failure mode
@@ -47,7 +47,7 @@ export abstract class HashDriver
      * Produce a PHC-serialised hash of the prepared input. The
      * driver owns salt generation, parameter binding, and output
      * formatting; the manager has already applied the pepper, so
-     * the input here is the 32-byte HMAC output (or the raw UTF-8
+     * the input here is the 64-byte HMAC output (or the raw UTF-8
      * password bytes if no pepper is configured).
      */
     public abstract make(preparedInput: Buffer): Promise<string>;

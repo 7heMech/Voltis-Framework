@@ -8,16 +8,16 @@ The defence layer it adds: if your password column leaks, an attacker still cann
 
 ## How it works in Voltis
 
-The Hashing module applies the pepper via **HMAC-SHA256** at the manager boundary, before the driver receives the input:
+The Hashing module applies the pepper via **HMAC-SHA512** at the manager boundary, before the driver receives the input:
 
 ```
-preparedInput = HMAC-SHA256(key = pepper, message = utf8(password))
+preparedInput = HMAC-SHA512(key = pepper, message = utf8(password))
 storedHash    = driver.make(preparedInput)
 ```
 
 A zero-length pepper disables the layer — the driver receives the UTF-8 bytes of the plaintext directly.
 
-### Why HMAC-SHA256, not concatenation
+### Why HMAC at all (not concatenation)
 
 Naive `pepper + password` concatenation has subtle issues:
 
@@ -25,7 +25,18 @@ Naive `pepper + password` concatenation has subtle issues:
 - Argon2id and other algorithms have their own input handling quirks (max-input limits, padding behaviour).
 - String concatenation invites encoding ambiguity — "is this UTF-8 or Latin-1?" — which can produce different bytes across environments.
 
-HMAC-SHA256 normalises every password to exactly 32 bytes regardless of length, sidesteps every truncation rule, and is the OWASP-recommended construction. It also has the useful property that the pepper can never be recovered from the HMAC output, even if both the password and the digest are known to the attacker.
+HMAC normalises every password to a fixed-size buffer regardless of length, sidesteps every truncation rule, and is the OWASP-recommended construction. It also has the useful property that the pepper can never be recovered from the HMAC output, even if both the password and the digest are known to the attacker.
+
+### Why SHA-512 specifically (not SHA-256)
+
+The HMAC uses **SHA-512**, producing a 64-byte prepared-input buffer. The reasoning matches the framework's choice for `Hasher.generateToken` and is operational, not security-driven:
+
+- **Speed on 64-bit platforms.** SHA-512 operates on 64-bit words natively, so on Bun (64-bit) HMAC-SHA512 is typically ~1.3–1.6× faster than HMAC-SHA512 despite the larger output. The pepper HMAC runs once per `make` / `verify` call — sub-millisecond either way, but consistent with the rest of the module's choices.
+- **Compliance optics.** Some audit frameworks mandate "largest available SHA-2 digest"; SHA-512 satisfies that prescription cleanly without requiring a separate HMAC primitive.
+
+**HMAC-SHA512 is not cryptographically stronger than HMAC-SHA512 for this use case.** HMAC-SHA512 with a properly-sized pepper already offers ~128-bit forgery resistance — well beyond any practical attack. The pepper's protection comes from the *secret value being unknown to the attacker*, not from the HMAC algorithm's output size. Either digest would be safe; SHA-512 is the marginally better technical default for our 64-bit runtime and audit posture.
+
+The 64-byte HMAC output is still well under bcrypt's 72-byte truncation boundary (the original reason for normalising at all), so the security property the pepper layer was designed around — "no driver-side input handling quirk can corrupt the prepared input" — holds unchanged.
 
 ### Pepper application is uniform across every driver
 
@@ -61,7 +72,7 @@ The flow into the framework: `env('APP_HASH_PEPPER')` inside `config/hashing.ts`
 
 **If you lose your production pepper, every password hash in your database becomes unverifiable. Users cannot log in. There is no recovery short of forcing every user through password reset.**
 
-This is the same destructive property that makes the pepper a real defence layer: the HMAC-SHA256 input to every stored hash depends on the pepper, and the algorithm is one-way by design. Knowing the password but not the pepper gives an attacker the same problem you'd have — a hash they cannot reproduce. That's the point. It also means the operational discipline around the pepper has to match.
+This is the same destructive property that makes the pepper a real defence layer: the HMAC-SHA512 input to every stored hash depends on the pepper, and the algorithm is one-way by design. Knowing the password but not the pepper gives an attacker the same problem you'd have — a hash they cannot reproduce. That's the point. It also means the operational discipline around the pepper has to match.
 
 ### What "losing it" actually looks like
 
@@ -156,7 +167,7 @@ Some deployments will want a "dual-pepper" period where verify tries the new pep
 
 Setting `pepper: ''` (or leaving `APP_HASH_PEPPER` unset, which defaults to empty) **disables the pepper layer** — the driver receives the raw UTF-8 password bytes.
 
-This is the path the framework defaults take and is fine for local dev / tests. In production, set a real pepper. The implementation cost is one HMAC-SHA256 call per `make`/`verify` (sub-millisecond) and the security gain is substantial.
+This is the path the framework defaults take and is fine for local dev / tests. In production, set a real pepper. The implementation cost is one HMAC-SHA512 call per `make`/`verify` (sub-millisecond) and the security gain is substantial.
 
 ---
 

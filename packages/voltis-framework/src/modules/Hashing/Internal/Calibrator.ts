@@ -153,10 +153,15 @@ export class Calibrator
      * minimum (rather than the mean) is robust against system noise
      * — GC pauses, scheduler slop, transient I/O. Lower is closer to
      * the steady-state cost the framework cares about.
+     *
+     * Sample is exactly 64 bytes to match the size of
+     * `HashManager.applyPepper`'s HMAC-SHA512 output — calibrated
+     * parameters therefore reflect the same per-hash cost the manager
+     * pays in production whether or not the pepper is enabled.
      */
     private static async probe(driver: Argon2idDriver): Promise<number>
     {
-        const sample = Buffer.from("voltis-hashing-calibration-sample-buffer-padding-up-to-32b", "utf8").subarray(0, 32);
+        const sample = Buffer.from("voltis-hashing-calibration-sample-buffer-padding-up-to-exactly-64-bytes!!", "utf8").subarray(0, 64);
 
         let bestMs = Number.POSITIVE_INFINITY;
         for (let run = 0; run < this.SAMPLE_RUNS_PER_PROBE; run++)

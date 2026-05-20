@@ -121,7 +121,7 @@ The framework module's `boot()` hook **propagates the error** rather than swallo
 
 ## Calibration and pepper interplay
 
-The calibrator uses a 32-byte fixed sample buffer as its probe input — chosen specifically because it's the same size as the HMAC-SHA256 output the [pepper](./pepper.md) layer produces. Calibrated parameters therefore reflect the steady-state cost of `Hash.make` regardless of whether the pepper is enabled.
+The calibrator uses a 64-byte fixed sample buffer as its probe input — chosen specifically because it's the same size as the HMAC-SHA512 output the [pepper](./pepper.md) layer produces. Calibrated parameters therefore reflect the steady-state cost of `Hash.make` regardless of whether the pepper is enabled.
 
 ---
 

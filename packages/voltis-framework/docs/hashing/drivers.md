@@ -106,7 +106,7 @@ The version prefix is one of:
 
 ### bcrypt and the 72-byte truncation
 
-bcrypt's algorithm truncates the input password at 72 bytes. With the [pepper](./pepper.md) layer enabled (HMAC-SHA256), the driver only ever sees a 32-byte input regardless of the original password length, sidestepping the truncation entirely. Without a pepper, a 100-byte password and a 100-byte password sharing the first 72 bytes will produce verifying hashes — a real-world collision that pepper-based deployments don't share. **Use a pepper in production.**
+bcrypt's algorithm truncates the input password at 72 bytes. With the [pepper](./pepper.md) layer enabled (HMAC-SHA512), the driver only ever sees a 64-byte input regardless of the original password length, sidestepping the truncation entirely. Without a pepper, a 100-byte password and a 100-byte password sharing the first 72 bytes will produce verifying hashes — a real-world collision that pepper-based deployments don't share. **Use a pepper in production.**
 
 ---
 
@@ -194,7 +194,7 @@ export abstract class HashDriver
 }
 ```
 
-Important: drivers receive `Buffer`, not `string`. The manager applies the pepper at its boundary, so the driver only sees the prepared input (either the 32-byte HMAC output, or the raw UTF-8 password bytes when no pepper is configured). This keeps the "string vs Buffer" footgun contained to one place.
+Important: drivers receive `Buffer`, not `string`. The manager applies the pepper at its boundary, so the driver only sees the prepared input (either the 64-byte HMAC-SHA512 output, or the raw UTF-8 password bytes when no pepper is configured). This keeps the "string vs Buffer" footgun contained to one place.
 
 ---
 

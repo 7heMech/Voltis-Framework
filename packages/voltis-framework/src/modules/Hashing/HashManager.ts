@@ -21,12 +21,13 @@ import { Result } from "@voltis/modules/Utilities/Result";
  *      keyed by `HashAlgorithm` and selects one by name or by
  *      inferring from a stored hash's PHC prefix.
  *   2. **Pepper application.** Every `make` and `verify` runs the
- *      caller's plaintext through `HMAC-SHA256(pepper, password)`
+ *      caller's plaintext through `HMAC-SHA512(pepper, password)`
  *      before handing it to the driver. Drivers therefore never see
  *      raw passwords — and don't have to decide how to encode them.
  *      An empty pepper short-circuits to UTF-8 bytes of the plaintext
  *      directly, so the OWASP-recommended layer is optional but
- *      always applied uniformly when present.
+ *      always applied uniformly when present. (SHA-512 chosen over
+ *      SHA-256 for operational reasons — see `PEPPER_ALGORITHM`.)
  *   3. **Calibration.** Delegates to `Calibrator` to retune the
  *      Argon2id driver's parameters in place. Exposed both via
  *      `Hash.calibrate(...)` for explicit warm-up calls and via the
@@ -41,7 +42,23 @@ export class HashManager
 {
     public static readonly displayName: string = "HashManager";
 
-    private static readonly PEPPER_ALGORITHM = "sha256";
+    /**
+     * The HMAC algorithm used by the pepper layer. SHA-512 is chosen
+     * over SHA-256 for the same operational reasons documented on
+     * `Hasher.generateToken`: ~1.3–1.6× faster on the 64-bit Bun
+     * runtime (SHA-512 operates on 64-bit words natively), and the
+     * choice some compliance frameworks prefer. **Not** a security
+     * upgrade — HMAC-SHA256 with a properly-sized pepper already
+     * offers ~128-bit forgery resistance, well beyond any practical
+     * attack; the pepper's protection comes from the secret value
+     * being unknown to the attacker, not the HMAC algorithm.
+     *
+     * Side effect: prepared-input buffer is now 64 bytes (SHA-512
+     * output) instead of 32 (SHA-256 output). Still well under
+     * bcrypt's 72-byte truncation boundary, still inert for the other
+     * three drivers which take arbitrary-length input.
+     */
+    private static readonly PEPPER_ALGORITHM = "sha512";
 
     private readonly drivers: Readonly<Record<HashAlgorithm, HashDriver>>;
     private readonly defaultAlgorithm: HashAlgorithm;
@@ -193,8 +210,8 @@ export class HashManager
 
     /**
      * Apply the configured pepper to a plaintext password, returning
-     * the buffer the driver should hash. Uses HMAC-SHA256 so the
-     * input is uniformly 32 bytes regardless of the original
+     * the buffer the driver should hash. Uses HMAC-SHA512 so the
+     * input is uniformly 64 bytes regardless of the original
      * password length — sidestepping bcrypt's 72-byte truncation
      * and any string-encoding ambiguities in the underlying drivers.
      */

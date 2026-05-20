@@ -23,7 +23,7 @@ The framework's `Security` module is reserved for higher-level concerns — CSRF
 - Read passwords anywhere via the global `Hash` facade — also exposed as `hash()` for function-style use.
 - General-purpose hashing through the static `Hasher` class — pure functions, no DI required.
 - Backed by `Bun.password` (libsodium) for Argon2id and bcrypt, `node:crypto` (BoringSSL) for scrypt and PBKDF2, and `@noble/hashes` for BLAKE3.
-- Pepper applied via HMAC-SHA256 at the manager boundary — sidesteps bcrypt's 72-byte truncation and is the OWASP-recommended pattern.
+- Pepper applied via HMAC-SHA512 at the manager boundary — sidesteps bcrypt's 72-byte truncation and is the OWASP-recommended pattern.
 - Every error in the family extends `HashingError`, so userland can mount a single catch-all handler.
 
 ---
@@ -101,6 +101,6 @@ Applying `Hash.make(token)` to a 32-byte random token, for example, would burn ~
 - [Configuration](./configuration.md) — `config/hashing.ts`, env vars, where each value is used, and DI vs the static facade
 - [Password hashing](./passwords.md) — the `Hash` facade in depth: `make`, `verify`, `needsRehash`, `inspect`, `driver()`, and how transparent rehash-on-verify works
 - [Drivers](./drivers.md) — the four password drivers (Argon2id, bcrypt, scrypt, PBKDF2), when to pick each, and writing a custom driver
-- [Pepper](./pepper.md) — application-wide secret applied via HMAC-SHA256, rotation semantics, where to store it
+- [Pepper](./pepper.md) — application-wide secret applied via HMAC-SHA512, rotation semantics, where to store it
 - [Calibration](./calibration.md) — opt-in per-host Argon2id tuning, how the loop converges, and when it fails loud
 - [General-purpose hashing](./hasher.md) — the `Hasher` facade in depth: digesting, encodings, HMAC, BLAKE3, secure random, tokens

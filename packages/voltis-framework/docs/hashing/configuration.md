@@ -18,7 +18,7 @@ export const hashingConfig: HashingConfigShape = {
     // argon2id | bcrypt | scrypt | pbkdf2
     default: env<HashAlgorithm>('APP_HASH_DRIVER', HashAlgorithm.Argon2id),
 
-    // Application-wide pepper (HMAC-SHA256 key). Empty string = disabled.
+    // Application-wide pepper (HMAC-SHA512 key). Empty string = disabled.
     // STRONGLY RECOMMENDED in production. Generate ONCE per environment
     // and pin — rotating invalidates every existing password hash.
     pepper: env<string>('APP_HASH_PEPPER', ''),
@@ -108,7 +108,7 @@ The validator targets the *driver-level* keys rather than every leaf. Once `hash
 | Config key                                                  | Effect                                                                                          |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `hashing.default`                                           | Picks the algorithm `Hash.make()` produces. `Hash.needsRehash()` also flags every stored hash from a different algorithm for upgrade. |
-| `hashing.pepper`                                            | Applied via HMAC-SHA256 to every plaintext before any driver runs. Empty string disables the layer. |
+| `hashing.pepper`                                            | Applied via HMAC-SHA512 to every plaintext before any driver runs. Empty string disables the layer. |
 | `hashing.argon2id.{memoryCost,timeCost}`                    | Work-factor knobs for Argon2id `Hash.make()`.                                                   |
 | `hashing.argon2id.calibrate.{enabled,targetMs,maxMemoryMb}` | Controls the opt-in per-host Argon2id calibration loop that runs on boot.                       |
 | `hashing.bcrypt.rounds`                                     | bcrypt cost factor. Each `+1` doubles work.                                                     |

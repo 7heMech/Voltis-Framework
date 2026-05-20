@@ -60,7 +60,7 @@ const stored = await Hash.make('hunter2');
 
 What happens internally:
 
-1. The manager applies the pepper (HMAC-SHA256) if one is configured. See [Pepper](./pepper.md).
+1. The manager applies the pepper (HMAC-SHA512) if one is configured. See [Pepper](./pepper.md).
 2. The default driver is looked up by `HashAlgorithm` token (the `Hash.driver()` call without an argument).
 3. The driver generates a fresh random salt, applies the algorithm, and emits a PHC-formatted string.
 

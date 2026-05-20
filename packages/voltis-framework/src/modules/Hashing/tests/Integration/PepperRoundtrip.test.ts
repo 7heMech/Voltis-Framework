@@ -74,7 +74,7 @@ describe("Pepper roundtrip (integration)", () => {
         test("the rotation property holds for the bcrypt driver too — peppers run through HMAC before the 72-byte boundary", async () => {
             // Bcrypt notoriously truncates passwords at 72 bytes,
             // which is a hazard the HMAC pepper specifically fixes
-            // (the 32-byte HMAC output is always under the limit).
+            // (the 64-byte HMAC-SHA512 output is always under the limit).
             // Confirm the rotation property still holds for bcrypt.
             const pepperA = buildManager({ default: HashAlgorithm.Bcrypt, pepper: "first" });
             const pepperB = buildManager({ default: HashAlgorithm.Bcrypt, pepper: "second" });
@@ -88,7 +88,7 @@ describe("Pepper roundtrip (integration)", () => {
             // A password longer than 72 bytes would normally collide
             // with another password sharing the first 72 bytes under
             // raw bcrypt. With the pepper HMAC applied first, the
-            // driver only ever sees a 32-byte input, so the collision
+            // driver only ever sees a 64-byte input, so the collision
             // disappears.
             const manager = buildManager({
                 default: HashAlgorithm.Bcrypt,
