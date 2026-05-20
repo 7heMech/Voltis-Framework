@@ -106,4 +106,45 @@ describe("config() helper", () => {
             expect(() => config("app.port")).toThrow(/bootstrapping/);
         });
     });
+
+    describe(".isBound() method — non-throwing probe for the pre-boot case", () => {
+        test("returns true when a ConfigRepository has been installed", () => {
+            // The beforeEach hook already installed one; this is the
+            // canonical happy-path state during normal runtime.
+            expect(config.isBound()).toBe(true);
+        });
+
+        test("returns false when no ConfigRepository has been installed yet (pre-boot probe)", () => {
+            // The whole reason this method exists: callers can probe
+            // for the pre-boot state without paying for a try/catch
+            // on the throwing accessor. Used by framework primitives
+            // that emit a loud-by-default behaviour when called before
+            // boot (e.g. Hasher's legacy-algorithm warning).
+            clearGlobalConfigState();
+
+            expect(config.isBound()).toBe(false);
+        });
+
+        test("is non-throwing — never raises the pre-boot error that config() and config.get() would", () => {
+            // Probe semantics: the whole point is to be safe to call
+            // before boot. Asserting "does not throw" makes that
+            // contract explicit rather than implicit.
+            clearGlobalConfigState();
+
+            expect(() => config.isBound()).not.toThrow();
+        });
+
+        test("flips back to true after a repository is bound, then back to false after clearGlobalConfigState", () => {
+            // Round-trip: confirms isBound() reflects the live state
+            // of the global slot rather than caching anything stale.
+            clearGlobalConfigState();
+            expect(config.isBound()).toBe(false);
+
+            installTestConfigRepository();
+            expect(config.isBound()).toBe(true);
+
+            clearGlobalConfigState();
+            expect(config.isBound()).toBe(false);
+        });
+    });
 });

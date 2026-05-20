@@ -9,6 +9,7 @@ import {
     setGlobalConfigRepository,
     setGlobalValidatedEnv,
     startConfigFileLoadingPhase,
+    tryGetGlobalConfigRepository,
 } from "@voltis/modules/Config/GlobalConfigAccessor";
 
 describe("GlobalConfigAccessor", () => {
@@ -42,6 +43,42 @@ describe("GlobalConfigAccessor", () => {
             setGlobalConfigRepository(secondRepository);
 
             expect(getGlobalConfigRepository()).toBe(secondRepository);
+        });
+    });
+
+    describe("tryGetGlobalConfigRepository — non-throwing probe", () => {
+        test("returns null when no repository has been installed yet (the legitimate pre-boot state)", () => {
+            // The point of this accessor is to give callers a path
+            // that does NOT throw before boot. Returning null is the
+            // unambiguous "not yet bound" signal — config helpers
+            // wrap this as the public `config.isBound()` predicate.
+            resetGlobalConfigState();
+
+            expect(tryGetGlobalConfigRepository()).toBeNull();
+        });
+
+        test("returns the previously installed repository — same identity as getGlobalConfigRepository", () => {
+            // The non-throwing variant and the throwing one must agree
+            // when a repository IS bound; otherwise callers that
+            // round-trip between the two would see contradictory
+            // states.
+            const repository = new ConfigRepository();
+            setGlobalConfigRepository(repository);
+
+            expect(tryGetGlobalConfigRepository()).toBe(repository);
+            expect(tryGetGlobalConfigRepository()).toBe(getGlobalConfigRepository());
+        });
+
+        test("returns null again after resetGlobalConfigState — reflects the live slot state, no caching", () => {
+            // Round-trip: confirms the probe is a live read of the
+            // global slot, not a cached value. Important because the
+            // probe will be called repeatedly from hot paths and must
+            // never lie about the current boot state.
+            setGlobalConfigRepository(new ConfigRepository());
+            expect(tryGetGlobalConfigRepository()).not.toBeNull();
+
+            resetGlobalConfigState();
+            expect(tryGetGlobalConfigRepository()).toBeNull();
         });
     });
 

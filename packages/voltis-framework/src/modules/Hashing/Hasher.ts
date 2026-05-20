@@ -362,9 +362,20 @@ export abstract class Hasher
      * Emit a one-shot console warning the first time a legacy
      * algorithm is used per process. Suppressed when
      * `hashing.legacyWarnings` is `false` in config. If the config
-     * tree is not yet bound (e.g. Hasher is called from a config
-     * file during boot), the read defaults to "warn enabled" — a
-     * loud-by-default posture for a deliberately discouraged API.
+     * tree is not yet bound (e.g. `Hasher` is called from a config
+     * file during boot), the read is skipped and the warning fires
+     * unconditionally — a loud-by-default posture for a deliberately
+     * discouraged API.
+     *
+     * Pre-fix this used a bare `catch` around the `config(...)` read,
+     * which silently absorbed every error from the helper, not just
+     * the expected pre-boot case — masking malformed values, real
+     * bugs in the resolver, or unbound dependencies further down the
+     * chain. The probe-and-fall-through pattern below makes the
+     * pre-boot case explicit (`config.isBound() === false`) and turns
+     * any *other* throw into a loud `console.warn` rather than a
+     * silent fallthrough, matching the module's "fail clearly"
+     * doctrine.
      */
     private static maybeWarnLegacy(algorithm: DigestAlgorithm): void
     {
@@ -372,22 +383,39 @@ export abstract class Hasher
         {
             return;
         }
-        
+
         if (this.warnedLegacyAlgorithms.has(algorithm) === true)
         {
             return;
         }
 
         let warningsEnabled = true;
-        try
+        if (config.isBound() === true)
         {
-            warningsEnabled = config<boolean>("hashing.legacyWarnings", true);
+            try
+            {
+                warningsEnabled = config<boolean>("hashing.legacyWarnings", true);
+            }
+            catch (error)
+            {
+                // Defense-in-depth: the probe said the repository is
+                // bound, but reading the value still threw. That's a
+                // real bug somewhere (a malformed config tree, an
+                // unbound dependency in the resolver chain, a helper
+                // regression) — surface it rather than absorbing it
+                // silently. Fall through to the loud-by-default value
+                // so the legacy warning still fires for the caller,
+                // but the operator gets a diagnostic on stderr.
+                console.warn(
+                    `[voltis/hashing] unexpected error reading 'hashing.legacyWarnings'; ` +
+                    `defaulting to warn-enabled. This indicates a config-resolver bug — ` +
+                    `please report it. Cause:`,
+                    error
+                );
+            }
         }
-        catch
-        {
-            // Config not yet bound — fall through with the
-            // loud-by-default value.
-        }
+        // else: config not yet bound (legitimate pre-boot case) — fall
+        // through with `warningsEnabled = true`.
 
         if (warningsEnabled === false)
         {

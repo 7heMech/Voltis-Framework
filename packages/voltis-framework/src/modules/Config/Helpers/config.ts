@@ -1,4 +1,4 @@
-import { getGlobalConfigRepository } from "@voltis/modules/Config/GlobalConfigAccessor";
+import { getGlobalConfigRepository, tryGetGlobalConfigRepository } from "@voltis/modules/Config/GlobalConfigAccessor";
 import type { ConfigSetOptions } from "@voltis/modules/Config/ConfigRepository";
 
 type ConfigCallable = {
@@ -14,6 +14,18 @@ type ConfigMethods = {
     readonly getOrFail: <ValueType = unknown>(key: string) => ValueType;
     readonly has: (key: string) => boolean;
     readonly set: (key: string, value: unknown, options?: ConfigSetOptions) => void;
+    /**
+     * Whether the Config module has finished bootstrapping and a
+     * `ConfigRepository` has been installed on the global accessor.
+     *
+     * Non-throwing — returns `false` before boot instead of raising
+     * the pre-boot error that `config(...)` and friends would. Useful
+     * for framework primitives that legitimately need to *probe*
+     * whether config is available (e.g. emit a loud-by-default
+     * behaviour when called pre-boot) without paying for a try/catch
+     * in the hot path.
+     */
+    readonly isBound: () => boolean;
 };
 
 export type ConfigHelper = ConfigCallable & ConfigMethods;
@@ -50,6 +62,11 @@ configHelper.set = function configSet(
 ): void
 {
     getGlobalConfigRepository().set(key, value, options);
+};
+
+configHelper.isBound = function configIsBound(): boolean
+{
+    return tryGetGlobalConfigRepository() !== null;
 };
 
 export const config: ConfigHelper = configHelper;

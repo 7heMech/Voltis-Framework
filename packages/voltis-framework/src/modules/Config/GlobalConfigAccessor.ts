@@ -57,6 +57,27 @@ export function getGlobalConfigRepository(): ConfigRepository
     return boundRepository;
 }
 
+/**
+ * Non-throwing variant of {@link getGlobalConfigRepository}. Returns
+ * the bound repository instance, or `null` if the Config module has
+ * not yet finished bootstrapping.
+ *
+ * Use this when a caller legitimately needs to *probe* whether config
+ * is available (rather than depend on it) — typical example: a
+ * framework primitive that wants to emit a "loud-by-default" behaviour
+ * when called before boot, without paying for a try/catch in the hot
+ * path. The public-facing surface is `config.isBound()` in the
+ * `config` helper, which delegates here.
+ *
+ * Do **not** use this as a replacement for `getGlobalConfigRepository()`
+ * at runtime — callers that genuinely depend on the config tree should
+ * fail loudly via the throwing accessor.
+ */
+export function tryGetGlobalConfigRepository(): ConfigRepository | null
+{
+    return readSlot().boundRepository;
+}
+
 export function setGlobalValidatedEnv(validatedEnv: Readonly<Record<string, unknown>>): void
 {
     readSlot().boundValidatedEnv = validatedEnv;

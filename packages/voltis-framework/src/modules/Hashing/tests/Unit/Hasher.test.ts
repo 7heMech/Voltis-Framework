@@ -1,12 +1,16 @@
 import { createHmac } from "node:crypto";
 
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import { InvalidEncodingError } from "@voltis/modules/Hashing/Errors/InvalidEncodingError";
 import { UnsupportedAlgorithmError } from "@voltis/modules/Hashing/Errors/UnsupportedAlgorithmError";
 import { Hasher } from "@voltis/modules/Hashing/Hasher";
 import { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
 import { DigestEncoding } from "@voltis/modules/Hashing/Types/DigestEncoding";
+import {
+    clearGlobalConfigState,
+    installTestConfigRepository,
+} from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 
 // Canonical reference vectors — `sha256("hello")` is a well-known
 // fixed value, so we can assert against the byte-exact output.
@@ -375,6 +379,72 @@ describe("Hasher (static facade)", () => {
             // consume.
             const key = await Hasher.generateHmacKey();
             expect(() => Hasher.hmac("payload", key)).not.toThrow();
+        });
+    });
+
+    describe("legacy-warning behaviour around the config probe (regression — bare catch absorbed too much)", () => {
+        // The bare `try { config(...) } catch { /* fall through */ }`
+        // pattern in `maybeWarnLegacy` used to absorb every error from
+        // the config helper, not just the documented pre-boot case. It
+        // was rewritten to `if (config.isBound() === true) { try { ... } }`
+        // with a defensive `console.warn` on the inner catch, so the
+        // pre-boot path is silent-fall-through (the intended behaviour)
+        // and any unexpected throw becomes loud-by-default.
+        //
+        // These tests pin the structural property: the legacy digest
+        // calls must remain callable in both states without throwing.
+        // We don't assert on the one-shot warning's firing here
+        // because `warnedLegacyAlgorithms` is a process-shared Set
+        // and other tests in this file may have already triggered it
+        // for md5/sha1 — the value of these cases is the no-throw
+        // contract across the boot boundary, not the count of warns.
+
+        afterEach(() => {
+            // Every test in this describe touches the global config
+            // slot; clear it after so the rest of the suite isn't
+            // coupled to the order we ran.
+            clearGlobalConfigState();
+        });
+
+        test("Hasher.md5 succeeds when called BEFORE the ConfigRepository is bound (legitimate pre-boot path)", () => {
+            // Pre-fix: the bare catch made this work by accident.
+            // Post-fix: the `config.isBound() === false` branch makes
+            // it work by design, with no exception thrown and no
+            // try/catch in the hot path.
+            clearGlobalConfigState();
+            expect(() => Hasher.md5("hello")).not.toThrow();
+        });
+
+        test("Hasher.sha1 succeeds when called BEFORE the ConfigRepository is bound (legitimate pre-boot path)", () => {
+            // Symmetric coverage — the warning path is shared between
+            // every legacy algorithm, so confirm sha1 routes through
+            // the same probe.
+            clearGlobalConfigState();
+            expect(() => Hasher.sha1("hello")).not.toThrow();
+        });
+
+        test("Hasher.md5 succeeds when called AFTER the ConfigRepository is bound with legacyWarnings = false", () => {
+            // The post-boot suppression path: a bound repository
+            // resolves `hashing.legacyWarnings = false` and the
+            // warning is suppressed. We don't assert the warning
+            // count (process-global Set), but the call must still
+            // produce the expected digest length.
+            const repository = installTestConfigRepository();
+            repository.register("hashing", { legacyWarnings: false });
+
+            expect(Hasher.md5("hello")).toHaveLength(32);
+        });
+
+        test("Hasher.md5 succeeds when called AFTER the ConfigRepository is bound with legacyWarnings = true (the loud-by-default state)", () => {
+            // The post-boot loud path: bound repository, warnings
+            // enabled. Same no-throw contract as the suppressed
+            // variant — the only difference is whether the warning
+            // would fire (which we don't assert on here, see comment
+            // at top of describe block).
+            const repository = installTestConfigRepository();
+            repository.register("hashing", { legacyWarnings: true });
+
+            expect(Hasher.md5("hello")).toHaveLength(32);
         });
     });
 });
