@@ -107,7 +107,25 @@ export class HashingFrameworkModule extends FrameworkModule
         const hashingConfig = config.getOrFail<HashingConfigShape>("hashing");
         const calibrationOptions = hashingConfig.argon2id.calibrate;
 
-        if (calibrationOptions === undefined || calibrationOptions.enabled === false)
+        // Three short-circuits, any of which skips calibration:
+        //   1. No calibrate block in config — opt-out by absence.
+        //   2. Block present but `enabled: false` — opt-out explicit.
+        //   3. Default driver is not Argon2id — calibration only
+        //      tunes Argon2id parameters, so running it on a
+        //      deployment whose hot path is bcrypt / scrypt / pbkdf2
+        //      would burn ~200ms of boot time mutating a driver that
+        //      never produces a hash, log a misleading "Argon2id
+        //      calibrated..." line, and (worst case) fail boot with
+        //      CalibrationFailedError on a host whose memory budget
+        //      is fine for the actually-used driver but tight for
+        //      Argon2id. Matches the `docs/hashing/calibration.md`
+        //      contract that says calibration is a no-op when the
+        //      default isn't Argon2id.
+        if (
+            calibrationOptions === undefined
+            || calibrationOptions.enabled === false
+            || hashingConfig.default !== HashAlgorithm.Argon2id
+        )
         {
             return;
         }

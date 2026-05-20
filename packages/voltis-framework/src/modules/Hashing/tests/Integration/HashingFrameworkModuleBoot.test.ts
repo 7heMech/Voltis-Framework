@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { Argon2idDriver } from "@voltis/modules/Hashing/Drivers/Argon2idDriver";
 import { HashingError } from "@voltis/modules/Hashing/Errors/HashingError";
 import { HashingConfigMissingError } from "@voltis/modules/Hashing/Errors/HashingConfigMissingError";
 import { HashingFrameworkModule } from "@voltis/modules/Hashing/HashingFrameworkModule";
@@ -146,6 +147,54 @@ describe("HashingFrameworkModule integration", () => {
             expect(after - before).toBeLessThan(50);
         });
 
+        test("when calibration is enabled but the default driver is NOT Argon2id, boot() skips calibration entirely", async () => {
+            // Regression: pre-fix, boot() only short-circuited on
+            // `calibrate.enabled === false` and ignored the default
+            // driver. A deployment configured with `default: 'bcrypt'`
+            // (or scrypt/pbkdf2) that left `argon2id.calibrate.enabled:
+            // true` from a previous setup would run the full Argon2id
+            // calibration loop at every boot, mutate the unused
+            // Argon2id driver in place, log a misleading "Argon2id
+            // calibrated..." line, and could fatally fail boot with
+            // `CalibrationFailedError` on hosts whose memory budget
+            // is fine for the actually-used driver but tight for
+            // Argon2id.
+            //
+            // The fix adds `hashingConfig.default !== HashAlgorithm.Argon2id`
+            // to the short-circuit. To pin that branch specifically
+            // (not just "boot completed quickly"), we assert two
+            // properties that calibration would mutate if it ran:
+            //   1. The Argon2id driver's working params remain
+            //      identical to what `register()` constructed from
+            //      config — calibration mutates them in place via
+            //      `updateCalibratedParameters`, so untouched values
+            //      prove the calibration code path didn't execute.
+            //   2. Boot duration stays under 50ms, which a real
+            //      calibration run (probe × iterations) cannot.
+            installBcryptDefaultHashingConfig();
+
+            const module = new HashingFrameworkModule();
+            const container = createTestServiceContainer();
+            module.register(container);
+
+            const driver = getGlobalHashManager().driver(HashAlgorithm.Argon2id) as Argon2idDriver;
+            const memoryCostBefore = driver.memoryCost;
+            const timeCostBefore = driver.timeCost;
+
+            const before = Date.now();
+            await module.boot(container);
+            const after = Date.now();
+
+            // (1) Boot is fast because no calibration ran.
+            expect(after - before).toBeLessThan(50);
+            // (2) Argon2id driver's params are exactly what they
+            // were after register() — calibration never touched
+            // them. If the bug returns, calibration would mutate
+            // these and at least one assertion would fail.
+            expect(driver.memoryCost).toBe(memoryCostBefore);
+            expect(driver.timeCost).toBe(timeCostBefore);
+        });
+
         slowTest("when calibration IS enabled, boot() runs it and the driver's params end up reflecting the result", async () => {
             // The end-to-end calibration story: opt in via config,
             // and the Argon2id driver's params get mutated. We
@@ -207,6 +256,30 @@ function installFullHashingConfig(argon2idOverrides: { calibrate?: { enabled: bo
     repository.set("hashing.default", fixtureDefaults.default);
     repository.set("hashing.pepper", fixtureDefaults.pepper);
     repository.set("hashing.argon2id", argon2idConfig);
+    repository.set("hashing.bcrypt", fixtureDefaults.bcrypt);
+    repository.set("hashing.scrypt", fixtureDefaults.scrypt);
+    repository.set("hashing.pbkdf2", fixtureDefaults.pbkdf2);
+    repository.set("hashing.legacyWarnings", fixtureDefaults.legacyWarnings);
+}
+
+/**
+ * Variant of `installFullHashingConfig` that pins `default: 'bcrypt'`
+ * and leaves `argon2id.calibrate.enabled: true` — the exact shape that
+ * triggered the regression the gate-on-default-driver fix repairs.
+ * Used by the test that pins boot() skipping calibration when the
+ * default driver isn't Argon2id.
+ */
+function installBcryptDefaultHashingConfig(): void
+{
+    const repository = installTestConfigRepository();
+    repository.set("hashing.default", HashAlgorithm.Bcrypt);
+    repository.set("hashing.pepper", fixtureDefaults.pepper);
+    repository.set("hashing.argon2id", {
+        ...fixtureDefaults.argon2id,
+        // Deliberately ENABLED — the gate should still skip
+        // calibration because the default driver isn't Argon2id.
+        calibrate: { enabled: true, targetMs: 200, maxMemoryMb: 64 },
+    });
     repository.set("hashing.bcrypt", fixtureDefaults.bcrypt);
     repository.set("hashing.scrypt", fixtureDefaults.scrypt);
     repository.set("hashing.pbkdf2", fixtureDefaults.pbkdf2);
