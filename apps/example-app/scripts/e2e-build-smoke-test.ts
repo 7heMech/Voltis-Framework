@@ -453,9 +453,10 @@ const smokeTests: Array<{
     //     non-default driver — proves the registry key is the string
     //     literal `"bcrypt"` and not a class-name-derived value.
     //   - `Hasher.sha256("smoke")` emits the canonical hex digest
-    //     `2f5ab9a4c4e9ec6dbc7ee72eddef5a8a48d44eafd4adfc94ea4cebc1c8f7d8b9`
+    //     `04d588cb41b8022d1233924f0fe8280d9e2bb92cdc81658eb102ef9c42fc9452`
     //     — pinning the bytes catches a regression where the digest
     //     path silently swapped algorithms during minification.
+    //     (Reproducible: `printf '%s' smoke | shasum -a 256`.)
     //   - Token generation + timing-safe verify works end-to-end.
     //   - BLAKE3 (the @noble/hashes-routed path) is reachable from
     //     the bundled output.
