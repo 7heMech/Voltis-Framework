@@ -5,6 +5,7 @@ import { PhcStringParser } from "@voltis/modules/Hashing/Internal/PhcStringParse
 import type { Pbkdf2Config } from "@voltis/modules/Hashing/Config/HashingConfig";
 import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
 import type { HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
+import type { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
 import { Result } from "@voltis/modules/Utilities/Result";
 
 /**
@@ -34,7 +35,7 @@ export class Pbkdf2Driver extends HashDriver
 
     private readonly iterations: number;
     private readonly keyLength: number;
-    private readonly digest: "sha256" | "sha384" | "sha512";
+    private readonly digest: Pbkdf2Digest;
 
     public constructor(config: Pbkdf2Config)
     {

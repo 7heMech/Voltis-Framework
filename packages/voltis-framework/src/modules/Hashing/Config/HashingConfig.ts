@@ -1,4 +1,5 @@
 import type { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import type { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
 
 /**
  * Type definitions for `config/hashing.ts` in userland. The whole tree
@@ -133,9 +134,9 @@ export type Pbkdf2Config = {
     /**
      * Inner HMAC hash used by PBKDF2. Constrained to SHA-2 family —
      * the algorithm is already legacy by selection, but the inner hash
-     * must remain secure.
+     * must remain secure. See `Pbkdf2Digest` for the canonical union.
      */
-    readonly digest: "sha256" | "sha384" | "sha512";
+    readonly digest: Pbkdf2Digest;
 };
 
 export type CalibrationConfig = {

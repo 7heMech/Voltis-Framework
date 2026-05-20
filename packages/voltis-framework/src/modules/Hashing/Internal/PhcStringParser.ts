@@ -1,6 +1,7 @@
 import { InvalidHashFormatError } from "@voltis/modules/Hashing/Errors/InvalidHashFormatError";
 import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
 import type { HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
+import type { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
 import { Result } from "@voltis/modules/Utilities/Result";
 
 /**
@@ -53,7 +54,7 @@ export type Pbkdf2Parsed = {
     readonly algorithm: typeof HashAlgorithm.Pbkdf2;
     readonly iterations: number;
     readonly keyLength: number;
-    readonly digest: string;
+    readonly digest: Pbkdf2Digest;
     readonly salt: Buffer;
     readonly hash: Buffer;
     readonly raw: string;
@@ -174,7 +175,7 @@ export class PhcStringParser
      * `keyLength` is implicit in the hash byte length.
      */
     public static serialisePbkdf2(
-        digest: string,
+        digest: Pbkdf2Digest,
         iterations: number,
         salt: Buffer,
         hash: Buffer
@@ -387,7 +388,12 @@ export class PhcStringParser
             algorithm: HashAlgorithm.Pbkdf2,
             iterations,
             keyLength: hashBuffer.length,
-            digest: algorithmMatch[1] as string,
+            // The regex above matched exactly `sha256|sha384|sha512`,
+            // so the captured group is guaranteed to be one of those —
+            // narrow the type accordingly. This is the single cast site
+            // for runtime → type bridging; every downstream consumer
+            // reads `Pbkdf2Digest` from here without further casts.
+            digest: algorithmMatch[1] as Pbkdf2Digest,
             salt: saltBuffer,
             hash: hashBuffer,
             raw: input,

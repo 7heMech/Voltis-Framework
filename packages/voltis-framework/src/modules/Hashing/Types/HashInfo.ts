@@ -1,4 +1,5 @@
 import type { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import type { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
 
 /**
  * The parsed shape of a password hash produced by this module — what
@@ -50,5 +51,9 @@ export type Pbkdf2HashInfo = {
     readonly algorithm: typeof HashAlgorithm.Pbkdf2;
     readonly iterations: number;
     readonly keyLength: number;
-    readonly digest: string;
+    // The inner digest is constrained at every upstream layer — config,
+    // driver, parser regex — but used to widen back to `string` here.
+    // Pin the same union as the rest of the module so an exhaustive
+    // `switch (info.digest)` narrows correctly without a cast.
+    readonly digest: Pbkdf2Digest;
 };

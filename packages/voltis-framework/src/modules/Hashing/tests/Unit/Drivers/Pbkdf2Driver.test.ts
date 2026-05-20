@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { Pbkdf2Driver } from "@voltis/modules/Hashing/Drivers/Pbkdf2Driver";
 import type { Pbkdf2Config } from "@voltis/modules/Hashing/Config/HashingConfig";
 import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
+import { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
 
 function makeDriver(overrides: Partial<Pbkdf2Config> = {}): Pbkdf2Driver
 {
@@ -52,7 +53,7 @@ describe("Pbkdf2Driver", () => {
         test("each PBKDF2 variant (sha256, sha384, sha512) round-trips correctly", async () => {
             // We accept all three SHA-2 digests; the driver should
             // produce and verify them all without confusion.
-            const digests: Array<"sha256" | "sha384" | "sha512"> = ["sha256", "sha384", "sha512"];
+            const digests: Pbkdf2Digest[] = [Pbkdf2Digest.Sha256, Pbkdf2Digest.Sha384, Pbkdf2Digest.Sha512];
             for (const digest of digests)
             {
                 const driver = makeDriver({ digest });

@@ -33,6 +33,7 @@ export { InvalidEncodingError } from "@voltis/modules/Hashing/Errors/InvalidEnco
 export { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
 export { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
 export { DigestEncoding } from "@voltis/modules/Hashing/Types/DigestEncoding";
+export { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
 
 // Return / option / config types
 export type {
