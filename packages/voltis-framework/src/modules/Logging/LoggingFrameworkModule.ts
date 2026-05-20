@@ -46,4 +46,13 @@ export class LoggingFrameworkModule extends FrameworkModule
             "RequestLoggingMiddleware"
         );
     }
+
+    public override boot(_container: ServiceContainer): void
+    {
+        // No post-config work required — the Logger is already
+        // fully configured by `LoggerConfigurator` before any
+        // framework module runs. Hook is declared per the
+        // always-declare-`boot` convention so future post-config
+        // work has an obvious home without a churn diff.
+    }
 }

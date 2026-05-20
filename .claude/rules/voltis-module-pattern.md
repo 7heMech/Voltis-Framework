@@ -55,11 +55,106 @@ Framework-owned services that need to be injectable in userland (via constructor
 - Sub-folders within a module (e.g. `Database/QueryBuilder/`) do not get their own framework module files. All registrations for a top-level module live in a single `*FrameworkModule.ts`.
 - Add an instance of the new `*FrameworkModule` to the `frameworkModules` array in `src/modules/System/FrameworkModules.ts`. `Application` imports that array and passes it to the kernel automatically — no changes to userland call sites or `Application` itself are needed.
 
+### Lifecycle hooks: `register` vs `boot`
+
+`FrameworkModule` exposes two hooks. The canonical contract lives in the JSDoc on `packages/voltis-framework/src/modules/System/FrameworkModule.ts` — this section is the prescriptive companion that tells contributors which hook to use for what.
+
+The hooks run in this order, twice each (once for every framework module, then once for every userland module):
+
+1. `register(container)` — wire injectable services on the container. Runs **after** the validated env tree and userland `config/*.ts` files have been merged into the global config tree, and **before** userland `<Name>Module.config()` contributions are collected.
+2. `boot(container)` — one-shot post-config work. Runs **after every config source has been merged**, including userland `Module.config()` contributions. The base class default is a no-op.
+
+**Always declare `boot()` on every `FrameworkModule` subclass**, even when it has no work to do. A bare `public override boot(_container: ServiceContainer): void {}` (or async) with a short comment is the required shape. The hook should be visible and ready in every module so future post-config work has an obvious home — discovering "this module doesn't have a boot hook" should never block a contributor. The base class still defaults to a no-op so adding the override is purely a documentation / readiness convention, not a behavioural change.
+
+#### What `register()` is for
+
+`register()` is the primary hook. Use it to do all wiring in one place.
+
+It MAY read:
+- The validated env tree (anything in `env.schema.ts`).
+- Anything declared in userland `config/*.ts` files (e.g. `hashing.*`, `validation.*`, `datetime.*`).
+
+The typical pattern, in this order:
+
+1. **Validate required keys eagerly.** Loop over a `REQUIRED_*_CONFIG_KEYS` constant and throw a module-specific `*ConfigMissingError` for the first missing key. Fail loud at boot — never let a missing key surface later as an opaque `undefined`-traversal failure inside a driver constructor or service method.
+2. **Read the typed config namespace** via `config.getOrFail<ConfigShape>("namespace")`.
+3. **Construct services** against the typed shape (drivers, managers, clients, etc.).
+4. **Publish any global accessor** (`setGlobalXxx(manager)`) before container registration so that any subsequent framework module's `register()` or `boot()` can use the static facade (`Hash.*`, `Log.*`, etc.) without a container round-trip.
+5. **Register on the container** with an explicit `typeName` string literal.
+
+#### What `boot()` is for
+
+`boot()` is the optional second hook, reserved for work that genuinely needs the fully-assembled config tree or is an eager side effect rather than wiring. Use it for:
+
+- Validating config keys that are only contributed by userland `<Name>Module.config()` hooks. Rare for framework-owned namespaces in practice, but the right place when it happens.
+- Eager side effects that depend on the fully-merged tree — e.g. the Hashing module's Argon2id calibration step keys off a userland-overridable flag and triggers real work, not service construction.
+- Eager pre-resolutions or warm-ups that don't belong in a constructor.
+
+If a module has no eager config-dependent setup, still declare `boot()` as an explicit no-op override (see the always-declare rule above). The override is required for readiness even though the base class already defaults to a no-op — keeping the hook visible in every module means future post-config work has an obvious place to land without a churn diff.
+
+#### What `register()` may NOT read
+
+`register()` runs **before** userland `<Name>Module.config()` contributions are merged. If a framework module ever needs a value contributed by a userland module's `config()` hook, that work belongs in `boot()`. In practice this rarely matters because framework-owned namespaces live in userland `config/*.ts` files rather than module `config()` hooks — but it is why `boot()` exists as a second hook.
+
+#### Why this split
+
+Keeping wiring colocated in `register()` (validate + construct + register together) matches the Laravel service-provider shape, keeps the global-accessor pattern viable from the earliest possible moment, and makes the lazy-factory closure pattern unnecessary for the common case. The alternative — "`register()` is pure wiring, `boot()` reads config" — was considered and rejected because it forces every config-dependent service into a lazy factory closure and worsens both the global-accessor pattern and test ergonomics. Eager construction in `register()` is the preferred shape; don't reopen this decision without a strong reason.
+
+#### Canonical example
+
+```typescript
+export class HashingFrameworkModule extends FrameworkModule
+{
+    public override register(container: ServiceContainer): void
+    {
+        // Fail-loud validation runs first so a missing key surfaces
+        // with a clear module-specific error rather than later as
+        // opaque `undefined`-traversal failures.
+        for (const requiredKey of REQUIRED_HASHING_CONFIG_KEYS)
+        {
+            if (config.has(requiredKey) === false)
+            {
+                throw new HashingConfigMissingError(requiredKey);
+            }
+        }
+
+        const hashingConfig = config.getOrFail<HashingConfigShape>("hashing");
+        const manager = new HashManager(hashingConfig, /* drivers… */);
+
+        setGlobalHashManager(manager);                            // global accessor live immediately
+        container.registerFrameworkSingleton(HashManager, manager, "HashManager");
+    }
+
+    public override async boot(_container: ServiceContainer): Promise<void>
+    {
+        // Calibration depends on a userland-overridable flag; runs
+        // here, not in register(), because it's an eager side effect
+        // rather than service wiring.
+        if (config.getOrFail<HashingConfigShape>("hashing").argon2id.calibrate?.enabled === true)
+        {
+            await getGlobalHashManager().calibrate(/* … */);
+        }
+    }
+}
+```
+
+For a module with no eager post-config work, declare a no-op `boot()` anyway:
+
+```typescript
+public override boot(_container: ServiceContainer): void
+{
+    // No post-config work required.
+}
+```
+
+`DateTimeFrameworkModule` is the canonical example of using `boot()` purely for post-merge config-key validation; `HashingFrameworkModule` is the canonical example of triggering eager side effects from `boot()`. Either shape is fine — but the override itself is always present.
+
 ### What not to do
 
 - Do not scan framework source files with the AST compiler to generate a framework dependency map.
 - Do not use `container.bind`, `container.singleton`, `container.bindFactory*` for framework-owned services — those methods are for userland bindings only and will throw if the type name collides with a framework-reserved name.
 - Do not export `FrameworkFactoryRegistry` or `FrameworkModule` from any `main.ts` barrel — they are internal framework types.
+- Do not use the lazy-factory pattern (`registerFrameworkSingletonFactory`) just to avoid reading config in `register()` — the new lifecycle makes eager construction the preferred pattern.
 
 ### Example (for future Database module)
 
