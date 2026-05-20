@@ -143,6 +143,34 @@ describe("Argon2idDriver", () => {
             const driver = makeDriver();
             expect(driver.needsRehash(bcryptString)).toBe(true);
         });
+
+        test("returns true when the stored hash uses a smaller parallelism than the (calibrated) current driver", async () => {
+            // The parallelism branch is currently not reachable via
+            // userland config — `Bun.password.hash` doesn't surface
+            // the `p` parameter and libsodium pins it at 1 — but the
+            // branch *does* exist in production code and IS reachable
+            // through `updateCalibratedParameters`, which `Calibrator`
+            // uses internally and a future TODO will widen when Bun
+            // exposes the option (see Argon2idDriver class JSDoc).
+            //
+            // This test pins the branch through that internal mutation
+            // surface: produce a hash at the libsodium-pinned `p=1`,
+            // then bump the live driver's `parallelism` to 2 via
+            // `updateCalibratedParameters` and confirm the stored
+            // value is flagged as stale. Pre-fix, this branch was
+            // entirely uncovered — a regression that deleted the
+            // comparison would have shipped green.
+            const driver = makeDriver(8192, 1);
+            const stored = await driver.make(Buffer.from("test", "utf8"));
+
+            // Bump parallelism via the calibration mutation surface —
+            // the only way to drive `parallelismValue` above the
+            // libsodium-pinned 1 today.
+            driver.updateCalibratedParameters({ memoryCost: 8192, timeCost: 1, parallelism: 2 });
+            expect(driver.parallelism).toBe(2);
+
+            expect(driver.needsRehash(stored)).toBe(true);
+        });
     });
 
     describe("inspect — delegate to PhcStringParser", () => {

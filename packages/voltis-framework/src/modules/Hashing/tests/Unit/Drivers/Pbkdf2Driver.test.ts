@@ -116,8 +116,14 @@ describe("Pbkdf2Driver", () => {
     });
 
     describe("inspect", () => {
-        test("returns the parsed pbkdf2 parameters for a real driver-produced hash", async () => {
-            const driver = makeDriver({ iterations: 1000, digest: "sha384" });
+        test("returns the parsed pbkdf2 parameters for a real driver-produced hash — including keyLength recovered from the hash byte length", async () => {
+            // Like scrypt, PBKDF2's PHC format does NOT serialise
+            // `keyLength` explicitly — it's recovered at parse time
+            // from `hashBuffer.length`. Asserting the recovered value
+            // pins the roundtrip against a regression where the
+            // parser silently truncates or pads bytes during base64
+            // decoding.
+            const driver = makeDriver({ iterations: 1000, keyLength: 32, digest: "sha384" });
             const stored = await driver.make(Buffer.from("test", "utf8"));
             const result = driver.inspect(stored);
             expect(result.ok).toBe(true);
@@ -125,6 +131,22 @@ describe("Pbkdf2Driver", () => {
             if (result.value.algorithm !== HashAlgorithm.Pbkdf2) throw new Error("type guard failed");
             expect(result.value.iterations).toBe(1000);
             expect(result.value.digest).toBe("sha384");
+            expect(result.value.keyLength).toBe(32);
+        });
+
+        test("inspect recovers a non-default keyLength accurately — guards against a hardcoded 32 in the parse path", async () => {
+            // Defence-in-depth (mirror of the scrypt driver's
+            // matching test): a recovered `keyLength` that always
+            // reads as the framework default would silently pass the
+            // happy-path test above. Force a different value to pin
+            // that the parser tracks the actual byte length.
+            const driver = makeDriver({ keyLength: 64 });
+            const stored = await driver.make(Buffer.from("test", "utf8"));
+            const result = driver.inspect(stored);
+            expect(result.ok).toBe(true);
+            if (result.ok === false) throw new Error("unreachable");
+            if (result.value.algorithm !== HashAlgorithm.Pbkdf2) throw new Error("type guard failed");
+            expect(result.value.keyLength).toBe(64);
         });
     });
 });

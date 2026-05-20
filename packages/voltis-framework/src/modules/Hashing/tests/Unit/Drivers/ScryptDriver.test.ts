@@ -74,10 +74,34 @@ describe("ScryptDriver", () => {
             expect(driver.needsRehash(stored)).toBe(false);
         });
 
-        test("returns true when stored uses a lower cost", async () => {
+        test("returns true when stored uses a lower cost (`N`) than current — primary memory-hardness lever", async () => {
             const weak = makeDriver({ cost: 1024 });
             const stored = await weak.make(Buffer.from("test", "utf8"));
             const strong = makeDriver({ cost: 2048 });
+            expect(strong.needsRehash(stored)).toBe(true);
+        });
+
+        test("returns true when stored uses a smaller blockSize (`r`) than current — secondary memory-hardness lever, must trigger rehash", async () => {
+            // scrypt's working memory is `128 * N * r * p` bytes — `r`
+            // is an independent security knob, so a stored hash with
+            // `r=8` against a current driver configured at `r=16` must
+            // be flagged for upgrade. Pre-fix, this branch of
+            // `ScryptDriver.needsRehash` was entirely uncovered.
+            const weak = makeDriver({ blockSize: 8 });
+            const stored = await weak.make(Buffer.from("test", "utf8"));
+            const strong = makeDriver({ blockSize: 16 });
+            expect(strong.needsRehash(stored)).toBe(true);
+        });
+
+        test("returns true when stored uses a smaller parallelisation (`p`) than current — third memory-hardness lever, must trigger rehash", async () => {
+            // scrypt's `p` parameter multiplies CPU work alongside
+            // `cost` and `blockSize`. Upgrading from `p=1` to `p=2`
+            // is a real configuration change that should trigger a
+            // rehash on next login. Pre-fix, this branch was
+            // uncovered alongside `blockSize`.
+            const weak = makeDriver({ parallelisation: 1 });
+            const stored = await weak.make(Buffer.from("test", "utf8"));
+            const strong = makeDriver({ parallelisation: 2 });
             expect(strong.needsRehash(stored)).toBe(true);
         });
 
@@ -99,8 +123,15 @@ describe("ScryptDriver", () => {
     });
 
     describe("inspect", () => {
-        test("returns the parsed scrypt parameters for a real driver-produced hash", async () => {
-            const driver = makeDriver({ cost: 1024, blockSize: 8, parallelisation: 1 });
+        test("returns the parsed scrypt parameters for a real driver-produced hash — including keyLength recovered from the hash byte length", async () => {
+            // Scrypt's PHC format does NOT serialise `keyLength`
+            // explicitly — it's recovered at parse time from
+            // `hashBuffer.length`. That roundtrip was previously
+            // exercised but not directly asserted, so a regression
+            // where the parser silently lost the length (e.g. by
+            // stripping bytes during base64 decode) would have shipped
+            // green. Pinning the value here closes that gap.
+            const driver = makeDriver({ cost: 1024, blockSize: 8, parallelisation: 1, keyLength: 32 });
             const stored = await driver.make(Buffer.from("test", "utf8"));
             const result = driver.inspect(stored);
             expect(result.ok).toBe(true);
@@ -109,6 +140,23 @@ describe("ScryptDriver", () => {
             expect(result.value.cost).toBe(1024);
             expect(result.value.blockSize).toBe(8);
             expect(result.value.parallelisation).toBe(1);
+            expect(result.value.keyLength).toBe(32);
+        });
+
+        test("inspect recovers a non-default keyLength accurately — guards against a hardcoded 32 in the parse path", async () => {
+            // Defence-in-depth: confirm the recovered `keyLength`
+            // tracks the driver's actual setting rather than a
+            // hardcoded constant baked into the parser. Using
+            // `keyLength: 64` (the framework default in the userland
+            // config template) makes a parser regression that pinned
+            // the value at 32 immediately fail this test.
+            const driver = makeDriver({ keyLength: 64 });
+            const stored = await driver.make(Buffer.from("test", "utf8"));
+            const result = driver.inspect(stored);
+            expect(result.ok).toBe(true);
+            if (result.ok === false) throw new Error("unreachable");
+            if (result.value.algorithm !== HashAlgorithm.Scrypt) throw new Error("type guard failed");
+            expect(result.value.keyLength).toBe(64);
         });
     });
 });
