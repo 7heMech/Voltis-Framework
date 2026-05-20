@@ -99,10 +99,27 @@ export class Argon2idDriver extends HashDriver
 
     public override async verify(preparedInput: Buffer, storedHash: string): Promise<boolean>
     {
-        // Bun.password.verify auto-detects the algorithm from the PHC
-        // prefix, so we don't have to pre-validate. It also handles
-        // the timing-safe comparison internally — no need to wrap
-        // with `timingSafeEqual` here.
+        // `Bun.password.verify` auto-detects the algorithm from the
+        // PHC prefix and will happily verify a bcrypt hash if it's
+        // handed one — which would let `Argon2idDriver.verify(input,
+        // bcryptHash)` return `true` for a matching plaintext. That
+        // violates the documented `HashDriver.verify` contract
+        // ("returns `false` when the algorithm tag does not match
+        // this driver"). `HashManager.verify` is safe because it
+        // pre-routes by algorithm, but the bare driver is publicly
+        // reachable via `Hash.driver(HashAlgorithm.Argon2id).verify`,
+        // so the self-guard has to live here too. Mirrors the
+        // analogous guard in `ScryptDriver.verify` and
+        // `Pbkdf2Driver.verify`.
+        const parseResult = PhcStringParser.parse(storedHash);
+        if (parseResult.ok === false || parseResult.value.algorithm !== HashAlgorithm.Argon2id)
+        {
+            return false;
+        }
+
+        // Bun.password.verify still handles the timing-safe
+        // comparison internally — no need to wrap with
+        // `timingSafeEqual` here.
         try
         {
             return await Bun.password.verify(preparedInput, storedHash);

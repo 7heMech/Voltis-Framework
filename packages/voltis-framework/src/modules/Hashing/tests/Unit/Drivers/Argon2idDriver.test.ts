@@ -66,6 +66,27 @@ describe("Argon2idDriver", () => {
             await expect(driver.verify(Buffer.from("hunter2", "utf8"), "garbage")).resolves.toBe(false);
         });
 
+        test("verify returns false for a bcrypt hash of the same plaintext — algorithm-mismatch self-guard", async () => {
+            // `Bun.password.verify` auto-detects the algorithm from
+            // the PHC prefix, so without a driver-level guard,
+            // `argon2idDriver.verify(input, bcryptHash)` would return
+            // `true` whenever the bcrypt hash matches — violating
+            // the documented `HashDriver.verify` contract that says
+            // verify returns `false` when the stored algorithm tag
+            // does not match this driver. The path is publicly
+            // reachable via `Hash.driver(HashAlgorithm.Argon2id).verify`,
+            // so the guard has to live at the driver level (not just
+            // at `HashManager.verify`, which already pre-routes).
+            //
+            // Hash a real plaintext under bcrypt, then ask the
+            // Argon2id driver to verify it. Pre-fix this returned
+            // `true`; post-fix it must return `false`.
+            const plaintext = Buffer.from("hunter2", "utf8");
+            const bcryptHash = await Bun.password.hash(plaintext, { algorithm: "bcrypt", cost: 4 });
+            const argon2idDriver = makeDriver();
+            await expect(argon2idDriver.verify(plaintext, bcryptHash)).resolves.toBe(false);
+        });
+
         test("two successive make() calls produce different hashes — confirms fresh salt per call", async () => {
             // The salt isn't visible from outside, but the entire
             // PHC string changing for the same input is the

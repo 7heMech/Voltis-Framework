@@ -52,6 +52,21 @@ export class BcryptDriver extends HashDriver
 
     public override async verify(preparedInput: Buffer, storedHash: string): Promise<boolean>
     {
+        // Mirror of the Argon2id driver's self-guard.
+        // `Bun.password.verify` auto-detects the algorithm from the
+        // PHC prefix and would happily verify an Argon2id hash
+        // against this bcrypt driver — violating the documented
+        // `HashDriver.verify` contract ("returns `false` when the
+        // algorithm tag does not match this driver"). The bare
+        // driver is publicly reachable via `Hash.driver(HashAlgorithm.Bcrypt).verify`,
+        // so the algorithm check has to live at the driver level
+        // rather than relying on `HashManager.verify`'s pre-routing.
+        const parseResult = PhcStringParser.parse(storedHash);
+        if (parseResult.ok === false || parseResult.value.algorithm !== HashAlgorithm.Bcrypt)
+        {
+            return false;
+        }
+
         try
         {
             return await Bun.password.verify(preparedInput, storedHash);
