@@ -17,16 +17,43 @@ import type { HashingConfigShape } from "@voltis/modules/Hashing/Config/HashingC
  * export { hashingConfig } from "@voltis/modules/Testing/Internal/Hashing/HashingFixtureDefaults";
  * ```
  *
- * Mirrors the canonical defaults shipped to userland by
- * `packages/create-voltis/template/config/hashing.ts`. Fixtures
- * that genuinely need to vary hashing config (rare — typically
- * just the hashing test suites themselves) should write their own
- * `config/hashing.ts` instead of importing this one.
+ * Fixtures that genuinely need to vary hashing config (rare —
+ * typically just the hashing test suites themselves) should write
+ * their own `config/hashing.ts` instead of importing this one.
  *
- * Memory cost is deliberately lower than the production default
- * here (16 MiB vs 64 MiB) so the boot path is faster on
- * developer machines and CI; no fixture in this set actually calls
- * `Hash.make`, so the parameters never affect anything observable.
+ * ## Divergences from `packages/create-voltis/template/config/hashing.ts`
+ *
+ * This payload deliberately uses **weaker work-factor parameters**
+ * than the userland template defaults, so that any future fixture
+ * that ends up calling `Hash.make` / `Hash.verify` stays fast on
+ * developer machines and CI. Today none of the fixtures in this set
+ * exercise the parameters: `HashingFrameworkModule.boot()` short-
+ * circuits when `argon2id.calibrate.enabled === false` (which it is
+ * here), and no fixture calls `Hash.make`. The weaker values are
+ * therefore **forward-looking, not load-bearing** — they cost
+ * nothing today, but a test added tomorrow that wants to round-trip
+ * a real password won't pay 200ms of Argon2id work per call.
+ *
+ * Every other field below tracks the template verbatim. The full
+ * list of divergences (kept here so the reasoning survives even when
+ * the values drift apart over time):
+ *
+ * | Field                         | Template      | Fixture | Why                                              |
+ * | ----------------------------- | ------------- | ------- | ------------------------------------------------ |
+ * | `argon2id.memoryCost` (KiB)   | 65536 (64MiB) | 16384   | Reduce per-hash memory pressure in tests         |
+ * | `argon2id.timeCost`           | 3             | 2       | Fewer Argon2id passes per hash                   |
+ * | `bcrypt.rounds`               | 12            | 4       | bcrypt's lowest legal cost — fast test hashes    |
+ * | `scrypt.cost` (`N`)           | 16384         | 1024    | Lower scrypt CPU/memory cost for tests           |
+ * | `pbkdf2.iterations`           | 600_000       | 1000    | OWASP minimum is for production; tests don't need it |
+ * | `legacyWarnings`              | env / `true`  | `false` | Tests exercise `Hasher.md5` / `sha1` — silence the per-process warning so suite output stays clean |
+ *
+ * Fields NOT listed above (including `scrypt.keyLength: 64`,
+ * `pbkdf2.keyLength: 32`, `pbkdf2.digest: "sha256"`, and the
+ * `default` algorithm) match the template exactly. When the
+ * template defaults change, update both files together unless
+ * there's a fixture-specific reason not to — and if there is, add a
+ * row to the table above so the next maintainer reading this knows
+ * the divergence is intentional.
  */
 export const hashingConfig: HashingConfigShape = {
     default: HashAlgorithm.Argon2id,
@@ -47,7 +74,7 @@ export const hashingConfig: HashingConfigShape = {
         cost: 1024,
         blockSize: 8,
         parallelisation: 1,
-        keyLength: 32,
+        keyLength: 64,
     },
     pbkdf2: {
         iterations: 1000,
