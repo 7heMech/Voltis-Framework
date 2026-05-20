@@ -144,23 +144,57 @@ describe("PhcStringParser", () => {
             expect(result.value.cost).toBe(4);
         });
 
-        test("rejects bcrypt cost values outside the legal [4, 31] range", () => {
+        test("rejects bcrypt cost values outside the legal [4, 31] range — and the rejection comes from the cost-bounds branch, not the length regex", () => {
             // Bcrypt's cost is a 2-digit field; values like 03 or 32
             // are parseable as numbers but cryptographically invalid.
-            const tooLow = "$2b$03$abcdefghijklmnopqrstuv1234567890123456789012345678901a";
-            const tooHigh = "$2b$32$abcdefghijklmnopqrstuv1234567890123456789012345678901a";
+            //
+            // The data segment MUST be exactly 53 chars (22-char salt
+            // + 31-char hash, no separator) — anything else fails the
+            // BCRYPT_FULL_REGEX before the cost-bounds branch is ever
+            // reached. Previously this test used 54-char data, which
+            // meant `result.ok === false` was true but for the wrong
+            // reason: the regex rejected it, the cost-bounds check
+            // never ran, and the branch we believed we were testing
+            // was entirely uncovered.
+            //
+            // Pin the rejection path by asserting on the error message
+            // — the cost-bounds branch emits "outside the legal [4, 31]
+            // range", which the length-regex branch never produces.
+            // If a future refactor moves the cost validation earlier
+            // (or removes it), this assertion fails loudly rather
+            // than silently passing under a different rejection.
+            const fiftyThreeChars = "abcdefghijklmnopqrstuv1234567890123456789012345678901";
+            const tooLow = `$2b$03$${fiftyThreeChars}`;
+            const tooHigh = `$2b$32$${fiftyThreeChars}`;
             const low = PhcStringParser.parse(tooLow);
             const high = PhcStringParser.parse(tooHigh);
+
             expect(low.ok).toBe(false);
             expect(high.ok).toBe(false);
+            if (low.ok === true || high.ok === true) throw new Error("unreachable");
+            expect(low.error.message).toContain("legal [4, 31] range");
+            expect(high.error.message).toContain("legal [4, 31] range");
+            // Defensive: the cost-bounds message should mention the
+            // offending value verbatim so a developer reading the
+            // exception knows which input tripped it.
+            expect(low.error.message).toContain("3");
+            expect(high.error.message).toContain("32");
         });
 
-        test("rejects bcrypt strings with the wrong salt+hash length (must be exactly 53 base64 chars)", () => {
+        test("rejects bcrypt strings with the wrong salt+hash length — and the rejection comes from the length regex, not a later validator", () => {
             // Bcrypt's data field is fixed-width; truncation or
-            // padding both indicate corruption.
+            // padding both indicate corruption. The BCRYPT_FULL_REGEX
+            // is the first validator and emits "does not match the
+            // expected $2[ayb]$<cost>$<53chars> shape" — pinning the
+            // message here guards against a refactor that might
+            // accidentally let a too-short input fall through to a
+            // later check (where the test would silently pass under
+            // a different rejection reason).
             const shortHash = "$2b$12$tooshort";
             const result = PhcStringParser.parse(shortHash);
             expect(result.ok).toBe(false);
+            if (result.ok === true) throw new Error("unreachable");
+            expect(result.error.message).toContain("does not match the expected");
         });
     });
 
@@ -178,13 +212,30 @@ describe("PhcStringParser", () => {
             expect(result.value.parallelisation).toBe(1);
         });
 
-        test("rejects scrypt log2(N) outside the legal [1, 31] range", () => {
+        test("rejects scrypt log2(N) outside the legal [1, 31] range — and the rejection comes from the bounds check, not the params regex", () => {
             // 0 is degenerate (N=1, no work); 32+ overflows on 32-bit
-            // counters and is rejected by node:crypto regardless.
+            // counters and is rejected by node:crypto regardless. The
+            // params regex `^ln=(\d+),r=(\d+),p=(\d+)$` accepts both
+            // values as legal digits — the rejection has to come from
+            // the explicit `log2N < 1 || log2N > 31` check downstream,
+            // which emits "outside the legal [1, 31] range".
+            //
+            // Pin the message so a refactor that drops the bounds
+            // check (or moves it under a different condition) fails
+            // this test loudly rather than silently passing under a
+            // different validator.
             const tooLow = "$scrypt$ln=0,r=8,p=1$c2FsdA$aGFzaA";
             const tooHigh = "$scrypt$ln=32,r=8,p=1$c2FsdA$aGFzaA";
-            expect(PhcStringParser.parse(tooLow).ok).toBe(false);
-            expect(PhcStringParser.parse(tooHigh).ok).toBe(false);
+            const low = PhcStringParser.parse(tooLow);
+            const high = PhcStringParser.parse(tooHigh);
+
+            expect(low.ok).toBe(false);
+            expect(high.ok).toBe(false);
+            if (low.ok === true || high.ok === true) throw new Error("unreachable");
+            expect(low.error.message).toContain("legal [1, 31] range");
+            expect(high.error.message).toContain("legal [1, 31] range");
+            expect(low.error.message).toContain("0");
+            expect(high.error.message).toContain("32");
         });
 
         test("rejects scrypt parameter segments that don't match the canonical 'ln=<n>,r=<n>,p=<n>' shape", () => {
@@ -279,14 +330,31 @@ describe("PhcStringParser", () => {
             }
         });
 
-        test("rejects unknown inner digests (e.g. sha1, md5) — SHA-2 family only", () => {
+        test("rejects unknown inner digests (e.g. sha1, md5) — SHA-2 family only, and the rejection names the offending tag", () => {
             // PBKDF2-HMAC-SHA1 used to be the default; modern usage
             // mandates SHA-2 minimum. Our parser refuses to even
-            // recognise the older tags.
+            // recognise the older tags. The algorithm-tag regex
+            // `^pbkdf2-(sha256|sha384|sha384|sha512)$` is the gate —
+            // it emits "expected pbkdf2 algorithm tag" when an unknown
+            // digest sneaks through.
+            //
+            // Pin the message so a future refactor that, say, widens
+            // the regex to accept sha1 (security regression) would
+            // break this test rather than silently pass.
             const sha1 = "$pbkdf2-sha1$i=600000$c2FsdA$aGFzaA";
             const md5 = "$pbkdf2-md5$i=600000$c2FsdA$aGFzaA";
-            expect(PhcStringParser.parse(sha1).ok).toBe(false);
-            expect(PhcStringParser.parse(md5).ok).toBe(false);
+            const sha1Result = PhcStringParser.parse(sha1);
+            const md5Result = PhcStringParser.parse(md5);
+
+            expect(sha1Result.ok).toBe(false);
+            expect(md5Result.ok).toBe(false);
+            if (sha1Result.ok === true || md5Result.ok === true) throw new Error("unreachable");
+            expect(sha1Result.error.message).toContain("expected pbkdf2 algorithm tag");
+            expect(md5Result.error.message).toContain("expected pbkdf2 algorithm tag");
+            // The error should also name the offending tag so a
+            // developer reading the exception sees what they sent.
+            expect(sha1Result.error.message).toContain("pbkdf2-sha1");
+            expect(md5Result.error.message).toContain("pbkdf2-md5");
         });
 
         test("rejects pbkdf2 strings with zero or negative iteration counts", () => {
