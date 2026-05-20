@@ -141,6 +141,52 @@ Hazards worth a probe per primitive type (extend for the actual value the code h
 
 The list isn't exhaustive — it's a starting set. The mindset is the thing: pick the type the implementation operates on, list its known footguns, and write a case for each. If the implementation can't handle one, that's the bug the test suite was supposed to find.
 
+### Pin the failure path — `.ok === false` is not enough
+
+When a test asserts that a specific validator, branch, or rejection path fires, **the assertion must pin *which* path fired** — not just that *some* path did. The anti-pattern this guards against is **"passes the test by accident"**: the test fixture trips an *earlier* validator than the one the test is supposed to exercise, `.ok === false` is true for the wrong reason, the targeted branch is entirely uncovered, and a regression that deletes that branch ships green.
+
+This is a special case of [Test names and comments must be durable](#test-names-and-comments-must-be-durable) and [Test failure diagnosis](#test-failure-diagnosis-very-important): a green test that's green for the wrong reason gives the same false confidence as a comment that's drifted from the code.
+
+**The pattern is most common in sequential validators** — parsers, schema validators, multi-stage guards. A function like:
+
+```ts
+if (!regex.test(input))         { return Result.error(/* shape */); }
+if (parsedCost < 4)             { return Result.error(/* bounds */); }
+if (decoded.length === 0)       { return Result.error(/* empty */); }
+```
+
+…has three legitimate rejection paths. `.ok === false` is true for any of the three, so an assertion that goes no deeper can't tell them apart. If your fixture accidentally trips the regex when you meant to test the bounds check, the test passes silently and you've covered nothing.
+
+**Bad — covers nothing on regression:**
+
+```ts
+test("rejects costs outside [4, 31]", () => {
+    const result = parser.parse("$2b$03$<54-char-data>");
+    expect(result.ok).toBe(false);     // ← true, but for the WRONG reason
+});                                    //   (regex failed; bounds never ran)
+```
+
+**Good — pins the targeted validator:**
+
+```ts
+test("rejects costs outside [4, 31] — and the rejection comes from the bounds check, not the length regex", () => {
+    const result = parser.parse("$2b$03$<53-char-data>");
+    expect(result.ok).toBe(false);
+    if (result.ok === true) throw new Error("unreachable");
+    expect(result.error.message).toContain("legal [4, 31] range");
+    expect(result.error.message).toContain("3"); // names the offending value
+});
+```
+
+**The prescriptive rule.** When writing a "rejects bad input" test:
+
+1. **Assert on a path-unique signal**, not just `.ok === false`. The cheapest such signal is the error message (`expect(error.message).toContain("<phrase only this validator emits>")`). For typed error hierarchies, `instanceof <SpecificError>` is even stronger.
+2. **The test name should name the path being exercised** ("…and the rejection comes from the bounds check, not the length regex"). The describe-block reader should know without opening the file which branch this case pins.
+3. **Sanity-check the fixture by running the parser/validator on it once and reading the actual error message** before committing the test. If the message you get back isn't the one your test asserts on, your fixture is hitting the wrong path — fix the fixture, don't relax the assertion.
+4. **Mentally simulate "what happens if the targeted branch is deleted?"** If the test would still pass, it isn't testing that branch — rewrite it until removing the branch breaks the test.
+
+**Why this matters beyond parsers.** The same anti-pattern appears anywhere a function has multiple early-return failure paths: middleware that runs through a chain of guards, schema validators with field-level and shape-level checks, permission systems with role + scope + ownership gates. Wherever "this should fail" has more than one *way* to fail, the test has to say which.
+
 ## Default behaviour
 
 During development:
