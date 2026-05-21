@@ -378,7 +378,7 @@ export abstract class Hasher
      *               MD5/SHA-1 is cryptographically suspect even when
      *               technically valid.
      *
-     * @throws {RangeError} when `length` is out of bounds or `info` exceeds 1 MiB.
+     * @throws {RangeError} when `length` is out of bounds or `info` exceeds 5 MiB.
      * @throws {UnsupportedAlgorithmError} when `options.hash` is not SHA-256/384/512.
      */
     public static hkdf(
@@ -419,11 +419,12 @@ export abstract class Hasher
         // Defensive size cap on `info` — real usage is short strings.
         // Without it, an unsanitised attacker-controlled value passed
         // straight through to HKDF could be used to burn CPU on
-        // unbounded HMAC operations. 1 MiB is generous enough that
-        // legitimate callers will never approach it.
-        if (infoBytes.length > 1024 * 1024)
+        // unbounded HMAC operations. 5 MiB is generous enough that
+        // legitimate callers will never approach it while still
+        // bounding worst-case work.
+        if (infoBytes.length > 5 * 1024 * 1024)
         {
-            throw new RangeError(`Hasher.hkdf: 'info' must be <= 1 MiB (got ${infoBytes.length} bytes)`);
+            throw new RangeError(`Hasher.hkdf: 'info' must be <= 5 MiB (got ${infoBytes.length} bytes)`);
         }
 
         const saltBytes = options?.salt === undefined
