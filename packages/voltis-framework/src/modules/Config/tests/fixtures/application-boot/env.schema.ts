@@ -9,4 +9,11 @@ export const envSchema = defineEnvSchema({
     },
     APP_HOSTNAME: { type: "string", default: "127.0.0.1" },
     APP_PORT: { type: "number", default: 0 },
+    APP_KEY: { type: "string", default: "base64:JH/wAIkOeWJU69NBrV3wz3O+vVrsvttkjGK5XtMVrLw=" },
+    APP_PREVIOUS_KEYS: { type: "string", default: "" },
+    APP_CIPHER: {
+        type: "enum",
+        values: ["aes-256-gcm", "aes-128-gcm", "chacha20-poly1305", "aes-256-cbc"] as const,
+        default: "aes-256-gcm",
+    },
 });
