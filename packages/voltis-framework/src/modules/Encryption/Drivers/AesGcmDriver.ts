@@ -1,0 +1,113 @@
+import { createCipheriv, createDecipheriv } from "node:crypto";
+import { EncryptionDriver, type DecryptInput, type EncryptInput, type EncryptOutput } from "@voltis/modules/Encryption/Drivers/EncryptionDriver";
+import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
+import type { IvGenerator } from "@voltis/modules/Encryption/Internal/IvGenerator";
+import type { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+
+/**
+ * AES-GCM driver. Single class parametric on key length, used for
+ * both `aes-256-gcm` (32-byte key) and `aes-128-gcm` (16-byte key).
+ * The framework module registers two instances, one per algorithm
+ * value.
+ *
+ * **Encrypt**: hardcoded 16-byte (128-bit) auth tag (matches
+ * NIST SP 800-38D's recommended setting). Tag length is the
+ * authoritative source for `authTagLength` on the cipher creation.
+ *
+ * **Decrypt**: tag length is taken from the payload's actual tag
+ * byte length (`input.tag.length`), not from any config value. Any
+ * old tag length encoded in an existing payload keeps decrypting
+ * forever, even if a future Voltis version changes the encrypt
+ * default. This is the format-config rotation safety rule applied
+ * to tag length — see the encryption module plan.
+ *
+ * **AAD discipline**: every encrypt call passes the AAD via
+ * `cipher.setAAD(...)` before `update`. Every decrypt call does
+ * the same. The framework's `EnvelopeFields.buildAad(...)` produces
+ * the same bytes on both sides for a matching round-trip.
+ *
+ * Wraps any throw from the cipher's `final()` (the AEAD auth check)
+ * into `TamperedPayloadError`. The native error message is preserved
+ * as the `cause` for debugging — never surfaced in the user-facing
+ * message, which is intentionally vague to avoid serving as an
+ * authentication oracle.
+ */
+export class AesGcmDriver extends EncryptionDriver
+{
+    public static override readonly displayName: string = "AesGcmDriver";
+
+    private static readonly ENCRYPT_AUTH_TAG_LENGTH_BYTES: number = 16;
+    private static readonly IV_LENGTH_BYTES: number = 12;
+
+    public override readonly algorithm: EncryptionAlgorithm;
+    public override readonly keyLength: number;
+    public override readonly ivLength: number = AesGcmDriver.IV_LENGTH_BYTES;
+
+    private readonly ivGenerator: IvGenerator;
+
+    public constructor(algorithm: EncryptionAlgorithm, keyLength: 16 | 32, ivGenerator: IvGenerator)
+    {
+        super();
+        this.algorithm = algorithm;
+        this.keyLength = keyLength;
+        this.ivGenerator = ivGenerator;
+    }
+
+    public override async encrypt(input: EncryptInput): Promise<EncryptOutput>
+    {
+        // Counter-based 96-bit IV from the shared per-process
+        // generator. Uniqueness is mathematically guaranteed
+        // within the process — see IvGenerator's JSDoc.
+        const iv = this.ivGenerator.next(AesGcmDriver.IV_LENGTH_BYTES);
+
+        const cipher = createCipheriv(
+            this.algorithm as "aes-256-gcm" | "aes-128-gcm",
+            input.derivedKey,
+            iv,
+            { authTagLength: AesGcmDriver.ENCRYPT_AUTH_TAG_LENGTH_BYTES }
+        );
+
+        // setAAD must precede the first update. plaintextLength is
+        // optional but documented as a perf hint for GCM under
+        // `node:crypto` — pass it for cleanliness.
+        cipher.setAAD(input.aad, { plaintextLength: input.plaintext.length });
+
+        const ciphertext = Buffer.concat([cipher.update(input.plaintext), cipher.final()]);
+        const tag = cipher.getAuthTag();
+
+        return { iv, ciphertext, tag };
+    }
+
+    public override async decrypt(input: DecryptInput): Promise<Buffer>
+    {
+        if (input.tag === undefined)
+        {
+            // The serializer guarantees AEAD payloads carry a tag,
+            // so this branch is defensive — a programmer error in
+            // the manager would surface here rather than as a
+            // confusing native throw from the cipher.
+            throw new TamperedPayloadError(this.algorithm);
+        }
+
+        // Tag length comes from the payload, not config. See class
+        // JSDoc on the format-config rotation safety rule.
+        const decipher = createDecipheriv(
+            this.algorithm as "aes-256-gcm" | "aes-128-gcm",
+            input.derivedKey,
+            input.iv,
+            { authTagLength: input.tag.length }
+        );
+
+        decipher.setAAD(input.aad, { plaintextLength: input.ciphertext.length });
+        decipher.setAuthTag(input.tag);
+
+        try
+        {
+            return Buffer.concat([decipher.update(input.ciphertext), decipher.final()]);
+        }
+        catch (cause)
+        {
+            throw new TamperedPayloadError(this.algorithm, { cause });
+        }
+    }
+}
