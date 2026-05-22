@@ -1,0 +1,296 @@
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import { Hasher } from "@voltis/modules/Hashing/Hasher";
+import { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
+import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
+import { DerivedKeyCache } from "@voltis/modules/Encryption/Internal/DerivedKeyCache";
+import { KeyFingerprint } from "@voltis/modules/Encryption/Internal/KeyFingerprint";
+import { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
+import type { KeyMaterial } from "@voltis/modules/Encryption/Types/KeyMaterial";
+
+/**
+ * Owns the lifecycle of every root key the Encryption module knows
+ * about — the current APP_KEY plus any APP_PREVIOUS_KEYS — and the
+ * derived per-purpose keys produced from them via HKDF.
+ *
+ * Three responsibilities, each tightly bounded:
+ *
+ *   1. **Root-key parsing**. Static factories accept the raw
+ *      `"base64:..."` strings as they arrive from config / env,
+ *      validate the prefix and length, and produce typed
+ *      `KeyMaterial` records carrying the decoded bytes and the
+ *      kid fingerprint.
+ *   2. **Per-purpose key derivation**. Every concrete encryption
+ *      key handed to a driver is HKDF-derived from a root APP_KEY
+ *      with a purpose-specific `info` string. The APP_KEY never
+ *      touches a cipher directly — defense in depth. Different
+ *      purposes produce cryptographically independent keys.
+ *   3. **Kid-based key lookup**. On decrypt, the payload's kid
+ *      identifies which root key produced it; the manager scans
+ *      current + previous keys, picks the match, and derives the
+ *      corresponding per-purpose key.
+ *
+ * Derived keys are cached in a small bounded LRU keyed by
+ * `(kid, purpose, length)`. HKDF is microseconds-fast so the cache
+ * is an ergonomic optimisation rather than a hot-path necessity;
+ * the bound protects against pathological "every-message-uses-a-
+ * new-purpose-string" abuse.
+ *
+ * **HKDF info-string namespace**: the default (no-purpose) derivation
+ * uses `"voltis.encryption:default"`; user-provided purposes use
+ * `"voltis.encryption:purpose:<value>"`. The `purpose:` infix on
+ * user-provided values means a user calling `forPurpose("default")`
+ * does NOT collide with the default-purpose derivation.
+ */
+export class KeyManager
+{
+    public static readonly displayName: string = "KeyManager";
+
+    private static readonly APP_KEY_PREFIX: string = "base64:";
+    private static readonly EXPECTED_KEY_LENGTH_BYTES: number = 32;
+    private static readonly DERIVED_KEY_CACHE_CAPACITY: number = 256;
+    private static readonly DEFAULT_PURPOSE_INFO: string = "voltis.encryption:default";
+    private static readonly USER_PURPOSE_INFO_PREFIX: string = "voltis.encryption:purpose:";
+
+    private readonly currentKey: KeyMaterial;
+    private readonly keysByKid: ReadonlyMap<string, KeyMaterial>;
+    private readonly derivedKeyCache: DerivedKeyCache;
+
+    public constructor(currentKey: KeyMaterial, previousKeys: readonly KeyMaterial[])
+    {
+        this.currentKey = currentKey;
+
+        const keysByKid = new Map<string, KeyMaterial>();
+        keysByKid.set(currentKey.kid, currentKey);
+        for (const previous of previousKeys)
+        {
+            // Defensive: should already be deduped by parsePreviousKeysList
+            // and the framework module's filter, but a duplicate at this
+            // layer would silently shadow the wrong key. Skip duplicates
+            // here rather than throwing — by the time we reach the
+            // constructor, the warn has already been emitted upstream.
+            if (keysByKid.has(previous.kid) === false)
+            {
+                keysByKid.set(previous.kid, previous);
+            }
+        }
+        
+        this.keysByKid = keysByKid;
+
+        this.derivedKeyCache = new DerivedKeyCache(KeyManager.DERIVED_KEY_CACHE_CAPACITY);
+    }
+
+    /**
+     * Kid of the currently-active root key. Used by
+     * `Lockbox.usesCurrentKey(token)` to detect payloads encrypted
+     * under a rotated-out key.
+     */
+    public currentKid(): string
+    {
+        return this.currentKey.kid;
+    }
+
+    /**
+     * Derive a per-purpose key from the current root APP_KEY.
+     * Returns both the derived bytes and the kid of the root key
+     * used — the latter is what gets embedded in the payload
+     * envelope.
+     *
+     * `purpose === null` selects the default-purpose info string;
+     * any string value goes through the `purpose:`-prefixed
+     * namespace so user-chosen names cannot collide with the
+     * default.
+     */
+    public deriveCurrent(purpose: string | null, length: number): { kid: string; derivedKey: Buffer }
+    {
+        const derivedKey = this.deriveForRootKey(this.currentKey, purpose, length);
+
+        return {
+            kid:        this.currentKey.kid,
+            derivedKey,
+        };
+    }
+
+    /**
+     * Derive a per-purpose key from the root APP_KEY identified by
+     * the given kid (current or any APP_PREVIOUS_KEYS entry).
+     *
+     * Throws `KeyNotFoundError` if no known root key matches. The
+     * payload's auth tag will catch a wrong-but-collision kid match
+     * at the driver layer (surfacing as `TamperedPayloadError`), so
+     * the "found" path here is best-effort lookup — not
+     * authentication.
+     */
+    public deriveByKid(
+        kid: string,
+        purpose: string | null,
+        length: number
+    ): { derivedKey: Buffer; wasRotated: boolean }
+    {
+        const root = this.keysByKid.get(kid);
+        if (root === undefined)
+        {
+            throw new KeyNotFoundError(kid);
+        }
+
+        const derivedKey = this.deriveForRootKey(root, purpose, length);
+        const wasRotated = root.kid !== this.currentKey.kid;
+
+        return { derivedKey, wasRotated };
+    }
+
+    /**
+     * Parse `APP_KEY` from its raw `"base64:..."` form. Strips the
+     * mandatory prefix, decodes the base64 portion, validates the
+     * decoded length is exactly 32 bytes, and computes the kid.
+     *
+     * Throws `InvalidKeyFormatError` with a stable `reason` string
+     * for each distinct failure mode. Never logs the offending key
+     * value — that would surface secret material to any handler
+     * that prints the error.
+     */
+    public static parseAppKey(raw: string): KeyMaterial
+    {
+        if (typeof raw !== "string" || raw.length === 0)
+        {
+            throw new InvalidKeyFormatError("key value is empty");
+        }
+
+        if (raw.startsWith(this.APP_KEY_PREFIX) === false)
+        {
+            throw new InvalidKeyFormatError(`missing '${this.APP_KEY_PREFIX}' prefix`);
+        }
+
+        const base64Portion = raw.slice(this.APP_KEY_PREFIX.length);
+        if (base64Portion.length === 0)
+        {
+            throw new InvalidKeyFormatError("base64 portion is empty");
+        }
+
+        let decoded: Buffer;
+        try
+        {
+            decoded = Buffer.from(base64Portion, "base64");
+        }
+        catch (cause)
+        {
+            throw new InvalidKeyFormatError("base64 portion could not be decoded", { cause });
+        }
+
+        // Buffer.from is lenient — round-trip check catches garbage
+        // that decodes to something but isn't real base64.
+        if (decoded.toString("base64").replace(/=+$/, "") !== base64Portion.replace(/=+$/, ""))
+        {
+            throw new InvalidKeyFormatError("base64 portion contains illegal characters");
+        }
+
+        if (decoded.length !== this.EXPECTED_KEY_LENGTH_BYTES)
+        {
+            throw new InvalidKeyFormatError(
+                `decoded key must be exactly ${this.EXPECTED_KEY_LENGTH_BYTES} bytes (got ${decoded.length})`
+            );
+        }
+
+        return {
+            kid: KeyFingerprint.compute(decoded),
+            ikm: decoded,
+            raw,
+        };
+    }
+
+    /**
+     * Parse `APP_PREVIOUS_KEYS` — a comma-separated list of
+     * `"base64:..."` entries — into typed `KeyMaterial` records.
+     * Trims whitespace, skips empty entries (so trailing commas
+     * are tolerated), and deduplicates by computed kid.
+     *
+     * An empty or whitespace-only input returns `[]`.
+     *
+     * Each malformed entry throws — better to fail loud at boot
+     * than to silently drop one rotated key and discover later
+     * that some payloads can't decrypt. The error message names
+     * the entry index so the operator can spot which comma to
+     * inspect.
+     */
+    public static parsePreviousKeysList(raw: string): readonly KeyMaterial[]
+    {
+        if (typeof raw !== "string" || raw.trim().length === 0)
+        {
+            return [];
+        }
+
+        const entries = raw.split(",");
+        const parsed: KeyMaterial[] = [];
+        const seenKids = new Set<string>();
+
+        for (let index = 0; index < entries.length; index = index + 1)
+        {
+            const trimmed = entries[index]!.trim();
+            if (trimmed.length === 0)
+            {
+                continue;
+            }
+
+            let material: KeyMaterial;
+            try
+            {
+                material = this.parseAppKey(trimmed);
+            }
+            catch (cause)
+            {
+                if (cause instanceof InvalidKeyFormatError)
+                {
+                    throw new InvalidKeyFormatError(
+                        `APP_PREVIOUS_KEYS entry #${index + 1} is malformed: ${cause.reason}`,
+                        { cause }
+                    );
+                }
+
+                throw cause;
+            }
+
+            if (seenKids.has(material.kid) === true)
+            {
+                log().warn(
+                    `APP_PREVIOUS_KEYS contains duplicate entry for kid '${material.kid}' (entry #${index + 1}); ignoring the duplicate.`
+                );
+
+                continue;
+            }
+
+            seenKids.add(material.kid);
+            parsed.push(material);
+        }
+
+        return parsed;
+    }
+
+    private deriveForRootKey(root: KeyMaterial, purpose: string | null, length: number): Buffer
+    {
+        const cacheKey = this.buildCacheKey(root.kid, purpose, length);
+        const cached = this.derivedKeyCache.get(cacheKey);
+        if (cached !== undefined)
+        {
+            return cached;
+        }
+
+        const info = this.buildInfoString(purpose);
+        const derived = Hasher.hkdf(root.ikm, info, length, { hash: DigestAlgorithm.Sha256 });
+        this.derivedKeyCache.set(cacheKey, derived);
+        return derived;
+    }
+
+    private buildInfoString(purpose: string | null): string
+    {
+        if (purpose === null)
+        {
+            return KeyManager.DEFAULT_PURPOSE_INFO;
+        }
+        
+        return `${KeyManager.USER_PURPOSE_INFO_PREFIX}${purpose}`;
+    }
+
+    private buildCacheKey(kid: string, purpose: string | null, length: number): string
+    {
+        return `${kid}|${purpose ?? ""}|${length}`;
+    }
+}
