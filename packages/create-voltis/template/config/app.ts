@@ -17,5 +17,14 @@ export const appConfig = {
     // message translation is not yet implemented — setting this to a
     // non-English locale will not translate any app output.
     locale: env<string>('APP_LOCALE', 'en-GB'),
-    // TODO: key — application encryption key, added when Security module lands
+    // Application root key — the secret every encryption-module
+    // derivation is HKDF'd from. Mandatory in every environment;
+    // boot fails loud if missing or empty. Generate with the future
+    // `voltis key:generate` CLI, or manually with:
+    //   bun -e "console.log('base64:'+require('crypto').randomBytes(32).toString('base64'))"
+    key: env<string>('APP_KEY', ''),
+    // Comma-separated list of rotated-out APP_KEY values. Lets the
+    // Encryption module transparently decrypt payloads encrypted
+    // under an earlier key via O(1) kid lookup — no trial decrypts.
+    previousKeys: env<string>('APP_PREVIOUS_KEYS', ''),
 };

@@ -52,6 +52,15 @@ export const envSchema = defineEnvSchema({
     APP_HASH_CALIBRATE:   { type: 'boolean', default: false },
     APP_HASH_LEGACY_WARN: { type: 'boolean', default: true  },
 
+    // Encryption — root key + previous keys (for rotation) + default cipher
+    APP_KEY:           { type: 'string' },
+    APP_PREVIOUS_KEYS: { type: 'string', default: '' },
+    APP_CIPHER: {
+        type: 'enum',
+        values: ['aes-256-gcm', 'aes-128-gcm', 'chacha20-poly1305', 'aes-256-cbc'] as const,
+        default: 'aes-256-gcm',
+    },
+
     // Database — optional until voltis/database lands
     DB_CONNECTION: { type: 'string',  optional: true },
     DB_HOST:       { type: 'string',  optional: true },
