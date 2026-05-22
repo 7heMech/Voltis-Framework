@@ -250,6 +250,13 @@ export class KeyManager
 
             if (seenKids.has(material.kid) === true)
             {
+                // This method is called from
+                // `EncryptionFrameworkModule.register()` only,
+                // after `LoggingFrameworkModule.register()` has
+                // bound the global logger — so `log()` is always
+                // available here in production. Tests that
+                // exercise this method bind a logger via the
+                // standard test helper before calling.
                 log().warn(
                     `APP_PREVIOUS_KEYS contains duplicate entry for kid '${material.kid}' (entry #${index + 1}); ignoring the duplicate.`
                 );
