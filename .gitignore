@@ -14,6 +14,7 @@ apps/example-app/storage/**
 !apps/example-app/storage/**/.gitkeep
 
 apps/example-app/dist/
+packages/voltis-framework/dist/
 
 .env
 .env.local
