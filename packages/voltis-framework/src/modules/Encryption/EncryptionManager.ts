@@ -8,6 +8,7 @@ import { UnsupportedAlgorithmError } from "@voltis/modules/Encryption/Errors/Uns
 import { EnvelopeFields } from "@voltis/modules/Encryption/Internal/EnvelopeFields";
 import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
 import { PayloadSerializer } from "@voltis/modules/Encryption/PayloadSerializer";
+import type { CbcHmacAlgorithm } from "@voltis/modules/Encryption/Types/CbcHmacAlgorithm";
 import type { DecryptOptions } from "@voltis/modules/Encryption/Types/DecryptOptions";
 import type { DecryptionContext } from "@voltis/modules/Encryption/Types/DecryptionContext";
 import type { EncryptedPayload } from "@voltis/modules/Encryption/Types/EncryptedPayload";
@@ -421,7 +422,7 @@ export class EncryptionManager
         ciphertext: Buffer;
         tag: Buffer | undefined;
         mac: Buffer | undefined;
-        macAlgorithm: import("@voltis/modules/Encryption/Types/CbcHmacAlgorithm").CbcHmacAlgorithm | undefined;
+        macAlgorithm: CbcHmacAlgorithm | undefined;
         purpose: string | null;
     }): EncryptedPayload
     {
