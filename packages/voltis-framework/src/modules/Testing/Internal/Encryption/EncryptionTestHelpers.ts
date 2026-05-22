@@ -3,7 +3,6 @@ import { AesGcmDriver } from "@voltis/modules/Encryption/Drivers/AesGcmDriver";
 import { ChaCha20Poly1305Driver } from "@voltis/modules/Encryption/Drivers/ChaCha20Poly1305Driver";
 import type { EncryptionDriver } from "@voltis/modules/Encryption/Drivers/EncryptionDriver";
 import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
-import { ChaChaProbe } from "@voltis/modules/Encryption/Internal/ChaChaProbe";
 import { IvGenerator } from "@voltis/modules/Encryption/Internal/IvGenerator";
 import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
 import type { AesCbcHmacConfig, EncryptionConfigShape } from "@voltis/modules/Encryption/Config/EncryptionConfig";
@@ -46,11 +45,14 @@ export type MakeEncryptionManagerOverrides = {
     readonly cbcHmac?: CbcHmacAlgorithm;
 
     /**
-     * Force-skip the ChaCha20-Poly1305 driver registration even
-     * when the runtime probe says it's available. Useful for
-     * tests that assert the "graceful degradation" branch.
-     * Defaults to `false` — the manager mirrors the runtime
-     * environment.
+     * Force-skip the ChaCha20-Poly1305 driver registration.
+     * With the v1 driver backed by `@noble/ciphers`, ChaCha works
+     * unconditionally, so the framework module always registers
+     * it; this override exists only for tests that need to assert
+     * the "missing-driver" failure modes (e.g.
+     * `UnsupportedAlgorithmError` when an encrypted payload's
+     * `alg` references a driver that was deliberately dropped).
+     * Defaults to `false`.
      */
     readonly skipChaChaDriver?: boolean;
 };
@@ -62,9 +64,10 @@ export type MakeEncryptionManagerOverrides = {
  * Every collaborator the manager needs is constructed here:
  * `KeyManager` (with the parsed APP_KEY + APP_PREVIOUS_KEYS),
  * `IvGenerator` (one instance shared across AEAD drivers, as in
- * production), and all four driver instances (ChaCha is skipped
- * if the runtime probe fails, mirroring framework-module
- * behaviour).
+ * production), and all four driver instances. ChaCha20-Poly1305
+ * is registered unconditionally (its v1 driver is backed by
+ * `@noble/ciphers` and is runtime-agnostic) unless the explicit
+ * `skipChaChaDriver` override is passed.
  *
  * Each call produces an independent manager — fresh IV counter,
  * fresh derived-key cache, no global state. Tests that need a
@@ -99,7 +102,7 @@ export function makeEncryptionManager(overrides: MakeEncryptionManagerOverrides 
         [EncryptionAlgorithm.Aes128Gcm]: new AesGcmDriver(EncryptionAlgorithm.Aes128Gcm, 16, ivGenerator),
         [EncryptionAlgorithm.Aes256Cbc]: new AesCbcHmacDriver(cbcConfig),
     };
-    if (skipChaChaDriver === false && ChaChaProbe.isAvailable() === true)
+    if (skipChaChaDriver === false)
     {
         drivers[EncryptionAlgorithm.ChaCha20Poly1305] = new ChaCha20Poly1305Driver(ivGenerator);
     }

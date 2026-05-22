@@ -109,7 +109,11 @@ describe("BoundLockbox ↔ EncryptionManager refactor contract", () =>
             // This catches a regression where chaining mutated the
             // shared state rather than producing a new closure.
             const original = manager.forPurpose("first");
-            const _sibling = original.forPurpose("second");
+            // Construct a sibling and discard the return — the
+            // assertion below proves the construction did not
+            // mutate `original`. `void` makes the discard
+            // intentional under strict-unused rules.
+            void original.forPurpose("second");
 
             const token = await original.encrypt("payload");
             // Decryption under "first" succeeds; under "second"

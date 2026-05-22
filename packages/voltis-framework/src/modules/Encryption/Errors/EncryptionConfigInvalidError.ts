@@ -4,8 +4,9 @@ import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionErr
  * Thrown when a config value is present but fails validation:
  *
  *   - `encryption.default` names an algorithm that has no registered
- *     driver (e.g. ChaCha20-Poly1305 set as default on a runtime
- *     where the probe failed).
+ *     driver. With the v1 defaults every cipher always registers,
+ *     so this only triggers when a custom framework-module
+ *     subclass drops a driver from the registry.
  *   - `encryption.drivers['aes-256-cbc'].hmac` is set to a value
  *     outside the SHA-2 family.
  *   - Any other "key exists but value is wrong" condition.

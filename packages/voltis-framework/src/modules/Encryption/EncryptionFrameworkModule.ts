@@ -9,7 +9,6 @@ import type { EncryptionDriver } from "@voltis/modules/Encryption/Drivers/Encryp
 import { EncryptionConfigInvalidError } from "@voltis/modules/Encryption/Errors/EncryptionConfigInvalidError";
 import { EncryptionConfigMissingError } from "@voltis/modules/Encryption/Errors/EncryptionConfigMissingError";
 import { EncryptionKeyMissingError } from "@voltis/modules/Encryption/Errors/EncryptionKeyMissingError";
-import { ChaChaProbe } from "@voltis/modules/Encryption/Internal/ChaChaProbe";
 import { setGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
 import { IvGenerator } from "@voltis/modules/Encryption/Internal/IvGenerator";
 import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
@@ -62,14 +61,13 @@ type AppKeyConfigSlice = {
  *
  *   - `register()`         validates required config keys, parses
  *                          APP_KEY and APP_PREVIOUS_KEYS into typed
- *                          `KeyMaterial` records, probes
- *                          ChaCha20-Poly1305 availability,
- *                          instantiates every driver, builds the
- *                          singleton `EncryptionManager`, publishes
- *                          it to the global accessor (so the static
- *                          `Lockbox` facade can read it without
- *                          container round-trips), and registers it
- *                          on the container under the type name
+ *                          `KeyMaterial` records, instantiates
+ *                          every driver, builds the singleton
+ *                          `EncryptionManager`, publishes it to the
+ *                          global accessor (so the static `Lockbox`
+ *                          facade can read it without container
+ *                          round-trips), and registers it on the
+ *                          container under the type name
  *                          `"EncryptionManager"`.
  *
  *   - `boot()`             v1 has no post-config work. The override
@@ -139,40 +137,30 @@ export class EncryptionFrameworkModule extends FrameworkModule
             );
         }
 
-        // ChaCha20-Poly1305 availability probe. Belt-and-braces:
-        // the cipher is native in both Node and Bun, but the probe
-        // catches the long-tail "custom build with a cipher
-        // disabled" cases. Failure logs once and skips the driver
-        // — AES-GCM remains the default.
-        const isChaChaAvailable = ChaChaProbe.isAvailable();
-        if (isChaChaAvailable === false)
-        {
-            log().warn(
-                "Encryption: ChaCha20-Poly1305 is not available in this runtime's node:crypto; " +
-                "the chacha20-poly1305 driver will not be registered. AES-256-GCM remains available."
-            );
-        }
-
         // Single IvGenerator shared across all AEAD drivers — the
         // counter-based uniqueness guarantee depends on a single
         // per-process counter, so giving each driver its own
         // generator would defeat the purpose.
         const ivGenerator = new IvGenerator();
 
+        // All four ciphers register unconditionally. The
+        // ChaCha20-Poly1305 driver is backed by `@noble/ciphers`
+        // (pure-JS) rather than `node:crypto`, so it works
+        // identically across every runtime — no probe, no
+        // graceful-degrade path. See ChaCha20Poly1305Driver's
+        // JSDoc for the rationale.
         const drivers: Partial<Record<EncryptionAlgorithm, EncryptionDriver>> = {
-            [EncryptionAlgorithm.Aes256Gcm]: new AesGcmDriver(EncryptionAlgorithm.Aes256Gcm, 32, ivGenerator),
-            [EncryptionAlgorithm.Aes128Gcm]: new AesGcmDriver(EncryptionAlgorithm.Aes128Gcm, 16, ivGenerator),
-            [EncryptionAlgorithm.Aes256Cbc]: new AesCbcHmacDriver(encryptionConfig.drivers["aes-256-cbc"]),
+            [EncryptionAlgorithm.Aes256Gcm]:        new AesGcmDriver(EncryptionAlgorithm.Aes256Gcm, 32, ivGenerator),
+            [EncryptionAlgorithm.Aes128Gcm]:        new AesGcmDriver(EncryptionAlgorithm.Aes128Gcm, 16, ivGenerator),
+            [EncryptionAlgorithm.ChaCha20Poly1305]: new ChaCha20Poly1305Driver(ivGenerator),
+            [EncryptionAlgorithm.Aes256Cbc]:        new AesCbcHmacDriver(encryptionConfig.drivers["aes-256-cbc"]),
         };
-        if (isChaChaAvailable === true)
-        {
-            drivers[EncryptionAlgorithm.ChaCha20Poly1305] = new ChaCha20Poly1305Driver(ivGenerator);
-        }
 
         // Validate that `encryption.default` actually maps to a
-        // registered driver. The common failure mode this catches
-        // is `default: 'chacha20-poly1305'` on a runtime where the
-        // probe failed — fail loud at boot, not later.
+        // registered driver. With all four drivers now registered
+        // unconditionally this is a low-probability branch, but
+        // userland subclassing the framework module to drop a
+        // driver would surface here — fail loud at boot, not later.
         if (drivers[encryptionConfig.default] === undefined)
         {
             throw new EncryptionConfigInvalidError(
@@ -203,7 +191,7 @@ export class EncryptionFrameworkModule extends FrameworkModule
 
         log().info(
             `Encryption booted: default=${encryptionConfig.default}, current-kid=${currentKey.kid}, ` +
-            `previous-keys=${previousKeys.length}, chacha20-available=${isChaChaAvailable}`
+            `previous-keys=${previousKeys.length}`
         );
     }
 

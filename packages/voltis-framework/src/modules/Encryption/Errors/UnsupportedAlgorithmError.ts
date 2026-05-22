@@ -6,9 +6,10 @@ import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionErr
  *
  *   - `Lockbox.driver("foo")` for an unknown name.
  *   - `EncryptionManager.decrypt(token)` when the envelope's `alg`
- *     field names a driver that was never registered (typically a
- *     ChaCha20-Poly1305 payload arriving at a runtime where the
- *     probe failed at boot).
+ *     field names a driver that was never registered. With the v1
+ *     defaults every cipher always registers, so this branch is
+ *     reachable only when a custom framework-module subclass drops
+ *     a driver from the registry.
  *   - `EncryptionFrameworkModule.register` when `encryption.default`
  *     names an algorithm with no driver.
  *
