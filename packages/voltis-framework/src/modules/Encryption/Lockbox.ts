@@ -1,5 +1,5 @@
 import type { Result } from "@voltis/modules/Utilities/Result";
-import { BoundLockbox } from "@voltis/modules/Encryption/BoundLockbox";
+import type { BoundLockbox } from "@voltis/modules/Encryption/BoundLockbox";
 import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import type { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
 import { getGlobalEncryptionManager, setGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
@@ -106,7 +106,7 @@ export abstract class Lockbox
      */
     public static driver(name: EncryptionAlgorithm): BoundLockbox
     {
-        return new BoundLockbox(getGlobalEncryptionManager(), name, null);
+        return getGlobalEncryptionManager().forDriver(name);
     }
 
     /**
