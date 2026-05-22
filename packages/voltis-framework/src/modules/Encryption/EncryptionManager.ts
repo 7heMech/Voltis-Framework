@@ -91,6 +91,10 @@ export class EncryptionManager
      * who need to bypass the manager's envelope / key / AAD flow
      * (custom envelopes, pre-derived keys). Most code reaches
      * drivers through `encrypt` / `decrypt` instead.
+     *
+     * Pass the typed `EncryptionAlgorithm.*` constant rather than
+     * a raw string literal. Both forms compile (the union accepts
+     * both) but the constant is the framework's encouraged style.
      */
     public driver(name?: EncryptionAlgorithm): EncryptionDriver
     {
@@ -118,6 +122,10 @@ export class EncryptionManager
      * specific driver. Useful when a single call site needs to
      * pin a non-default cipher — pair with `.forPurpose(...)` for
      * combined binding.
+     *
+     * Pass the typed `EncryptionAlgorithm.*` constant rather than
+     * a raw string literal. Both forms compile (the union accepts
+     * both) but the constant is the framework's encouraged style.
      */
     public forDriver(algorithm: EncryptionAlgorithm): BoundLockbox
     {

@@ -46,8 +46,8 @@ export type BoundLockboxClosures = {
  * the existing one, so the two orderings
  *
  *   ```ts
- *   Lockbox.driver("aes-128-gcm").forPurpose("email-verification").encrypt(value)
- *   Lockbox.forPurpose("email-verification").driver("aes-128-gcm").encrypt(value)
+ *   Lockbox.driver(EncryptionAlgorithm.Aes128Gcm).forPurpose("email-verification").encrypt(value)
+ *   Lockbox.forPurpose("email-verification").driver(EncryptionAlgorithm.Aes128Gcm).encrypt(value)
  *   ```
  *
  * produce identical results.
@@ -92,6 +92,13 @@ export class BoundLockbox
         this.closures = closures;
     }
 
+    /**
+     * Rebind this chain to a different cipher. Pass the typed
+     * `EncryptionAlgorithm.*` constant rather than a raw string
+     * literal — both compile (the union accepts both forms) but
+     * the constant surfaces in IDE autocomplete and reads as
+     * intentional API usage rather than a stringly-typed lookup.
+     */
     public driver(name: EncryptionAlgorithm): BoundLockbox
     {
         return this.closures.rebind(name, this.purpose);

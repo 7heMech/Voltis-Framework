@@ -20,7 +20,7 @@ import type { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/Encry
  *   const scoped = await Lockbox.forPurpose("email-verification").encrypt(userId);
  *   const back   = await Lockbox.forPurpose("email-verification").decrypt(scoped);
  *
- *   const cbc    = await Lockbox.driver("aes-256-cbc").encrypt(value); // legacy interop
+ *   const cbc    = await Lockbox.driver(EncryptionAlgorithm.Aes256Cbc).encrypt(value); // legacy interop
  *   ```
  *
  * Binding happens once at boot in
@@ -95,8 +95,16 @@ export abstract class Lockbox
      * Pin a non-default cipher for one-off use:
      *
      *   ```ts
-     *   const legacy = await Lockbox.driver("aes-256-cbc").encrypt(value);
+     *   const legacy = await Lockbox.driver(EncryptionAlgorithm.Aes256Cbc).encrypt(value);
      *   ```
+     *
+     * Pass the typed `EncryptionAlgorithm.*` constant rather than
+     * a raw string literal. The signature accepts both (the typed
+     * constant resolves to the matching string at compile time),
+     * but the constant form is the framework's encouraged style:
+     * it surfaces in IDE autocomplete, survives a future
+     * refactor if string values ever change, and reads as
+     * intentional API usage rather than a stringly-typed lookup.
      *
      * Returns a `BoundLockbox` rather than a raw driver so the
      * downstream encrypt/decrypt API stays full-fat (purpose
