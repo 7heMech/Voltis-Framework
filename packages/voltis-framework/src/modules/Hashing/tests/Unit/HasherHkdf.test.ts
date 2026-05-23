@@ -106,22 +106,27 @@ describe("Hasher.hkdf", () =>
             expect(okm.toString("hex")).toBe(RFC_5869_TEST_CASE_3.expectedOkm);
         });
 
-        test("Test Case 3 produces the same OKM whether salt is omitted, undefined, empty Buffer, or empty string", () =>
+        test("Test Case 3 produces the same OKM whether salt is omitted, an empty Buffer, or an empty string", () =>
         {
             // RFC 5869 §2.2 states "if not provided, [salt] is set
             // to a string of HashLen zeros". Our implementation
             // passes an empty buffer through to `hkdfSync`, which
-            // applies the same default. All four call shapes
-            // must produce the identical OKM.
+            // applies the same default. All three legal call
+            // shapes must produce the identical OKM.
+            //
+            // Note: passing `{ salt: undefined }` explicitly is
+            // forbidden by the type contract (`exactOptionalPropertyTypes`
+            // treats omission and explicit-undefined as distinct);
+            // the implementation still handles that case defensively
+            // for untyped-JS callers, but the typed API surface only
+            // exposes the three shapes asserted here.
             const ikm = Buffer.from(RFC_5869_TEST_CASE_3.ikmHex, "hex");
 
             const omitted = Hasher.hkdf(ikm, "", RFC_5869_TEST_CASE_3.length);
-            const undefinedSalt = Hasher.hkdf(ikm, "", RFC_5869_TEST_CASE_3.length, { salt: undefined });
             const emptyBuffer = Hasher.hkdf(ikm, "", RFC_5869_TEST_CASE_3.length, { salt: Buffer.alloc(0) });
             const emptyString = Hasher.hkdf(ikm, "", RFC_5869_TEST_CASE_3.length, { salt: "" });
 
             expect(omitted.toString("hex")).toBe(RFC_5869_TEST_CASE_3.expectedOkm);
-            expect(undefinedSalt.toString("hex")).toBe(RFC_5869_TEST_CASE_3.expectedOkm);
             expect(emptyBuffer.toString("hex")).toBe(RFC_5869_TEST_CASE_3.expectedOkm);
             expect(emptyString.toString("hex")).toBe(RFC_5869_TEST_CASE_3.expectedOkm);
         });
