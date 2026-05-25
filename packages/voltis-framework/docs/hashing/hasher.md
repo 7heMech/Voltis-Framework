@@ -1,9 +1,10 @@
 # General-purpose hashing — the `Hasher` facade
 
-`Hasher` is a stateless static class for **fast, deterministic** hashing — the partner of `Hash` for everything that isn't password hashing. Five concerns live here:
+`Hasher` is a stateless static class for **fast, deterministic** hashing — the partner of `Hash` for everything that isn't password hashing. Six concerns live here:
 
 - Content digesting (file integrity, ETags, content-addressed storage)
 - HMAC (webhook signing, API key verification, signed tokens)
+- HKDF key derivation (deriving cryptographically independent keys from a root secret)
 - Secure random bytes / strings / UUIDs / integers
 - Token generation paired with timing-safe verification
 - Typed HMAC key generation (`KeyObject`)
@@ -173,6 +174,71 @@ key256.symmetricKeySize;  // 32 (bytes)
 `KeyObject` carries typed metadata (`type`, `asymmetricKeyType`, `symmetricKeySize`) that `Buffer` does not. It is also `structuredClone`-able for transfer between worker threads (Bun ≥ 1.2.11). Starting with `KeyObject` for HMAC keys now keeps Voltis aligned with how cryptographic material should be handled when the future Encryption module lands.
 
 For ad-hoc HMAC use a raw string or Buffer key is fine; `generateHmacKey` is the right primitive for keys you'll persist or pass through DI.
+
+---
+
+## HKDF — key derivation
+
+`Hasher.hkdf` implements **HKDF** (RFC 5869) — the standard way to derive one or more cryptographically independent keys from a high-entropy root secret. The Encryption module is the primary consumer (every cipher key Lockbox uses is HKDF-derived from `APP_KEY` with a purpose-specific `info` string), but `hkdf` is exposed publicly so userland can derive its own purpose-specific keys from any high-entropy root.
+
+```typescript
+import { Hasher, DigestAlgorithm } from 'voltis/hashing';
+
+const rootKey = Buffer.from('...32 bytes of high-entropy material...');
+
+// Derive a 32-byte key for one purpose
+const sessionSigningKey = Hasher.hkdf(rootKey, 'app.session.signing', 32);
+
+// Derive an entirely independent 32-byte key for a different purpose
+const apiSigningKey = Hasher.hkdf(rootKey, 'app.api.signing', 32);
+```
+
+Same root + same `info` always produces the same output (HKDF is deterministic) — so derivation is repeatable across processes with no coordination. Different `info` values produce cryptographically independent outputs.
+
+### Signature
+
+```typescript
+Hasher.hkdf(
+    ikm: string | Buffer,
+    info: string | Buffer,
+    length: number,
+    options?: {
+        readonly salt?: string | Buffer;       // defaults to empty buffer per RFC 5869
+        readonly hash?: DigestAlgorithm;       // SHA-256 (default), SHA-384, or SHA-512
+    }
+): Buffer
+```
+
+| Parameter | Meaning |
+|---|---|
+| `ikm` | Input keying material — typically a parsed `APP_KEY` or another high-entropy root secret. |
+| `info` | Purpose / context bytes — distinguishes derived keys. Different `info` ⇒ independent output. |
+| `length` | Desired output length in bytes (1..255 × HashLen). |
+| `options.salt` | Optional salt. Defaults to an empty buffer (RFC 5869 allows empty salt; output is still distinct per `info`). |
+| `options.hash` | SHA-256 (default), SHA-384, or SHA-512. Restricted to the SHA-2 family. |
+
+### What HKDF is not
+
+**HKDF is not a password hashing function.** It assumes the input keying material is already high-entropy (random bytes, an existing 256-bit secret). It does **not** stretch low-entropy passwords. For passwords, use `Hash.make()` — see [Passwords](./passwords.md).
+
+Specifically, do **not** do this:
+
+```typescript
+// ❌ WRONG — passwords are low-entropy. HKDF doesn't stretch.
+const key = Hasher.hkdf(userPassword, 'derive-aes-key', 32);
+
+// ✅ RIGHT — use a password-hashing function for low-entropy inputs.
+const stored = await Hash.make(userPassword);
+```
+
+### Errors
+
+- `RangeError` — `length` out of bounds (< 1 or > 255 × HashLen), or `info` exceeds 1024 bytes (matches `node:crypto.hkdfSync`'s own limit).
+- `UnsupportedAlgorithmError` — `options.hash` is not one of SHA-256, SHA-384, SHA-512.
+
+### Backed by
+
+`node:crypto.hkdfSync` — synchronous because the work is microseconds-fast (two HMAC operations for typical sizes); async dispatch would dominate the actual computation.
 
 ---
 

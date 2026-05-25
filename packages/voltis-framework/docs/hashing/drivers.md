@@ -178,7 +178,7 @@ The inner digest is encoded in the algorithm tag itself rather than as a separat
 | Situation                                                       | Driver       |
 | --------------------------------------------------------------- | ------------ |
 | Greenfield application                                          | Argon2id     |
-| Migrating from a Laravel / Rails / Django app already on bcrypt | bcrypt (then `needsRehash` migration to Argon2id over time) |
+| Migrating from another app already on bcrypt                    | bcrypt (then `needsRehash` migration to Argon2id over time) |
 | Regulated environment that mandates scrypt                      | scrypt       |
 | FIPS 140-2 / 140-3 compliance                                   | PBKDF2       |
 
