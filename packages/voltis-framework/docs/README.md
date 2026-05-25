@@ -19,6 +19,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Module Structure](./architecture/module-structure.md) *(coming soon)*
 - [Request Lifecycle](./architecture/request-lifecycle.md) *(coming soon)*
 - [Framework Conventions](./architecture/conventions.md) *(coming soon)*
+- [Dependency Injection](./architecture/dependency-injection.md) — what makes Voltis's DI unlike InversifyJS / tsyringe / NestJS, the AST-driven dependency map, the four resolution paths, and the mental model contributors need before touching anything in `Container/`
 
 ---
 

@@ -326,7 +326,17 @@ describe("HashingFrameworkModule integration", () => {
             const container = createTestServiceContainer();
             module.register(container);
 
-            const resolved = await container.resolve(HashManager) as HashManager;
+            // No `as HashManager` cast here — the natural call must
+            // type-check on its own. `container.resolve(HashManager)`
+            // returns `Promise<HashManager>` via `ServiceToken<T>`'s
+            // generic inference, and `HashManager`'s typed constructor
+            // (`(config, drivers)`) must be assignable to the token's
+            // `ServiceConstructor<HashManager>` shape. A regression
+            // that re-narrows `ServiceConstructor` to `unknown[]` or
+            // drops the `abstract new` form would surface as a TS
+            // error on this exact line — a passive type-level
+            // regression guard for the variance fix.
+            const resolved = await container.resolve(HashManager);
             expect(resolved).toBe(getGlobalHashManager());
         });
     });

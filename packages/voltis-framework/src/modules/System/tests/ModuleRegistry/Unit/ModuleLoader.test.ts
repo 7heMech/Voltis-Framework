@@ -7,6 +7,7 @@ import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
 import { ModuleLoader } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
 import type { DiscoveredModuleFile } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 
 const moduleBaseClassAbsolutePath = fileURLToPath(
     new URL("../../../ModuleRegistry/Module.ts", import.meta.url)
@@ -28,7 +29,7 @@ function discoveredFileFor(absolutePath: string, relativePath: string): Discover
 
 function makeRegistryWithCandidates(
     sourceFilePath: string,
-    candidateConstructors: readonly (new (...args: unknown[]) => unknown)[]
+    candidateConstructors: readonly ServiceConstructor[]
 ): CompiledClassRegistry
 {
     return {
@@ -37,7 +38,7 @@ function makeRegistryWithCandidates(
         moduleEntries: [
             {
                 sourceFilePath: sourceFilePath,
-                candidateModuleConstructors: candidateConstructors as (new (...args: unknown[]) => unknown)[],
+                candidateModuleConstructors: candidateConstructors,
             },
         ],
     };
