@@ -7,7 +7,7 @@ import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionErr
  * either because the key was rotated out of the previous-keys list
  * prematurely, or because the data came from a different app
  * altogether (kid collisions across unrelated APP_KEYs are
- * vanishingly unlikely at 24 bits of fingerprint, but possible).
+ * mathematically negligible at 64 bits of fingerprint).
  *
  * Distinct from `TamperedPayloadError`: kid mismatch is "we don't
  * have the key to even try", while a tampered-payload failure means

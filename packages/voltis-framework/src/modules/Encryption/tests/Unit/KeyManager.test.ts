@@ -44,9 +44,9 @@ describe("KeyManager", () =>
 
             expect(material.raw).toBe(TEST_APP_KEY);
             expect(material.ikm.length).toBe(32);
-            // The kid is exactly the FINGERPRINT_LENGTH_HEX (6)
+            // The kid is exactly the FINGERPRINT_LENGTH_HEX (16)
             // chars per the wire-format contract.
-            expect(material.kid.length).toBe(6);
+            expect(material.kid.length).toBe(16);
             expect(material.kid).toMatch(/^[0-9a-f]+$/);
         });
 
@@ -59,16 +59,16 @@ describe("KeyManager", () =>
 
         test("different keys produce different kids (with overwhelming probability)", () =>
         {
-            // The qualifier reflects the kid format: 6 hex chars of
-            // SHA-256 over the root key = 24 bits, so a collision
-            // between two distinct APP_KEYs is possible at ≈ 2⁻²⁴
-            // probability — vanishingly rare but not impossible.
-            // These two fixtures have been chosen to differ; the
-            // test pins that distinct APP_KEYs route to distinct
-            // kids through the full parseAppKey path. See
-            // Internal/KeyFingerprint.test.ts for the implementation-
-            // level reasoning on why the 24-bit truncation is
-            // acceptable here.
+            // The qualifier reflects the kid format: 16 hex chars of
+            // SHA-256 over the root key = 64 bits, so a collision
+            // between two distinct APP_KEYs is possible at ≈ 2⁻⁶⁴
+            // (~1 in 18 quintillion) — mathematically negligible
+            // but not zero, hence the qualifier. These two fixtures
+            // have been chosen to differ; the test pins that
+            // distinct APP_KEYs route to distinct kids through the
+            // full parseAppKey path. See Internal/KeyFingerprint.test.ts
+            // for the implementation-level reasoning on why 64-bit
+            // truncation is the operating point.
             const first  = KeyManager.parseAppKey(TEST_APP_KEY);
             const second = KeyManager.parseAppKey(SECONDARY_TEST_APP_KEY);
             expect(first.kid).not.toBe(second.kid);
@@ -161,7 +161,7 @@ describe("KeyManager", () =>
         {
             const result = KeyManager.parsePreviousKeysList(TEST_APP_KEY);
             expect(result.length).toBe(1);
-            expect(result[0]!.kid.length).toBe(6);
+            expect(result[0]!.kid.length).toBe(16);
         });
 
         test("multiple comma-separated keys are parsed in order, dedicated kid per entry", () =>

@@ -9,14 +9,14 @@ import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/Encryption
 
 /**
  * Build a well-formed AEAD envelope by hand for round-trip tests.
- * The kid is exactly 6 hex chars per the v1 wire format.
+ * The kid is exactly 16 hex chars (64 bits) per the v1 wire format.
  */
 function makeAeadEnvelope(overrides: Partial<EncryptedPayload> = {}): EncryptedPayload
 {
     return {
         v:    1,
         alg:  EncryptionAlgorithm.Aes256Gcm,
-        kid:  "a3f8c2",
+        kid:  "a3f8c298fc1c1414",
         iv:   Buffer.from([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c]),
         data: Buffer.from([0xff, 0xfe, 0xfd, 0xfc]),
         tag:  Buffer.alloc(16, 0xaa),
@@ -34,7 +34,7 @@ function makeCbcEnvelope(overrides: Partial<EncryptedPayload> = {}): EncryptedPa
     return {
         v:      1,
         alg:    EncryptionAlgorithm.Aes256Cbc,
-        kid:    "75288d",
+        kid:    "75288d4f0e2b1a87",
         iv:     Buffer.alloc(16, 0x33),
         data:   Buffer.from([0xff, 0xfe, 0xfd, 0xfc]),
         mac:    Buffer.alloc(32, 0xbb),
@@ -362,10 +362,10 @@ describe("PayloadSerializer", () =>
             catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-type:alg"); }
         });
 
-        test("kid of wrong length (not exactly 6 hex chars) rejects with field-length:kid", () =>
+        test("kid of wrong length (not exactly 16 hex chars) rejects with field-length:kid", () =>
         {
             const wire = JSON.parse(Buffer.from(PayloadSerializer.encode(makeAeadEnvelope()), "base64url").toString("utf8")) as Record<string, unknown>;
-            wire["kid"] = "abc";  // only 3 chars
+            wire["kid"] = "abc";  // 3 chars — far short of the 16-char (64-bit) wire-format requirement
             const corrupt = Buffer.from(JSON.stringify(wire), "utf8").toString("base64url");
 
             try { PayloadSerializer.decode(corrupt); }

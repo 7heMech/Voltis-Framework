@@ -20,8 +20,9 @@ import type { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/Encry
  *   2. Purpose mismatch — caller used `forPurpose(...)` on one side
  *      but not the other.
  *   3. Active tampering — an attacker modified the payload in transit.
- *   4. Key-fingerprint collision — extremely unlikely, but a 24-bit
- *      kid could theoretically point at the wrong key.
+ *   4. Key-fingerprint collision — at 64 bits of kid this is
+ *      mathematically negligible (~2⁻⁶⁴ per-pair), included for
+ *      taxonomic completeness only.
  *
  * Carries `algorithm` so callers can log which cipher rejected the
  * payload — useful for narrowing down cause #1 vs #3 in incident

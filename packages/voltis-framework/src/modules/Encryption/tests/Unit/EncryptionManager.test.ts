@@ -265,7 +265,7 @@ describe("EncryptionManager (engine — top-level API and internal orchestration
             expect(result.ok).toBe(true);
             if (result.ok === true)
             {
-                expect(result.value.usedKid.length).toBe(6);
+                expect(result.value.usedKid.length).toBe(16);
                 expect(result.value.usedAlgorithm).toBe(EncryptionAlgorithm.Aes256Gcm);
                 expect(result.value.wasRotated).toBe(false);
                 expect(result.value.purpose).toBeNull();
@@ -318,7 +318,7 @@ describe("EncryptionManager (engine — top-level API and internal orchestration
             // valid; only the kid is wrong.
             const token = await manager.encrypt("payload");
             const envelope = JSON.parse(Buffer.from(token, "base64url").toString("utf8")) as Record<string, unknown>;
-            envelope["kid"] = "fffeee";  // 6 hex chars but no key matches
+            envelope["kid"] = "fffeeeddccbbaa99";  // 16 hex chars (passes structural validation) but no key matches
             const tampered = Buffer.from(JSON.stringify(envelope), "utf8").toString("base64url");
 
             let thrown: unknown = null;
@@ -326,7 +326,7 @@ describe("EncryptionManager (engine — top-level API and internal orchestration
             catch (error) { thrown = error; }
 
             expect(thrown).toBeInstanceOf(KeyNotFoundError);
-            expect((thrown as KeyNotFoundError).kid).toBe("fffeee");
+            expect((thrown as KeyNotFoundError).kid).toBe("fffeeeddccbbaa99");
         });
     });
 });

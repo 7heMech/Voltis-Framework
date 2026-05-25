@@ -5,7 +5,7 @@
  * `KeyManager` is the only path through which derived material is
  * produced.
  *
- *   - `kid` — first 6 hex chars of SHA-256 over the root `ikm`.
+ *   - `kid` — first 16 hex chars of SHA-256 over the root `ikm`.
  *             Identifies the root APP_KEY across rotations; embedded
  *             in every payload as the lookup key.
  *   - `ikm` — the 32-byte decoded APP_KEY material, used as input

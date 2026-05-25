@@ -268,8 +268,8 @@ describe("Encryption error taxonomy", () =>
 
         test("error message names the unknown kid and points the operator at APP_PREVIOUS_KEYS as the fix", () =>
         {
-            const error = new KeyNotFoundError("a3f8c2");
-            expect(error.message).toContain("a3f8c2");
+            const error = new KeyNotFoundError("a3f8c298fc1c1414");
+            expect(error.message).toContain("a3f8c298fc1c1414");
             expect(error.message).toContain("APP_PREVIOUS_KEYS");
         });
     });
