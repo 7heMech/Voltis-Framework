@@ -1,4 +1,5 @@
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
 import type { DiscoveredModuleFile } from "@voltis/modules/System/ModuleRegistry/ModuleDiscoverer";
 
@@ -84,7 +85,7 @@ export class ModuleLoader
     }
 
     private findModuleSubclassAmongCandidates(
-        candidateModuleConstructors: readonly (new (...args: unknown[]) => unknown)[],
+        candidateModuleConstructors: readonly ServiceConstructor[],
         sourceFilePath: string
     ): unknown
     {
@@ -114,7 +115,7 @@ export class ModuleLoader
                 continue;
             }
 
-            if (this.inheritsFromModule(exportValue as new () => unknown))
+            if (this.inheritsFromModule(exportValue as ServiceConstructor))
             {
                 return exportValue;
             }
@@ -126,7 +127,7 @@ export class ModuleLoader
         );
     }
 
-    private inheritsFromModule(candidateConstructor: new () => unknown): boolean
+    private inheritsFromModule(candidateConstructor: ServiceConstructor): boolean
     {
         // Arrow functions and other non-class callables do not have a `prototype` property.
         // Guard against this up front so `Object.getPrototypeOf(undefined)` never throws.

@@ -336,7 +336,16 @@ export class DependencyResolver
             ? []
             : await this.resolveConstructorArguments(classMetadata, resolveOptions, circularDependencyDetector);
 
-        const instance = new concreteConstructor(...constructorArguments);
+        // By the time we reach `performInstantiation`, upstream
+        // resolution has already mapped any abstract token to its
+        // concrete binding. `ServiceConstructor` is `abstract new`
+        // because the public token type must accept abstract base
+        // classes (Clock, Repository, etc.); the narrowed cast here
+        // expresses that this specific call site receives the
+        // concrete subset — i.e. something we can actually `new`.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const concrete = concreteConstructor as new (...args: any[]) => unknown;
+        const instance = new concrete(...constructorArguments);
 
         this.storeCachedInstance(lifetime, resolutionKey, instance, resolveOptions);
 

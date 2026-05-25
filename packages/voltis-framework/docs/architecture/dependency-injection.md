@@ -1,0 +1,214 @@
+# Dependency Injection — Architecture
+
+This page is for anyone touching the Voltis container internals, anyone writing or reviewing a `FrameworkModule.register()` body, and anyone whose mental model of "DI in TypeScript" was shaped by InversifyJS, tsyringe, typedi, or NestJS.
+
+For the task-oriented "how do I bind / resolve / scope" reference, see [Service Container](../core-concepts/service-container.md). This page is the **why** and the **how it actually works under the hood** — the assumptions to revise before changing anything in `src/modules/Container/`.
+
+---
+
+## The one-paragraph summary
+
+Voltis does dependency injection by walking your TypeScript source with the TypeScript Compiler API at boot time, extracting each class's constructor parameter types from its AST, and building a `Map<classKey, ClassMetadata>` that the resolver later consults to recursively inject dependencies. There are **no decorators**, **no `reflect-metadata` dependency**, **no runtime proxies**, and **no string-typed parameter lists**. The constructor's type annotations are themselves the binding declaration — Voltis sees them by reading source code, not by interrogating the runtime type system.
+
+If you've used a JS DI container before, this is closer to Spring or .NET DI than to InversifyJS. Patterns from those decorator-based containers do not transfer cleanly.
+
+---
+
+## What's actually different
+
+| Thing | Voltis | InversifyJS / tsyringe / typedi / NestJS |
+|---|---|---|
+| How a class declares its dependencies | TypeScript constructor parameter types, read by AST scan | `@inject(Token)` decorator + `reflect-metadata` runtime polyfill |
+| When the dependency graph is built | Boot time (or pre-compiled at `voltis build`) | Lazily at first resolution, via `Reflect.getMetadata` |
+| What primary key the registries use | Constructor reference identity (for classes) + string (for interface tokens) | Decorator-injected token strings / symbols |
+| When binding errors surface | At boot — before any request is served | At first resolution — typically mid-request |
+| Runtime dependencies for DI itself | None — TypeScript compiler is dev-time only | `reflect-metadata` polyfill in production |
+| Source-tree shape | Load-bearing in dev (the scanner reads source files) | Irrelevant — decorators carry the metadata |
+
+The trade-off Voltis makes: pay a one-time AST-scan cost at boot, in exchange for zero per-class boilerplate, zero runtime DI dependencies, full TypeScript types preserved in registrations, and an "everything fails at boot, never at request time" guarantee.
+
+---
+
+## The two phases
+
+### Phase 1 — Build the dependency map
+
+Lives in `src/modules/Container/MapCompilation/`. The flow:
+
+1. `SourceFileDiscoverer` finds every `.ts` file under the scan roots (`modules/` and `shared/` in a userland app).
+2. `SourceFileParser` produces a `ts.SourceFile` AST per file.
+3. `ClassDefinitionExtractor` walks each AST looking for `ts.ClassDeclaration` nodes (must be exported — see "minification safety" below).
+4. `ConstructorParameterExtractor` reads the constructor's parameter list directly off the AST: parameter names, type annotation names, optionality, primitive-vs-class.
+5. `TypeReferenceNormaliser` resolves the type references through the file's imports — `Repository` in the AST might actually mean `@modules/Calendar/.../EventRepository` after import resolution.
+6. `DependencyMapBuilder` assembles a `Map<classKey, ClassMetadata>` where `ClassMetadata` is:
+
+    ```ts
+    type ClassMetadata = {
+        readonly className: string;
+        readonly classKey: string;                                  // fully-qualified key
+        readonly filePath: string;
+        readonly exportKind: "named" | "default" | "none";
+        readonly registryNamedExportIdentifier: string;
+        readonly constructorParameters: readonly ParameterMetadata[];
+        readonly methodParameters: ReadonlyMap<string, readonly ParameterMetadata[]>;
+    };
+
+    type ParameterMetadata = {
+        readonly name: string;
+        readonly declaredTypeName: string | null;
+        readonly dependencyKey: string | null;
+        readonly isOptional: boolean;
+        readonly isPrimitive: boolean;
+    };
+    ```
+
+In dev, this scan happens at boot. In production (after `voltis build`), the map is **pre-compiled into a static `CompiledClassRegistry`** that's bundled with the application — no runtime AST scan, no TypeScript compiler dependency in the deployed bundle.
+
+### Phase 2 — Resolve through the map
+
+Lives in `DependencyResolver.ts`. When something asks the container to resolve `EncryptionManager`:
+
+1. `resolveToken(token)` dispatches on token shape (string → `BindingRegistry`; constructor → `resolveConstructorToken`).
+2. `resolveConstructorToken` walks **four** registries in this exact order:
+
+    ```
+    FrameworkInstanceRegistry      → pre-built singletons (HashManager, EncryptionManager, Logger, …)
+    FrameworkFactoryRegistrationBook → framework factories (DB connection, query builder, …)
+    BindingRegistry                → userland container.bind(Interface, Concrete) calls
+    Dependency map fallback         → AST-driven recursive instantiation
+    ```
+
+3. The first registry that owns the token returns its value. For framework singletons that means a `Map.get` lookup of a pre-built instance — **no `new` is ever called by the container for them**.
+
+4. If we reach the dependency-map fallback, `resolveConstructorArguments(classMetadata, …)` iterates `classMetadata.constructorParameters` and recursively resolves each one before calling `new constructor(...args)`. The args come from the AST-extracted metadata, not from any runtime type-system introspection.
+
+---
+
+## The four resolution paths in detail
+
+Knowing which path a given service takes is the difference between debugging a "missing binding" error and chasing the wrong file.
+
+### 1. `FrameworkInstanceRegistry` — pre-built singletons
+
+Used by every framework module that constructs its service eagerly in `register()`:
+
+```ts
+// HashingFrameworkModule.register()
+const manager = new HashManager(hashingConfig, drivers);
+setGlobalHashManager(manager);
+container.registerFrameworkSingleton(HashManager, manager, "HashManager");
+//                                  ^constructor   ^instance ^typeName (for minification)
+```
+
+`HashManager` here is purely a Map key. The container never calls `new HashManager(...)`. `container.resolve(HashManager)` is a `Map.get(HashManager) → instance` lookup.
+
+### 2. `FrameworkFactoryRegistrationBook` — framework factories
+
+Used when a framework service needs to be constructed lazily or per-request:
+
+```ts
+container.registerFrameworkSingletonFactory(
+    DatabaseConnection,
+    async (context) => new DatabaseConnection(await context.resolve(ConfigRepository)),
+    "DatabaseConnection"
+);
+```
+
+The constructor reference is still a Map key. The container holds the factory closure and runs it on first resolution. `new` happens inside the factory, never via the container directly.
+
+### 3. `BindingRegistry` — userland `container.bind(...)` calls
+
+Used by userland modules to bind an abstract interface to a concrete implementation:
+
+```ts
+container.bind(CalendarEventRepositoryInterface, CalendarEventRepository);
+```
+
+`CalendarEventRepositoryInterface` is the token. On resolution, the binding's `implementation` field (`CalendarEventRepository`, the concrete class) is fed to the dependency map for instantiation.
+
+### 4. Dependency-map fallback — AST-driven recursive instantiation
+
+Used when a class wasn't explicitly registered anywhere but the AST scan saw it. The resolver looks up `ClassMetadata` by class key, recursively resolves each declared parameter, and calls `new Constructor(...resolvedArgs)`. This is the **only** path where the container itself ever invokes `new`.
+
+---
+
+## Why this design
+
+Each property of the Voltis container is a deliberate response to a known footgun in decorator-based DI:
+
+- **No decorators on every class** — userland code stays clean. A `CalendarEventRepository` looks like a normal class, not a metadata-encrusted one. New contributors don't need to know about decorators or `reflect-metadata` to add a class.
+- **No `reflect-metadata` runtime dependency** — one less polyfill in the bundle, no global pollution of the `Reflect` namespace, no "did you forget to import `reflect-metadata` first?" gotcha.
+- **Boot-time graph validation** — every missing binding, every circular dependency, every unresolved primitive parameter is found by `StructuralGraphValidator` before the server accepts a request. You don't ship a build that crashes on first traffic.
+- **Full TypeScript types preserved** — `bind(Router, MyRouter)` uses real class references on both sides. No string aliases to drift, no type erasure between the type annotation and the runtime registration.
+- **Production-build correctness** — the AST scan happens in dev; in prod the map is pre-compiled into a static registry. The bundled binary contains no TypeScript compiler.
+
+---
+
+## Consequences for contributors (things to internalise)
+
+These are the assumption-revisions that catch out anyone reaching for another container's patterns:
+
+### 1. `ServiceConstructor<T>` is a token type, not an instantiation contract
+
+The signature is `abstract new (...args: any[]) => T` because:
+- It's used as a Map key in three registries — `Map.get` needs reference equality, not instantiability.
+- It must accept abstract classes (`Clock`, `Repository`) because `container.bind(AbstractBase, ConcreteImpl)` is the canonical pattern.
+- It must accept classes with typed constructors (`EncryptionManager(config, drivers, keyManager)`) — `unknown[]` in contravariant position rejects every typed-parameter class.
+
+Constructor-argument types come from the AST extractor (`ConstructorParameterExtractor` → `ParameterMetadata`), not from this type. Changing `ServiceConstructor` does **not** change what arguments the container passes when it instantiates a class.
+
+### 2. Minification rules exist because the registries are identity-keyed
+
+Framework instance / factory registries use **constructor reference identity** as the Map key. That works because two `import` statements for the same class produce the same constructor reference at runtime — JavaScript module semantics guarantee it.
+
+But minifiers can mangle `constructor.name`, so any code that read `.name` for lookups would be broken in production. That's why:
+- `container.registerFrameworkSingleton(Constructor, instance, **typeName**)` requires an explicit `typeName` string.
+- Classes that need runtime discovery must be statically exported (`export class Foo`) so the AST scanner can see them.
+- `displayName` static properties exist on minification-sensitive classes (exception handlers, exception classes).
+
+See [production builds](../deployment/production-builds.md) for the full set of rules.
+
+### 3. The AST extractor is the source of truth for parameter types
+
+If you want to change how a constructor parameter is resolved, the change goes in `MapCompilation/ConstructorParameterExtractor.ts` or `TypeReferenceNormaliser.ts` — **not** in `ServiceConstructor` or `ServiceToken`. Those type-system contracts only govern call-site type-checking; they have zero effect on runtime resolution.
+
+### 4. Errors surface at boot, not at first request
+
+If you add a new framework service and the boot crashes with `StructuralGraphValidator` complaining about a missing binding, the fix is upstream of the resolver — usually a missing `register*Factory` call in a `FrameworkModule.register()` body. Resist the urge to "make it lazy" by deferring resolution; the boot-time guarantee is load-bearing.
+
+### 5. Three registration verbs, four resolution paths — keep them straight
+
+When debugging a "where does this service come from?" question, mentally walk the resolution order: framework instance → framework factory → userland binding → dependency map. Whichever path owns the service is the file you need to read to understand it.
+
+---
+
+## Consequences for userland (things app developers should know)
+
+- **Constructor type annotations are load-bearing.** `constructor(private readonly events: EventRepository)` is the binding declaration. Renaming `EventRepository` in the parameter type, or removing it, changes what the container resolves — there is no separate registration list to keep in sync.
+- **Interface-only `.ts` files behave specially.** A file containing only `export interface FooInterface { … }` produces no AST class node; the scanner can't see it as a registerable thing. Bind it via `container.bind('FooInterface', ConcreteFoo)` (string token) and consume it via the interface's class-style alias pattern documented in [Service Container](../core-concepts/service-container.md).
+- **Primitive parameters need factories.** A constructor parameter typed as `number` or `string` cannot be auto-resolved (it has no class identity). Use `container.bindFactory(...)` so userland controls how the primitive is sourced.
+- **`bind(AbstractClass, ConcreteSubclass)` works because both are real exported class references.** Both halves of the binding survive `import` round-trips at the constructor-identity level. String aliases are an escape hatch, not the default.
+- **Type annotations are also what minification-safety rules protect.** When CLAUDE.md says "never rely on `Function.prototype.name`", it's protecting the very identity contract this whole system depends on.
+
+---
+
+## Before you change anything in `src/modules/Container/`
+
+A short reading list:
+
+1. **`Types/ServiceConstructor.ts`** + **`Types/ServiceToken.ts`** — the token contracts. Their docblocks explain why they're shaped the way they are; deviating without reading them is how the variance bug fixed in this very codebase was introduced in the first place.
+2. **`DependencyResolver.ts`**, specifically `resolveConstructorToken` (the four-path dispatch) and `performInstantiation` (the **only** `new` call site, with the concrete-narrowing cast).
+3. **`MapCompilation/ConstructorParameterExtractor.ts`** — if your change involves how parameter types are determined.
+4. **`FrameworkInstanceRegistry.ts`** + **`FrameworkFactoryRegistrationBook.ts`** + **`BindingRegistry.ts`** — the three lookup registries and their identity semantics.
+5. **[production builds doc](../deployment/production-builds.md)** — the minification-safety rules that this whole identity-keyed model relies on.
+
+If a change touches DI registration, module discovery, exception dispatch, controllers, routing, or anything reflection-adjacent, also run `bun voltis build --minify` against the example-app — the canonical smoke test for this entire class of footgun.
+
+---
+
+## Related
+
+- [Service Container (how to USE it)](../core-concepts/service-container.md) — the task-oriented reference for app developers.
+- [Service Providers](../core-concepts/service-providers.md) — composition-root wiring for userland modules.
+- [Modules](../core-concepts/modules.md) — the lifecycle hooks (`register()` / `boot()`) where DI registration lives.
+- [Production builds](../deployment/production-builds.md) — minification safety rules, the compiled class registry, and the dev-vs-prod resolver split.

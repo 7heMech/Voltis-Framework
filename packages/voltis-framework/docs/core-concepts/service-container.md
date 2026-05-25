@@ -46,6 +46,8 @@ This means:
 
 The dependency map is cached on disk and only rebuilt when source files change, keeping startup fast even in large applications.
 
+> **Going deeper.** This page covers *how to USE the container*. For *how the system actually works under the hood* — the four resolution paths, the AST scan internals, the constructor-identity model, and the assumptions to revise if you're coming from InversifyJS / tsyringe / NestJS — see [Dependency Injection (architecture)](../architecture/dependency-injection.md). Required reading before touching anything in `src/modules/Container/`.
+
 ---
 
 ## Accessing the Container

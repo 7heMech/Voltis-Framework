@@ -1,0 +1,37 @@
+# Voltis DI / Container — System-Specific Rules
+
+The Voltis Service Container is materially different from every mainstream JavaScript DI container (InversifyJS, tsyringe, typedi, NestJS). It does **not** use decorators, **not** use `reflect-metadata`, and **not** use runtime proxies. It scans your TypeScript source with the TypeScript Compiler API at boot time, extracts constructor parameter types from the AST, and builds a `Map<classKey, ClassMetadata>` that the resolver consults to recursively inject dependencies. Patterns from decorator-based containers do not transfer cleanly. The whole system is identity-keyed (constructor reference equality + AST-extracted parameter types), which is why the minification-safety rules in `CLAUDE.md` exist.
+
+## Mandatory reading
+
+Before changing **anything** in any of these areas, read [`packages/voltis-framework/docs/architecture/dependency-injection.md`](../../packages/voltis-framework/docs/architecture/dependency-injection.md):
+
+- Any file under `packages/voltis-framework/src/modules/Container/`.
+- Anything that calls `container.bind*`, `container.singleton*`, `container.requestScoped*`, `container.bindFactory*`, `container.registerFramework*`, or `container.resolve(...)`.
+- The body of any `FrameworkModule.register()` or `FrameworkModule.boot()`.
+- Any userland `<Name>Module.register()` or `<Name>Module.boot()` hook.
+- `Types/ServiceConstructor.ts`, `Types/ServiceToken.ts`, `Types/ClassMetadata.ts`, `Types/ParameterMetadata.ts`, `Types/Binding.ts`, `Types/CompiledClassRegistry.ts`.
+- Anything in `MapCompilation/` (the AST scanner).
+- `DependencyResolver.ts`, `FrameworkInstanceRegistry.ts`, `FrameworkFactoryRegistrationBook.ts`, `BindingRegistry.ts`, `StructuralGraphValidator.ts`.
+
+The page is short and pays for itself before the first wrong assumption.
+
+## Hard rules
+
+These flow from the architecture page; they are the rules most likely to be violated by reflexively applying patterns from other containers.
+
+- **Constructor-argument types come from the AST extractor, not from `ServiceConstructor<T>`.** `ServiceConstructor<T>` is a token-identity type used as Map keys and call-site type-checking. Changing it does not change what the container passes when it instantiates a class — that data lives in `ClassMetadata.constructorParameters`, extracted from the TypeScript AST by `MapCompilation/ConstructorParameterExtractor.ts`.
+
+- **There are four resolution paths, in this exact order:** `FrameworkInstanceRegistry` → `FrameworkFactoryRegistrationBook` → `BindingRegistry` → AST-driven dependency-map fallback. When debugging "where does this service come from?", walk the order. Each path has a different file as its source of truth.
+
+- **The container itself calls `new` in exactly one place** — `DependencyResolver.performInstantiation`. Framework singletons are Map-lookup-only; framework factories run user code; userland bindings dispatch to the dependency-map path. If your change wants to add a second `new` site, stop and reconsider — you are almost certainly modelling something wrong.
+
+- **The registries are identity-keyed.** Constructor references in a `Map<ServiceConstructor, …>` rely on JavaScript module-singleton semantics — two imports of the same class produce the same reference. This is why every minification-safety rule in `CLAUDE.md` matters: anything that reads `.name`, anything that depends on file paths at runtime, anything that registers a framework service without an explicit `typeName` string literal breaks this contract.
+
+- **Errors surface at boot, never at first request.** `StructuralGraphValidator` walks the dependency graph at boot and rejects missing bindings, circular dependencies, and unresolvable primitive parameters before the server accepts traffic. If your change makes a binding "lazy" to escape a boot-time error, you are removing the load-bearing guarantee. Fix the binding instead.
+
+- **For changes that touch DI registration, module discovery, exception dispatch, controllers, routing, or anything reflection-adjacent: validate by running `bun voltis build --minify` on the example-app.** That flag is the canonical smoke test for this entire class of bug.
+
+## When in doubt
+
+Read the architecture doc. The system is small enough to keep in your head once you've read it once, but the assumptions are specific enough that "applying generic DI patterns from another library" is reliably the wrong move.
