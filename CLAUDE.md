@@ -68,6 +68,9 @@ The following rule files are automatically loaded and apply to all work in this 
 **Component design** — OOP-first component design, class ownership, preferred structure, and naming style.
 @.claude/rules/voltis-component-design.md
 
+**DI / Container system** — Why Voltis's DI is unlike InversifyJS/tsyringe/NestJS, the four resolution paths, and the mandatory reading list before touching anything in `Container/` or any `register()` body.
+@.claude/rules/voltis-di-system.md
+
 **Documentation** — Documentation structure, writing style, timing rules, and index update responsibilities.
 @.claude/rules/voltis-documentation.md
 
