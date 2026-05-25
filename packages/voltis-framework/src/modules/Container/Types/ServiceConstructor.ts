@@ -19,7 +19,7 @@
  * own parameters are `unknown` could satisfy this shape — i.e. essentially
  * no real class, since any typed parameter (`string`, a config shape,
  * another service) fails the contravariant assignability check. `any[]`
- * is bavarian for parameters, which is what we want here: the container
+ * is bivariant for parameters, which is what we want here: the container
  * does not care about constructor arg types at the type-system level —
  * it dispatches them at runtime, and the typed parameter shape is
  * enforced where the class is actually constructed (factories, manual
