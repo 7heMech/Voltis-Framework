@@ -13,6 +13,53 @@ function makeDriver(hmac: CbcHmacAlgorithm = CbcHmacAlgorithm.Sha256): AesCbcHma
 const TEST_PLAINTEXT = Buffer.from("the-cbc-plaintext", "utf8");
 const TEST_AAD       = Buffer.from("v1\x00\x00", "utf8");
 
+/**
+ * Assert that a `driver.decrypt(...)` call rejects with a
+ * `TamperedPayloadError` whose `cause` field is `undefined` — the
+ * test-visible signal that the HMAC-verify layer rejected the
+ * payload BEFORE any AES-CBC decryption was attempted.
+ *
+ * The CBC driver has two distinct paths that produce
+ * `TamperedPayloadError`:
+ *
+ *   1. **MAC verify fails** → throw without `cause`. This is the
+ *      verify-then-decrypt path that closes Lucky13 / POODLE.
+ *   2. **CBC decryption fails after MAC passed** → throw with
+ *      `cause` = the underlying `node:crypto` error. This is the
+ *      "programmer bug" path (legitimate decryption shouldn't
+ *      reach this in normal operation).
+ *
+ * Cause presence is the structural signal that distinguishes the
+ * two. Every MAC-input-tampering vector (ciphertext, IV, MAC bytes,
+ * AAD, mac_alg, wrong derived key) must reject via path #1 — a
+ * regression that reordered the driver to decrypt-then-MAC would
+ * either produce a cause-set error (cipher's padding-error throw,
+ * caught at #2) OR still produce a cause-undefined error (if the
+ * cipher happened to decrypt to garbage with valid padding, then
+ * MAC verify caught it at #2's no-cause path). Either way, pinning
+ * cause-undefined across every tampering vector is the
+ * defensive-in-depth invariant — it catches the deterministic-
+ * regression cases (ciphertext tampering, wrong derived key) and
+ * documents the verify-then-decrypt contract at the call sites
+ * where it would otherwise drift over time.
+ *
+ * Centralised here so every MAC-input-tampering test reads as
+ * "expect MAC-first rejection of this mutated decrypt input" with
+ * no boilerplate, and a future contributor adding a new tampering
+ * vector picks up the discipline by reaching for this helper.
+ */
+async function expectMacFirstRejection(decryptCall: Promise<unknown>): Promise<void>
+{
+    let thrown: unknown = null;
+    try { await decryptCall; }
+    catch (error) { thrown = error; }
+
+    expect(thrown).toBeInstanceOf(TamperedPayloadError);
+    // The load-bearing assertion: cause-undefined proves the MAC
+    // verify rejected this payload before createDecipheriv ran.
+    expect((thrown as TamperedPayloadError).cause).toBeUndefined();
+}
+
 describe("AesCbcHmacDriver (legacy encrypt-then-MAC)", () =>
 {
     describe("driver identity", () =>
@@ -167,64 +214,106 @@ describe("AesCbcHmacDriver (legacy encrypt-then-MAC)", () =>
         const driver = makeDriver(CbcHmacAlgorithm.Sha256);
         const key = Buffer.alloc(32, 0x33);
 
-        test("tampered ciphertext fails HMAC before CBC decrypt is attempted (cause undefined)", async () =>
+        test("tampered ciphertext (byte that does NOT break padding) fails HMAC before CBC decrypt is attempted", async () =>
         {
+            // Flip a byte in ciphertext block 0 at a position whose
+            // CBC-decryption effect is confined to plaintext block 1
+            // byte 0 (the non-padding region). Specifically:
+            //   Plaintext = "the-cbc-plaintext" (17 bytes) → blocks:
+            //     P0 = "the-cbc-plaintex"   (16 bytes, no padding)
+            //     P1 = "t" + 0x0f × 15      ("t" + 15-byte PKCS#7 pad)
+            //   CBC decrypt: P1 = decrypt(C1) XOR C0
+            // Flipping byte 0 of C0 → flips byte 0 of P1 only ("t" → "u"),
+            // leaves bytes 1..15 of P1 (all 0x0f padding) untouched.
+            // Under a decrypt-then-MAC regression the cipher would
+            // ACCEPT this tampering (padding still valid), and the
+            // MAC layer would catch it with cause undefined — so this
+            // case alone wouldn't differentiate orderings. That's
+            // fine: this test pins the structural invariant for the
+            // most common attacker strategy (random-bit tampering),
+            // and the deterministic mutation guard lives in the
+            // sibling "padding-breaking ciphertext tamper" test below.
             const enc = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
             const corruptCiphertext = Buffer.from(enc.ciphertext);
             corruptCiphertext[0] = corruptCiphertext[0]! ^ 0x01;
 
-            let thrown: unknown = null;
-            try
-            {
-                await driver.decrypt({
-                    ciphertext: corruptCiphertext,
-                    derivedKey: key, iv: enc.iv, aad: TEST_AAD,
-                    tag: undefined, mac: enc.mac, macAlgorithm: enc.macAlgorithm,
-                });
-            }
-            catch (error) { thrown = error; }
-
-            expect(thrown).toBeInstanceOf(TamperedPayloadError);
-            // cause === undefined proves CBC was never attempted.
-            expect((thrown as TamperedPayloadError).cause).toBeUndefined();
+            await expectMacFirstRejection(driver.decrypt({
+                ciphertext: corruptCiphertext,
+                derivedKey: key, iv: enc.iv, aad: TEST_AAD,
+                tag: undefined, mac: enc.mac, macAlgorithm: enc.macAlgorithm,
+            }));
         });
 
-        test("tampered IV fails HMAC (IV is in the MAC input)", async () =>
+        test("tampered ciphertext (byte that DOES break padding) — the deterministic verify-then-decrypt mutation guard", async () =>
+        {
+            // Flip byte 15 of ciphertext block 0. CBC-decryption
+            // propagates the change to byte 15 of plaintext block 1,
+            // which is the LAST byte of the original plaintext — the
+            // PKCS#7 padding-length indicator. Original P1 was
+            // "t" + 0x0f × 15; after the flip, byte 15 becomes
+            // 0x0f XOR 0x01 = 0x0e while bytes 1..14 remain 0x0f.
+            // PKCS#7 sees last byte 0x0e (claims 14 bytes of padding)
+            // and checks the preceding 13 bytes — they're 0x0f, not
+            // 0x0e → padding check fails → cipher throws.
+            //
+            // This is the deterministic mutation guard. Under the
+            // current MAC-first order, the MAC layer catches this
+            // tampering first (cause undefined). Under a
+            // decrypt-then-MAC regression (Lucky13 / POODLE shape),
+            // the cipher's padding error fires first and surfaces as
+            // `TamperedPayloadError` with `cause` set to a
+            // node:crypto padding-error — failing this test's
+            // cause-undefined assertion. The wrong-derived-key test
+            // below is the other deterministic mutation guard;
+            // having two independent ones means a regression that
+            // somehow escaped one is still caught by the other.
+            const enc = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
+            const corruptCiphertext = Buffer.from(enc.ciphertext);
+            corruptCiphertext[15] = corruptCiphertext[15]! ^ 0x01;
+
+            await expectMacFirstRejection(driver.decrypt({
+                ciphertext: corruptCiphertext,
+                derivedKey: key, iv: enc.iv, aad: TEST_AAD,
+                tag: undefined, mac: enc.mac, macAlgorithm: enc.macAlgorithm,
+            }));
+        });
+
+        test("tampered IV fails HMAC (IV is in the MAC input) — cause undefined proves CBC was not reached", async () =>
         {
             const enc = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
             const corruptIv = Buffer.from(enc.iv);
             corruptIv[0] = corruptIv[0]! ^ 0x01;
 
-            await expect(driver.decrypt({
+            await expectMacFirstRejection(driver.decrypt({
                 ciphertext: enc.ciphertext, derivedKey: key, iv: corruptIv, aad: TEST_AAD,
                 tag: undefined, mac: enc.mac, macAlgorithm: enc.macAlgorithm,
-            })).rejects.toBeInstanceOf(TamperedPayloadError);
+            }));
         });
 
-        test("tampered MAC fails verification directly", async () =>
+        test("tampered MAC fails verification directly — cause undefined proves CBC was not reached", async () =>
         {
             const enc = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
             const corruptMac = Buffer.from(enc.mac!);
             corruptMac[0] = corruptMac[0]! ^ 0x01;
 
-            await expect(driver.decrypt({
+            await expectMacFirstRejection(driver.decrypt({
                 ciphertext: enc.ciphertext, derivedKey: key, iv: enc.iv, aad: TEST_AAD,
                 tag: undefined, mac: corruptMac, macAlgorithm: enc.macAlgorithm,
-            })).rejects.toBeInstanceOf(TamperedPayloadError);
+            }));
         });
 
-        test("AAD mismatch fails HMAC (AAD is in the MAC input)", async () =>
+        test("AAD mismatch fails HMAC (AAD is in the MAC input) — cause undefined proves CBC was not reached", async () =>
         {
             const enc = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
 
-            await expect(driver.decrypt({
+            await expectMacFirstRejection(driver.decrypt({
                 ciphertext: enc.ciphertext, derivedKey: key, iv: enc.iv,
                 aad: Buffer.from("wrong-aad"),
                 tag: undefined, mac: enc.mac, macAlgorithm: enc.macAlgorithm,
-            })).rejects.toBeInstanceOf(TamperedPayloadError);
+            }));
         });
 
-        test("declared macAlgorithm tampering (sha256 → sha512) fails HMAC (mac_alg is in the MAC input)", async () =>
+        test("declared macAlgorithm tampering (sha256 → sha512) fails HMAC (mac_alg is in the MAC input) — cause undefined proves CBC was not reached", async () =>
         {
             const enc = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
 
@@ -232,36 +321,49 @@ describe("AesCbcHmacDriver (legacy encrypt-then-MAC)", () =>
             // mac_alg="sha256" bytes in the HMAC input. Decrypting
             // with macAlgorithm=Sha512 reconstructs HMAC over the
             // wrong mac_alg bytes → mismatch.
-            await expect(driver.decrypt({
+            await expectMacFirstRejection(driver.decrypt({
                 ciphertext: enc.ciphertext, derivedKey: key, iv: enc.iv, aad: TEST_AAD,
                 tag: undefined, mac: enc.mac, macAlgorithm: CbcHmacAlgorithm.Sha512,
-            })).rejects.toBeInstanceOf(TamperedPayloadError);
+            }));
         });
 
-        test("wrong derived key fails HMAC (sub-keys differ)", async () =>
+        test("wrong derived key fails HMAC (sub-keys differ) — cause undefined proves CBC was not reached", async () =>
         {
+            // The strongest non-ciphertext mutation-test case: a
+            // wrong derived key produces a wrong AES sub-key, so a
+            // decrypt-then-MAC regression would almost always hit a
+            // padding error inside the cipher (cause set), but the
+            // verify-then-decrypt path catches the wrong HMAC sub-
+            // key first with cause undefined. Pinning this case
+            // catches regressions deterministically — wrong key
+            // means wrong sub-keys means wrong everything.
             const enc = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
             const wrongKey = Buffer.alloc(32, 0x44);
 
-            await expect(driver.decrypt({
+            await expectMacFirstRejection(driver.decrypt({
                 ciphertext: enc.ciphertext, derivedKey: wrongKey, iv: enc.iv, aad: TEST_AAD,
                 tag: undefined, mac: enc.mac, macAlgorithm: enc.macAlgorithm,
-            })).rejects.toBeInstanceOf(TamperedPayloadError);
+            }));
         });
 
-        test("missing mac OR missing macAlgorithm (programmer error) throws TamperedPayloadError defensively", async () =>
+        test("missing mac OR missing macAlgorithm (programmer error) throws TamperedPayloadError defensively — cause undefined proves CBC was not reached", async () =>
         {
+            // Both inputs hit the defensive
+            //   `if (input.mac === undefined || input.macAlgorithm === undefined)`
+            // branch which throws before MAC verify even computes.
+            // Cause is undefined for the same structural reason:
+            // CBC was never instantiated.
             const enc = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
 
-            await expect(driver.decrypt({
+            await expectMacFirstRejection(driver.decrypt({
                 ciphertext: enc.ciphertext, derivedKey: key, iv: enc.iv, aad: TEST_AAD,
                 tag: undefined, mac: undefined, macAlgorithm: enc.macAlgorithm,
-            })).rejects.toBeInstanceOf(TamperedPayloadError);
+            }));
 
-            await expect(driver.decrypt({
+            await expectMacFirstRejection(driver.decrypt({
                 ciphertext: enc.ciphertext, derivedKey: key, iv: enc.iv, aad: TEST_AAD,
                 tag: undefined, mac: enc.mac, macAlgorithm: undefined,
-            })).rejects.toBeInstanceOf(TamperedPayloadError);
+            }));
         });
     });
 
