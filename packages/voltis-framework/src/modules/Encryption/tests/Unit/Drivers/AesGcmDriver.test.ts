@@ -48,6 +48,80 @@ describe("AesGcmDriver", () =>
         });
     });
 
+    describe("constructor — algorithm guard (rejects non-GCM EncryptionAlgorithm values at construction)", () =>
+    {
+        // The constructor's narrowed parameter type already rejects
+        // non-GCM constants at compile time. These tests pin the
+        // runtime guard that closes the `as`-cast bypass — without
+        // it, passing Aes256Cbc would either silently produce a
+        // non-AEAD cipher (where setAuthTag/getAuthTag don't exist
+        // and fail in confusing ways downstream) or surface as an
+        // obscure native error from createCipheriv with no framework
+        // context. The guard makes the failure loud, immediate, and
+        // framework-attributable.
+        //
+        // The `as never` cast is the test-only bypass that mimics
+        // how this bug would actually surface in practice — a
+        // careless caller using `as` to silence a type error rather
+        // than fixing the underlying call.
+
+        test("rejects EncryptionAlgorithm.Aes256Cbc with a clear framework error naming the offending value", () =>
+        {
+            let thrown: unknown = null;
+            try
+            {
+                new AesGcmDriver(EncryptionAlgorithm.Aes256Cbc as never, 32, new IvGenerator());
+            }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(Error);
+            const message = (thrown as Error).message;
+            // The message must name BOTH allowed values (so the
+            // operator knows what to use) AND the offending value
+            // (so they can find their bad call site quickly).
+            expect(message).toContain("AesGcmDriver");
+            expect(message).toContain(EncryptionAlgorithm.Aes256Gcm);
+            expect(message).toContain(EncryptionAlgorithm.Aes128Gcm);
+            expect(message).toContain(EncryptionAlgorithm.Aes256Cbc);
+        });
+
+        test("rejects EncryptionAlgorithm.ChaCha20Poly1305 with a clear framework error", () =>
+        {
+            let thrown: unknown = null;
+            try
+            {
+                new AesGcmDriver(EncryptionAlgorithm.ChaCha20Poly1305 as never, 32, new IvGenerator());
+            }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(Error);
+            expect((thrown as Error).message).toContain(EncryptionAlgorithm.ChaCha20Poly1305);
+        });
+
+        test("rejects an entirely unknown string (the worst-case `as` bypass — caller invented a value)", () =>
+        {
+            let thrown: unknown = null;
+            try
+            {
+                new AesGcmDriver("xchacha20-poly1305" as never, 32, new IvGenerator());
+            }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(Error);
+            expect((thrown as Error).message).toContain("xchacha20-poly1305");
+        });
+
+        test("accepts EncryptionAlgorithm.Aes256Gcm without throwing (happy path)", () =>
+        {
+            expect(() => new AesGcmDriver(EncryptionAlgorithm.Aes256Gcm, 32, new IvGenerator())).not.toThrow();
+        });
+
+        test("accepts EncryptionAlgorithm.Aes128Gcm without throwing (happy path)", () =>
+        {
+            expect(() => new AesGcmDriver(EncryptionAlgorithm.Aes128Gcm, 16, new IvGenerator())).not.toThrow();
+        });
+    });
+
     describe("encrypt — output shape", () =>
     {
         test("AES-256-GCM produces a 12-byte IV, plaintext-length ciphertext, and 16-byte tag", async () =>

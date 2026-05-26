@@ -2,7 +2,17 @@ import { createCipheriv, createDecipheriv } from "node:crypto";
 import { EncryptionDriver, type DecryptInput, type EncryptInput, type EncryptOutput } from "@voltis/modules/Encryption/Drivers/EncryptionDriver";
 import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
 import type { IvGenerator } from "@voltis/modules/Encryption/Internal/IvGenerator";
-import type { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+
+/**
+ * The two GCM algorithm values this driver supports. Narrowed
+ * from the full `EncryptionAlgorithm` union so the constructor's
+ * type signature itself rejects non-GCM values at compile time —
+ * the runtime guard in the constructor catches any `as`-cast
+ * bypass, and the `createCipheriv` calls below can then drop
+ * their string literal type assertions entirely.
+ */
+type AesGcmAlgorithm = typeof EncryptionAlgorithm.Aes256Gcm | typeof EncryptionAlgorithm.Aes128Gcm;
 
 /**
  * AES-GCM driver. Single class parametric on key length, used for
@@ -57,15 +67,33 @@ export class AesGcmDriver extends EncryptionDriver
     private static readonly MIN_AUTH_TAG_LENGTH_BYTES: number = 12;
     private static readonly IV_LENGTH_BYTES: number = 12;
 
-    public override readonly algorithm: EncryptionAlgorithm;
+    public override readonly algorithm: AesGcmAlgorithm;
     public override readonly keyLength: number;
     public override readonly ivLength: number = AesGcmDriver.IV_LENGTH_BYTES;
 
     private readonly ivGenerator: IvGenerator;
 
-    public constructor(algorithm: EncryptionAlgorithm, keyLength: 16 | 32, ivGenerator: IvGenerator)
+    public constructor(algorithm: AesGcmAlgorithm, keyLength: 16 | 32, ivGenerator: IvGenerator)
     {
         super();
+
+        // Runtime guard against `as`-cast bypasses of the narrowed
+        // parameter type. Failing loud at construction is materially
+        // better than the alternatives: passing a non-GCM algorithm
+        // (e.g. aes-256-cbc) to `createCipheriv` either raises an
+        // obscure native error with no framework context, or — worse
+        // — silently constructs a non-AEAD cipher where the
+        // subsequent `setAuthTag` / `getAuthTag` calls fail in
+        // confusing ways. The compile-time type narrowing handles
+        // the common path; this guard closes the cast-bypass edge.
+        if (algorithm !== EncryptionAlgorithm.Aes256Gcm && algorithm !== EncryptionAlgorithm.Aes128Gcm)
+        {
+            throw new Error(
+                `AesGcmDriver: algorithm must be '${EncryptionAlgorithm.Aes256Gcm}' or ` +
+                `'${EncryptionAlgorithm.Aes128Gcm}', got '${algorithm as string}'.`
+            );
+        }
+
         this.algorithm = algorithm;
         this.keyLength = keyLength;
         this.ivGenerator = ivGenerator;
@@ -79,7 +107,7 @@ export class AesGcmDriver extends EncryptionDriver
         const iv = this.ivGenerator.next(AesGcmDriver.IV_LENGTH_BYTES);
 
         const cipher = createCipheriv(
-            this.algorithm as "aes-256-gcm" | "aes-128-gcm",
+            this.algorithm,
             input.derivedKey,
             iv,
             { authTagLength: AesGcmDriver.ENCRYPT_AUTH_TAG_LENGTH_BYTES }
@@ -127,7 +155,7 @@ export class AesGcmDriver extends EncryptionDriver
         // Tag length comes from the payload, not config. See class
         // JSDoc on the format-config rotation safety rule.
         const decipher = createDecipheriv(
-            this.algorithm as "aes-256-gcm" | "aes-128-gcm",
+            this.algorithm,
             input.derivedKey,
             input.iv,
             { authTagLength: input.tag.length }
