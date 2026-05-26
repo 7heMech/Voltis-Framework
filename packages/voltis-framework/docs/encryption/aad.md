@@ -126,13 +126,19 @@ Pick option 2 when feasible — it's purely additive and never requires a write 
 ## What you'll see on mismatch
 
 ```
-TamperedPayloadError: Encrypted payload failed authentication. The
-ciphertext, AAD, or another authenticated envelope field has changed
-since the payload was produced (cipher: aes-256-gcm). Most commonly:
-a mismatched 'aad' option between encrypt and decrypt, or a missing
-'forPurpose' on one side. The error does not name the offending
-field by design — that information would help an attacker.
+TamperedPayloadError: Encrypted payload failed authentication
+(cipher: aes-256-gcm). Most commonly a caller-side mismatch —
+verify that 'aad' and 'forPurpose' match between the encrypt and
+decrypt sites.
 ```
+
+The message is intentionally narrow:
+
+- **Names the cipher algorithm** — useful for incident-response logging.
+- **Points at the most common caller-side causes** (`aad` and `forPurpose` mismatch) — these are user-supplied API options, so naming them is a debugging hint that reveals nothing beyond the public API surface.
+- **Does NOT identify WHICH specific tampering caused this failure**. Every authentication-failure path (ciphertext tampered, AAD tampered, IV tampered, version tampered) emits the same bytes — there is no per-attempt discriminating oracle for an attacker to iterate against.
+
+See [`TamperedPayloadError`'s JSDoc](../../src/modules/Encryption/Errors/TamperedPayloadError.ts) for the full cause taxonomy.
 
 The error carries `algorithm` so logs can include which cipher rejected the payload during incident response. The `code` is `"encryption-tampered-payload"` for machine-readable filtering.
 

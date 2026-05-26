@@ -8,13 +8,28 @@ import type { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/Encry
  * embedded in the auth-tag computation has been changed since the
  * payload was produced".
  *
- * The message is deliberately vague about *which* part failed.
- * Surfacing the specific failure (ciphertext vs AAD vs IV vs version
- * field) would create a discriminating oracle that helps an attacker
- * narrow down what they tampered with. Callers debugging legitimate
- * AAD mismatches need to check their own call sites.
+ * **What the runtime message names** (intentional, debugging aid):
+ *   - The cipher algorithm — useful for incident-response logging.
+ *   - The most common caller-side causes (`aad` and `forPurpose`
+ *     mismatch between encrypt and decrypt sites).
  *
- * Causes (most-likely-first):
+ * These are caller-supplied API options, not authenticated envelope
+ * fields. Surfacing them gives an attacker nothing they didn't
+ * already know from the public API surface, and they're genuinely
+ * useful for developers debugging the most common legitimate cause
+ * of this error (caller-side mistakes, not active attacks).
+ *
+ * **What the runtime message does NOT name** (the actual security
+ * guarantee): WHICH specific tampering caused the failure. Every
+ * authentication-failure path emits the same bytes — ciphertext
+ * tampering, AAD tampering, IV tampering, and version-field
+ * tampering all produce identical error messages. There is no
+ * per-attempt discriminating oracle for an attacker to iterate
+ * against. Surfacing the specific failure (e.g. "the MAC differs
+ * but the ciphertext decoded cleanly") would create that oracle.
+ *
+ * Causes (most-likely-first), available here for developers reading
+ * source rather than enumerated in every runtime message:
  *   1. AAD mismatch — caller passed different `aad` on encrypt vs
  *      decrypt, or omitted `aad` on one side.
  *   2. Purpose mismatch — caller used `forPurpose(...)` on one side
@@ -38,12 +53,9 @@ export class TamperedPayloadError extends EncryptionError
     public constructor(algorithm: EncryptionAlgorithm, options?: { cause?: unknown })
     {
         super(
-            `Encrypted payload failed authentication. The ciphertext, AAD, or another ` +
-            `authenticated envelope field has changed since the payload was produced ` +
-            `(cipher: ${algorithm}). Most commonly: a mismatched 'aad' option between ` +
-            `encrypt and decrypt, or a missing 'forPurpose' on one side. The error does ` +
-            `not name the offending field by design — that information would help an ` +
-            `attacker.`,
+            `Encrypted payload failed authentication (cipher: ${algorithm}). ` +
+            `Most commonly a caller-side mismatch — verify that 'aad' and ` +
+            `'forPurpose' match between the encrypt and decrypt sites.`,
             options
         );
         this.name = "TamperedPayloadError";

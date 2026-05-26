@@ -313,20 +313,82 @@ describe("Encryption error taxonomy", () =>
             expect(error.name).toBe("TamperedPayloadError");
         });
 
-        test("error message is deliberately vague about WHICH field failed — no oracle for attackers", () =>
+        test("error message names cipher + caller-side options, but does NOT enumerate authenticated envelope fields", () =>
         {
-            // The message must not single out "AAD", "ciphertext",
-            // "IV", or "version" as the failing field. Surfacing
-            // that information would create a discriminating
-            // oracle that helps an attacker narrow down what they
-            // tampered with.
+            // The message is intentionally narrow about what it
+            // reveals:
+            //   * The cipher algorithm — for diagnostic logging.
+            //   * The most common caller-side causes (`aad` and
+            //     `forPurpose` mismatch) — useful for debugging
+            //     legitimate failures, and reveals nothing beyond
+            //     the public API surface.
+            //   * NOT WHICH specific tampering caused this failure
+            //     — that would be a discriminating oracle.
+            //   * NOT a list of authenticated envelope fields
+            //     ("ciphertext, AAD, version, IV...") — that was
+            //     the previous shape, deliberately tightened.
+            //
+            // Pin both halves: positive (cipher + caller-side
+            // hints) AND negative (no envelope-field enumeration).
+            // A regression that re-introduced the field list would
+            // fail the negative assertions; a regression that
+            // dropped the caller-side hint would fail the positives.
             const error = new TamperedPayloadError(EncryptionAlgorithm.Aes256Cbc);
-            // The cipher name IS in the message (for diagnostics)
-            // — but no discriminating field name should be.
             const message = error.message;
+
+            // --- Positive: must contain ---
+            // Cipher algorithm (for diagnostic logging).
             expect(message).toContain("aes-256-cbc");
+            // Caller-side debugging hint — quoted forms are
+            // distinctive against partial matches in other text.
+            expect(message).toContain("'aad'");
+            expect(message).toContain("'forPurpose'");
+            // The "caller-side" framing makes clear these are
+            // user-supplied API options, not authenticated fields.
+            expect(message).toContain("caller-side");
+
+            // --- Negative: must NOT contain ---
+            // No discriminating-oracle framing ("which field
+            // failed" / specific-field-only-differs language).
             expect(message).not.toMatch(/which.*field.*failed/i);
             expect(message).not.toMatch(/only.*the.*MAC.*differs/i);
+            // No enumeration of authenticated envelope fields —
+            // this is the regression guard for the tightening:
+            // "ciphertext", "IV", and "version field" must not
+            // appear (they describe what's protected by the auth
+            // tag, which is the static-hint shape the JSDoc commits
+            // against).
+            expect(message).not.toMatch(/ciphertext/i);
+            expect(message).not.toMatch(/\bIV\b/);
+            expect(message).not.toMatch(/version field/i);
+            // No "authenticated envelope field" phrase — that was
+            // the previous static hint about the implementation
+            // surface, tightened out.
+            expect(message).not.toMatch(/authenticated envelope field/i);
+        });
+
+        test("error messages for different algorithms differ only in the cipher name — no per-cipher discriminating content", () =>
+        {
+            // Every TamperedPayloadError must emit the same shape
+            // regardless of which cipher rejected the payload —
+            // otherwise an attacker could fingerprint which cipher
+            // is in use from a single failed-decrypt response. The
+            // ONLY field that varies between instances is the
+            // cipher name itself (which is also visible in the
+            // payload's `alg` envelope field, so naming it adds
+            // no new information).
+            const gcm256 = new TamperedPayloadError(EncryptionAlgorithm.Aes256Gcm).message;
+            const gcm128 = new TamperedPayloadError(EncryptionAlgorithm.Aes128Gcm).message;
+            const chacha = new TamperedPayloadError(EncryptionAlgorithm.ChaCha20Poly1305).message;
+            const cbc    = new TamperedPayloadError(EncryptionAlgorithm.Aes256Cbc).message;
+
+            // Replace each cipher name with a placeholder — the
+            // remaining text must be identical across all four
+            // algorithms.
+            const normalise = (m: string, alg: string): string => m.replace(alg, "<ALG>");
+            expect(normalise(gcm256, "aes-256-gcm")).toBe(normalise(gcm128, "aes-128-gcm"));
+            expect(normalise(gcm256, "aes-256-gcm")).toBe(normalise(chacha, "chacha20-poly1305"));
+            expect(normalise(gcm256, "aes-256-gcm")).toBe(normalise(cbc, "aes-256-cbc"));
         });
 
         test("accepts a cause via constructor options, used by the driver to chain the underlying crypto error", () =>
