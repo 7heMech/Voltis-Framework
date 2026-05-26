@@ -33,14 +33,38 @@ export class KeyFingerprint
      * Number of hex characters in the fingerprint. Frozen at 16 for
      * v1 (= 64 bits, 8 bytes); documented as a constant so the
      * payload-format spec and the implementation share one source
-     * of truth. Changing this value is a wire-format break — all
-     * existing encrypted payloads carry kids of this exact length
-     * and the serializer's structural validation rejects mismatches.
+     * of truth.
+     *
+     * **Wire-format constant — changeable only via a v2 migration.**
+     * The serializer's structural validation enforces this exact
+     * length on every payload's `kid` field, and the framework's
+     * lookup map is keyed by 16-char fingerprints throughout. To
+     * change this value safely, route through `EnvelopeFields.PAYLOAD_VERSION`
+     * — keep the v1 length here for the v1 decode path, ship the
+     * new length under a v2 fingerprint constant, and add v2 to
+     * `EnvelopeFields.SUPPORTED_VERSIONS`. Old payloads keep
+     * decoding under v1 forever; new payloads encode under v2 with
+     * the new fingerprint length.
      */
     public static readonly FINGERPRINT_LENGTH_HEX: number = 16;
 
     public static compute(rootKeyMaterial: Buffer): string
     {
+        // Wire-format constant — changeable only via a v2 migration.
+        //
+        // The kid format is defined as "first 16 hex characters of
+        // SHA-256 over the root key material". Both the hash function
+        // (SHA-256) and the truncation length (FINGERPRINT_LENGTH_HEX)
+        // are load-bearing — substituting a different hash (SHA-512,
+        // BLAKE3, etc.) as an in-place edit would silently produce
+        // different kids for the same APP_KEY, and every previously-
+        // encrypted payload would throw KeyNotFoundError because the
+        // lookup map wouldn't match.
+        //
+        // To change the hash function (or the truncation length)
+        // safely, ship it under a new PAYLOAD_VERSION the same way
+        // any other wire-format change goes through — see the v1/v2
+        // migration recipe documented on FINGERPRINT_LENGTH_HEX.
         return Hasher.sha256(rootKeyMaterial).slice(0, this.FINGERPRINT_LENGTH_HEX);
     }
 }

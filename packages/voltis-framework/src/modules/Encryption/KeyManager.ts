@@ -48,6 +48,28 @@ export class KeyManager
     private static readonly APP_KEY_PREFIX: string = "base64:";
     private static readonly EXPECTED_KEY_LENGTH_BYTES: number = 32;
     private static readonly DERIVED_KEY_CACHE_CAPACITY: number = 256;
+
+    // Wire-format constants — changeable, but only via a v2 migration.
+    //
+    // These two strings are the HKDF `info` values mixed into every
+    // per-purpose key derivation. They define the byte-for-byte identity
+    // of every cipher key in the system, so changing either as an
+    // in-place edit silently produces different derived keys: every
+    // previously-encrypted payload would then throw
+    // `TamperedPayloadError` on decrypt with no clue why.
+    //
+    // To change them safely:
+    //   1. Bump `EnvelopeFields.PAYLOAD_VERSION` (currently 1) to 2.
+    //   2. Add `2` to `EnvelopeFields.SUPPORTED_VERSIONS` (alongside 1).
+    //   3. Keep the v1 strings here for the v1 decode path; introduce
+    //      the new v2 strings under separate constants used only by
+    //      the v2 encode + decode paths.
+    //   4. Old payloads keep decoding under v1 forever; new payloads
+    //      encode under v2 with the new derivation.
+    //
+    // This is the standard pattern for any wire-format change — the
+    // PAYLOAD_VERSION machinery exists precisely so changes like this
+    // ship additively instead of breaking history.
     private static readonly DEFAULT_PURPOSE_INFO: string = "voltis.encryption:default";
     private static readonly USER_PURPOSE_INFO_PREFIX: string = "voltis.encryption:purpose:";
 
