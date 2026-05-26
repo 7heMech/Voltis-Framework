@@ -56,6 +56,58 @@ function decodeTokenToRawJson(token: string): Record<string, unknown>
     return JSON.parse(jsonText) as Record<string, unknown>;
 }
 
+/**
+ * Build a corrupt transport token by replacing one field of a
+ * well-formed envelope with a different value. Encodes the wire
+ * exactly the way `PayloadSerializer.encode` does so the corrupt
+ * token is byte-identical to what an on-the-wire attacker could
+ * actually produce — same outer base64url wrap, same JSON shape,
+ * only the targeted field changes.
+ *
+ * Used by every "decode rejects a wire-corrupted payload" test
+ * below; centralises the JSON-decode → mutate → JSON-re-encode →
+ * base64url-re-wrap chain so each test body reads as the property
+ * being pinned (replace field X with value Y, expect reason Z)
+ * rather than as boilerplate.
+ */
+function tokenWithReplacedField(envelope: EncryptedPayload, fieldName: string, newValue: unknown): string
+{
+    const wire = JSON.parse(Buffer.from(PayloadSerializer.encode(envelope), "base64url").toString("utf8")) as Record<string, unknown>;
+    wire[fieldName] = newValue;
+    return Buffer.from(JSON.stringify(wire), "utf8").toString("base64url");
+}
+
+/**
+ * Run a decode-like action that is expected to throw an
+ * `InvalidPayloadError` with a specific `reason`. Asserts both:
+ *
+ *   1. **Something was thrown.** Guards against the silent-pass
+ *      failure mode where the action unexpectedly succeeds, the
+ *      catch block never runs, and Bun reports the test as green
+ *      with zero assertions executed — exactly the "passes by
+ *      accident" failure mode the project's testing rules warn
+ *      against. A bare `try { … } catch (e) { expect(e.reason)… }`
+ *      pattern has this problem; this helper does not.
+ *   2. **The thrown value is an `InvalidPayloadError` carrying the
+ *      expected `reason`.** Pins the precise failure path so a
+ *      regression that shifts the rejection elsewhere (a different
+ *      error type, the same type with a different reason, no
+ *      throw at all) fails loud at this exact test.
+ *
+ * Use this helper for every failing-decode test in this file. New
+ * tests that follow the same shape MUST go through this helper so
+ * the silent-pass pattern can't creep back in.
+ */
+function expectInvalidPayload(action: () => unknown, expectedReason: string): void
+{
+    let thrown: unknown = null;
+    try { action(); }
+    catch (error) { thrown = error; }
+
+    expect(thrown).toBeInstanceOf(InvalidPayloadError);
+    expect((thrown as InvalidPayloadError).reason).toBe(expectedReason);
+}
+
 describe("PayloadSerializer", () =>
 {
     describe("encode / decode round trip — string token format", () =>
@@ -175,23 +227,16 @@ describe("PayloadSerializer", () =>
 
         test("rejects empty string with InvalidPayloadError reason 'empty-input'", () =>
         {
-            let thrown: unknown = null;
-            try { PayloadSerializer.decode(""); }
-            catch (error) { thrown = error; }
-
-            expect(thrown).toBeInstanceOf(InvalidPayloadError);
-            expect((thrown as InvalidPayloadError).reason).toBe("empty-input");
+            expectInvalidPayload(() => PayloadSerializer.decode(""), "empty-input");
         });
 
         test("rejects non-base64url input with InvalidPayloadError reason 'field-type:outer-token'", () =>
         {
             // The outer base64url decode fails on illegal chars.
-            let thrown: unknown = null;
-            try { PayloadSerializer.decode("not-valid-base64url!@#$%"); }
-            catch (error) { thrown = error; }
-
-            expect(thrown).toBeInstanceOf(InvalidPayloadError);
-            expect((thrown as InvalidPayloadError).reason).toBe("field-type:outer-token");
+            expectInvalidPayload(
+                () => PayloadSerializer.decode("not-valid-base64url!@#$%"),
+                "field-type:outer-token"
+            );
         });
 
         test("rejects valid base64url that doesn't contain JSON with reason 'not-json'", () =>
@@ -199,37 +244,19 @@ describe("PayloadSerializer", () =>
             // base64url("not json bytes") decodes successfully
             // but the inner content isn't JSON.
             const notJson = Buffer.from("not json bytes", "utf8").toString("base64url");
-
-            let thrown: unknown = null;
-            try { PayloadSerializer.decode(notJson); }
-            catch (error) { thrown = error; }
-
-            expect(thrown).toBeInstanceOf(InvalidPayloadError);
-            expect((thrown as InvalidPayloadError).reason).toBe("not-json");
+            expectInvalidPayload(() => PayloadSerializer.decode(notJson), "not-json");
         });
 
         test("rejects JSON array (rather than object) with reason 'not-json'", () =>
         {
             const arrayJson = Buffer.from(JSON.stringify([1, 2, 3]), "utf8").toString("base64url");
-
-            let thrown: unknown = null;
-            try { PayloadSerializer.decode(arrayJson); }
-            catch (error) { thrown = error; }
-
-            expect(thrown).toBeInstanceOf(InvalidPayloadError);
-            expect((thrown as InvalidPayloadError).reason).toBe("not-json");
+            expectInvalidPayload(() => PayloadSerializer.decode(arrayJson), "not-json");
         });
 
         test("rejects JSON null with reason 'not-json'", () =>
         {
             const nullJson = Buffer.from("null", "utf8").toString("base64url");
-
-            let thrown: unknown = null;
-            try { PayloadSerializer.decode(nullJson); }
-            catch (error) { thrown = error; }
-
-            expect(thrown).toBeInstanceOf(InvalidPayloadError);
-            expect((thrown as InvalidPayloadError).reason).toBe("not-json");
+            expectInvalidPayload(() => PayloadSerializer.decode(nullJson), "not-json");
         });
     });
 
@@ -239,6 +266,11 @@ describe("PayloadSerializer", () =>
         // string. Pin each one by removing that specific field
         // from a well-formed envelope and asserting the precise
         // reason fires (not just `instanceof InvalidPayloadError`).
+        //
+        // Every test goes through `expectInvalidPayload` so the
+        // "decode unexpectedly succeeded" failure mode surfaces
+        // loudly — a bare try/catch inline pattern would silently
+        // pass with zero assertions if the decode stopped throwing.
 
         function tokenWithoutField(envelope: EncryptedPayload, fieldName: string): string
         {
@@ -250,57 +282,49 @@ describe("PayloadSerializer", () =>
         test("missing 'v' field → InvalidPayloadError reason 'missing-field:v'", () =>
         {
             const broken = tokenWithoutField(makeAeadEnvelope(), "v");
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("missing-field:v"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "missing-field:v");
         });
 
         test("missing 'alg' field → InvalidPayloadError reason 'missing-field:alg'", () =>
         {
             const broken = tokenWithoutField(makeAeadEnvelope(), "alg");
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("missing-field:alg"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "missing-field:alg");
         });
 
         test("missing 'kid' field → InvalidPayloadError reason 'missing-field:kid'", () =>
         {
             const broken = tokenWithoutField(makeAeadEnvelope(), "kid");
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("missing-field:kid"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "missing-field:kid");
         });
 
         test("missing 'iv' field → InvalidPayloadError reason 'missing-field:iv'", () =>
         {
             const broken = tokenWithoutField(makeAeadEnvelope(), "iv");
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("missing-field:iv"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "missing-field:iv");
         });
 
         test("missing 'data' field → InvalidPayloadError reason 'missing-field:data'", () =>
         {
             const broken = tokenWithoutField(makeAeadEnvelope(), "data");
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("missing-field:data"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "missing-field:data");
         });
 
         test("AEAD envelope missing 'tag' → reason 'missing-field:tag' (AEAD requires tag)", () =>
         {
             const broken = tokenWithoutField(makeAeadEnvelope(), "tag");
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("missing-field:tag"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "missing-field:tag");
         });
 
         test("CBC envelope missing 'mac' → reason 'missing-field:mac' (CBC requires mac)", () =>
         {
             const broken = tokenWithoutField(makeCbcEnvelope(), "mac");
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("missing-field:mac"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "missing-field:mac");
         });
 
         test("CBC envelope missing 'mac_alg' → reason 'missing-field:mac_alg' (CBC requires mac_alg)", () =>
         {
             const broken = tokenWithoutField(makeCbcEnvelope(), "mac_alg");
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("missing-field:mac_alg"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "missing-field:mac_alg");
         });
     });
 
@@ -311,42 +335,26 @@ describe("PayloadSerializer", () =>
             // An AEAD payload (`alg: aes-256-gcm`) must not carry
             // the `mac` field. The serializer enforces this so
             // wire-format invariants are maintained.
-            const wire = JSON.parse(Buffer.from(PayloadSerializer.encode(makeAeadEnvelope()), "base64url").toString("utf8")) as Record<string, unknown>;
-            wire["mac"] = Buffer.alloc(32, 0).toString("base64url");
-            const corrupt = Buffer.from(JSON.stringify(wire), "utf8").toString("base64url");
-
-            try { PayloadSerializer.decode(corrupt); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-type:mac"); }
+            const corrupt = tokenWithReplacedField(makeAeadEnvelope(), "mac", Buffer.alloc(32, 0).toString("base64url"));
+            expectInvalidPayload(() => PayloadSerializer.decode(corrupt), "field-type:mac");
         });
 
         test("AEAD payload with stray 'mac_alg' field is rejected (field-type:mac_alg)", () =>
         {
-            const wire = JSON.parse(Buffer.from(PayloadSerializer.encode(makeAeadEnvelope()), "base64url").toString("utf8")) as Record<string, unknown>;
-            wire["mac_alg"] = "sha256";
-            const corrupt = Buffer.from(JSON.stringify(wire), "utf8").toString("base64url");
-
-            try { PayloadSerializer.decode(corrupt); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-type:mac_alg"); }
+            const corrupt = tokenWithReplacedField(makeAeadEnvelope(), "mac_alg", "sha256");
+            expectInvalidPayload(() => PayloadSerializer.decode(corrupt), "field-type:mac_alg");
         });
 
         test("CBC payload with stray 'tag' field is rejected (field-type:tag)", () =>
         {
-            const wire = JSON.parse(Buffer.from(PayloadSerializer.encode(makeCbcEnvelope()), "base64url").toString("utf8")) as Record<string, unknown>;
-            wire["tag"] = Buffer.alloc(16, 0).toString("base64url");
-            const corrupt = Buffer.from(JSON.stringify(wire), "utf8").toString("base64url");
-
-            try { PayloadSerializer.decode(corrupt); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-type:tag"); }
+            const corrupt = tokenWithReplacedField(makeCbcEnvelope(), "tag", Buffer.alloc(16, 0).toString("base64url"));
+            expectInvalidPayload(() => PayloadSerializer.decode(corrupt), "field-type:tag");
         });
 
         test("CBC payload with unknown mac_alg string is rejected (field-type:mac_alg)", () =>
         {
-            const wire = JSON.parse(Buffer.from(PayloadSerializer.encode(makeCbcEnvelope()), "base64url").toString("utf8")) as Record<string, unknown>;
-            wire["mac_alg"] = "rot13";
-            const corrupt = Buffer.from(JSON.stringify(wire), "utf8").toString("base64url");
-
-            try { PayloadSerializer.decode(corrupt); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-type:mac_alg"); }
+            const corrupt = tokenWithReplacedField(makeCbcEnvelope(), "mac_alg", "rot13");
+            expectInvalidPayload(() => PayloadSerializer.decode(corrupt), "field-type:mac_alg");
         });
     });
 
@@ -354,42 +362,28 @@ describe("PayloadSerializer", () =>
     {
         test("alg field set to an unknown string rejects with field-type:alg", () =>
         {
-            const wire = JSON.parse(Buffer.from(PayloadSerializer.encode(makeAeadEnvelope()), "base64url").toString("utf8")) as Record<string, unknown>;
-            wire["alg"] = "rot13-cipher";
-            const corrupt = Buffer.from(JSON.stringify(wire), "utf8").toString("base64url");
-
-            try { PayloadSerializer.decode(corrupt); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-type:alg"); }
+            const corrupt = tokenWithReplacedField(makeAeadEnvelope(), "alg", "rot13-cipher");
+            expectInvalidPayload(() => PayloadSerializer.decode(corrupt), "field-type:alg");
         });
 
         test("kid of wrong length (not exactly 16 hex chars) rejects with field-length:kid", () =>
         {
-            const wire = JSON.parse(Buffer.from(PayloadSerializer.encode(makeAeadEnvelope()), "base64url").toString("utf8")) as Record<string, unknown>;
-            wire["kid"] = "abc";  // 3 chars — far short of the 16-char (64-bit) wire-format requirement
-            const corrupt = Buffer.from(JSON.stringify(wire), "utf8").toString("base64url");
-
-            try { PayloadSerializer.decode(corrupt); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-length:kid"); }
+            // 3 chars — far short of the 16-char (64-bit) wire-format requirement.
+            const corrupt = tokenWithReplacedField(makeAeadEnvelope(), "kid", "abc");
+            expectInvalidPayload(() => PayloadSerializer.decode(corrupt), "field-length:kid");
         });
 
         test("v field set to non-number rejects with field-type:v", () =>
         {
-            const wire = JSON.parse(Buffer.from(PayloadSerializer.encode(makeAeadEnvelope()), "base64url").toString("utf8")) as Record<string, unknown>;
-            wire["v"] = "1";  // string, not number
-            const corrupt = Buffer.from(JSON.stringify(wire), "utf8").toString("base64url");
-
-            try { PayloadSerializer.decode(corrupt); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-type:v"); }
+            // String, not number.
+            const corrupt = tokenWithReplacedField(makeAeadEnvelope(), "v", "1");
+            expectInvalidPayload(() => PayloadSerializer.decode(corrupt), "field-type:v");
         });
 
         test("iv field with illegal base64url chars rejects with field-type:iv", () =>
         {
-            const wire = JSON.parse(Buffer.from(PayloadSerializer.encode(makeAeadEnvelope()), "base64url").toString("utf8")) as Record<string, unknown>;
-            wire["iv"] = "<<not base64url>>";
-            const corrupt = Buffer.from(JSON.stringify(wire), "utf8").toString("base64url");
-
-            try { PayloadSerializer.decode(corrupt); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-type:iv"); }
+            const corrupt = tokenWithReplacedField(makeAeadEnvelope(), "iv", "<<not base64url>>");
+            expectInvalidPayload(() => PayloadSerializer.decode(corrupt), "field-type:iv");
         });
     });
 
@@ -423,13 +417,7 @@ describe("PayloadSerializer", () =>
                 makeAeadEnvelope({ alg: EncryptionAlgorithm.Aes256Gcm }),
                 Buffer.alloc(11, 0xaa)
             );
-
-            let thrown: unknown = null;
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { thrown = error; }
-
-            expect(thrown).toBeInstanceOf(InvalidPayloadError);
-            expect((thrown as InvalidPayloadError).reason).toBe("field-length:tag");
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "field-length:tag");
         });
 
         test("AES-256-GCM: rejects 4-byte tag (the canonical truncation-attack case)", () =>
@@ -438,9 +426,7 @@ describe("PayloadSerializer", () =>
                 makeAeadEnvelope({ alg: EncryptionAlgorithm.Aes256Gcm }),
                 Buffer.alloc(4, 0xaa)
             );
-
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-length:tag"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "field-length:tag");
         });
 
         test("AES-256-GCM: accepts 12-byte tag (NIST minimum is in range — rejection deferred to driver/cipher)", () =>
@@ -463,9 +449,7 @@ describe("PayloadSerializer", () =>
                 makeAeadEnvelope({ alg: EncryptionAlgorithm.Aes256Gcm }),
                 Buffer.alloc(17, 0xaa)
             );
-
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-length:tag"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "field-length:tag");
         });
 
         test("AES-128-GCM: same [12, 16] range — rejects 11-byte tag with reason 'field-length:tag'", () =>
@@ -476,9 +460,7 @@ describe("PayloadSerializer", () =>
                 makeAeadEnvelope({ alg: EncryptionAlgorithm.Aes128Gcm }),
                 Buffer.alloc(11, 0xaa)
             );
-
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-length:tag"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "field-length:tag");
         });
 
         test("ChaCha20-Poly1305: rejects 15-byte tag (RFC 8439 fixes tag at exactly 16 bytes)", () =>
@@ -487,9 +469,7 @@ describe("PayloadSerializer", () =>
                 makeAeadEnvelope({ alg: EncryptionAlgorithm.ChaCha20Poly1305 }),
                 Buffer.alloc(15, 0xaa)
             );
-
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-length:tag"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "field-length:tag");
         });
 
         test("ChaCha20-Poly1305: rejects 17-byte tag — the upper bound is exact, not just a floor", () =>
@@ -498,9 +478,7 @@ describe("PayloadSerializer", () =>
                 makeAeadEnvelope({ alg: EncryptionAlgorithm.ChaCha20Poly1305 }),
                 Buffer.alloc(17, 0xaa)
             );
-
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-length:tag"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "field-length:tag");
         });
 
         test("ChaCha20-Poly1305: rejects a 12-byte tag (would be allowed for AES-GCM, must NOT be for ChaCha)", () =>
@@ -514,9 +492,7 @@ describe("PayloadSerializer", () =>
                 makeAeadEnvelope({ alg: EncryptionAlgorithm.ChaCha20Poly1305 }),
                 Buffer.alloc(12, 0xaa)
             );
-
-            try { PayloadSerializer.decode(broken); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-length:tag"); }
+            expectInvalidPayload(() => PayloadSerializer.decode(broken), "field-length:tag");
         });
     });
 
@@ -543,14 +519,12 @@ describe("PayloadSerializer", () =>
     {
         test("rejects empty Buffer with reason 'empty-input'", () =>
         {
-            try { PayloadSerializer.decodeBytes(Buffer.alloc(0)); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("empty-input"); }
+            expectInvalidPayload(() => PayloadSerializer.decodeBytes(Buffer.alloc(0)), "empty-input");
         });
 
         test("rejects Buffer with non-JSON bytes with reason 'not-json'", () =>
         {
-            try { PayloadSerializer.decodeBytes(Buffer.from("not json", "utf8")); }
-            catch (error) { expect((error as InvalidPayloadError).reason).toBe("not-json"); }
+            expectInvalidPayload(() => PayloadSerializer.decodeBytes(Buffer.from("not json", "utf8")), "not-json");
         });
     });
 });
