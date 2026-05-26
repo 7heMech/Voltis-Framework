@@ -209,6 +209,110 @@ describe("AesGcmDriver", () =>
         });
     });
 
+    describe("decrypt — minimum auth tag length floor (NIST SP 800-38D §5.2.1.2)", () =>
+    {
+        // The driver hardcodes a 12-byte (96-bit) minimum tag
+        // length to prevent forged-short-tag attacks. A 4-byte tag
+        // would give an attacker ~2⁻³² forgery odds per attempt —
+        // accepting it would defeat the cipher's authentication
+        // entirely. NIST SP 800-38D §5.2.1.2 mandates tlen ≥ 96
+        // bits for AES-GCM.
+        //
+        // The floor (12) is deliberately lower than the production
+        // encrypt length (16) to preserve the format-config
+        // rotation safety promise — see the class JSDoc.
+
+        const { driver } = makeAes256GcmDriver();
+        const key = Buffer.alloc(32, 0x33);
+
+        test("rejects a forged 4-byte tag — the canonical truncation-attack case", async () =>
+        {
+            const { iv, ciphertext } = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
+
+            let thrown: unknown = null;
+            try
+            {
+                await driver.decrypt({
+                    ciphertext, derivedKey: key, iv, aad: TEST_AAD,
+                    tag: Buffer.alloc(4, 0xaa), mac: undefined, macAlgorithm: undefined,
+                });
+            }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(TamperedPayloadError);
+            // Pins the failure path: the rejection comes from the
+            // length floor, NOT from the cipher's own auth-tag
+            // verification. The cipher path always wraps the
+            // underlying cipher throw as `cause`; the length-floor
+            // path has no `cause`. If a regression removed the
+            // length check, the rejection would still happen (the
+            // cipher would refuse the 4-byte authTagLength) but
+            // `cause` would be set — failing this assertion.
+            expect((thrown as TamperedPayloadError).cause).toBeUndefined();
+        });
+
+        test("rejects 11-byte tag (one byte below the NIST minimum)", async () =>
+        {
+            const { iv, ciphertext } = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
+
+            let thrown: unknown = null;
+            try
+            {
+                await driver.decrypt({
+                    ciphertext, derivedKey: key, iv, aad: TEST_AAD,
+                    tag: Buffer.alloc(11, 0xaa), mac: undefined, macAlgorithm: undefined,
+                });
+            }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(TamperedPayloadError);
+            expect((thrown as TamperedPayloadError).cause).toBeUndefined();
+        });
+
+        test("accepts 12-byte tag length — the NIST minimum is allowed (rejection happens at cipher verification, not at the length floor)", async () =>
+        {
+            const { iv, ciphertext } = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
+
+            // A 12-byte arbitrary buffer is exactly at the floor.
+            // It won't verify (it's not a real tag for this
+            // payload), so we expect TamperedPayloadError — but the
+            // rejection must come from the *cipher*, not the
+            // length-floor pre-check. The presence of `cause`
+            // proves the call reached the cipher's setAuthTag /
+            // final() path.
+            let thrown: unknown = null;
+            try
+            {
+                await driver.decrypt({
+                    ciphertext, derivedKey: key, iv, aad: TEST_AAD,
+                    tag: Buffer.alloc(12, 0xaa), mac: undefined, macAlgorithm: undefined,
+                });
+            }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(TamperedPayloadError);
+            expect((thrown as TamperedPayloadError).cause).toBeDefined();
+        });
+
+        test("rejects a 0-byte tag — the degenerate case", async () =>
+        {
+            const { iv, ciphertext } = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
+
+            let thrown: unknown = null;
+            try
+            {
+                await driver.decrypt({
+                    ciphertext, derivedKey: key, iv, aad: TEST_AAD,
+                    tag: Buffer.alloc(0), mac: undefined, macAlgorithm: undefined,
+                });
+            }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(TamperedPayloadError);
+            expect((thrown as TamperedPayloadError).cause).toBeUndefined();
+        });
+    });
+
     describe("decrypt — payload-derived tag length (format-config rotation safety)", () =>
     {
         test("the decipher's authTagLength comes from the payload's tag bytes, not from a hardcoded driver constant", async () =>

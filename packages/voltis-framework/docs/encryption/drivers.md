@@ -47,11 +47,14 @@ const token = await Lockbox.driver(EncryptionAlgorithm.Aes256Gcm).encrypt(value)
 | Cipher | AES-256-GCM |
 | Key length | 32 bytes (256 bits) |
 | IV length | 12 bytes (96 bits), counter-based |
-| Auth tag length | 16 bytes (128 bits) |
+| Auth tag length (produced) | 16 bytes (128 bits) |
+| Auth tag length (accepted on decrypt) | `[12, 16]` bytes — NIST SP 800-38D §5.2.1.2 floor at 96 bits |
 | AAD | Bound into the auth tag |
 | Backed by | `node:crypto.createCipheriv('aes-256-gcm', ...)` |
 
-The driver hardcodes the encrypt-side auth tag length at 16 bytes, but the decrypt side derives the tag length from the payload's actual tag bytes — so even if a future minor version exposes tag-length tuning, old data keeps decrypting forever. See [Format-config rotation safety](./wire-format.md#format-config-rotation-safety).
+The driver hardcodes the encrypt-side auth tag length at 16 bytes, but the decrypt side derives the tag length from the payload's actual tag bytes (within the accepted range) — so even if a future minor version exposes tag-length tuning, old data keeps decrypting forever. See [Format-config rotation safety](./wire-format.md#format-config-rotation-safety).
+
+Tag lengths below 12 bytes are rejected at decrypt — a forged short tag would unacceptably lower the per-attempt forgery probability (a 4-byte tag gives ~2⁻³² odds instead of 2⁻¹²⁸). The rejection happens twice for defence in depth: `PayloadSerializer.decode` raises `InvalidPayloadError("field-length:tag")` at parse time, and the driver itself raises `TamperedPayloadError` as a backstop. See [Wire format — tag](./wire-format.md#tag--auth-tag).
 
 ---
 
@@ -66,11 +69,12 @@ const token = await Lockbox.driver(EncryptionAlgorithm.Aes128Gcm).encrypt(value)
 | Cipher | AES-128-GCM |
 | Key length | 16 bytes (128 bits) |
 | IV length | 12 bytes (96 bits), counter-based |
-| Auth tag length | 16 bytes (128 bits) |
+| Auth tag length (produced) | 16 bytes (128 bits) |
+| Auth tag length (accepted on decrypt) | `[12, 16]` bytes — NIST SP 800-38D §5.2.1.2 floor at 96 bits |
 | AAD | Bound into the auth tag |
 | Backed by | `node:crypto.createCipheriv('aes-128-gcm', ...)` |
 
-Same `AesGcmDriver` implementation as AES-256-GCM, parameterised on key length. The HKDF derivation produces a 16-byte key instead of 32. The 128-bit tag length matches AES-256-GCM.
+Same `AesGcmDriver` implementation as AES-256-GCM, parameterised on key length. The HKDF derivation produces a 16-byte key instead of 32. The 128-bit tag length and the `[12, 16]` accept-on-decrypt range match AES-256-GCM — the tag length is independent of the cipher's key size.
 
 ---
 
@@ -86,9 +90,11 @@ const token = await Lockbox.driver(EncryptionAlgorithm.ChaCha20Poly1305).encrypt
 | MAC | Poly1305 |
 | Key length | 32 bytes (256 bits) |
 | Nonce length | 12 bytes (96 bits), counter-based |
-| Auth tag length | 16 bytes (128 bits), fixed by RFC 8439 |
+| Auth tag length (produced and accepted) | exactly 16 bytes (128 bits), fixed by RFC 8439 |
 | AAD | Bound into the Poly1305 tag |
 | Backed by | `@noble/ciphers/chacha` (pure JS) |
+
+Unlike AES-GCM, the ChaCha20-Poly1305 tag length is **fixed at exactly 16 bytes** by RFC 8439 — there is no truncation or extension variant. The decrypt path enforces this strictly: any other tag length is rejected before the cipher runs, both at `PayloadSerializer.decode` (as `InvalidPayloadError("field-length:tag")`) and at the driver itself (as `TamperedPayloadError`) for defence in depth. See [Wire format — tag](./wire-format.md#tag--auth-tag).
 
 ChaCha20-Poly1305 is backed by `@noble/ciphers` rather than `node:crypto` because Bun's BoringSSL build does not expose `chacha20-poly1305` via `node:crypto.getCiphers()`. The pure-JS implementation keeps the driver runtime-agnostic — same code, same behaviour, on Bun and on Node.
 

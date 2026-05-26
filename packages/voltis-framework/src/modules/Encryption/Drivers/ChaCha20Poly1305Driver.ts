@@ -95,6 +95,23 @@ export class ChaCha20Poly1305Driver extends EncryptionDriver
             throw new TamperedPayloadError(this.algorithm);
         }
 
+        // RFC 8439 fixes the Poly1305 tag at exactly 16 bytes —
+        // there is no truncation or extension variant. Any other
+        // length is structurally malformed. Reject before passing
+        // to noble: even though noble's flat-buffer API would
+        // mis-attribute the boundary and fail to verify, the
+        // explicit check gives a clean rejection path and matches
+        // the defence-in-depth structural validation the
+        // `PayloadSerializer` performs at parse time.
+        //
+        // No `cause` is set on the throw — that's the test-visible
+        // signal that the rejection came from the length check, not
+        // from noble's own auth-tag verification.
+        if (input.tag.length !== ChaCha20Poly1305Driver.AUTH_TAG_LENGTH_BYTES)
+        {
+            throw new TamperedPayloadError(this.algorithm);
+        }
+
         // noble's API expects `ciphertext || tag` concatenated.
         // Reverse the split done at encrypt time.
         const combined = Buffer.concat([input.ciphertext, input.tag]);

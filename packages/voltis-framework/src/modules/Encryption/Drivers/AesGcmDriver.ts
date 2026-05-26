@@ -15,11 +15,16 @@ import type { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/Encry
  * authoritative source for `authTagLength` on the cipher creation.
  *
  * **Decrypt**: tag length is taken from the payload's actual tag
- * byte length (`input.tag.length`), not from any config value. Any
- * old tag length encoded in an existing payload keeps decrypting
- * forever, even if a future Voltis version changes the encrypt
- * default. This is the format-config rotation safety rule applied
- * to tag length — see the encryption module plan.
+ * byte length (`input.tag.length`), not from any config value, but
+ * **clamped at a NIST-mandated minimum of 12 bytes (96 bits)**. Any
+ * old tag length in [12, 16] keeps decrypting forever, even if a
+ * future Voltis version changes the encrypt default — this is the
+ * format-config rotation safety rule applied to tag length. Below
+ * 12 bytes the forgery probability per attempt exceeds 2⁻⁹⁶ and
+ * the payload is rejected before the cipher sees it (NIST SP
+ * 800-38D §5.2.1.2 mandates tlen ≥ 96 bits). The
+ * `PayloadSerializer` enforces the same range at parse time as a
+ * defence-in-depth structural check.
  *
  * **AAD discipline**: every encrypt call passes the AAD via
  * `cipher.setAAD(...)` before `update`. Every decrypt call does
@@ -37,6 +42,19 @@ export class AesGcmDriver extends EncryptionDriver
     public static override readonly displayName: string = "AesGcmDriver";
 
     private static readonly ENCRYPT_AUTH_TAG_LENGTH_BYTES: number = 16;
+    /**
+     * NIST SP 800-38D §5.2.1.2 minimum tag length for AES-GCM (96
+     * bits / 12 bytes). Decrypt rejects anything shorter — a 4-byte
+     * tag would give ~2⁻³² forgery odds per attempt, and accepting
+     * it would defeat the cipher's authentication entirely.
+     *
+     * The encrypt path produces 16-byte tags
+     * (`ENCRYPT_AUTH_TAG_LENGTH_BYTES`); this floor is intentionally
+     * lower to preserve the format-config rotation safety promise —
+     * if a future minor version exposes tag-length tuning, old data
+     * encoded under any in-range length keeps decrypting.
+     */
+    private static readonly MIN_AUTH_TAG_LENGTH_BYTES: number = 12;
     private static readonly IV_LENGTH_BYTES: number = 12;
 
     public override readonly algorithm: EncryptionAlgorithm;
@@ -86,6 +104,23 @@ export class AesGcmDriver extends EncryptionDriver
             // so this branch is defensive — a programmer error in
             // the manager would surface here rather than as a
             // confusing native throw from the cipher.
+            throw new TamperedPayloadError(this.algorithm);
+        }
+
+        // Reject truncated tags before they reach the cipher. NIST
+        // SP 800-38D §5.2.1.2 mandates tlen ≥ 96 bits for AES-GCM;
+        // accepting a forged 4-byte tag would give an attacker
+        // ~2⁻³² forgery odds per attempt instead of 2⁻¹²⁸. The
+        // `PayloadSerializer` runs the same check at parse time as
+        // structural defense in depth; this driver-side check is
+        // the backstop in case a payload is constructed through
+        // manager internals without going through `decode`.
+        //
+        // No `cause` is set on the throw — that's the test-visible
+        // signal that the rejection came from the length floor, not
+        // from the cipher's own auth-tag verification.
+        if (input.tag.length < AesGcmDriver.MIN_AUTH_TAG_LENGTH_BYTES)
+        {
             throw new TamperedPayloadError(this.algorithm);
         }
 

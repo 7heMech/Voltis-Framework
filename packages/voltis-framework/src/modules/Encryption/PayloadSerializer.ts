@@ -46,6 +46,32 @@ export class PayloadSerializer
         EncryptionAlgorithm.ChaCha20Poly1305,
     ]);
 
+    /**
+     * Per-AEAD-algorithm range of acceptable `tag` byte lengths.
+     * Structural defence in depth — a forged envelope with a
+     * truncated tag never reaches the driver, surfacing instead as
+     * `InvalidPayloadError("field-length:tag")` at parse time.
+     *
+     * Ranges:
+     *   - **AES-GCM** (256 and 128): `[12, 16]`. 12 is the
+     *     NIST SP 800-38D §5.2.1.2 minimum (96-bit tag); 16 is the
+     *     maximum (128-bit tag) and what the driver currently
+     *     produces. The range allows future tag-length tuning in
+     *     between without a wire-format break.
+     *   - **ChaCha20-Poly1305**: `[16, 16]`. RFC 8439 fixes the
+     *     Poly1305 tag at exactly 16 bytes — no truncation or
+     *     extension variant exists.
+     *
+     * Each driver re-validates the same range as a backstop in case
+     * a payload is constructed through manager internals without
+     * going through `decode`.
+     */
+    private static readonly AEAD_TAG_LENGTH_RANGES: ReadonlyMap<EncryptionAlgorithm, { readonly min: number; readonly max: number }> = new Map([
+        [EncryptionAlgorithm.Aes256Gcm,        { min: 12, max: 16 }],
+        [EncryptionAlgorithm.Aes128Gcm,        { min: 12, max: 16 }],
+        [EncryptionAlgorithm.ChaCha20Poly1305, { min: 16, max: 16 }],
+    ]);
+
     private static readonly KNOWN_ALGORITHMS: ReadonlySet<string> = new Set<string>(Object.values(EncryptionAlgorithm));
 
     private static readonly KNOWN_HMAC_ALGORITHMS: ReadonlySet<string> = new Set<string>(
@@ -194,6 +220,28 @@ export class PayloadSerializer
                 this.requireString(wire[EnvelopeFields.FIELD_TAG], EnvelopeFields.FIELD_TAG),
                 EnvelopeFields.FIELD_TAG
             );
+
+            // Structural defense in depth: enforce the per-algorithm
+            // auth-tag byte length range before any driver sees the
+            // payload. Catches forged envelopes with truncated tags
+            // (e.g. a 4-byte tag claiming to be AES-GCM, which would
+            // give an attacker ~2⁻³² forgery odds if it reached the
+            // cipher). Each driver also enforces the same range as
+            // a backstop. See `AEAD_TAG_LENGTH_RANGES`.
+            const tagRange = this.AEAD_TAG_LENGTH_RANGES.get(algorithm);
+            if (tagRange === undefined)
+            {
+                // Defensive: every algorithm in AEAD_ALGORITHMS must
+                // have a tag-length range here. Reaching this branch
+                // means the two sets have drifted out of sync — a
+                // programmer error, not a payload error.
+                throw new InvalidPayloadError(`field-type:${EnvelopeFields.FIELD_ALG}`);
+            }
+            
+            if (tag.length < tagRange.min || tag.length > tagRange.max)
+            {
+                throw new InvalidPayloadError(`field-length:${EnvelopeFields.FIELD_TAG}`);
+            }
 
             if (wire[EnvelopeFields.FIELD_MAC] !== undefined)
             {

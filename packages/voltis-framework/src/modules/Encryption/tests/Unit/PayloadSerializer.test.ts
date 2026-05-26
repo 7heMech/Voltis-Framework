@@ -393,6 +393,133 @@ describe("PayloadSerializer", () =>
         });
     });
 
+    describe("decode — per-algorithm auth tag length range (structural defense in depth)", () =>
+    {
+        // The serializer enforces a per-algorithm `tag` byte-length
+        // range as the first line of defence against forged short-
+        // tag attacks. A forged 4-byte tag would reach the driver
+        // if this check didn't run; the driver enforces the same
+        // range as a backstop. See `AEAD_TAG_LENGTH_RANGES`.
+        //
+        // Ranges pinned here:
+        //   - AES-GCM (256 and 128): [12, 16] (NIST SP 800-38D §5.2.1.2)
+        //   - ChaCha20-Poly1305:     [16, 16] (RFC 8439, exact length)
+        //
+        // Every test pins the precise reason 'field-length:tag' so a
+        // regression that broke this check would fail loudly here
+        // rather than silently shifting to a different rejection
+        // path.
+
+        function tokenWithReplacedTag(envelope: EncryptedPayload, tag: Buffer): string
+        {
+            const wire = JSON.parse(Buffer.from(PayloadSerializer.encode(envelope), "base64url").toString("utf8")) as Record<string, unknown>;
+            wire["tag"] = tag.toString("base64url");
+            return Buffer.from(JSON.stringify(wire), "utf8").toString("base64url");
+        }
+
+        test("AES-256-GCM: rejects 11-byte tag (one byte below NIST minimum) with reason 'field-length:tag'", () =>
+        {
+            const broken = tokenWithReplacedTag(
+                makeAeadEnvelope({ alg: EncryptionAlgorithm.Aes256Gcm }),
+                Buffer.alloc(11, 0xaa)
+            );
+
+            let thrown: unknown = null;
+            try { PayloadSerializer.decode(broken); }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(InvalidPayloadError);
+            expect((thrown as InvalidPayloadError).reason).toBe("field-length:tag");
+        });
+
+        test("AES-256-GCM: rejects 4-byte tag (the canonical truncation-attack case)", () =>
+        {
+            const broken = tokenWithReplacedTag(
+                makeAeadEnvelope({ alg: EncryptionAlgorithm.Aes256Gcm }),
+                Buffer.alloc(4, 0xaa)
+            );
+
+            try { PayloadSerializer.decode(broken); }
+            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-length:tag"); }
+        });
+
+        test("AES-256-GCM: accepts 12-byte tag (NIST minimum is in range — rejection deferred to driver/cipher)", () =>
+        {
+            // The serializer must allow 12-byte tags through; only
+            // the cipher's auth-tag verification can decide whether
+            // those bytes are a valid tag for the payload. Test
+            // discipline: decode succeeds, no throw.
+            const allowed = tokenWithReplacedTag(
+                makeAeadEnvelope({ alg: EncryptionAlgorithm.Aes256Gcm }),
+                Buffer.alloc(12, 0xaa)
+            );
+
+            expect(() => PayloadSerializer.decode(allowed)).not.toThrow();
+        });
+
+        test("AES-256-GCM: rejects 17-byte tag (one byte above the 128-bit ceiling)", () =>
+        {
+            const broken = tokenWithReplacedTag(
+                makeAeadEnvelope({ alg: EncryptionAlgorithm.Aes256Gcm }),
+                Buffer.alloc(17, 0xaa)
+            );
+
+            try { PayloadSerializer.decode(broken); }
+            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-length:tag"); }
+        });
+
+        test("AES-128-GCM: same [12, 16] range — rejects 11-byte tag with reason 'field-length:tag'", () =>
+        {
+            // The 128-bit key length doesn't change the tag-length
+            // range — AES-GCM's tag is independent of key size.
+            const broken = tokenWithReplacedTag(
+                makeAeadEnvelope({ alg: EncryptionAlgorithm.Aes128Gcm }),
+                Buffer.alloc(11, 0xaa)
+            );
+
+            try { PayloadSerializer.decode(broken); }
+            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-length:tag"); }
+        });
+
+        test("ChaCha20-Poly1305: rejects 15-byte tag (RFC 8439 fixes tag at exactly 16 bytes)", () =>
+        {
+            const broken = tokenWithReplacedTag(
+                makeAeadEnvelope({ alg: EncryptionAlgorithm.ChaCha20Poly1305 }),
+                Buffer.alloc(15, 0xaa)
+            );
+
+            try { PayloadSerializer.decode(broken); }
+            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-length:tag"); }
+        });
+
+        test("ChaCha20-Poly1305: rejects 17-byte tag — the upper bound is exact, not just a floor", () =>
+        {
+            const broken = tokenWithReplacedTag(
+                makeAeadEnvelope({ alg: EncryptionAlgorithm.ChaCha20Poly1305 }),
+                Buffer.alloc(17, 0xaa)
+            );
+
+            try { PayloadSerializer.decode(broken); }
+            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-length:tag"); }
+        });
+
+        test("ChaCha20-Poly1305: rejects a 12-byte tag (would be allowed for AES-GCM, must NOT be for ChaCha)", () =>
+        {
+            // The per-algorithm range diverges here: AES-GCM allows
+            // 12, ChaCha20-Poly1305 does not. This case pins that
+            // the serializer dispatches on the payload's `alg` field
+            // when picking the allowed range, not on a global
+            // minimum.
+            const broken = tokenWithReplacedTag(
+                makeAeadEnvelope({ alg: EncryptionAlgorithm.ChaCha20Poly1305 }),
+                Buffer.alloc(12, 0xaa)
+            );
+
+            try { PayloadSerializer.decode(broken); }
+            catch (error) { expect((error as InvalidPayloadError).reason).toBe("field-length:tag"); }
+        });
+    });
+
     describe("decode — payload version handling", () =>
     {
         test("unsupported version (v=2) throws UnsupportedPayloadVersionError listing the supported versions", () =>

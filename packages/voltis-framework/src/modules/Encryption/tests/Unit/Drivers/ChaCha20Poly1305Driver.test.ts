@@ -173,6 +173,99 @@ describe("ChaCha20Poly1305Driver (backed by @noble/ciphers)", () =>
         });
     });
 
+    describe("decrypt — auth tag length must be exactly 16 bytes (RFC 8439)", () =>
+    {
+        // RFC 8439 fixes the Poly1305 tag at exactly 16 bytes —
+        // there is no truncation or extension variant. The driver
+        // rejects any other length before passing to noble, both as
+        // a clean rejection path and as defence in depth (noble's
+        // flat-buffer API would mis-attribute the boundary if given
+        // a shorter tag, but the explicit check is the structural
+        // guarantee).
+
+        const { driver } = makeDriver();
+        const key = Buffer.alloc(32, 0x44);
+
+        test("rejects a forged 4-byte tag — the canonical truncation-attack case", async () =>
+        {
+            const { iv, ciphertext } = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
+
+            let thrown: unknown = null;
+            try
+            {
+                await driver.decrypt({
+                    ciphertext, derivedKey: key, iv, aad: TEST_AAD,
+                    tag: Buffer.alloc(4, 0xaa), mac: undefined, macAlgorithm: undefined,
+                });
+            }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(TamperedPayloadError);
+            // Pins the failure path: rejection comes from the
+            // length check, NOT from noble's auth-tag verification.
+            // The noble path always wraps noble's throw as `cause`;
+            // the length check has no `cause`.
+            expect((thrown as TamperedPayloadError).cause).toBeUndefined();
+        });
+
+        test("rejects a 15-byte tag (one byte below the fixed length)", async () =>
+        {
+            const { iv, ciphertext } = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
+
+            let thrown: unknown = null;
+            try
+            {
+                await driver.decrypt({
+                    ciphertext, derivedKey: key, iv, aad: TEST_AAD,
+                    tag: Buffer.alloc(15, 0xaa), mac: undefined, macAlgorithm: undefined,
+                });
+            }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(TamperedPayloadError);
+            expect((thrown as TamperedPayloadError).cause).toBeUndefined();
+        });
+
+        test("rejects a 17-byte tag (one byte above the fixed length)", async () =>
+        {
+            const { iv, ciphertext } = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
+
+            let thrown: unknown = null;
+            try
+            {
+                await driver.decrypt({
+                    ciphertext, derivedKey: key, iv, aad: TEST_AAD,
+                    tag: Buffer.alloc(17, 0xaa), mac: undefined, macAlgorithm: undefined,
+                });
+            }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(TamperedPayloadError);
+            expect((thrown as TamperedPayloadError).cause).toBeUndefined();
+        });
+
+        test("accepts a 16-byte tag — rejection happens at noble's auth-tag verification, not at the length check", async () =>
+        {
+            const { iv, ciphertext } = await driver.encrypt({ plaintext: TEST_PLAINTEXT, derivedKey: key, aad: TEST_AAD });
+
+            // 16 arbitrary bytes — exactly the right length, won't
+            // verify. The rejection must reach noble, surfaced as
+            // a TamperedPayloadError with `cause` set.
+            let thrown: unknown = null;
+            try
+            {
+                await driver.decrypt({
+                    ciphertext, derivedKey: key, iv, aad: TEST_AAD,
+                    tag: Buffer.alloc(16, 0xaa), mac: undefined, macAlgorithm: undefined,
+                });
+            }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(TamperedPayloadError);
+            expect((thrown as TamperedPayloadError).cause).toBeDefined();
+        });
+    });
+
     describe("noble-specific behavior — concatenated tag handling", () =>
     {
         // noble's `encrypt(plaintext)` returns `ciphertext || tag`

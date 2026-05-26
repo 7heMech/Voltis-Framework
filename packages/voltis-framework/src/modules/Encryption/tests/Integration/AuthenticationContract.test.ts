@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
+import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
 import { InvalidPayloadError } from "@voltis/modules/Encryption/Errors/InvalidPayloadError";
 import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
 import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
@@ -60,6 +61,19 @@ function replaceField(token: string, fieldName: string, newValue: string): strin
 {
     const envelope = decodeTokenToEnvelope(token);
     envelope[fieldName] = newValue;
+    return reencodeEnvelopeAsToken(envelope);
+}
+
+/**
+ * Replace a base64url-encoded binary field on the envelope with a
+ * different byte sequence. Used for tampering tests that need to
+ * inject a specific byte length (e.g. truncated-tag forgery cases)
+ * rather than just flipping bits in the existing value.
+ */
+function replaceFieldWithBuffer(token: string, fieldName: string, newBytes: Buffer): string
+{
+    const envelope = decodeTokenToEnvelope(token);
+    envelope[fieldName] = newBytes.toString("base64url");
     return reencodeEnvelopeAsToken(envelope);
 }
 
@@ -136,6 +150,39 @@ describe("Encryption authentication contract — verify-then-decrypt, no oracle 
                 const token = await manager.forDriver(algorithm).encrypt("payload", { aad: "user:1" });
 
                 await expect(manager.decrypt(token, { aad: "user:2" })).rejects.toBeInstanceOf(TamperedPayloadError);
+            });
+
+            test(`[${algorithm}] truncated-tag forgery is rejected — a 4-byte tag must NOT give the attacker 2⁻³² forgery odds`, async () =>
+            {
+                // The canonical short-tag forgery attack: replace
+                // the envelope's `tag` field with a 4-byte buffer.
+                // Without a length floor in the AEAD decrypt path,
+                // the cipher would happily verify a 4-byte tag and
+                // accept ~1 in 2³² forged payloads. This case
+                // applies to every AEAD driver — the contract is
+                // "structurally-undersized tags never reach the
+                // cipher in a way that lowers the forgery bar".
+                //
+                // The rejection comes from PayloadSerializer's
+                // structural defence-in-depth check, surfacing as
+                // EncryptionError (the family base). The exact
+                // subclass — InvalidPayloadError from the serializer
+                // vs TamperedPayloadError from the driver backstop —
+                // is layer-specific and pinned in unit tests; this
+                // integration case asserts only the cross-driver
+                // contract.
+                const plaintext = "secret-must-not-leak";
+                const token = await manager.forDriver(algorithm).encrypt(plaintext);
+                const forged = replaceFieldWithBuffer(token, "tag", Buffer.alloc(4, 0xaa));
+
+                let thrown: unknown = null;
+                try { await manager.decrypt(forged); }
+                catch (error) { thrown = error; }
+
+                expect(thrown).toBeInstanceOf(EncryptionError);
+                // No plaintext leak — same oracle-prevention bar as
+                // the other tampering cases above.
+                expect((thrown as Error).message).not.toContain(plaintext);
             });
         }
     });

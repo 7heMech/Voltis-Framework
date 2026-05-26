@@ -21,7 +21,7 @@ envelope = {
     "kid":     "8f131f0a2c5e7d91",             // 16 hex chars (64 bits) of SHA-256(APP_KEY)
     "iv":      "<base64url, no padding>",      // 12 bytes for AEAD, 16 bytes for CBC
     "data":    "<base64url, no padding>",      // ciphertext
-    "tag":     "<base64url, no padding>",      // AEAD only — 16 bytes in v1
+    "tag":     "<base64url, no padding>",      // AEAD only — 16 bytes produced; AES-GCM accepts [12, 16] on decrypt, ChaCha20-Poly1305 accepts exactly 16
     "mac":     "<base64url, no padding>",      // CBC only — HMAC over mac_alg||iv||data||aad
     "mac_alg": "sha256",                       // CBC only — HMAC algorithm used
     "purpose": "email-verification"            // present only for forPurpose(...) payloads
@@ -102,12 +102,29 @@ The encrypted plaintext bytes. Not authenticated on its own — the auth tag (AE
 | | |
 |---|---|
 | Type | `string` (base64url-encoded bytes) |
-| Length | 16 bytes (AEAD only) |
+| Length (production, encrypt-side) | 16 bytes (AEAD only) |
+| Length (accepted, decrypt-side) | AES-GCM: `[12, 16]` · ChaCha20-Poly1305: exactly `16` |
 | Required | yes for AEAD, **absent** for CBC |
 
 The cipher's native authenticator. AES-GCM produces a 128-bit tag via GHASH; ChaCha20-Poly1305 produces a 128-bit Poly1305 tag. Both cover the ciphertext + AAD.
 
-The driver's decrypt path passes `{ authTagLength: tag.length }` to the cipher constructor — so even if a future minor version exposes tag-length tuning at encrypt time, the decrypt side will always honour whatever length the payload actually carries. See [Format-config rotation safety](#format-config-rotation-safety).
+The driver's decrypt path passes `{ authTagLength: tag.length }` to the cipher constructor — so even if a future minor version exposes tag-length tuning at encrypt time, the decrypt side will already honour whatever length the payload actually carries. See [Format-config rotation safety](#format-config-rotation-safety).
+
+#### Length floor and ceiling
+
+The encrypt-side length (16 bytes today) and the decrypt-side accepted range are deliberately different concerns:
+
+- **Encrypt-side length** is the framework's chosen production setting — 16 bytes for both AEAD drivers, matching NIST SP 800-38D's recommended setting and the ChaCha20-Poly1305 / RFC 8439 fixed length.
+- **Decrypt-side accepted range** is the **cryptographic minimum** (forgery probability must stay below 2⁻⁹⁶) up to the **algorithm's maximum**. For AES-GCM that's `[12, 16]` (NIST SP 800-38D §5.2.1.2 floors tlen at 96 bits). For ChaCha20-Poly1305 the floor and ceiling collapse to exactly 16 bytes (RFC 8439 fixes the tag length — there is no truncation or extension variant).
+
+Keeping the floor lower than the production length preserves the format-config rotation safety promise: if a future minor version exposes encrypt-side tag-length tuning, every payload encrypted under any in-range length keeps decrypting.
+
+Tag lengths outside the accepted range are rejected at two layers:
+
+1. **`PayloadSerializer.decode`** raises `InvalidPayloadError("field-length:tag")` — the structural defense at parse time, before any driver sees the payload.
+2. **The driver itself** raises `TamperedPayloadError` as a backstop — covers the path where a payload is constructed through `EncryptionManager` internals without going through `decode`.
+
+A forged envelope carrying a 4-byte tag (which would give ~2⁻³² forgery odds at the cipher) is rejected at layer 1 before the cipher ever runs.
 
 ### `mac` — HMAC (CBC only)
 
@@ -205,7 +222,7 @@ A foundational invariant for the module: **any config value that affects ciphert
 |---|---|---|
 | `encryption.default` | yes (chooses cipher) | Each payload carries `alg`. Decrypt path dispatches on the payload's `alg`, never on the current default. |
 | `encryption.drivers['aes-256-cbc'].hmac` | yes (HMAC algorithm) | Each CBC payload carries `mac_alg`. CBC driver reads MAC algorithm from the payload, never from config. |
-| (auth tag length — hardcoded at 16 in v1) | yes (tag bytes) | Not a config field today, but the decrypt path already derives `authTagLength` from the payload's actual tag byte length. A future tunable variant ships safely. |
+| (auth tag length — production-encrypted at 16 in v1) | yes (tag bytes) | Not a config field today, but the decrypt path derives `authTagLength` from the payload's actual tag byte length within the per-algorithm accepted range (AES-GCM `[12, 16]`, ChaCha20-Poly1305 exactly `16`). A future tunable variant ships safely as long as the chosen length stays in range. |
 | `app.key` / `app.previousKeys` | yes (key material) | Each payload carries `kid`. KeyManager looks up the matching key across current + previous. |
 
 What this does **not** cover:
