@@ -1,3 +1,4 @@
+import { createCipheriv } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 
 import { AesGcmDriver } from "@voltis/modules/Encryption/Drivers/AesGcmDriver";
@@ -389,16 +390,99 @@ describe("AesGcmDriver", () =>
 
     describe("decrypt — payload-derived tag length (format-config rotation safety)", () =>
     {
-        test("the decipher's authTagLength comes from the payload's tag bytes, not from a hardcoded driver constant", async () =>
+        // The contract being pinned: the decipher's authTagLength
+        // is taken from `input.tag.length` at decrypt time, not from
+        // a hardcoded driver constant. This is what makes the
+        // format-config rotation safety story honest — a future
+        // payload encrypted under any in-range tag length must keep
+        // decrypting forever, even if the encrypt-side default
+        // changes.
+        //
+        // The previous shape of this test was hollow: it encrypted
+        // and decrypted with the default 16-byte tag and asserted a
+        // round-trip. That would pass identically under a regression
+        // that hardcoded `authTagLength: 16` on the decrypt path,
+        // because the test only ever exercised the default length.
+        // Replaced with a probe that constructs a payload carrying
+        // a NON-default tag length (12 bytes, the NIST SP 800-38D
+        // §5.2.1.2 minimum) via `node:crypto` directly — bypassing
+        // the driver's encrypt path which hardcodes 16 — and asserts
+        // the driver decrypts it. Under a hardcoded-16 regression,
+        // `setAuthTag(12-byte-tag)` would throw because the declared
+        // tag length (16) doesn't match the supplied tag length (12),
+        // and the round-trip would fail loudly.
+
+        test("a payload carrying a non-default 12-byte tag round-trips through driver.decrypt — proves authTagLength comes from input.tag.length, not a constant", async () =>
         {
-            // The driver's encrypt produces 16-byte tags. The
-            // decrypt path derives tagLength from the actual tag
-            // bytes provided. To prove the property, we encrypt
-            // and decrypt successfully — the round trip works
-            // even though "16" is never assumed on decrypt.
-            // Any regression that hard-coded the decrypt tag
-            // length would break a (future) payload encrypted
-            // under a different tag length.
+            const { driver } = makeAes256GcmDriver();
+            const key = Buffer.alloc(32, 0x22);
+            const iv = Buffer.alloc(12, 0x33);
+
+            // Build the payload via node:crypto directly, with the
+            // cipher configured for a 12-byte tag. The driver's own
+            // encrypt path uses authTagLength = 16, so we can't go
+            // through it to produce this fixture.
+            const NON_DEFAULT_TAG_LENGTH = 12;
+            const cipher = createCipheriv("aes-256-gcm", key, iv, { authTagLength: NON_DEFAULT_TAG_LENGTH });
+            cipher.setAAD(TEST_AAD, { plaintextLength: TEST_PLAINTEXT.length });
+            const ciphertext = Buffer.concat([cipher.update(TEST_PLAINTEXT), cipher.final()]);
+            const tag = cipher.getAuthTag();
+
+            // Sanity: the fixture actually carries a 12-byte tag
+            // (otherwise the test isn't exercising the property it
+            // claims to). If the cipher silently ignored our
+            // authTagLength option, this assertion catches it.
+            expect(tag.length).toBe(NON_DEFAULT_TAG_LENGTH);
+
+            // The probe: driver.decrypt must round-trip this
+            // 12-byte-tagged payload. Under a hardcoded-16
+            // regression, `setAuthTag(12-byte-tag)` would throw at
+            // the cipher level (length mismatch) and the driver
+            // would wrap it as TamperedPayloadError — failing the
+            // resolves assertion here.
+            const decrypted = await driver.decrypt({
+                ciphertext, derivedKey: key, iv, aad: TEST_AAD,
+                tag, mac: undefined, macAlgorithm: undefined,
+            });
+            expect(decrypted.equals(TEST_PLAINTEXT)).toBe(true);
+        });
+
+        test("a payload carrying a non-default 14-byte tag also round-trips — proves the property generalises across the in-range space", async () =>
+        {
+            // The 12-byte case above is the boundary value (NIST
+            // minimum). Adding a non-boundary in-range length
+            // (14 bytes = 112-bit tag, also NIST-allowed) proves
+            // the property is "use input.tag.length verbatim", not
+            // "use one specific allowed value". A regression that
+            // hardcoded ANY length other than the input's would
+            // fail here.
+            const { driver } = makeAes256GcmDriver();
+            const key = Buffer.alloc(32, 0x55);
+            const iv = Buffer.alloc(12, 0x66);
+
+            const NON_DEFAULT_TAG_LENGTH = 14;
+            const cipher = createCipheriv("aes-256-gcm", key, iv, { authTagLength: NON_DEFAULT_TAG_LENGTH });
+            cipher.setAAD(TEST_AAD, { plaintextLength: TEST_PLAINTEXT.length });
+            const ciphertext = Buffer.concat([cipher.update(TEST_PLAINTEXT), cipher.final()]);
+            const tag = cipher.getAuthTag();
+            expect(tag.length).toBe(NON_DEFAULT_TAG_LENGTH);
+
+            const decrypted = await driver.decrypt({
+                ciphertext, derivedKey: key, iv, aad: TEST_AAD,
+                tag, mac: undefined, macAlgorithm: undefined,
+            });
+            expect(decrypted.equals(TEST_PLAINTEXT)).toBe(true);
+        });
+
+        test("the default 16-byte tag still round-trips — baseline that proves the new probe didn't break the common case", async () =>
+        {
+            // The driver's own encrypt path uses
+            // ENCRYPT_AUTH_TAG_LENGTH_BYTES = 16. This baseline
+            // case proves the new authTagLength logic doesn't regress
+            // the common-case 16-byte round-trip — it's the property
+            // the previous hollow test attempted to pin, kept here
+            // explicitly so a future change to the encrypt-side
+            // default still has a passing round-trip somewhere.
             const { driver } = makeAes256GcmDriver();
             const key = Buffer.alloc(32, 0x22);
 
