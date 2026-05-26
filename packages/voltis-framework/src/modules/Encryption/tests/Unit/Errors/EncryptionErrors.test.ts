@@ -448,27 +448,41 @@ describe("Encryption error taxonomy", () =>
         // concrete subclass. If any subclass breaks the
         // prototype chain (e.g. by accidentally extending
         // `Error` directly), this test catches it.
+        //
+        // Display names are paired with their factories as
+        // explicit tuple data rather than read from
+        // `constructor.name` / `class.name` at runtime. The
+        // wider framework's minification rule (CLAUDE.md) bans
+        // reflective name reads everywhere — even though test
+        // files aren't shipped through `--minify` today, this
+        // file is specifically *about* the error classes, so
+        // using the reflective shape would set the wrong
+        // precedent for any contributor copying from it.
 
-        const concreteErrors: ReadonlyArray<() => EncryptionError> = [
-            () => new EncryptionConfigMissingError("k"),
-            () => new EncryptionConfigInvalidError("k", "r"),
-            () => new EncryptionKeyMissingError(),
-            () => new InvalidKeyFormatError("r"),
-            () => new InvalidPayloadError("r"),
-            () => new UnsupportedAlgorithmError("a", []),
-            () => new UnsupportedPayloadVersionError(2, [1]),
-            () => new KeyNotFoundError("k"),
-            () => new TamperedPayloadError(EncryptionAlgorithm.Aes256Gcm),
-            () => new IvCounterSaturatedError(),
+        const concreteErrors: ReadonlyArray<readonly [string, () => EncryptionError]> = [
+            ["EncryptionConfigMissingError",   () => new EncryptionConfigMissingError("k")],
+            ["EncryptionConfigInvalidError",   () => new EncryptionConfigInvalidError("k", "r")],
+            ["EncryptionKeyMissingError",      () => new EncryptionKeyMissingError()],
+            ["InvalidKeyFormatError",          () => new InvalidKeyFormatError("r")],
+            ["InvalidPayloadError",            () => new InvalidPayloadError("r")],
+            ["InvalidPurposeError",            () => new InvalidPurposeError("contains-null-byte")],
+            ["UnsupportedAlgorithmError",      () => new UnsupportedAlgorithmError("a", [])],
+            ["UnsupportedPayloadVersionError", () => new UnsupportedPayloadVersionError(2, [1])],
+            ["KeyNotFoundError",               () => new KeyNotFoundError("k")],
+            ["TamperedPayloadError",           () => new TamperedPayloadError(EncryptionAlgorithm.Aes256Gcm)],
+            ["IvCounterSaturatedError",        () => new IvCounterSaturatedError()],
         ];
 
-        for (const factory of concreteErrors)
+        for (const [displayName, factory] of concreteErrors)
         {
-            const error = factory();
-            const className = error.constructor.name;
-
-            test(`${className} satisfies instanceof EncryptionError (family-base catch works)`, () =>
+            test(`${displayName} satisfies instanceof EncryptionError (family-base catch works)`, () =>
             {
+                // Factory is invoked inside the test block, not
+                // at describe-time — keeps the error construction
+                // on the test's own stack so any future throw
+                // surfaces as a test failure rather than as a
+                // module-load crash that hides which case broke.
+                const error = factory();
                 expect(error).toBeInstanceOf(EncryptionError);
                 expect(error).toBeInstanceOf(Error);
             });
@@ -485,6 +499,7 @@ describe("Encryption error taxonomy", () =>
                 new EncryptionKeyMissingError().code,
                 new InvalidKeyFormatError("r").code,
                 new InvalidPayloadError("r").code,
+                new InvalidPurposeError("contains-null-byte").code,
                 new UnsupportedAlgorithmError("a", []).code,
                 new UnsupportedPayloadVersionError(2, [1]).code,
                 new KeyNotFoundError("k").code,
@@ -504,6 +519,7 @@ describe("Encryption error taxonomy", () =>
                 new EncryptionKeyMissingError(),
                 new InvalidKeyFormatError("r"),
                 new InvalidPayloadError("r"),
+                new InvalidPurposeError("contains-null-byte"),
                 new UnsupportedAlgorithmError("a", []),
                 new UnsupportedPayloadVersionError(2, [1]),
                 new KeyNotFoundError("k"),
