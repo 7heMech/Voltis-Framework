@@ -26,8 +26,19 @@ import type { AesCbcHmacConfig } from "@voltis/modules/Encryption/Config/Encrypt
  * The HMAC info string includes the algorithm name so a future
  * re-derivation under a different HMAC choice does not collide
  * with the SHA-256 sub-key. HMAC key length matches the HMAC's
- * block size (32 for SHA-256, 48 for SHA-384, 64 for SHA-512) —
- * the optimal size before HMAC's internal hash-down step kicks in.
+ * underlying hash block size (64 bytes for SHA-256, 128 bytes for
+ * SHA-384, 128 bytes for SHA-512 — SHA-384 and SHA-512 share the
+ * 1024-bit Merkle–Damgård block) — the optimal size before HMAC's
+ * internal hash-down step kicks in per RFC 2104.
+ *
+ * Note: these are **block sizes**, not hash output sizes. The
+ * output sizes (32 / 48 / 64) are what the `mac` envelope field
+ * carries; the key length is the bigger block-size figure. The
+ * implementation in `hmacKeyLengthBytes` returns the values listed
+ * here — JSDoc and code are kept in sync deliberately because the
+ * length is a wire-format-adjacent property (changing it would
+ * silently produce different derived HMAC keys and break decrypt
+ * compatibility across versions).
  *
  * **IV**: 16 random bytes generated via `Hasher.randomBytes(16)`.
  * CBC's IV requirement is unpredictability, not just uniqueness
@@ -183,11 +194,25 @@ export class AesCbcHmacDriver extends EncryptionDriver
     }
 
     /**
-     * Optimal HMAC key length is the block size of the underlying
-     * hash function. Keys longer than the block size are hashed
-     * down to the hash output size by HMAC's standard preprocessing
-     * (RFC 2104), so picking exactly the block size gives full
-     * effective entropy without waste.
+     * Optimal HMAC key length is the **block size** of the underlying
+     * hash function — NOT the hash output size. Keys longer than the
+     * block size are hashed down to the output size by HMAC's
+     * standard preprocessing (RFC 2104 §2), so picking exactly the
+     * block size gives full effective entropy without waste.
+     *
+     * Block sizes (this is what the method returns):
+     *   - SHA-256: 64 bytes (512-bit Merkle–Damgård block)
+     *   - SHA-384: 128 bytes (1024-bit block, shared with SHA-512)
+     *   - SHA-512: 128 bytes (1024-bit block)
+     *
+     * Don't confuse with hash output sizes (32 / 48 / 64) — those
+     * are what the `mac` envelope field carries, not what HMAC's
+     * key wants.
+     *
+     * The class-level JSDoc lists these same values. Keep them
+     * synchronised — the length is a derived-key-identity property
+     * and changing it silently breaks cross-version decrypt
+     * compatibility.
      */
     private hmacKeyLengthBytes(macAlgorithm: CbcHmacAlgorithm): number
     {

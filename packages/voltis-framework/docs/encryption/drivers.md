@@ -125,7 +125,9 @@ CBC is the only driver with a v1 tunable: `encryption.drivers.aes-256-cbc.hmac` 
 CBC is **not** AEAD — the HMAC key has to be separate from the AES key. The driver runs HKDF a second time on the per-purpose derived key to produce two cryptographically independent sub-keys:
 
 - AES sub-key (32 bytes), `info: "voltis.encryption.cbc.aes"`.
-- HMAC sub-key sized for the chosen MAC (32 bytes for SHA-256, 48 for SHA-384, 64 for SHA-512), `info: "voltis.encryption.cbc.hmac.<algorithm>"`.
+- HMAC sub-key sized to match the chosen HMAC's underlying hash **block size** — 64 bytes for SHA-256, 128 bytes for SHA-384, 128 bytes for SHA-512 (SHA-384 and SHA-512 share the 1024-bit Merkle–Damgård block). `info: "voltis.encryption.cbc.hmac.<algorithm>"`.
+
+The HMAC key length is the block size of the underlying hash function, not the hash output size — RFC 2104 §2's preprocessing hashes longer keys down to the output size, so the block size is the optimal length for full effective entropy without waste. The hash output sizes (32 / 48 / 64) are what each CBC payload's `mac` field carries on the wire, not what the HMAC key is sized to.
 
 The HMAC info string includes the algorithm name so re-deriving under a different HMAC choice produces a distinct HMAC sub-key.
 
