@@ -6,7 +6,7 @@ import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
 import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
-import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { TEST_APP_KEY } from "@voltis/modules/Testing/Internal/Encryption/EncryptionFixtureDefaults";
 
 // A second, distinct test key used for rotation scenarios.
@@ -390,16 +390,29 @@ describe("KeyManager", () =>
             // path: when the parser runs (which production
             // guarantees has a bound logger), the warn fires with
             // the operator-readable message. `Logger.warn`
-            // enqueues records asynchronously, so the test yields
-            // to the event loop before reading captured records.
+            // enqueues records asynchronously, so the test must
+            // wait for the queue to drain before reading captured
+            // records.
             const duplicatedList = `${TEST_APP_KEY},${SECONDARY_TEST_APP_KEY},${TEST_APP_KEY}`;
             const result = KeyManager.parsePreviousKeysList(duplicatedList);
 
             // Dedup still happens.
             expect(result.length).toBe(2);
 
-            // Drain the logger's async queue.
-            await new Promise<void>((resolve) => setImmediate(resolve));
+            // Drain the logger's async queue via the framework's
+            // own primitive (`log().flush()` under the hood)
+            // rather than yielding to the next microtask. The
+            // `await new Promise(resolve => setImmediate(resolve))`
+            // pattern only worked here by coincidence — it relied
+            // on `CapturingTransport.handle` resolving within a
+            // single event-loop turn, which is an implementation
+            // detail of the in-memory transport. Any transport
+            // that does real async work (file flush, network
+            // round-trip) would silently fail this drain and the
+            // assertions below would race the queue. `flushTestLogger`
+            // is the documented drain contract — semantic, not
+            // coincidental.
+            await flushTestLogger();
 
             // The warning fired exactly once and names the
             // duplicate kid + the 1-indexed entry number (#3) so
