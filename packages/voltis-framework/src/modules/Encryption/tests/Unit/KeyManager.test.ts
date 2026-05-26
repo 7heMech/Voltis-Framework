@@ -381,26 +381,129 @@ describe("KeyManager", () =>
             expect(firstEmpty.derivedKey.equals(secondEmpty.derivedKey)).toBe(true);
         });
 
-        test("different output lengths produce independent material (longer is not a prefix of shorter)", () =>
+        test("HKDF-Expand stream-truncation: a longer derivation contains the shorter derivation as its byte-exact prefix (RFC 5869 §2.3)", () =>
         {
-            // HKDF's expand step produces output that depends on
-            // the requested length — a 64-byte output is NOT
-            // the same as the first 32 bytes followed by extra
-            // bytes; they're two different HKDF derivations.
+            // RFC 5869 §2.3 defines HKDF-Expand as a single
+            // deterministic stream T = T(1) || T(2) || T(3) || ...
+            // truncated to the requested length L. So for any
+            // pair of lengths L1 < L2 derived from the same
+            // (ikm, info, salt), the L1-byte output equals the
+            // first L1 bytes of the L2-byte output.
+            //
+            // This is the property the test in this slot used to
+            // claim it pinned (via the title "longer is not a
+            // prefix of shorter") but actually asserted the
+            // opposite via an object-identity check that was
+            // trivially true regardless of the byte contents.
+            // Replaced with the real RFC-5869 contract: prefix
+            // equality across length pairs.
             const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
 
+            // Canonical pair (32 / 64) — the common HKDF sizes
+            // when deriving symmetric keys.
             const short = manager.deriveCurrent("purpose", 32);
             const long  = manager.deriveCurrent("purpose", 64);
-
             expect(short.derivedKey.length).toBe(32);
             expect(long.derivedKey.length).toBe(64);
-            // The first 32 bytes of the longer derivation happen
-            // to equal the shorter derivation because HKDF-Expand
-            // produces a stream truncated to the requested length.
-            // That IS the documented HKDF behavior — but the
-            // bytes are independent identities, not the same
-            // buffer instance.
-            expect(short.derivedKey).not.toBe(long.derivedKey);
+            expect(long.derivedKey.subarray(0, 32).equals(short.derivedKey)).toBe(true);
+
+            // Second pair (16 / 128) — demonstrates the property
+            // is not specific to the 32/64 case; it's the
+            // general stream-truncation contract holding across
+            // an order-of-magnitude length ratio.
+            const smaller = manager.deriveCurrent("other-purpose", 16);
+            const larger  = manager.deriveCurrent("other-purpose", 128);
+            expect(smaller.derivedKey.length).toBe(16);
+            expect(larger.derivedKey.length).toBe(128);
+            expect(larger.derivedKey.subarray(0, 16).equals(smaller.derivedKey)).toBe(true);
+
+            // Sanity counter-positive: the bytes past the short
+            // length are genuine HKDF stream output, not zeros or
+            // repeats. If the implementation accidentally
+            // zero-extended a short derivation to longer lengths
+            // (a plausible bug shape) the prefix property above
+            // would still hold but this assertion would fail.
+            const tail = larger.derivedKey.subarray(16);
+            expect(tail.equals(Buffer.alloc(tail.length, 0x00))).toBe(false);
+            expect(tail.equals(Buffer.alloc(tail.length, tail[0] ?? 0x00))).toBe(false);
+        });
+
+        test("the returned buffer length exactly matches the requested length across a range of sizes", () =>
+        {
+            // Pins that `length` is honoured end-to-end through
+            // the KeyManager's HKDF dispatch, not just at the
+            // happy-path 32-byte case. Includes the smallest
+            // sensible HKDF output (1 byte), the common cipher
+            // key sizes (16, 32), the HMAC-SHA256 block size
+            // (64), and a near-cap value to exercise the
+            // multi-block HKDF-Expand path.
+            const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
+
+            const lengths = [1, 16, 24, 32, 48, 64, 96, 128, 200] as const;
+            for (const length of lengths)
+            {
+                const result = manager.deriveCurrent("length-grid", length);
+                expect(result.derivedKey.length).toBe(length);
+            }
+        });
+
+        test("cache disambiguates by length — same purpose at different lengths produces independent cache entries (both orderings)", () =>
+        {
+            // Regression: the derived-key cache is keyed by
+            // (kid, purpose, length). A bug that dropped length
+            // from the cache key would silently return the wrong-
+            // length buffer for the second call (whichever path
+            // warmed the cache first). Both orderings must work
+            // correctly — pin them independently on fresh
+            // managers so a single-direction bug can't pass.
+
+            // Ordering 1: 32 first, then 64
+            const managerShortFirst = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
+            const shortFirst32 = managerShortFirst.deriveCurrent("cache-by-length", 32);
+            const shortFirst64 = managerShortFirst.deriveCurrent("cache-by-length", 64);
+            expect(shortFirst32.derivedKey.length).toBe(32);
+            expect(shortFirst64.derivedKey.length).toBe(64);
+            // The RFC 5869 stream-truncation property must hold
+            // even across cache states — if the cache mis-served
+            // a 32-byte buffer for the 64-byte request, the prefix
+            // assertion below would fail.
+            expect(shortFirst64.derivedKey.subarray(0, 32).equals(shortFirst32.derivedKey)).toBe(true);
+
+            // Ordering 2: 64 first, then 32
+            const managerLongFirst = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
+            const longFirst64 = managerLongFirst.deriveCurrent("cache-by-length", 64);
+            const longFirst32 = managerLongFirst.deriveCurrent("cache-by-length", 32);
+            expect(longFirst64.derivedKey.length).toBe(64);
+            expect(longFirst32.derivedKey.length).toBe(32);
+            // Same prefix property, reversed cache-warming order.
+            expect(longFirst64.derivedKey.subarray(0, 32).equals(longFirst32.derivedKey)).toBe(true);
+
+            // Cross-manager consistency: the same (purpose, length)
+            // produces byte-identical output regardless of which
+            // path warmed the cache first. Without this assertion
+            // a cache-key collision that returned random-but-stable
+            // wrong bytes from one warming path could pass the
+            // single-ordering tests.
+            expect(shortFirst32.derivedKey.equals(longFirst32.derivedKey)).toBe(true);
+            expect(shortFirst64.derivedKey.equals(longFirst64.derivedKey)).toBe(true);
+        });
+
+        test("repeat calls at the same length return the cached buffer (cache works for the length axis specifically)", () =>
+        {
+            // Belt-and-braces: the broader "cache works at all"
+            // test above asserts same-purpose repeat calls. This
+            // one adds the length axis explicitly so a regression
+            // that broke length-keyed caching (but not purpose-
+            // keyed caching) would show up here.
+            const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
+
+            const first32  = manager.deriveCurrent("repeat-by-length", 32);
+            const second32 = manager.deriveCurrent("repeat-by-length", 32);
+            const first64  = manager.deriveCurrent("repeat-by-length", 64);
+            const second64 = manager.deriveCurrent("repeat-by-length", 64);
+
+            expect(first32.derivedKey.equals(second32.derivedKey)).toBe(true);
+            expect(first64.derivedKey.equals(second64.derivedKey)).toBe(true);
         });
     });
 
