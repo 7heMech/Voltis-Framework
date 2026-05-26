@@ -60,11 +60,35 @@ describe("Encryption error taxonomy", () =>
             expect(EncryptionConfigMissingError.displayName).toBe("EncryptionConfigMissingError");
         });
 
-        test("error message names the offending key and points the operator at config/encryption.ts", () =>
+        test("error message names the offending key and the two userland files it could live in", () =>
         {
             const error = new EncryptionConfigMissingError("encryption.drivers");
-            expect(error.message).toContain("encryption.drivers");
-            expect(error.message).toContain("config/encryption.ts");
+            const message = error.message;
+
+            // --- Positive: must contain ---
+            // The exact missing-key name so the operator can grep
+            // their config for it.
+            expect(message).toContain("encryption.drivers");
+            // Both userland files that could carry encryption-
+            // related config. The operator should be able to read
+            // the namespace of the missing key (`encryption.*` vs
+            // `app.*`) and immediately know which file to edit.
+            expect(message).toContain("config/encryption.ts");
+            expect(message).toContain("config/app.ts");
+
+            // --- Negative: must NOT contain ---
+            // Regression guard: a previous revision pointed at
+            // `packages/create-voltis/template/...`, which is a
+            // monorepo-internal path that doesn't exist on disk for
+            // anyone who installed via `bun create voltis` (the
+            // templates are materialised into the app's `config/`
+            // directory at create time). Pointing at it was
+            // actively misleading. Until the framework has a
+            // published docs URL, error messages must not invent
+            // remediation paths the operator can't actually inspect.
+            expect(message).not.toContain("packages/");
+            expect(message).not.toContain("create-voltis");
+            expect(message).not.toContain("template/");
         });
 
         test("accepts a cause via constructor options for error chaining", () =>
