@@ -4,6 +4,14 @@ import type { ApplicationEnvironment } from 'voltis/config';
 // The defaults below mirror env.schema.ts so `appConfig` is always fully typed,
 // even when a variable is missing from .env. The schema remains the source of
 // truth — change defaults there first and keep these in sync.
+//
+// One field intentionally has NO call-site fallback: `key` (APP_KEY). The
+// schema declares it required (no `optional: true`, no `default`), so the
+// env validator rejects empty values at boot before this file is even
+// evaluated. A call-site fallback of `''` would be unreachable dead code AND
+// misleading — it'd suggest to a reader that an empty key is a live runtime
+// path when in fact the schema kills boot first. The schema is the sole
+// enforcement point for required keys.
 export const appConfig = {
     name: env<string>('APP_NAME', '{{applicationName}}'),
     environment: env<ApplicationEnvironment>('APP_ENV', 'development'),
@@ -18,11 +26,13 @@ export const appConfig = {
     // non-English locale will not translate any app output.
     locale: env<string>('APP_LOCALE', 'en-GB'),
     // Application root key — the secret every encryption-module
-    // derivation is HKDF'd from. Mandatory in every environment;
-    // boot fails loud if missing or empty. Generate with the future
-    // `voltis key:generate` CLI, or manually with:
+    // derivation is HKDF'd from. Required by env.schema.ts; boot
+    // fails loud if missing or empty (see the schema-is-the-sole-
+    // enforcement-point note above for why there's no call-site
+    // fallback here). Generate with the future `voltis key:generate`
+    // CLI, or manually with:
     //   bun -e "console.log('base64:'+require('crypto').randomBytes(32).toString('base64'))"
-    key: env<string>('APP_KEY', ''),
+    key: env<string>('APP_KEY'),
     // Comma-separated list of rotated-out APP_KEY values. Lets the
     // Encryption module transparently decrypt payloads encrypted
     // under an earlier key via O(1) kid lookup — no trial decrypts.

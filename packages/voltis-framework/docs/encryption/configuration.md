@@ -119,7 +119,7 @@ export const appConfig = {
 
     // Application root key — every encryption derivation is HKDF'd from this.
     // Mandatory in every environment; boot fails loud if missing or empty.
-    key:          env<string>('APP_KEY', ''),
+    key:          env<string>('APP_KEY'),
 
     // Comma-separated list of rotated-out APP_KEY values. Lets the
     // Encryption module transparently decrypt payloads encrypted under
@@ -128,7 +128,9 @@ export const appConfig = {
 };
 ```
 
-The `env<string>('APP_KEY', '')` fallback exists to keep TypeScript happy in dev where `.env` may not yet be set up — the boot validator still rejects empty values with `EncryptionKeyMissingError`.
+`env<string>('APP_KEY')` is called **without** a call-site fallback because `env.schema.ts` declares `APP_KEY` as required (no `optional: true`, no `default`). The env validator rejects missing or empty values at boot before `config/app.ts` is even evaluated, so a call-site fallback like `env<string>('APP_KEY', '')` would be both unreachable dead code AND misleading — it'd suggest to a reader that an empty string is a live runtime path. The schema is the sole enforcement point for required keys; the call-site stops at naming the variable.
+
+`previousKeys` keeps its call-site `''` because `APP_PREVIOUS_KEYS` is genuinely optional in the schema (`default: ''`); the call-site fallback there mirrors the schema default and isn't misleading.
 
 ---
 
