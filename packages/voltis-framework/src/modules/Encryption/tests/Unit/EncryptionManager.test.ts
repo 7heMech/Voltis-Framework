@@ -83,6 +83,79 @@ describe("EncryptionManager (engine — top-level API and internal orchestration
             const bound = manager.forDriver(EncryptionAlgorithm.Aes128Gcm);
             expect(bound).toBeInstanceOf(BoundLockbox);
         });
+
+        test("forPurpose('') and default-purpose encrypt do not cross-contaminate via the derived-key cache (regression — cross-manager decrypt)", async () =>
+        {
+            // Regression for a cache-key disambiguation bug where
+            // `null` purpose (default) and `""` purpose (empty
+            // string) collided in the derived-key cache, even
+            // though the HKDF info-string layer correctly
+            // distinguished them. Symptom: whichever path warmed
+            // the cache first would silently return its bytes to
+            // the second (wrong-purpose) path — encrypts would use
+            // one purpose's key while the envelope claimed the
+            // other, and any decrypt that bypassed the producing
+            // manager's warm cache (a different process, or the
+            // same process after LRU eviction) would fail
+            // authentication with TamperedPayloadError.
+            //
+            // The test uses TWO independent manager instances
+            // sharing the same APP_KEY to simulate the
+            // cross-process scenario where the bug actually bites:
+            //   - Producer: encrypts via both paths back-to-back,
+            //     so any cache cross-contamination corrupts the
+            //     second encrypt's bytes.
+            //   - Consumer: fresh manager, fresh cache — re-derives
+            //     keys from scratch via the HKDF info strings.
+            //
+            // Under the bug, the consumer's correctly-derived key
+            // disagrees with the producer's cache-poisoned key and
+            // the auth tag verification fails. Under the fix,
+            // producer and consumer derive identical bytes for each
+            // path and both round-trips succeed.
+            //
+            // Run BOTH orderings so we prove the fix is symmetric:
+            // whichever path warms the producer's cache first must
+            // not corrupt the other.
+
+            // CRUCIAL: the consumer's decrypt order is the
+            // *opposite* of the producer's encrypt order, so the
+            // consumer's cache is warmed via the path the producer
+            // touched LAST — meaning the consumer derives the
+            // correct-for-its-cache-state key while the producer
+            // used a wrong-due-to-poisoning key. Symmetric warm-
+            // both-sides ordering would mask the bug because both
+            // caches would be poisoned identically. Mismatched
+            // warming is what proves the keys diverge.
+
+            // Ordering 1:
+            //   Producer: forPurpose("") FIRST, then default-purpose
+            //   → producer's cache poisoned, second encrypt uses KEY_EMPTY
+            //     while envelope claims default-purpose.
+            //   Consumer: default-purpose decrypt FIRST → derives
+            //     KEY_NULL (correct), tries to verify producer's
+            //     payload encrypted with KEY_EMPTY → must succeed.
+            const producer1 = makeEncryptionManager();
+            const consumer1 = makeEncryptionManager();
+            await producer1.forPurpose("").encrypt("warm-empty");        // poisons producer1 cache
+            const tokenNull1 = await producer1.encrypt("via-default-purpose");
+            await expect(consumer1.decrypt(tokenNull1)).resolves.toBe("via-default-purpose");
+
+            // Ordering 2: the reverse direction must also hold.
+            //   Producer: default-purpose FIRST, then forPurpose("")
+            //   → producer's cache poisoned in the other direction,
+            //     second encrypt uses KEY_NULL while envelope claims
+            //     empty-purpose.
+            //   Consumer: empty-purpose decrypt FIRST → derives
+            //     KEY_EMPTY (correct for its cache state), tries to
+            //     verify producer's payload that was actually
+            //     encrypted with KEY_NULL → must succeed.
+            const producer2 = makeEncryptionManager();
+            const consumer2 = makeEncryptionManager();
+            await producer2.encrypt("warm-default");                       // poisons producer2 cache
+            const tokenEmpty2 = await producer2.forPurpose("").encrypt("via-empty-purpose");
+            await expect(consumer2.forPurpose("").decrypt(tokenEmpty2)).resolves.toBe("via-empty-purpose");
+        });
     });
 
     describe("top-level encrypt / decrypt — default driver, default purpose", () =>

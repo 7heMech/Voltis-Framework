@@ -302,6 +302,85 @@ describe("KeyManager", () =>
             expect(nullPurpose.derivedKey.equals(userDefault.derivedKey)).toBe(false);
         });
 
+        test("the null-purpose path is distinct from an empty-string user purpose (cache-key disambiguation)", () =>
+        {
+            // Regression for a cache-key ambiguity bug: the HKDF
+            // info-string layer produces cryptographically distinct
+            // outputs for `null` ("voltis.encryption:default") vs
+            // `""` ("voltis.encryption:purpose:"), but a naive
+            // `${purpose ?? ""}` cache key would collide them, and
+            // the second call would silently hit the cache and
+            // return the first call's bytes regardless of which
+            // purpose was actually requested.
+            //
+            // The fix prefixes the cache key's purpose segment
+            // with a framework-controlled discriminant ("n:" for
+            // null, "p:<value>" for any string). This test pins
+            // that the derived bytes for the two paths actually
+            // differ — proving the cache returns the right key
+            // even when both paths are populated.
+            const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
+
+            const nullPurpose  = manager.deriveCurrent(null, 32);
+            const emptyPurpose = manager.deriveCurrent("",   32);
+
+            expect(nullPurpose.derivedKey.equals(emptyPurpose.derivedKey)).toBe(false);
+        });
+
+        test("call order does not cross-contaminate null-purpose and empty-string-purpose caches (both orderings)", () =>
+        {
+            // The cache-collision bug is order-dependent: whichever
+            // path populates the cache first poisons the other. To
+            // prove the fix is order-independent, run the two
+            // orderings on independent managers (so each starts
+            // with an empty cache) and assert that both flows
+            // produce consistent, distinct bytes.
+            //
+            // Without the fix, this test would fail in at least one
+            // of the two orderings — whichever path the cache wrote
+            // first would have its bytes returned for the second
+            // (wrong-purpose) call, silently corrupting the second
+            // path's output.
+
+            // Ordering 1: null first, then ""
+            const managerNullFirst = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
+            const nullThenEmptyNull  = managerNullFirst.deriveCurrent(null, 32);
+            const nullThenEmptyEmpty = managerNullFirst.deriveCurrent("",   32);
+
+            // Ordering 2: "" first, then null
+            const managerEmptyFirst = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
+            const emptyThenNullEmpty = managerEmptyFirst.deriveCurrent("",   32);
+            const emptyThenNullNull  = managerEmptyFirst.deriveCurrent(null, 32);
+
+            // Across both orderings, the same logical path must
+            // produce the same bytes — proving the cache returned
+            // (or computed) the correct key regardless of which
+            // path warmed it.
+            expect(nullThenEmptyNull.derivedKey.equals(emptyThenNullNull.derivedKey)).toBe(true);
+            expect(nullThenEmptyEmpty.derivedKey.equals(emptyThenNullEmpty.derivedKey)).toBe(true);
+            // And the two logical paths must still produce
+            // different bytes from each other — pinning the
+            // distinction the cache must preserve.
+            expect(nullThenEmptyNull.derivedKey.equals(nullThenEmptyEmpty.derivedKey)).toBe(false);
+        });
+
+        test("cache returns the same bytes on the second call for the SAME purpose (cache works at all)", () =>
+        {
+            // Belt-and-braces sanity: the disambiguation fix must
+            // not have broken the basic cache. Same purpose, same
+            // length → same bytes (and ideally the same Buffer
+            // instance, though that's an implementation detail).
+            const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
+
+            const first  = manager.deriveCurrent(null, 32);
+            const second = manager.deriveCurrent(null, 32);
+            expect(first.derivedKey.equals(second.derivedKey)).toBe(true);
+
+            const firstEmpty  = manager.deriveCurrent("", 32);
+            const secondEmpty = manager.deriveCurrent("", 32);
+            expect(firstEmpty.derivedKey.equals(secondEmpty.derivedKey)).toBe(true);
+        });
+
         test("different output lengths produce independent material (longer is not a prefix of shorter)", () =>
         {
             // HKDF's expand step produces output that depends on

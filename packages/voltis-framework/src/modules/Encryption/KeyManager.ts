@@ -320,6 +320,35 @@ export class KeyManager
 
     private buildCacheKey(kid: string, purpose: string | null, length: number): string
     {
-        return `${kid}|${purpose ?? ""}|${length}`;
+        // The purpose segment carries a framework-controlled
+        // discriminant prefix so `null` and `""` produce strictly
+        // distinct cache entries: `null` → "n:", any string →
+        // "p:<string>". Without this prefix both would serialise
+        // to the empty string and a `forPurpose("").encrypt(...)`
+        // followed by a default-purpose `encrypt(...)` (or vice
+        // versa, in either order) would hit a cache collision and
+        // return the wrong derived key — the encrypt would use one
+        // purpose's bytes while the envelope claims the other, and
+        // any decrypt outside the producing process's warm cache
+        // (a different process, or the same process after LRU
+        // eviction) would fail authentication with
+        // `TamperedPayloadError`.
+        //
+        // `buildInfoString` already distinguishes the two cases at
+        // the HKDF layer ("voltis.encryption:default" vs
+        // "voltis.encryption:purpose:") and produces
+        // cryptographically independent outputs. The cache key
+        // contract must agree — if it doesn't, the cache silently
+        // returns bytes that disagree with what the next cache-miss
+        // recomputation would produce.
+        //
+        // The "n"/"p" discriminant characters are hardcoded and
+        // never derived from the purpose string, so no caller-
+        // supplied purpose value can produce a cache key that
+        // collides with the default-purpose marker (e.g. a caller
+        // passing `forPurpose(":")` produces "p::" — distinct from
+        // the null marker "n:").
+        const purposeSegment = purpose === null ? "n:" : `p:${purpose}`;
+        return `${kid}|${purposeSegment}|${length}`;
     }
 }
