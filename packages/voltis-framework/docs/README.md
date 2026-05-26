@@ -86,7 +86,21 @@ This documentation covers how to use the framework, understand its architecture,
 - [Drivers](./hashing/drivers.md) — the four built-in password drivers (Argon2id, bcrypt, scrypt, PBKDF2), choosing one, PHC wire formats, and the `HashDriver` contract
 - [Pepper](./hashing/pepper.md) — application-wide HMAC-SHA256 pre-hash, rotation semantics, generating and storing the value, and why it sidesteps bcrypt's 72-byte truncation
 - [Calibration](./hashing/calibration.md) — opt-in per-host Argon2id tuning, how the scaling loop converges, and when it fails loud
-- [General-purpose hashing](./hashing/hasher.md) — the `Hasher` facade: digests + encodings, HMAC + timing-safe verify, secure random, token generate/verify, BLAKE3 via `@noble/hashes`
+- [General-purpose hashing](./hashing/hasher.md) — the `Hasher` facade: digests + encodings, HMAC + timing-safe verify, HKDF key derivation, secure random, token generate/verify, BLAKE3 via `@noble/hashes`
+
+---
+
+## Encryption
+
+- [Overview](./encryption/index.md) — the two surfaces (`Lockbox` static facade, `EncryptionManager` engine), the four drivers, and how the module fits together
+- [Configuration](./encryption/configuration.md) — `APP_KEY`, `APP_PREVIOUS_KEYS`, `APP_CIPHER`, generating keys, `config/encryption.ts`, what gets validated at boot
+- [The Lockbox facade](./encryption/lockbox.md) — every encrypt / decrypt / inspect / `tryDecrypt` method, the chainable selectors, the diagnostic API, test utilities
+- [Additional Authenticated Data (AAD)](./encryption/aad.md) — context-binding, the symmetry rule, the stability rule, canonical patterns for sessions / rows / files / users
+- [Per-purpose keys](./encryption/purposes.md) — `forPurpose(...)`, HKDF-derived isolation, combining with AAD, picking purpose names
+- [Key rotation](./encryption/key-rotation.md) — the rotation workflow, `usesCurrentKey`, re-encryption sweeps, recovering from `KeyNotFoundError`
+- [Drivers and algorithms](./encryption/drivers.md) — AES-256-GCM (default), AES-128-GCM, ChaCha20-Poly1305, AES-256-CBC + HMAC (legacy), and custom drivers
+- [Errors](./encryption/errors.md) — the full `EncryptionError` taxonomy, error codes, branching guidance, the catch-all handler pattern
+- [Wire format](./encryption/wire-format.md) — envelope JSON spec, kid format, AAD construction, format-config rotation safety
 
 ---
 

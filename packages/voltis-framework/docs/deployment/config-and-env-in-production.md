@@ -116,6 +116,8 @@ Before going live, confirm the following:
 - [ ] `config/*.ts` files are present on the server at the embedded `applicationBasePath`.
 - [ ] `env.schema.ts` is present on the server at the embedded `applicationBasePath`.
 - [ ] All required environment variables are set via your process manager or a `.env` file in the working directory.
+- [ ] **`APP_KEY` is set in the production environment** with a fresh production key, never the same value as dev. Boot fails with `EncryptionKeyMissingError` or `InvalidKeyFormatError` if it's missing or malformed. See [Encryption — Configuration](../encryption/configuration.md).
+- [ ] If rotating `APP_KEY`, the previous value is in `APP_PREVIOUS_KEYS` **before** the new key is rolled out. See [Encryption — Key rotation](../encryption/key-rotation.md).
 - [ ] **Secrets are not committed to source control.**
 - [ ] Start the bundle with `bun dist/main.compiled.js` from the application root, or set `cwd` explicitly.
 

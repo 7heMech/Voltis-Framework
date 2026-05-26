@@ -35,14 +35,21 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 ### Structure
 
 - `docs/getting-started/` — installation and project structure
-- `docs/architecture/` — framework architecture, conventions, and request lifecycle
+- `docs/architecture/` — framework architecture, conventions, request lifecycle, dependency injection internals
 - `docs/core-concepts/` — core framework features (routing, advanced routing, middleware, controllers, requests)
 - `docs/http/` — HTTP module (context, etc.)
 - `docs/database/` — database module
 - `docs/config/` — configuration
+- `docs/logging/` — logging module
+- `docs/validation/` — validation module
+- `docs/hashing/` — password hashing and general-purpose hashing (`Hash`, `Hasher`)
+- `docs/encryption/` — symmetric encryption (`Lockbox`), key rotation, AAD, per-purpose keys, drivers
+- `docs/datetime/` — datetime module
+- `docs/utilities/` — utility types (`Result`, etc.)
 - `docs/security/` — security
 - `docs/server/` — server module
 - `docs/system/` — system and bootstrapping
+- `docs/deployment/` — production builds, env/config handling, minification safety
 
 Documentation is written alongside framework development and is designed to be migrated to a dedicated documentation site in the future.
 
