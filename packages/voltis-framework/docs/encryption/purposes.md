@@ -149,7 +149,99 @@ A purpose name is a stable string identifier you pick once and live with. There 
 - **Keep them short and lowercase.** They end up in every payload envelope; bloating the string costs bytes per payload at scale.
 - **Don't put PII or secrets in the purpose.** The purpose ends up in the (unencrypted) envelope `purpose` field. `user-${id}` is a smell — use AAD for that.
 
-Changing a purpose name is a wire-format change for *that purpose only* — old payloads encrypted under the old name keep decrypting under the old name, but new code that switched to the new name produces incompatible payloads. Treat purpose strings as carefully as you treat config keys.
+Treat purpose strings as carefully as you treat config keys — once a purpose ships to production, renaming it is a real migration. See [Renaming or rotating a purpose](#renaming-or-rotating-a-purpose) for the pattern.
+
+---
+
+## Renaming or rotating a purpose
+
+Once you ship a purpose to production, **the name is as locked-in as the cipher algorithm itself**.
+
+Changing `Lockbox.forPurpose('email-verify')` to `Lockbox.forPurpose('verify-email')` produces a different HKDF-derived key for every new encryption. Old payloads — which carry `purpose: "email-verify"` in their envelope — become undecryptable under the new name (`TamperedPayloadError` because the purpose-symmetry check fails, before any cipher work).
+
+There is **no in-framework alias mechanism** for purpose-name changes. There can't be one without weakening the symmetry guarantee that makes `forPurpose` a real isolation primitive: any "try the new name, fall back to the old name" path would let an attacker who controls the envelope's purpose field shift bytes between purpose spaces.
+
+If you must change a purpose name, you have two patterns — both work, but they're for different situations.
+
+### Pattern 1 — Parallel-purpose migration (recommended)
+
+Ship the new name as a **separate, additive purpose**. Old code paths continue reading and writing under the old name; new code paths read and write under the new name. Both purposes coexist indefinitely, with no data touch required:
+
+```typescript
+// Old code (still works, still ships)
+const oldToken = await Lockbox.forPurpose('email-verify').encrypt(userId);
+const userIdBack = await Lockbox.forPurpose('email-verify').decrypt(oldToken);
+
+// New code, post-rename
+const newToken = await Lockbox.forPurpose('verify-email').encrypt(userId);
+const userIdBack2 = await Lockbox.forPurpose('verify-email').decrypt(newToken);
+```
+
+The decrypt path branches on which purpose produced the token. For unknown tokens, `Lockbox.inspect(token)` reads the purpose without decrypting:
+
+```typescript
+const inspectResult = Lockbox.inspect(token);
+if (!inspectResult.ok) {
+    throw inspectResult.error;
+}
+
+const purpose = inspectResult.value.purpose;
+
+const value = purpose === 'verify-email'
+    ? await Lockbox.forPurpose('verify-email').decrypt(token)
+    : await Lockbox.forPurpose('email-verify').decrypt(token);
+```
+
+When this pattern works well:
+- The data has a natural expiry (email-verification links expire in a day, magic-login tokens in an hour, sessions in a week). Just keep reading under both purposes until the last old payload has rolled off; then delete the old read path.
+- The data lives in a place you can write to incrementally (request handlers re-issuing tokens, normal write paths producing new payloads), and you don't need every payload to be on the new name *immediately*.
+
+When to escalate to Pattern 2:
+- The data is long-lived and never naturally expires (encrypted DB columns, encrypted files, audit logs you keep forever) — the old purpose stays in production indefinitely if you don't migrate.
+- Compliance or security requires that nothing in production reference the old name after the rename completes.
+
+### Pattern 2 — Controlled re-encryption sweep
+
+Decrypt every payload under the old purpose, re-encrypt it under the new purpose, write it back. Then delete the old read path entirely.
+
+```typescript
+import { Lockbox, KeyNotFoundError, TamperedPayloadError } from 'voltis/encryption';
+
+// In a background job iterating the affected data
+for await (const row of rowsWithEncryptedColumn()) {
+    const oldPurposeResult = await Lockbox
+        .forPurpose('email-verify')
+        .tryDecrypt(row.encryptedColumn, { aad: `row:${row.id}` });
+
+    if (!oldPurposeResult.ok) {
+        if (oldPurposeResult.error instanceof TamperedPayloadError) {
+            // Almost certainly already migrated under the new purpose.
+            // Verify and skip.
+            continue;
+        }
+        throw oldPurposeResult.error; // KeyNotFoundError, etc.
+    }
+
+    row.encryptedColumn = await Lockbox
+        .forPurpose('verify-email')
+        .encrypt(oldPurposeResult.value, { aad: `row:${row.id}` });
+
+    await row.save();
+}
+```
+
+The `tryDecrypt` + `TamperedPayloadError`-skip dance is the safety net: running the sweep twice (or against partially-migrated data) is idempotent, because already-migrated rows fail the old-purpose decrypt cleanly and get skipped.
+
+Use Pattern 2 when:
+- Pattern 1 isn't acceptable (data never expires, compliance demands a clean cutover).
+- You can run a background job over the affected dataset without blocking production.
+- You're prepared to handle partial-sweep failure modes (network blip mid-sweep, process restart) — the `TamperedPayloadError`-skip path makes the sweep restartable, but if your dataset is large enough that "restart from the top" is unacceptable, you'll want resumable cursoring.
+
+### Why the framework can't do this for you
+
+This is the same constraint as [AAD format changes](./aad.md#the-stability-rule): any "automatic fallback" mechanism the framework could ship would have to attempt decrypt under multiple purposes and tell the caller which one verified. That's an authentication oracle by definition — exactly what AEAD is built to prevent.
+
+The two patterns above are the only safe answers. Pick Pattern 1 when the data lifecycle lets you, Pattern 2 when it doesn't.
 
 ---
 

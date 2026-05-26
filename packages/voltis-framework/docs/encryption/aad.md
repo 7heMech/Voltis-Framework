@@ -117,7 +117,7 @@ Changing `aad: \`user:${id}\`` to `aad: \`u:${id}\`` or to JSON-stringified cont
 If you must change format:
 
 - **Option 1 — controlled migration.** Re-encrypt all affected data under the new AAD format. Use `Lockbox.tryDecrypt` so the migration script can branch cleanly on `TamperedPayloadError` for any data that's already been touched.
-- **Option 2 — treat as a new purpose.** Ship the new format under a fresh `forPurpose(...)` value. Old payloads stay decryptable under the old purpose; new payloads use the new format under the new purpose. No data touch required.
+- **Option 2 — treat as a new purpose.** Ship the new format under a fresh `forPurpose(...)` value. Old payloads stay decryptable under the old purpose; new payloads use the new format under the new purpose. No data touch required. See [Purposes — Pattern 1: parallel-purpose migration](./purposes.md#pattern-1--parallel-purpose-migration-recommended) for the full pattern (it's the same mechanism whether you're rotating AAD format or a purpose name).
 
 Pick option 2 when feasible — it's purely additive and never requires a write sweep.
 
