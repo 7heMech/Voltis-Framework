@@ -1,4 +1,5 @@
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { hasGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { Hasher } from "@voltis/modules/Hashing/Hasher";
 import { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
 import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
@@ -304,13 +305,45 @@ export class KeyManager
 
             if (seenKids.has(material.kid) === true)
             {
-                // This method is called from
-                // `EncryptionFrameworkModule.register()` only,
-                // after `LoggingFrameworkModule.register()` has
-                // bound the global logger — so `log()` is always
-                // available here in production. Tests that
-                // exercise this method bind a logger via the
-                // standard test helper before calling.
+                // The duplicate-kid warn is the ONLY operator-
+                // facing signal that their APP_PREVIOUS_KEYS list
+                // contains a duplicate entry — the dedup itself
+                // happens silently below. Losing the warn would
+                // hide a real config mistake from the operator.
+                //
+                // In production this method is called from
+                // `EncryptionFrameworkModule.register()`, which
+                // runs after `LoggingFrameworkModule.register()`
+                // in the framework boot order — so the global
+                // logger is bound by the time we reach this line.
+                // Tests that exercise this method bind a logger
+                // via `installCapturingLogger()` before calling.
+                //
+                // The `hasGlobalLogger()` guard makes that
+                // dependency explicit instead of implicit. If the
+                // guard ever fires `false`, that is a real
+                // framework bug — either the module boot order
+                // has been rearranged so Encryption runs before
+                // Logging, or a test reached this code path
+                // without binding a logger. Either way, silently
+                // dropping the warn would hide both the framework
+                // bug AND the operator's duplicate-kid config
+                // mistake. Throw with a domain-specific message
+                // naming the actual problem so the failure is
+                // immediately diagnosable, rather than letting
+                // `log()` throw its generic "called before
+                // bootstrap" string.
+                if (hasGlobalLogger() === false)
+                {
+                    throw new Error(
+                        "KeyManager.parsePreviousKeysList: cannot emit duplicate-kid advisory — " +
+                        "no global logger is bound. This is a framework-level bug: " +
+                        "LoggingFrameworkModule must register before EncryptionFrameworkModule. " +
+                        "If you are calling this method from a test, bind a logger via " +
+                        "installCapturingLogger() (or the equivalent test helper) before invoking it."
+                    );
+                }
+
                 log().warn(
                     `APP_PREVIOUS_KEYS contains duplicate entry for kid '${material.kid}' (entry #${index + 1}); ignoring the duplicate.`
                 );

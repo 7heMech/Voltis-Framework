@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
 import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
 import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
+import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -412,6 +413,96 @@ describe("KeyManager", () =>
             expect(record.message).toContain(expectedKid);
             expect(record.message).toContain("#3");
             expect(record.message).toContain("APP_PREVIOUS_KEYS");
+        });
+
+        test("duplicate-kid path FAILS LOUD with a domain-specific error when no global logger is bound", () =>
+        {
+            // The duplicate-kid warn is the only operator-facing
+            // signal that their APP_PREVIOUS_KEYS list contains
+            // a duplicate. If `parsePreviousKeysList` is ever
+            // reached without a logger bound — either because a
+            // framework refactor reorders Encryption before
+            // Logging in the boot sequence, or because a test
+            // forgets to bind one — the warn would be lost AND
+            // the framework-level bug would go undiagnosed.
+            //
+            // This test pins both halves of the fail-loud
+            // contract:
+            //   1. A throw fires (rather than silently dropping
+            //      the warn, which was the reviewer's original
+            //      suggestion and was deliberately rejected in
+            //      favour of the loud-failure stance).
+            //   2. The error message names the actual
+            //      dependency (LoggingFrameworkModule must run
+            //      before EncryptionFrameworkModule) so the
+            //      diagnosis is immediate. Without the named
+            //      dependency, the throw would degrade into a
+            //      generic "log() called before bootstrap"
+            //      message from `getGlobalLogger`, which is what
+            //      the current implementation produced before
+            //      this guard was added — diagnostic, but
+            //      requires the operator to figure out that the
+            //      caller was Encryption.
+            //
+            // We tear down the bound logger explicitly for this
+            // case because `beforeEach` installs one. The
+            // `afterEach` restore handler is a no-op on an
+            // already-reset slot.
+            restoreLogger();
+            resetGlobalLogger();
+
+            const duplicatedList = `${TEST_APP_KEY},${TEST_APP_KEY}`;
+
+            let thrown: unknown = null;
+            try { KeyManager.parsePreviousKeysList(duplicatedList); }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(Error);
+            const message = (thrown as Error).message;
+
+            // Domain-specific framing — the message must name
+            // the calling site so the failure is diagnosable
+            // without reading source.
+            expect(message).toContain("KeyManager.parsePreviousKeysList");
+            expect(message).toContain("duplicate-kid");
+            // Names the actual framework dependency so a
+            // contributor who reorders modules can immediately
+            // see what they broke.
+            expect(message).toContain("LoggingFrameworkModule");
+            expect(message).toContain("EncryptionFrameworkModule");
+            // And hints at the test-side fix, since "missing
+            // logger" is the more common failure mode locally.
+            expect(message).toContain("installCapturingLogger");
+
+            // Regression guard: must NOT degrade into the
+            // generic `getGlobalLogger` error string. If a
+            // future refactor accidentally removes the
+            // hasGlobalLogger gate, the throw still happens but
+            // its message becomes "log() was called before the
+            // Logging module finished its default bootstrap" —
+            // which is technically loud but loses every domain-
+            // specific framing this test pins.
+            expect(message).not.toContain("default bootstrap");
+        });
+
+        test("duplicate-kid path does NOT throw when a logger IS bound — the guard fires only on the missing-logger path", () =>
+        {
+            // Complement to the previous test: with a logger
+            // bound (as `beforeEach` installs), the duplicate-
+            // kid branch must continue to behave normally —
+            // warn fires, dedup proceeds, no throw. This pins
+            // that the guard is conditional rather than
+            // unconditional; a regression that flipped the
+            // condition (e.g. `=== true` instead of `=== false`)
+            // would break production boot entirely and this test
+            // would catch it before the integration suite did.
+            const duplicatedList = `${TEST_APP_KEY},${TEST_APP_KEY}`;
+
+            let thrown: unknown = null;
+            try { KeyManager.parsePreviousKeysList(duplicatedList); }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeNull();
         });
     });
 
