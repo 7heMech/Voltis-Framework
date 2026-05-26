@@ -193,7 +193,20 @@ Three things are bound into the auth tag this way:
 
 Without the `\x00` between version-prefix-bytes / purpose / userAad, the strings `purpose="user"`, `userAad="1"` would concatenate to the same bytes as `purpose="user1"`, `userAad=""`. An attacker who controls either field on decrypt could shift bytes between them without changing the concatenation, defeating the binding.
 
-Null bytes are illegal in either UTF-8 representation of a purpose string or a user-AAD string in normal use, so the separators are unambiguous. (If you really need a null byte inside a user-AAD value, pass a `Buffer` instead of a string — but be aware that the convention assumes nulls are separators.)
+### The purpose-cannot-contain-\\x00 invariant (structural enforcement)
+
+The separator's effectiveness depends on **one side of the boundary never containing the separator byte**. The framework enforces this by rejecting any purpose string containing `\x00` — both at the `EncryptionManager.forPurpose(...)` call site (early surface, friendly failure point) and inside `EnvelopeFields.buildAad` (load-bearing backstop). Both throw `InvalidPurposeError("contains-null-byte")`.
+
+Without the guard, the canonical collision attack is:
+
+```
+buildAad(1, "foo",     "\x00bar")  →  v1\x00 foo \x00 \x00bar  →  v1\x00foo\x00\x00bar
+buildAad(1, "foo\x00", "bar")      →  v1\x00 foo\x00 \x00 bar  →  v1\x00foo\x00\x00bar
+```
+
+Identical bytes → identical auth tags → boundary-shift forgery succeeds. The guard makes the second call unreachable, so the collision pair is structurally impossible to produce through the public API.
+
+`userAad` is **not** subject to this restriction — it's the final segment with nothing after it, so `\x00` inside userAad creates no boundary ambiguity. Pass `\x00`-containing user-AAD values freely (often unavoidable when AAD is a `Buffer` of arbitrary bytes).
 
 ---
 

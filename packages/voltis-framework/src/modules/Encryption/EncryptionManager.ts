@@ -3,6 +3,7 @@ import { BoundLockbox, type BoundLockboxClosures } from "@voltis/modules/Encrypt
 import type { EncryptionConfigShape } from "@voltis/modules/Encryption/Config/EncryptionConfig";
 import { EncryptionDriver } from "@voltis/modules/Encryption/Drivers/EncryptionDriver";
 import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
+import { InvalidPurposeError } from "@voltis/modules/Encryption/Errors/InvalidPurposeError";
 import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
 import { UnsupportedAlgorithmError } from "@voltis/modules/Encryption/Errors/UnsupportedAlgorithmError";
 import { EnvelopeFields } from "@voltis/modules/Encryption/Internal/EnvelopeFields";
@@ -265,6 +266,20 @@ export class EncryptionManager
      */
     private createBoundLockbox(algorithm: EncryptionAlgorithm | null, purpose: string | null): BoundLockbox
     {
+        // Early surface guard for the AAD boundary-shift invariant.
+        // `EnvelopeFields.buildAad` enforces the same rule at the
+        // load-bearing choke point, but catching it here means the
+        // error fires at the user's `forPurpose(...)` call site
+        // (or chained `BoundLockbox.forPurpose(...)`, which routes
+        // back through this method via `closures.rebind`) rather
+        // than later during encrypt — a much friendlier failure
+        // point for the developer. See
+        // `EnvelopeFields.buildAad` for the byte-level rationale.
+        if (purpose !== null && purpose.includes("\x00") === true)
+        {
+            throw new InvalidPurposeError("contains-null-byte");
+        }
+
         const closures: BoundLockboxClosures = {
             rebind:        (newAlgorithm, newPurpose) => this.createBoundLockbox(newAlgorithm, newPurpose),
             encrypt:       (value, options) => this.doEncrypt(value, algorithm, purpose, options),

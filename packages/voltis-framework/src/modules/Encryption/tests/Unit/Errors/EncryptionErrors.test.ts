@@ -6,6 +6,7 @@ import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionErr
 import { EncryptionKeyMissingError } from "@voltis/modules/Encryption/Errors/EncryptionKeyMissingError";
 import { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
 import { InvalidPayloadError } from "@voltis/modules/Encryption/Errors/InvalidPayloadError";
+import { InvalidPurposeError } from "@voltis/modules/Encryption/Errors/InvalidPurposeError";
 import { IvCounterSaturatedError } from "@voltis/modules/Encryption/Errors/IvCounterSaturatedError";
 import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
 import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
@@ -192,6 +193,32 @@ describe("Encryption error taxonomy", () =>
                 const error = new InvalidPayloadError(reason);
                 expect(error.reason).toBe(reason);
             }
+        });
+    });
+
+    describe("InvalidPurposeError", () =>
+    {
+        test("constructs with a stable reason describing the validation failure", () =>
+        {
+            const error = new InvalidPurposeError("contains-null-byte");
+            expect(error).toBeInstanceOf(EncryptionError);
+            expect(error.reason).toBe("contains-null-byte");
+            expect(error.code).toBe("encryption-invalid-purpose");
+            expect(error.name).toBe("InvalidPurposeError");
+            expect(InvalidPurposeError.displayName).toBe("InvalidPurposeError");
+        });
+
+        test("error message names the AAD separator byte so the diagnosis is unambiguous", () =>
+        {
+            const error = new InvalidPurposeError("contains-null-byte");
+            // The message must mention the separator byte (in
+            // escaped form) so an operator reading the error log
+            // can immediately tell what character is being rejected.
+            expect(error.message).toContain("\\x00");
+            // And must explain WHY — that the byte is the AAD
+            // separator and accepting it would defeat the boundary-
+            // shift defence.
+            expect(error.message).toContain("separator");
         });
     });
 

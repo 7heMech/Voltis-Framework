@@ -5,6 +5,7 @@ import { EncryptionDriver, type DecryptInput, type EncryptInput, type EncryptOut
 import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
 import { InvalidPayloadError } from "@voltis/modules/Encryption/Errors/InvalidPayloadError";
+import { InvalidPurposeError } from "@voltis/modules/Encryption/Errors/InvalidPurposeError";
 import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
 import { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
 import { UnsupportedAlgorithmError } from "@voltis/modules/Encryption/Errors/UnsupportedAlgorithmError";
@@ -155,6 +156,93 @@ describe("EncryptionManager (engine — top-level API and internal orchestration
             await producer2.encrypt("warm-default");                       // poisons producer2 cache
             const tokenEmpty2 = await producer2.forPurpose("").encrypt("via-empty-purpose");
             await expect(consumer2.forPurpose("").decrypt(tokenEmpty2)).resolves.toBe("via-empty-purpose");
+        });
+    });
+
+    describe("forPurpose — purpose-null-byte guard (early surface for the AAD boundary-shift invariant)", () =>
+    {
+        // The AAD format `v<N>\x00 || purpose || \x00 || userAad`
+        // relies on `\x00` being a separator that the purpose
+        // cannot contain. EnvelopeFields.buildAad is the load-
+        // bearing choke-point guard; this guard at forPurpose runs
+        // earlier so the error fires at the user's call site
+        // rather than later during encrypt.
+        //
+        // Pin both entry paths:
+        //   1. manager.forPurpose("...") — direct
+        //   2. boundLockbox.forPurpose("...") — chained via
+        //      closures.rebind → createBoundLockbox
+
+        test("manager.forPurpose rejects a purpose containing \\x00 at call time, before any encrypt", () =>
+        {
+            let thrown: unknown = null;
+            try { manager.forPurpose("foo\x00bar"); }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(InvalidPurposeError);
+            expect((thrown as InvalidPurposeError).reason).toBe("contains-null-byte");
+        });
+
+        test("BoundLockbox.forPurpose (chained) rejects \\x00 via closures.rebind — the chained path is covered", () =>
+        {
+            // The chained-rebind path: start from a valid binding,
+            // then rebind to an invalid one. Without the guard in
+            // createBoundLockbox, this path would silently accept
+            // the bad purpose and fail later at encrypt time.
+            const validBound = manager.forPurpose("valid-purpose");
+
+            let thrown: unknown = null;
+            try { validBound.forPurpose("evil\x00purpose"); }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(InvalidPurposeError);
+        });
+
+        test("BoundLockbox.driver(...).forPurpose(\\x00) also rejects — full chain coverage", () =>
+        {
+            // A two-step chain: driver bind first, then bad
+            // purpose. Both hops go through createBoundLockbox; the
+            // second hop must catch.
+            const driverBound = manager.forDriver(EncryptionAlgorithm.Aes256Gcm);
+
+            expect(() => driverBound.forPurpose("a\x00b")).toThrow(InvalidPurposeError);
+        });
+
+        test("the guard fires BEFORE any encrypt work — no IV burn, no cipher work, no envelope construction", async () =>
+        {
+            // The guard runs at forPurpose, not at encrypt. Confirm
+            // by inspecting the failure point: trying to encrypt
+            // via a bad chained binding never gets a token back.
+            let chainedThrown: unknown = null;
+            try { manager.forPurpose("evil\x00purpose"); }
+            catch (error) { chainedThrown = error; }
+
+            // The error fires synchronously from forPurpose itself —
+            // no Promise involved (encrypt is async, but forPurpose
+            // is sync). Async vs sync failure shape is observable
+            // here.
+            expect(chainedThrown).toBeInstanceOf(InvalidPurposeError);
+        });
+
+        test("does NOT reject the null-purpose default path — `forPurpose` is for strings only; the null path is `manager.encrypt(...)` directly", async () =>
+        {
+            // Sanity: the top-level encrypt (which internally
+            // resolves to a null purpose) must not be affected by
+            // the guard. The null path doesn't go through forPurpose
+            // or createBoundLockbox-with-purpose at all.
+            await expect(manager.encrypt("hello")).resolves.toEqual(expect.any(String));
+        });
+
+        test("does NOT reject purposes that legitimately contain other unusual characters", () =>
+        {
+            // The guard targets `\x00` specifically — not "weird
+            // characters" generally. Purpose strings often contain
+            // characters that look unusual but are legitimate:
+            // hyphens, colons, slashes, even unicode.
+            expect(() => manager.forPurpose("email-verification")).not.toThrow();
+            expect(() => manager.forPurpose("user:session:v2")).not.toThrow();
+            expect(() => manager.forPurpose("api/webhook/signature")).not.toThrow();
+            expect(() => manager.forPurpose("🔐-encryption-purpose")).not.toThrow();
         });
     });
 

@@ -176,6 +176,8 @@ aadBytes = utf8("v1\x00") || utf8(purpose ?? "") || utf8("\x00") || (userAad ?? 
 
 See [Wire format](./wire-format.md#aad-construction) for the exact byte layout and why the null separators are mandatory.
 
+The `\x00` byte that separates `purpose` from `userAad` is a structural invariant — purpose strings containing `\x00` are rejected with `InvalidPurposeError` at the `forPurpose(...)` call site (and as a backstop, inside `buildAad`). Without this guard, an attacker controlling either field could shift bytes across the boundary and produce byte-equal AAD for distinct semantic inputs. `userAad` has no such restriction — it's the final segment and may contain any bytes (including `\x00`) because there's nothing after it for boundary ambiguity. See [Purposes — picking purpose names](./purposes.md#picking-purpose-names) for the userland-facing rule.
+
 ---
 
 ## Related

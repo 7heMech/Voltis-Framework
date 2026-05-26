@@ -148,6 +148,7 @@ A purpose name is a stable string identifier you pick once and live with. There 
 - **Match the lifecycle**, not the cipher choice. `session` (lifecycle), not `aes-256-gcm` (cipher). The cipher is `driver(...)` territory; the purpose names *what the encryption is for*.
 - **Keep them short and lowercase.** They end up in every payload envelope; bloating the string costs bytes per payload at scale.
 - **Don't put PII or secrets in the purpose.** The purpose ends up in the (unencrypted) envelope `purpose` field. `user-${id}` is a smell — use AAD for that.
+- **No null bytes (`\x00`).** Purpose strings containing `\x00` are rejected with `InvalidPurposeError` at the `forPurpose(...)` call site. The null byte is the AAD separator the framework uses to split purpose from user-AAD bytes; allowing it inside a purpose would let a caller (intentionally or accidentally) shift bytes across the boundary and produce byte-equal AAD for distinct (purpose, userAad) pairs. In practice this rule never bites real code — purpose names are developer-chosen constants like `"email-verification"`, never assembled from runtime input. See [AAD — the structural invariant](./aad.md#where-aad-lives-in-the-wire-format).
 
 Treat purpose strings as carefully as you treat config keys — once a purpose ships to production, renaming it is a real migration. See [Renaming or rotating a purpose](#renaming-or-rotating-a-purpose) for the pattern.
 

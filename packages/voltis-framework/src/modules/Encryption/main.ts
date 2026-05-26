@@ -29,6 +29,7 @@ export { EncryptionConfigInvalidError } from "@voltis/modules/Encryption/Errors/
 export { EncryptionKeyMissingError } from "@voltis/modules/Encryption/Errors/EncryptionKeyMissingError";
 export { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
 export { InvalidPayloadError } from "@voltis/modules/Encryption/Errors/InvalidPayloadError";
+export { InvalidPurposeError } from "@voltis/modules/Encryption/Errors/InvalidPurposeError";
 export { IvCounterSaturatedError } from "@voltis/modules/Encryption/Errors/IvCounterSaturatedError";
 export { UnsupportedAlgorithmError } from "@voltis/modules/Encryption/Errors/UnsupportedAlgorithmError";
 export { UnsupportedPayloadVersionError } from "@voltis/modules/Encryption/Errors/UnsupportedPayloadVersionError";

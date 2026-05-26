@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { InvalidPurposeError } from "@voltis/modules/Encryption/Errors/InvalidPurposeError";
 import { EnvelopeFields } from "@voltis/modules/Encryption/Internal/EnvelopeFields";
 
 describe("EnvelopeFields", () =>
@@ -122,6 +123,92 @@ describe("EnvelopeFields", () =>
             const first  = EnvelopeFields.buildAad(1, "purpose-x", "user:1");
             const second = EnvelopeFields.buildAad(1, "purpose-x", "user:1");
             expect(first.equals(second)).toBe(true);
+        });
+    });
+
+    describe("buildAad — purpose-null-byte guard (boundary-shift invariant)", () =>
+    {
+        // The AAD format `v<N>\x00 || purpose || \x00 || userAad`
+        // relies on `\x00` being a separator that the purpose
+        // cannot contain. Without this guard, a purpose like
+        // "foo\x00bar" produces an AAD byte-identical to
+        // (purpose="foo", userAad="\x00bar") — an attacker (or
+        // careless caller) could shift bytes across the
+        // purpose/userAad boundary and produce matching auth tags
+        // for distinct semantic inputs, defeating the whole point
+        // of the separator.
+
+        test("rejects a purpose containing a single embedded null byte", () =>
+        {
+            let thrown: unknown = null;
+            try { EnvelopeFields.buildAad(1, "foo\x00bar", "user:1"); }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(InvalidPurposeError);
+            expect((thrown as InvalidPurposeError).reason).toBe("contains-null-byte");
+        });
+
+        test("rejects a purpose that is entirely a null byte", () =>
+        {
+            let thrown: unknown = null;
+            try { EnvelopeFields.buildAad(1, "\x00", ""); }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(InvalidPurposeError);
+        });
+
+        test("rejects a purpose ending in a null byte (the boundary-shift case the reviewer flagged)", () =>
+        {
+            // Direct reconstruction of the AAD-collision attack:
+            //   buildAad(1, "foo\x00", "bar") would byte-equal
+            //   buildAad(1, "foo", "\x00bar") without this guard.
+            // Pin the rejection of the first half — the second half
+            // (userAad with \x00) is allowed; the guard targets the
+            // purpose side where boundary ambiguity lives.
+            let thrown: unknown = null;
+            try { EnvelopeFields.buildAad(1, "foo\x00", "bar"); }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(InvalidPurposeError);
+        });
+
+        test("does NOT reject a null byte in userAad — userAad is the last segment with no boundary after it", () =>
+        {
+            // `\x00` inside userAad creates no ambiguity because
+            // userAad has no separator after it. Guarding it would
+            // be over-restrictive — userAad is often user-supplied
+            // context (`user:${id}`, row IDs, etc.) and may
+            // legitimately contain arbitrary bytes when passed as
+            // a Buffer.
+            expect(() => EnvelopeFields.buildAad(1, "purpose", "\x00bar")).not.toThrow();
+            expect(() => EnvelopeFields.buildAad(1, "purpose", "bar\x00baz")).not.toThrow();
+            expect(() => EnvelopeFields.buildAad(1, "purpose", Buffer.from([0x00, 0xff]))).not.toThrow();
+        });
+
+        test("does NOT reject the null-purpose path (null is structurally distinct from a string containing \\x00)", () =>
+        {
+            // `purpose === null` means "default purpose, field
+            // absent". The guard only fires on string values
+            // containing the separator byte — the null path is the
+            // framework's own marker for the default-purpose case
+            // and bypasses the includes() check entirely.
+            expect(() => EnvelopeFields.buildAad(1, null, "anything")).not.toThrow();
+            expect(() => EnvelopeFields.buildAad(1, null, undefined)).not.toThrow();
+        });
+
+        test("the would-be collision is no longer reachable through the public API", () =>
+        {
+            // Demonstrate the boundary-shift invariant the guard
+            // preserves. The would-be collision pair is:
+            //   buildAad(1, "foo\x00", "bar")
+            //   buildAad(1, "foo", "\x00bar")
+            // The second call now succeeds (userAad may contain
+            // \x00); the first call throws. So there is no path
+            // through the public API to produce the colliding bytes.
+            const allowedSide = EnvelopeFields.buildAad(1, "foo", "\x00bar");
+            expect(allowedSide).toBeInstanceOf(Buffer);
+
+            expect(() => EnvelopeFields.buildAad(1, "foo\x00", "bar")).toThrow(InvalidPurposeError);
         });
     });
 });

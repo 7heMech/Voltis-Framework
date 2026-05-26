@@ -260,6 +260,39 @@ This error means the payload was produced by a newer Voltis than the binary tryi
 
 ---
 
+## Encrypt-time errors (API misuse)
+
+### `InvalidPurposeError`
+
+| | |
+|---|---|
+| `code` | `"encryption-invalid-purpose"` |
+| Fields | `reason: string` |
+| Fires when | `forPurpose(...)` (or any direct call to `EnvelopeFields.buildAad`) receives a purpose string that breaks an AAD format invariant. |
+
+Currently the only invariant enforced is **"purpose must not contain the AAD separator byte (`\x00`)"**. Without this guard, a purpose like `"foo\x00bar"` would produce an AAD byte-identical to `(purpose="foo", userAad="\x00bar")` — a boundary-shift collision that defeats the cipher's authentication of the (purpose, userAad) tuple.
+
+`reason` is one of:
+
+- `"contains-null-byte"` — purpose contains `\x00`
+
+The set is single-valued today, kept as a `reason` field so future purpose-validation rules can ship without renaming the error class.
+
+**This is a programmer error.** Purpose strings should be developer-chosen constants (`"email-verification"`, `"session"`), never values pieced together from runtime input. The error fires at the user's `forPurpose(...)` call site (or on the chained `boundLockbox.forPurpose(...)` rebind path) before any encrypt work, so the fix is always at the call site:
+
+```typescript
+// ❌ Will throw InvalidPurposeError on the encrypt path
+const evilPurpose = `user-${userInput}`; // userInput somehow contained \x00
+const token = await Lockbox.forPurpose(evilPurpose).encrypt(value);
+
+// ✅ Use a constant purpose, put the variable in AAD instead
+const token = await Lockbox.forPurpose('user-payload').encrypt(value, { aad: `user:${userInput}` });
+```
+
+See [Purposes — picking purpose names](./purposes.md#picking-purpose-names) for the userland-facing guidance.
+
+---
+
 ## Internal / rare errors
 
 ### `IvCounterSaturatedError`
@@ -338,6 +371,7 @@ See [Exception handling](../core-concepts/exception-handling.md) for the full fr
 | `EncryptionKeyMissingError` | `encryption-key-missing` |
 | `InvalidKeyFormatError` | `encryption-invalid-key-format` |
 | `InvalidPayloadError` | `encryption-invalid-payload` |
+| `InvalidPurposeError` | `encryption-invalid-purpose` |
 | `KeyNotFoundError` | `encryption-key-not-found` |
 | `TamperedPayloadError` | `encryption-tampered-payload` |
 | `UnsupportedAlgorithmError` | `encryption-unsupported-algorithm` |

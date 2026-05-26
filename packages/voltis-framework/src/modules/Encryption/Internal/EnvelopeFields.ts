@@ -1,3 +1,5 @@
+import { InvalidPurposeError } from "@voltis/modules/Encryption/Errors/InvalidPurposeError";
+
 /**
  * Single source of truth for envelope-field constants and the AAD
  * binding format. Any change to these values is a wire-format change
@@ -71,6 +73,32 @@ export class EnvelopeFields
         userAad: string | Buffer | undefined
     ): Buffer
     {
+        // Choke-point guard for the boundary-shift invariant. If
+        // `purpose` were allowed to contain `\x00`, the decoder
+        // could not unambiguously distinguish where the purpose
+        // segment ends and the user-AAD begins:
+        //   (purpose="foo",    userAad="\x00bar") → v1\x00foo\x00\x00bar
+        //   (purpose="foo\x00", userAad="bar")    → v1\x00foo\x00\x00bar  (identical)
+        // Both inputs produce byte-identical AAD, byte-identical
+        // auth tags, and an attacker who controls either field
+        // could shift bytes between them at will — defeating the
+        // separator the entire format exists to provide.
+        //
+        // `EncryptionManager.createBoundLockbox` enforces the same
+        // rule earlier (at `forPurpose(...)` call time) for a
+        // friendlier failure point; this guard is the load-bearing
+        // backstop that protects the invariant regardless of how
+        // the AAD construction is reached (future code paths,
+        // custom drivers, tests bypassing the manager, etc.).
+        //
+        // `userAad` is NOT guarded — it's the final segment with
+        // nothing after it, so `\x00` inside userAad cannot create
+        // any boundary ambiguity.
+        if (purpose !== null && purpose.includes("\x00") === true)
+        {
+            throw new InvalidPurposeError("contains-null-byte");
+        }
+
         const versionBytes = Buffer.from(`v${version}\x00`, "utf8");
         const purposeBytes = Buffer.from(purpose ?? "", "utf8");
         const separatorByte = Buffer.from("\x00", "utf8");
