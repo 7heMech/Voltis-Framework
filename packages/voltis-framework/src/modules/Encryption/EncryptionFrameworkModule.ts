@@ -15,6 +15,7 @@ import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager"
 import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
 import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { hasGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 
 /**
@@ -132,6 +133,32 @@ export class EncryptionFrameworkModule extends FrameworkModule
         const previousKeys = rawPreviousKeys.filter((entry) => entry.kid !== currentKey.kid);
         if (previousKeys.length !== rawPreviousKeys.length)
         {
+            // Mirror of the fail-loud gate inside
+            // `KeyManager.parsePreviousKeysList` for the intra-list
+            // dedup warn — both warns sit in the same boot flow
+            // and have the same boot-order dependency on
+            // LoggingFrameworkModule, so the defensive shape must
+            // be symmetric. Asymmetry here would invite a future
+            // contributor to copy the wrong half.
+            //
+            // The cross-boundary warn is the only operator-facing
+            // signal that the same key value appears in both
+            // APP_KEY and APP_PREVIOUS_KEYS — a real config
+            // mistake. Silently dropping it would hide both that
+            // mistake AND the framework boot-order bug that
+            // produced the missing logger.
+            if (hasGlobalLogger() === false)
+            {
+                throw new Error(
+                    "EncryptionFrameworkModule.register(): cannot emit cross-boundary " +
+                    "duplicate-kid advisory — no global logger is bound. This is a " +
+                    "framework-level bug: LoggingFrameworkModule must register before " +
+                    "EncryptionFrameworkModule in FrameworkModules.ts. If you are calling " +
+                    "this method from a test, bind a logger via ensureTestLoggerBootstrapped() " +
+                    "or installCapturingLogger() before invoking it."
+                );
+            }
+
             log().warn(
                 `APP_PREVIOUS_KEYS contains an entry whose kid matches the current APP_KEY ('${currentKey.kid}'); ignoring the duplicate.`
             );
