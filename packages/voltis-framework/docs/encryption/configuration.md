@@ -63,7 +63,23 @@ APP_KEY=base64:Xh7Y3kS2QmL9pVnJ4Zg5Wd8Tc1Rj6BqEvHsKa0FxOiU=
 | No illegal characters (round-trip check) | `"base64 portion contains illegal characters"` |
 | Decodes to exactly 32 bytes | `"decoded key must be exactly 32 bytes (got <N>)"` |
 
-The original key value is **never** included in the error message — that would surface secret material to any handler that prints the error.
+The original key value is **never** included in any error message — that would surface secret material to any handler that prints the error.
+
+#### Accepted alphabets — standard base64 and base64url
+
+The `base64:` prefix accepts **either** the standard base64 alphabet (`+/`) **or** the URL-safe base64url alphabet (`-_`). Standard base64 remains the **canonical** form — that's what `.env.example`, the docs examples, and the recommended generation commands all produce — but base64url input is normalised at the parser boundary, so values produced by tools that default to base64url (some modern JOSE/JWT-influenced libraries, `crypto.randomBytes(32).toString('base64url')`) are accepted without manual conversion.
+
+The two alphabets are cryptographically equivalent — they encode the same bytes, just with different transport characters. Internally Voltis works at the byte level throughout (`kid` is a SHA-256 over the decoded bytes; HKDF derives from the bytes; rotation lookup is byte-keyed), so the alphabet choice at input has zero security or behavioural impact downstream. Two values encoding the same 32 bytes — one with `+/`, one with `-_` — produce identical kids, derive identical keys, and decrypt each other's data interchangeably.
+
+Trailing `=` padding is optional (RFC 4648 §3.2) — padded and unpadded inputs both work.
+
+If you want to generate a key, use the canonical standard-base64 form:
+
+```bash
+bun -e "console.log('base64:'+require('crypto').randomBytes(32).toString('base64'))"
+```
+
+If your tooling produced base64url output and you'd prefer the canonical form in your env file, swap the alphabet manually with `tr -- '-_' '+/'` — but you don't have to; the parser will accept it as-is.
 
 ### `APP_PREVIOUS_KEYS` format
 

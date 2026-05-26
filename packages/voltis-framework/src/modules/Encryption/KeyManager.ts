@@ -188,10 +188,38 @@ export class KeyManager
             throw new InvalidKeyFormatError("base64 portion is empty");
         }
 
+        // Explicit canonicalisation: accept both the standard base64
+        // alphabet (`+/`) and the URL-safe base64url alphabet (`-_`),
+        // normalising the latter into the former before any further
+        // processing. Several key-generation tools default to
+        // base64url output (modern JOSE/JWT-influenced libraries,
+        // Bun's `.toString('base64url')`), and the resulting bytes
+        // are cryptographically identical to a standard-base64
+        // encoding of the same key — the alphabet choice is purely
+        // transport-encoding, not key identity. The framework's
+        // internal model is byte-driven throughout (kid is a SHA-256
+        // over the decoded bytes; HKDF derives from the bytes; the
+        // raw string is never echoed, stored separately, or
+        // compared), so accepting both alphabets and canonicalising
+        // here costs nothing and removes a user-facing footgun.
+        //
+        // Standard base64 (with `+` and `/`) remains the
+        // **canonical** form — that's what `.env.example`, docs
+        // examples, and the recommended generation commands all
+        // produce. Base64url is accepted as input but is not the
+        // form the framework promotes.
+        //
+        // The round-trip check below runs against this normalised
+        // form, so genuine garbage (characters in neither alphabet,
+        // truncated padding, etc.) is still caught with the
+        // "contains illegal characters" reason — only the alphabet
+        // gap is filled here.
+        const normalisedBase64Portion = base64Portion.replace(/-/g, "+").replace(/_/g, "/");
+
         let decoded: Buffer;
         try
         {
-            decoded = Buffer.from(base64Portion, "base64");
+            decoded = Buffer.from(normalisedBase64Portion, "base64");
         }
         catch (cause)
         {
@@ -199,8 +227,12 @@ export class KeyManager
         }
 
         // Buffer.from is lenient — round-trip check catches garbage
-        // that decodes to something but isn't real base64.
-        if (decoded.toString("base64").replace(/=+$/, "") !== base64Portion.replace(/=+$/, ""))
+        // that decodes to something but isn't real base64. Compares
+        // against the **normalised** form so legitimate base64url
+        // input doesn't get rejected here; the trailing-`=`-strip
+        // on both sides absorbs padding variations from either
+        // alphabet's encoder.
+        if (decoded.toString("base64").replace(/=+$/, "") !== normalisedBase64Portion.replace(/=+$/, ""))
         {
             throw new InvalidKeyFormatError("base64 portion contains illegal characters");
         }

@@ -107,7 +107,7 @@ describe("KeyManager", () =>
         test("rejects key with illegal base64 characters in the body", () =>
         {
             let thrown: unknown = null;
-            try { KeyManager.parseAppKey("base64:not-real-base64!@#$%^&*()not-real-base64!@#$%^&*()"); }
+            try { KeyManager.parseAppKey("base64:not!real@base64#%^&*()not!real@base64#%^&*()not!"); }
             catch (error) { thrown = error; }
 
             expect(thrown).toBeInstanceOf(InvalidKeyFormatError);
@@ -115,6 +115,171 @@ describe("KeyManager", () =>
             // both are valid catch points for this malformed input.
             const reason = (thrown as InvalidKeyFormatError).reason;
             expect(reason.length).toBeGreaterThan(0);
+        });
+
+        // The `base64:` prefix accepts both the standard base64
+        // alphabet (`+/`) and the URL-safe base64url alphabet (`-_`),
+        // with the latter explicitly normalised into the former at
+        // the input boundary. Standard base64 remains the canonical
+        // form the framework promotes in docs and examples; base64url
+        // is accepted as input because several mainstream key-
+        // generation tools default to it (modern JOSE/JWT-influenced
+        // libraries, `crypto.randomBytes(32).toString('base64url')`)
+        // and the alphabet choice has zero security or behavioural
+        // impact downstream — the framework's internal model is
+        // byte-driven throughout (kid, HKDF derivation, rotation
+        // lookup all operate on the decoded bytes, never the
+        // original string).
+        //
+        // These tests pin the acceptance AND the byte-equivalence
+        // property, so a future contributor accidentally re-
+        // introducing rejection of base64url would fail loudly here.
+
+        test("accepts base64url-encoded key (contains '-' character)", () =>
+        {
+            // 32 random bytes encoded with the URL-safe alphabet.
+            // The `-` character is what distinguishes it from
+            // standard base64, which uses `+` in the same position.
+            const rawBytes = Buffer.alloc(32);
+            rawBytes[0] = 0xfb;  // produces `+` in standard / `-` in base64url
+            const base64urlEncoded = rawBytes.toString("base64url");
+
+            // Sanity-check the fixture: the encoded value must
+            // actually contain a `-` (otherwise the test isn't
+            // exercising the path we think it is).
+            expect(base64urlEncoded.includes("-")).toBe(true);
+
+            const material = KeyManager.parseAppKey(`base64:${base64urlEncoded}`);
+            // The decoded bytes match the original raw bytes —
+            // canonicalisation didn't corrupt anything.
+            expect(material.ikm.equals(rawBytes)).toBe(true);
+        });
+
+        test("accepts base64url-encoded key (contains '_' character)", () =>
+        {
+            const rawBytes = Buffer.alloc(32);
+            rawBytes[0] = 0xff;  // produces `/` in standard / `_` in base64url
+            const base64urlEncoded = rawBytes.toString("base64url");
+
+            expect(base64urlEncoded.includes("_")).toBe(true);
+
+            const material = KeyManager.parseAppKey(`base64:${base64urlEncoded}`);
+            expect(material.ikm.equals(rawBytes)).toBe(true);
+        });
+
+        test("base64 and base64url encodings of the SAME bytes produce identical kids (byte-equivalence pin)", () =>
+        {
+            // The load-bearing property of the canonicalisation:
+            // alphabet choice is purely transport-encoding, not
+            // key identity. Two values that decode to the same
+            // bytes must be cryptographically indistinguishable
+            // downstream — same kid, same derived keys, same
+            // everything.
+            //
+            // Pick bytes that produce BOTH `+`/`-` and `/`/`_`
+            // characters in their encodings, so the test fixture
+            // exercises both alphabet differences in one pair.
+            const rawBytes = Buffer.alloc(32);
+            rawBytes[0] = 0xfb;  // `+` in standard / `-` in base64url
+            rawBytes[1] = 0xff;  // `/` in standard / `_` in base64url
+
+            const standardEncoded  = rawBytes.toString("base64");
+            const base64urlEncoded = rawBytes.toString("base64url");
+
+            // Sanity: the two encodings genuinely differ at the
+            // string level — otherwise we're not testing the
+            // property we claim to.
+            expect(standardEncoded).not.toBe(base64urlEncoded);
+            expect(standardEncoded.includes("+") || standardEncoded.includes("/")).toBe(true);
+            expect(base64urlEncoded.includes("-") || base64urlEncoded.includes("_")).toBe(true);
+
+            const fromStandard = KeyManager.parseAppKey(`base64:${standardEncoded}`);
+            const fromBase64Url = KeyManager.parseAppKey(`base64:${base64urlEncoded}`);
+
+            // Identical decoded bytes — the canonicalisation is bijective.
+            expect(fromStandard.ikm.equals(fromBase64Url.ikm)).toBe(true);
+            // Identical kid — bytes-derived, so this is implied by
+            // ikm equality, but pin it explicitly: kid is what
+            // payloads carry and how rotation lookup works, so
+            // proving alphabet choice doesn't fork the kid space
+            // is the user-visible guarantee.
+            expect(fromStandard.kid).toBe(fromBase64Url.kid);
+        });
+
+        test("base64url with AND without trailing '=' padding are both accepted (round-trip absorbs the padding diff)", () =>
+        {
+            // RFC 4648 §3.2 allows base64url to strip trailing `=`
+            // padding. Different tools differ:
+            //   - Bun/Node `.toString("base64url")`  →  no padding
+            //   - Some libraries / hand-encoded values →  with padding
+            // Both forms must be accepted. The round-trip check
+            // already strips `=+$` on both sides, so the same
+            // canonicalisation that handles alphabet differences
+            // also covers padding differences.
+            const rawBytes = Buffer.alloc(32, 0x42);
+
+            // Build the WITH-padding form by swapping standard
+            // base64's `+/=` into base64url's `-_=` directly. Bun's
+            // native `.toString("base64url")` strips padding, so we
+            // can't use that as a source of "padded base64url".
+            const base64urlWithPadding = rawBytes.toString("base64")
+                .replace(/\+/g, "-")
+                .replace(/\//g, "_");
+            const base64urlWithoutPadding = base64urlWithPadding.replace(/=+$/, "");
+
+            // Sanity: the two fixtures actually differ at the
+            // trailing-padding level (otherwise the test isn't
+            // covering both shapes).
+            expect(base64urlWithoutPadding.length).toBeLessThan(base64urlWithPadding.length);
+            expect(base64urlWithPadding.endsWith("=")).toBe(true);
+            expect(base64urlWithoutPadding.endsWith("=")).toBe(false);
+
+            const fromPadded   = KeyManager.parseAppKey(`base64:${base64urlWithPadding}`);
+            const fromUnpadded = KeyManager.parseAppKey(`base64:${base64urlWithoutPadding}`);
+
+            expect(fromPadded.ikm.equals(rawBytes)).toBe(true);
+            expect(fromUnpadded.ikm.equals(rawBytes)).toBe(true);
+            // And they're cryptographically identical — same kid.
+            expect(fromPadded.kid).toBe(fromUnpadded.kid);
+        });
+
+        test("genuine garbage characters (in neither alphabet) are still rejected by the round-trip check", () =>
+        {
+            // Canonicalisation only normalises base64url's `-_` to
+            // standard `+/`. Characters in neither alphabet (`!`,
+            // `@`, etc.) must still fail the round-trip check —
+            // accepting either alphabet is a deliberate convenience,
+            // not a general loosening of input validation.
+            const garbage = "base64:!@#$%^&*()!@#$%^&*()!@#$%^&*()!@#$%^&*()!@#$";
+
+            let thrown: unknown = null;
+            try { KeyManager.parseAppKey(garbage); }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(InvalidKeyFormatError);
+            const reason = (thrown as InvalidKeyFormatError).reason;
+            expect(reason.length).toBeGreaterThan(0);
+        });
+
+        test("never includes the offending key value in any error message (no secret leak via error)", () =>
+        {
+            // Error handlers (loggers, error pages, monitoring)
+            // commonly stringify exception messages — surfacing the
+            // raw key value would leak secret material to every
+            // such handler. Pin the no-leak invariant: pass a value
+            // that's clearly distinguishable from a real key (so an
+            // accidental echo would be obvious in the test output)
+            // AND triggers a failure path that produces an error
+            // message.
+            const secretLookingKey = "base64:" + "X".repeat(60) + "SECRET-MATERIAL-DO-NOT-LEAK";
+
+            let thrown: unknown = null;
+            try { KeyManager.parseAppKey(secretLookingKey); }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(InvalidKeyFormatError);
+            const message = (thrown as InvalidKeyFormatError).message;
+            expect(message).not.toContain("SECRET-MATERIAL-DO-NOT-LEAK");
         });
 
         test("rejects key that decodes to wrong byte length (too short)", () =>
