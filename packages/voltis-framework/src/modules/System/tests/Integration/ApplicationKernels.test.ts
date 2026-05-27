@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { resolve as resolvePath } from "node:path";
 import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -275,6 +275,61 @@ describe("Application kernels constructor option (integration)", () => {
             // and resolvable post-boot, so any future ordering regression
             // shows up as a hard failure rather than a silent reorder.
             expect(application.container).toBeDefined();
+        });
+
+        test("Application.boot() rejects with the kernel's error when a registered kernel's boot() hook throws", async () => {
+            // The boot lifecycle invariant: a kernel definition's boot() hook
+            // runs inside Application.boot()'s outer try/catch (between
+            // config bootstrap and SystemKernel construction). If a kernel's
+            // boot() throws, the application must surface that error to the
+            // caller unchanged — never silently swallow it, never leave the
+            // application in a half-booted state, never proceed to
+            // SystemKernel construction.
+            //
+            // FatalBootErrorReporter writes a banner to console.error before
+            // the re-throw. We silence it so the test output stays clean —
+            // FatalBootErrorReporter.test.ts already covers the banner's
+            // content. What this test pins is the propagation contract.
+
+            const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+
+            try
+            {
+                const kernelBootError = new Error("HttpKernel boot() exploded.");
+                let bootHookRan = false;
+
+                class ThrowingBootHttpKernel extends HttpKernelDefinition
+                {
+                    public override async boot(): Promise<void>
+                    {
+                        bootHookRan = true;
+                        throw kernelBootError;
+                    }
+                }
+
+                const application = new Application({
+                    basePath: systemFixtureAppBasePath,
+                    kernels: {
+                        http: new ThrowingBootHttpKernel(),
+                    },
+                });
+
+                // Pin the failure path. A rejection alone could come from
+                // anywhere in Application.boot() — config bootstrap, logger
+                // configuration, CORS application — and any of those would
+                // satisfy a bare `.rejects.toThrow()`. Asserting on the
+                // exact thrown instance proves it came from the kernel's
+                // boot() hook unchanged (no wrapping, no re-throw with a
+                // different cause), and the bootHookRan flag proves the
+                // hook actually ran rather than the test passing because
+                // an earlier step failed for unrelated reasons.
+                await expect(application.boot()).rejects.toBe(kernelBootError);
+                expect(bootHookRan).toBe(true);
+            }
+            finally
+            {
+                consoleErrorSpy.mockRestore();
+            }
         });
     });
 });
