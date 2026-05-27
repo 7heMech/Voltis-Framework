@@ -227,6 +227,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Run Claude PR Review
+        id: claude
         uses: anthropics/claude-code-action@v1
         env:
           # Subagents spawned via the Agent tool default to Sonnet 4.6 instead of inheriting
@@ -326,6 +327,86 @@ jobs:
             }
 
             core.info(`Claude review summary comment verified (comment ${summaryComments[0].id}).`);
+
+      - name: Append run metrics to summary comment
+        if: always()
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr-context.outputs.number }}
+          GH_TOKEN: ${{ github.token }}
+        # Reads the execution_file written by claude-code-action — a JSON array of all messages
+        # from the Claude Code run, each assistant message containing a `usage` block — sums the
+        # token totals via jq, finds the most recent "## Claude Review" summary comment on this
+        # PR, and edits it to append a small "Run Metrics:" line at the bottom.
+        #
+        # Fail-soft: if the execution file is missing, the JSON shape has changed, no usage
+        # objects are found, or the comment can't be located/edited, the step appends
+        # "Run Metrics: failed to get run metrics" instead. The step itself always exits 0.
+        run: |
+          set +e  # never let an individual command failure kill the step
+
+          # 1. Try to compute the metrics summary line via jq.
+          metrics_line=""
+          if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then
+            metrics_line=$(jq -r '
+              [.. | objects | select(has("usage") and (.usage | type == "object")) | .usage]
+              | reduce .[] as $u (
+                  {input: 0, output: 0, cache_read: 0, cache_create: 0};
+                  .input        += ($u.input_tokens                  // 0)
+                  | .output     += ($u.output_tokens                 // 0)
+                  | .cache_read += ($u.cache_read_input_tokens       // 0)
+                  | .cache_create += ($u.cache_creation_input_tokens // 0)
+                )
+              | "\(.input) input · \(.output) output (cache: \(.cache_read) read / \(.cache_create) created)"
+            ' "$EXECUTION_FILE" 2>/dev/null)
+
+            # Treat all-zero as "no usable usage data" (most likely the SDK shape changed).
+            if [ "$metrics_line" = "0 input · 0 output (cache: 0 read / 0 created)" ]; then
+              metrics_line=""
+            fi
+          fi
+
+          # 2. Compose the section to append.
+          if [ -n "$metrics_line" ]; then
+            section_body="**Run Metrics:** ${metrics_line}"
+          else
+            section_body="**Run Metrics:** failed to get run metrics"
+          fi
+
+          # 3. Find the most recent "## Claude Review" summary comment on this PR.
+          comment_id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" \
+            --jq 'map(select(.body | startswith("## Claude Review"))) | sort_by(.created_at) | last | .id' \
+            2>/dev/null)
+
+          if [ -z "$comment_id" ] || [ "$comment_id" = "null" ]; then
+            echo "No '## Claude Review' summary comment found — nothing to append metrics to."
+            exit 0
+          fi
+
+          # 4. Fetch the current comment body and append the section.
+          current_body=$(gh api "repos/$REPO/issues/comments/$comment_id" --jq '.body' 2>/dev/null)
+          if [ -z "$current_body" ]; then
+            echo "Failed to fetch comment body for $comment_id."
+            exit 0
+          fi
+
+          # Build the new body via printf so no standalone `---` appears at column 0 in the
+          # YAML source (a column-0 `---` would be parsed as a YAML document separator and
+          # break the workflow file). The `---` here is a markdown horizontal rule for the
+          # rendered comment, NOT a YAML directive.
+          new_body=$(printf '%s\n\n---\n\n%s' "$current_body" "$section_body")
+
+          # 5. PATCH the comment via a temp JSON file (multiline content via -F/-f is unsafe).
+          jq -n --arg body "$new_body" '{body: $body}' > /tmp/comment-patch.json
+          if gh api "repos/$REPO/issues/comments/$comment_id" -X PATCH --input /tmp/comment-patch.json > /dev/null 2>&1; then
+            echo "Appended Run Metrics to comment $comment_id."
+          else
+            echo "Failed to PATCH comment $comment_id — leaving the summary untouched."
+          fi
+
+          exit 0
 
       - name: Mark review result
         if: always()
