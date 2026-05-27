@@ -25,25 +25,25 @@ When an exception escapes a controller action (or any code called from it):
 1. **Per-controller handler** — if the controller declares one, the framework calls **both** `handler.report(error, context)` (writing a log entry) and `handler.render(error, context)` (shaping the response). Render and report are independent: report **always runs** when the handler matches, regardless of whether render produces a response. If render returns an `HttpResponse`, that response is used and the flow stops; if it returns `null`, the exception bubbles to the next layer with the already-reported flag set.
 2. **Global handlers** — the framework walks the thrown exception's prototype chain looking for the closest registered ancestor across all mappings. Specific classes automatically beat their base classes; registration order does not matter. The matched handler is resolved through DI; both `report()` (subject to the single-log rule) and `render()` run, in that order. If `render()` returns a response it is used; if it returns `null` the flow falls through to the framework default for rendering.
 3. **Framework default handler** (`DefaultExceptionHandler`) — catches everything no userland handler claimed. Produces a JSON response, logs 5xx errors to the HTTP channel (skipped if already reported by an upstream layer), and sets any required headers (`Retry-After`, `Allow`).
-4. **Safety net** — if any handler itself throws (a bug in your handler code), the kernel catches that too and returns a plain `500 Internal Server Error` JSON response. The request never hangs.
+4. **Safety net** — if a handler itself throws (a bug in your handler code) or returns a misshapen response, the framework handles it gracefully without hanging the request. The behavior depends on which layer crashed:
+   - A **per-controller handler crash** is logged at ERROR on the `HTTP` channel and the **original exception escalates** to the global handlers and the framework default. The request still gets the response the original exception would have produced — a buggy controller-scoped handler does not break the request lifecycle.
+   - A **global handler crash** falls back to a plain `500 Internal Server Error` JSON response, with the crash logged at ERROR. The global layer is the last escalation point, so there is no further layer to absorb the failure.
+
+   See [Kernels → Exception handler resolution](../system/kernels.md#exception-handler-resolution) for the full layered semantics and the rationale for the per-layer difference.
 
 ```
 throw NotFoundException("…")
         │
         ▼
-ControllerExceptionHandler.report() + render()   ← report always runs; render produces response or null
-        │
-        │ render returned null (or no handler declared)
-        ▼
-HttpExceptionHandler.report() + render()         ← closest registered match; report subject to single-log rule
+ControllerExceptionHandler.report() + render() ──crash──▶ log handler crash + escalate ORIGINAL ─┐
+        │                                                                                         │
+        │ render returned null (or no handler declared)                                           │
+        ▼ ◀───────────────────────────────────────────────────────────────────────────────────────┘
+HttpExceptionHandler.report() + render() ───────crash──▶ log handler crash + plain 500
         │
         │ render returned null (or no mapping matched)
         ▼
 DefaultExceptionHandler.render()                 ← framework default JSON response
-        │
-        │ (if any layer's render() itself throws)
-        ▼
-Safety net                                       ← 500 JSON response
 ```
 
 The framework default never goes away — it remains the safety floor regardless of how many userland layers are registered. Userland handlers are purely additive.
@@ -1037,3 +1037,4 @@ export const CalendarController = bindController(CalendarControllerDefinition);
 - [Exceptions](./exceptions.md) — the full list of throwable exception classes and controller helper methods.
 - [Controllers](./controllers.md) — controller actions, DI, and the response contract.
 - [Middleware](./middleware.md) — throwing from middleware.
+- [Kernels — Exception handler resolution](../system/kernels.md#exception-handler-resolution) — where `HttpKernel.exceptionHandlers` sits in the request lifecycle, and the per-layer crash semantics in full.

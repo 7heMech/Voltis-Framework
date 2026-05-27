@@ -88,7 +88,10 @@ When an exception escapes a request handler, the runtime walks three layers in o
 - `report()` always fires when a handler matches, so the exception is logged exactly once — even when an upstream layer already produced a response or when `render()` returns `null` to fall through.
 - `render()` either returns an `HttpResponse` (dispatch stops and that response is sent) or returns `null` to delegate rendering to the next layer. Logging-style handlers — audit trails, structured monitoring — typically override only `report()` and let the framework default handle the response shape.
 
-If a handler crashes inside `render()` or `report()`, the framework falls back to a plain 500 and logs the crash at ERROR level on the `HTTP` channel — the request never hangs.
+If a handler crashes inside `render()` or `report()`, the request never hangs — but the response depends on which layer the crashed handler is on:
+
+- **Per-controller handler crash** — the crash is logged at ERROR on the `HTTP` channel and the **original exception escalates** to the global handlers and the framework default. The per-controller layer is not the last line of defense, so a buggy controller-scoped handler does not break the request lifecycle — the request gets the response shape the original exception would have produced without the crashed handler in place. Operators see two log entries: the original exception's normal entry (from whichever downstream layer reports it) and a separate ERROR-level entry naming the bad handler so the bug is easy to find.
+- **Global handler crash** — the framework falls back to a plain 500 with the standard `{ code, message }` envelope, and the crash is logged at ERROR on the `HTTP` channel. The global layer is the last escalation point, so there is no further layer to absorb the failure — the safety net here is necessarily less graceful.
 
 See [Exception handling](../core-concepts/exception-handling.md) for the full handler class hierarchy (`HttpExceptionHandler`, `ControllerExceptionHandler`), the `ExceptionReport` contract, and the rules for writing domain vs application exceptions.
 
