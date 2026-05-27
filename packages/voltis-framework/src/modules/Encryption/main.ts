@@ -43,11 +43,23 @@ export { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/Tampered
 export { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
 export { CbcHmacAlgorithm } from "@voltis/modules/Encryption/Types/CbcHmacAlgorithm";
 
-// Option / return / wire-format types
+// Option / return types
+//
+// `EncryptedPayload` is deliberately NOT exported here. It's the
+// in-memory envelope shape passed between `PayloadSerializer` and
+// `EncryptionManager` — purely a wire-layer internal detail. It
+// never appears in any public method signature on `Lockbox`,
+// `BoundLockbox`, or `EncryptionManager` (every public encrypt
+// returns a base64url string; every public decrypt returns a
+// string or Buffer). Userland writing a custom driver needs
+// `EncryptInput` / `EncryptOutput` / `DecryptInput` (above), not
+// the envelope. Keeping `EncryptedPayload` internal preserves
+// freedom to evolve the wire format for a v2 envelope without an
+// implicit stability contract attached to the public API surface.
+// Same internal-record policy as `KeyMaterial`.
 export type { EncryptOptions } from "@voltis/modules/Encryption/Types/EncryptOptions";
 export type { DecryptOptions } from "@voltis/modules/Encryption/Types/DecryptOptions";
 export type { DecryptionContext } from "@voltis/modules/Encryption/Types/DecryptionContext";
-export type { EncryptedPayload } from "@voltis/modules/Encryption/Types/EncryptedPayload";
 
 // Config shape — used for type annotations in `config/encryption.ts`
 export type {
