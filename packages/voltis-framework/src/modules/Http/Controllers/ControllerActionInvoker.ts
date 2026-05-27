@@ -130,20 +130,18 @@ export class ControllerActionInvoker
                 throw error;
             }
 
-            const handler: ControllerExceptionHandler = await this.serviceContainer.resolve(
-                HandlerClass,
-                requestScopedInstanceStore
-            );
-
             // Per-controller handler safety net.
             //
-            // The handler is user-written and can crash. When it does, the
-            // ORIGINAL exception must still escalate to the global handlers
-            // and the framework default — never be replaced by the handler
-            // crash error itself. That would silently lose the user's
-            // exception (a domain 404 becoming a generic 500), defeat the
-            // layered design, and break observability (the original would
-            // disappear from logs, alerts, and the global handler chain).
+            // The handler is user-written and can crash — and even its
+            // *resolution* can crash (DI miswiring, a factory that throws,
+            // a missing parameter the AST extractor never saw). When any
+            // of those happen, the ORIGINAL exception must still escalate
+            // to the global handlers and the framework default — never be
+            // replaced by the handler crash error itself. That would
+            // silently lose the user's exception (a domain 404 becoming a
+            // generic 500), defeat the layered design, and break
+            // observability (the original would disappear from logs,
+            // alerts, and the global handler chain).
             //
             // This mirrors what HttpKernel.handle() does for global
             // handlers — but with an important advantage: the per-
@@ -151,6 +149,12 @@ export class ControllerActionInvoker
             // it, so the original exception escalates cleanly rather than
             // collapsing to a plain 500. The global layer is the last line
             // of defense, so its safety net is necessarily less graceful.
+            //
+            // The resolve() call sits INSIDE the try so resolution failures
+            // get the same crash-log + escalation treatment as report() /
+            // render() crashes. A resolve failure that escaped this try
+            // would replace the original `error` for the global chain —
+            // exactly the failure mode this safety net exists to prevent.
             //
             // Render and report are independent. report() always runs first
             // when the handler matches — it describes what to log and is
@@ -162,8 +166,11 @@ export class ControllerActionInvoker
             // Whether downstream layers should skip reporting depends on
             // whether THIS handler's report() ran cleanly before the crash:
             //
-            //   - report() crashed → original was NOT reported. Throw the
-            //     raw original so the framework default reports it normally.
+            //   - Handler resolution crashed → handler never ran, original
+            //     was NOT reported. Throw the raw original so the framework
+            //     default reports it normally.
+            //   - report() crashed → same: original was NOT reported.
+            //     Throw the raw original.
             //   - report() succeeded, render() crashed (or its return value
             //     tripped the assertion below) → original WAS reported.
             //     Throw AlreadyReportedError(original) so downstream skips
@@ -172,6 +179,11 @@ export class ControllerActionInvoker
 
             try
             {
+                const handler: ControllerExceptionHandler = await this.serviceContainer.resolve(
+                    HandlerClass,
+                    requestScopedInstanceStore
+                );
+
                 const report = handler.report(error, context);
                 writeExceptionReport(report, context);
                 reportCompleted = true;
