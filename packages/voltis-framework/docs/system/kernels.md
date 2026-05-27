@@ -29,6 +29,8 @@ The HTTP kernel definition declares three things:
 - `globalAfterMiddleware` — middleware that runs after every request handler.
 - `exceptionHandlers` — mappings of exception classes to handlers (see [Exception handling](../core-concepts/exception-handling.md)).
 
+> **Definition vs runtime.** The class you write here is `HttpKernel extends HttpKernelDefinition` — a declarative configuration container. The framework also has an internal class called `HttpKernel` (the real HTTP runtime kernel that dispatches requests through middleware, controllers, and exception handlers). The two live in separate namespaces and never collide at the import site: userland imports `HttpKernelDefinition`; the runtime `HttpKernel` is framework plumbing you don't touch. Worth knowing the split exists so the source tree makes sense if you go reading it.
+
 ```typescript
 // bootstrap/HttpKernel.ts
 
@@ -57,11 +59,38 @@ export class HttpKernel extends HttpKernelDefinition
 }
 ```
 
-Three things to notice:
+Two things to notice:
 
 1. Each field uses the `protected override readonly` modifier. The base class declares the fields with empty defaults — your subclass overrides only the ones you need to populate.
 2. You never write a `register()` method. The framework abstract owns it: it iterates each declared field and calls the matching fluent method on `Application`. When the framework adds a new HTTP-channel concern in a future version, the abstract picks it up — every existing app gets the new behaviour for free.
-3. The class name is `HttpKernel`. The framework also has a class called `HttpKernel` (its real HTTP runtime kernel). They live in separate namespaces and never collide at the import site — userland imports `HttpKernelDefinition` here; the framework's runtime `HttpKernel` is internal plumbing you don't touch.
+
+### Opting routes out of global middleware
+
+Middleware declared on `globalBeforeMiddleware` and `globalAfterMiddleware` runs for every request by default. Individual routes can opt out via `.withoutMiddleware()`:
+
+```typescript
+router.get('/health', (context) => context.response.empty())
+    .withoutMiddleware(RequestLoggingMiddleware);
+```
+
+The route still runs through every other global middleware — only the named ones are skipped. Useful for health checks, internal probes, and any endpoint where a cross-cutting concern would add cost without value. See [Excluding global middleware for a single route](../core-concepts/middleware.md#excluding-global-middleware-for-a-single-route) for the full rules, including how exclusions interact with `MiddlewareGroup` expansion and resolved-identity matching.
+
+## Exception handler resolution
+
+When an exception escapes a request handler, the runtime walks three layers in order. The first layer whose `render()` returns an `HttpResponse` produces the response; layers above that point still get a chance to `report()`, but the exception is logged exactly once. Mappings declared on `HttpKernel.exceptionHandlers` feed the middle layer.
+
+1. **Per-controller handlers** — declared via `protected static override exceptionHandler = MyControllerExceptionHandler;` on a controller class. They run first and only see exceptions thrown inside that controller's actions. Useful when one controller has rendering or reporting needs distinct from the rest of the app.
+2. **Global handlers (from `HttpKernel.exceptionHandlers`)** — the layer the kernel field feeds. Mappings registered here apply to exceptions thrown anywhere in the request lifecycle. Dispatch walks the thrown exception's prototype chain and runs the handler mapped to the **closest registered ancestor** — specific classes automatically beat their base classes regardless of registration order. Each exception class can appear in at most one mapping; duplicates are rejected at boot with `DuplicateExceptionMappingError`.
+3. **Framework default** — always runs as the safety floor when no upstream layer produced a response. Renders the standard error envelope and reports the exception if no upstream handler already did.
+
+`render()` and `report()` are independent contracts on every handler:
+
+- `report()` always fires when a handler matches, so the exception is logged exactly once — even when an upstream layer already produced a response or when `render()` returns `null` to fall through.
+- `render()` either returns an `HttpResponse` (dispatch stops and that response is sent) or returns `null` to delegate rendering to the next layer. Logging-style handlers — audit trails, structured monitoring — typically override only `report()` and let the framework default handle the response shape.
+
+If a handler crashes inside `render()` or `report()`, the framework falls back to a plain 500 and logs the crash at ERROR level on the `HTTP` channel — the request never hangs.
+
+See [Exception handling](../core-concepts/exception-handling.md) for the full handler class hierarchy (`HttpExceptionHandler`, `ControllerExceptionHandler`), the `ExceptionReport` contract, and the rules for writing domain vs application exceptions.
 
 ## `JobKernel` and `ConsoleKernel`
 
