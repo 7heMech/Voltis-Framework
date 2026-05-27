@@ -77,6 +77,14 @@ Examples should:
 
 Code examples are critical for both developers and AI tools.
 
+### API correctness, and verifying TypeScript blocks
+
+**API correctness is non-negotiable.** Partial snippets and pseudo-code are both fine when they make the teaching clearer — examples don't have to be complete to be useful. But every real Voltis symbol an example references must exist, every import path must be correct, and every call shape must match the real signature. Chaining `.status(n)` on something that isn't chainable, importing a class as generic when it isn't, calling a method that doesn't exist — all unacceptable, even in illustrative snippets. The dividing line: a reader must never hit "this API doesn't exist" — but they can absolutely hit "I need to wire up my own `User` type first."
+
+**To catch shape mismatches that eyeballing misses, compile-check any TypeScript code block in `docs/` that contains its own `import` statements and is meant to be standalone:** drop it into a temporary `packages/voltis-framework/src/__doc_check__.ts`, run `bunx tsc --noEmit` from the framework root, delete the file. Stub any userland types (`type User = { id: number };`) inside the check file — the goal is to verify the *Voltis* API surface, not the user's domain. ~30 seconds per snippet.
+
+Skip the check for pseudo-code, fragments without imports, type signatures shown for reference, or any block where the prose makes "this is illustrative, not runnable" obvious. When a block IS a fragment, a one-line leading comment (`// Illustrative — assumes a User entity`) keeps that visible to readers. When a working canonical pattern already exists in the codebase, mirror its shape rather than reinventing.
+
 ## Writing style
 
 Documentation should be:
