@@ -104,6 +104,23 @@ describe("EncryptionFrameworkModule integration", () =>
     {
         clearGlobalConfigState();
         resetGlobalEncryptionManager();
+
+        // Defensive logger reset. The fail-loud test below calls
+        // `resetGlobalLogger()` mid-test to exercise the no-logger
+        // branch of the cross-boundary dedup warn. Without this
+        // line, the logger slot would stay empty after that test
+        // ends, and any subsequent test that didn't call
+        // `installFullConfig()` (which re-bootstraps the logger via
+        // `ensureTestLoggerBootstrapped()`) would silently hit the
+        // no-logger path — a brittle implicit ordering dependency.
+        //
+        // Resetting unconditionally here makes every test in this
+        // suite start with a known clean slate: no logger bound.
+        // Tests that need one continue to acquire it explicitly via
+        // `installFullConfig()` or `installCapturingLogger()`. The
+        // reset is a cheap no-op on the common path (slot already
+        // null), so it costs nothing to make the contract explicit.
+        resetGlobalLogger();
     });
 
     describe("register() — required config-key validation", () =>
