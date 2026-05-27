@@ -11,7 +11,7 @@ export const encryptionConfig: EncryptionConfigShape = {
     // CPU. Old payloads keep decrypting under their original algorithm
     // regardless of what this is changed to.
     default: env<EncryptionAlgorithm>('APP_CIPHER', EncryptionAlgorithm.Aes256Gcm),
-    
+
     drivers: {
         // HMAC algorithm for AES-256-CBC's encrypt-then-MAC verification.
         // The chosen value is embedded into each CBC payload's `mac_alg`
