@@ -315,8 +315,8 @@ The `EncryptionError` family base makes the catch-all pattern clean:
 
 ```typescript
 // shared/Interface/Exceptions/EncryptionFailureHandler.ts
-import type { Context } from 'voltis/http';
-import { HttpExceptionHandler, type HttpResponse } from 'voltis/http';
+import type { Context, HttpResponse } from 'voltis/http';
+import { ExceptionReport, HttpExceptionHandler, HttpStatus } from 'voltis/http';
 import {
     EncryptionError,
     InvalidPayloadError,
@@ -324,19 +324,24 @@ import {
     TamperedPayloadError,
 } from 'voltis/encryption';
 
-export class EncryptionFailureHandler extends HttpExceptionHandler<EncryptionError> {
-    public override async render(error: EncryptionError, context: Context): Promise<HttpResponse | null> {
-        if (error instanceof InvalidPayloadError) {
+export class EncryptionFailureHandler extends HttpExceptionHandler
+{
+    public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
+    {
+        if (error instanceof InvalidPayloadError)
+        {
             // Caller-bug class — surface as 400.
-            return context.response.status(400).json({ error: 'Token format invalid' });
+            return context.response.json({ error: 'Token format invalid' }, HttpStatus.BAD_REQUEST);
         }
-        if (error instanceof KeyNotFoundError) {
+        if (error instanceof KeyNotFoundError)
+        {
             // Stale-key class — surface as 401 + reissue hint.
-            return context.response.status(401).json({ error: 'Token expired, please re-authenticate' });
+            return context.response.json({ error: 'Token expired, please re-authenticate' }, HttpStatus.UNAUTHORIZED);
         }
-        if (error instanceof TamperedPayloadError) {
+        if (error instanceof TamperedPayloadError)
+        {
             // Likely tampering OR caller AAD/purpose mismatch — surface as 401, log loudly.
-            return context.response.status(401).json({ error: 'Token rejected' });
+            return context.response.json({ error: 'Token rejected' }, HttpStatus.UNAUTHORIZED);
         }
         // EncryptionConfigMissingError, EncryptionKeyMissingError, etc. are boot-time —
         // they can't fire in a request handler. Anything else from the family falls
@@ -344,11 +349,20 @@ export class EncryptionFailureHandler extends HttpExceptionHandler<EncryptionErr
         return null;
     }
 
-    public override report(error: EncryptionError, context: Context): ExceptionReport {
-        return ExceptionReport.suppress(); // Or whatever your logging discipline dictates.
+    public override report(error: unknown, _context: Context): ExceptionReport
+    {
+        // Suppress the framework default's error-level log entry for
+        // expected request-time encryption failures (bad tokens,
+        // stale keys, AAD mismatches). Swap to `ExceptionReport.warn(...)`
+        // or `ExceptionReport.info(...)` if you want an audit trail.
+        return ExceptionReport.suppress();
     }
 }
 ```
+
+**API notes if you're coming from another framework**:
+- `HttpExceptionHandler` is not generic; the `error` parameter is `unknown` and you narrow with `instanceof`. This is deliberate — the framework dispatches based on the exception's prototype chain at the kernel layer, not via a generic type parameter at the handler.
+- `context.response.json(data, status)` takes the status as the second argument. There is no chainable `.status(n)` method; use `HttpStatus.X` constants from `voltis/http` for the status code.
 
 Then in `bootstrap/HttpKernel.ts`:
 
