@@ -138,8 +138,13 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## Servers
+
+- [HTTP server](./servers/http.md) — the Bun HTTP runtime, `app.hostname` / `app.port` configuration, and today's single-process deployment model. WebSocket and cluster docs will live here as those runtimes ship.
+
+---
+
 ## Other Modules
 
 - Database *(coming soon)*
 - Security *(coming soon)*
-- Server *(coming soon)*
