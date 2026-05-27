@@ -11,7 +11,7 @@ Both are static facades — `Hash.make(plaintext)`, `Hasher.sha256(data)` — so
 
 ## Why a separate module?
 
-Hashing and **encryption** are different operations: hashing is one-way and deterministic, encryption is two-way and reversible. Voltis follows Laravel's separation and keeps them in distinct modules.
+Hashing and **encryption** are different operations: hashing is one-way and deterministic, encryption is two-way and reversible. Voltis keeps them in distinct modules — see [`voltis/encryption`](../encryption/index.md) for the round-trippable counterpart.
 
 The framework's `Security` module is reserved for higher-level concerns — CSRF protection, rate limiting, security headers — none of which need to share state with hashing primitives.
 
@@ -68,6 +68,9 @@ const digest = Hasher.sha256('hello');
 // HMAC with a string key (UTF-8 bytes normalised at the boundary)
 const mac = Hasher.hmac('payload', 'secret-key');
 const valid = Hasher.verifyHmac('payload', 'secret-key', mac); // timing-safe
+
+// HKDF — derive cryptographically independent keys from a root secret
+const signingKey = Hasher.hkdf(rootSecret, 'app.session.signing', 32);
 
 // Tokens — high-entropy + a stored hash to compare against later
 const { token, hash } = Hasher.generateToken();

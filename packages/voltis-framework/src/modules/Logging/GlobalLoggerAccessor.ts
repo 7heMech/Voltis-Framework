@@ -59,3 +59,18 @@ export function resetGlobalLogger(): void
     const globalRecord = globalThis as Record<PropertyKey, unknown>;
     delete globalRecord[GLOBAL_LOGGER_SLOT_KEY];
 }
+
+/**
+ * Whether a Logger is currently bound to the global slot. Mirrors
+ * `hasGlobalHashManager` / `hasGlobalEncryptionManager` on the other
+ * module accessors — the canonical "is the global ready?" probe.
+ *
+ * Use this to make conditional logging decisions in code that runs
+ * both during framework boot (where the Logger is bound) and in
+ * test isolation (where it isn't), without wrapping `getGlobalLogger`
+ * in a try/catch and risking swallowing real bugs.
+ */
+export function hasGlobalLogger(): boolean
+{
+    return readSlot().boundLogger !== null;
+}

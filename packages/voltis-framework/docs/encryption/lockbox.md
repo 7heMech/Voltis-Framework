@@ -1,0 +1,275 @@
+# The `Lockbox` facade
+
+`Lockbox` is the static facade for symmetric encryption. Every method delegates to the singleton `EncryptionManager` bound at boot, so importing `Lockbox` from `voltis/encryption` is the only setup userland needs.
+
+```typescript
+import { Lockbox } from 'voltis/encryption';
+
+const token = await Lockbox.encrypt('hello');
+const value = await Lockbox.decrypt(token);
+```
+
+The `lockbox()` helper is the function-style equivalent of `Lockbox.current()` — pick whichever reads better at the call site:
+
+```typescript
+import { lockbox } from 'voltis/encryption';
+
+const token = await lockbox().encrypt('hello');
+```
+
+For explicit constructor injection, `EncryptionManager` is also exported as a class — see [the engine](#the-engine-encryptionmanager) at the bottom.
+
+---
+
+## Encrypt
+
+### `Lockbox.encrypt(value, options?)`
+
+Encrypts a `string` or `Buffer` with the configured default cipher under the default purpose (`null`). Returns a base64url-encoded JSON envelope as a string.
+
+```typescript
+const token = await Lockbox.encrypt('sensitive value');
+const token2 = await Lockbox.encrypt(Buffer.from([0x01, 0x02, 0x03]));
+```
+
+`options.aad` (optional) binds caller-provided Additional Authenticated Data into the auth tag. See [AAD](./aad.md).
+
+### `Lockbox.encryptJson(value, options?)`
+
+Convenience wrapper — `JSON.stringify` the value, then encrypt. Generic on the value type for IDE help at the encrypt site (the type is purely informational; no schema validation happens):
+
+```typescript
+type Session = { userId: number; role: 'admin' | 'user'; expiresAt: string };
+
+const session: Session = { userId: 42, role: 'admin', expiresAt: '2025-12-31T23:59:59Z' };
+const token = await Lockbox.encryptJson<Session>(session);
+```
+
+### `Lockbox.encryptBuffer(value, options?)`
+
+Returns the raw envelope as a `Buffer` instead of a base64url string. Useful when storing the envelope in a binary column or piping it through a binary transport. The wire format is identical — `encrypt` is just `encryptBuffer` followed by base64url encoding of the outer wrapper.
+
+```typescript
+const envelopeBytes = await Lockbox.encryptBuffer(Buffer.from(largePayload));
+await storage.write(envelopeBytes);
+```
+
+---
+
+## Decrypt
+
+### `Lockbox.decrypt(token, options?)`
+
+Parses the envelope, looks up the originating key by `kid`, runs the matching driver, verifies the auth tag, and returns the plaintext as a UTF-8 `string`.
+
+```typescript
+const value = await Lockbox.decrypt(token);
+```
+
+`options.aad` (optional) must be the **same bytes** that were passed at encrypt — mismatch throws `TamperedPayloadError`. See [AAD's symmetry rule](./aad.md#the-symmetry-rule).
+
+Throws on every failure path — see [Errors](./errors.md) for the full taxonomy.
+
+### `Lockbox.decryptJson<T>(token, options?)`
+
+Decrypts and `JSON.parse`s. The generic narrows the return type for the caller — there is **no runtime validation** that the parsed value matches `T`. If you need schema validation, parse separately and run the result through `voltis/validation`.
+
+```typescript
+const session = await Lockbox.decryptJson<Session>(token);
+// session.userId / session.role / session.expiresAt available — typed but not validated
+```
+
+A malformed inner JSON throws a plain `SyntaxError` from `JSON.parse` — **not** an `EncryptionError`. Wrap if you want it to fold into the encryption-error family.
+
+### `Lockbox.decryptBuffer(envelope, options?)`
+
+The buffer counterpart of `decrypt` — accepts the raw envelope bytes produced by `encryptBuffer` and returns the plaintext as a `Buffer`.
+
+```typescript
+const plaintext = await Lockbox.decryptBuffer(envelopeBytes);
+```
+
+### `Lockbox.tryDecrypt(token, options?)`
+
+`Result`-returning variant for callers where a failed decrypt is a normal flow — iterating over rows where some may have been encrypted with a long-gone key, validating user-supplied tokens that might be stale, etc.
+
+Only `EncryptionError` subclasses are wrapped into `Result.error`; anything else (a driver bug, a native crypto failure, an unrelated programmer error) still throws. See the family-scoped catch in [Errors](./errors.md#tryDecrypt).
+
+```typescript
+import { Lockbox, KeyNotFoundError, TamperedPayloadError } from 'voltis/encryption';
+
+const result = await Lockbox.tryDecrypt(token);
+
+if (result.ok) {
+    return result.value;
+}
+
+if (result.error instanceof KeyNotFoundError) {
+    // Encrypted under a key we no longer have. Re-issue rather than crash.
+    return await reissueToken(userId);
+}
+
+if (result.error instanceof TamperedPayloadError) {
+    // Could be active tampering, or AAD/purpose mismatch on our side.
+    log.warn({ token }, 'Decrypt rejected — payload failed authentication');
+    return null;
+}
+
+// Anything else — re-throw to the framework's exception handlers.
+throw result.error;
+```
+
+---
+
+## Chainable selectors
+
+Both selectors return a fresh **`BoundLockbox`** that carries the binding and exposes the same encrypt / decrypt / tryDecrypt API. They're immutable — every selector call returns a new instance rather than mutating an existing one, so calling order doesn't matter:
+
+```typescript
+import { Lockbox, EncryptionAlgorithm } from 'voltis/encryption';
+
+// These two produce identical results:
+const a = await Lockbox.driver(EncryptionAlgorithm.Aes128Gcm).forPurpose('email').encrypt(value);
+const b = await Lockbox.forPurpose('email').driver(EncryptionAlgorithm.Aes128Gcm).encrypt(value);
+```
+
+`BoundLockbox` is **not** exported from the public surface — you reach it through these selectors and use its methods directly. That keeps the binding shape free to evolve without breaking the public API.
+
+### `Lockbox.driver(name)`
+
+Pin a non-default cipher for one operation. Pass the typed `EncryptionAlgorithm` constant (both the constant and the matching string literal compile, but the constant surfaces in IDE autocomplete and reads as intentional):
+
+```typescript
+import { Lockbox, EncryptionAlgorithm } from 'voltis/encryption';
+
+// Encrypt a legacy-interop payload under CBC.
+const legacy = await Lockbox.driver(EncryptionAlgorithm.Aes256Cbc).encrypt(value);
+```
+
+Returns a `BoundLockbox` — chain `.forPurpose(...)` or call `.encrypt(...)` directly. For raw driver access bypassing the manager's envelope flow (custom wire formats, integration with other tooling), use `Lockbox.current().driver(name)` to get the underlying `EncryptionDriver`.
+
+### `Lockbox.forPurpose(purpose)`
+
+Pin a purpose for derived-key isolation. Every purpose gets its own HKDF-derived key — leaking one purpose's payload tells an attacker nothing about another purpose's payloads.
+
+```typescript
+const verificationToken = await Lockbox.forPurpose('email-verification').encrypt(userId);
+const recovered        = await Lockbox.forPurpose('email-verification').decrypt(verificationToken);
+```
+
+On decrypt, the bound purpose is enforced symmetrically against the payload's `purpose` field — mismatch throws `TamperedPayloadError` before cipher work even starts. See [Purposes](./purposes.md) for the full mental model.
+
+---
+
+## Diagnostic API
+
+### `Lockbox.usesCurrentKey(token)`
+
+Returns `true` if the payload was encrypted under the current `APP_KEY`, `false` if it was encrypted under an `APP_PREVIOUS_KEYS` entry. Defensively returns `false` for unparseable tokens (re-encryption is safer than silent skipping).
+
+```typescript
+for (const row of rows) {
+    if (!Lockbox.usesCurrentKey(row.encryptedColumn)) {
+        // Re-encrypt under the current key during this background sweep
+        const plaintext = await Lockbox.decrypt(row.encryptedColumn);
+        row.encryptedColumn = await Lockbox.encrypt(plaintext);
+        await row.save();
+    }
+}
+```
+
+See [Key rotation](./key-rotation.md#re-encryption-sweeps) for the operator workflow.
+
+### `Lockbox.inspect(token)`
+
+Returns a `Result<DecryptionContext, EncryptionError>` describing a payload **without decrypting it**. Useful for diagnostics ("which key produced this?", "what algorithm?", "was this under a rotated key?") and for re-encryption planners.
+
+```typescript
+import { Lockbox } from 'voltis/encryption';
+
+const result = Lockbox.inspect(token);
+if (result.ok) {
+    console.log(result.value);
+    // {
+    //   usedKid:        '8f131f0a2c5e7d91',
+    //   usedAlgorithm:  'aes-256-gcm',
+    //   wasRotated:     false,
+    //   purpose:        'email-verification',
+    //   payloadVersion: 1,
+    // }
+}
+```
+
+`inspect` is the only sanctioned way to read a payload's purpose without first decrypting — useful when you need to pick which `forPurpose(...)` binding to apply.
+
+---
+
+## Test utilities
+
+### `Lockbox.bind(manager)`
+
+Replace the bound manager. The DI-resolved `EncryptionManager` is a singleton — re-binding affects the static facade only, not previously-resolved injected references. Use primarily in tests to inject a stub manager.
+
+```typescript
+import { Lockbox } from 'voltis/encryption';
+import { makeEncryptionManager } from '@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers';
+
+beforeEach(() => {
+    Lockbox.bind(makeEncryptionManager({ appKey: 'base64:...' }));
+});
+
+afterEach(() => {
+    // Resets the global slot so the next test's beforeEach starts clean.
+    resetGlobalEncryptionManager();
+});
+```
+
+The framework ships `makeEncryptionManager(overrides?)` under `@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers` for in-test construction with sensible defaults.
+
+### `Lockbox.current()`
+
+Returns the currently bound `EncryptionManager`. Same instance as `lockbox()`. Useful for test assertions or as an escape hatch for raw driver access:
+
+```typescript
+const driver = Lockbox.current().driver(EncryptionAlgorithm.Aes256Gcm); // raw EncryptionDriver
+```
+
+---
+
+## The engine — `EncryptionManager`
+
+`EncryptionManager` is the engine behind every `Lockbox.*` call. It's also exported and registered on the container under the type name `"EncryptionManager"`, so userland can constructor-inject it where explicit DI is preferred:
+
+```typescript
+import type { EncryptionManager } from 'voltis/encryption';
+
+export class TokenService {
+    public constructor(
+        private readonly encryption: EncryptionManager
+    ) {}
+
+    public async signSession(userId: number): Promise<string> {
+        return await this.encryption
+            .forPurpose('session')
+            .encrypt(JSON.stringify({ userId, issuedAt: Date.now() }));
+    }
+}
+```
+
+The injected instance and the static facade share the same singleton — you can mix and match freely without surprise.
+
+The full `EncryptionManager` API matches `Lockbox`'s one-to-one (every static facade method delegates to the same-named instance method), plus:
+
+| `EncryptionManager`-only method | Purpose |
+|---|---|
+| `forDriver(algorithm)` | Same as `Lockbox.driver(...)`. Named differently because `driver()` on the manager returns the raw `EncryptionDriver` instead. |
+| `driver(name?)` | Returns the raw `EncryptionDriver` (bypassing the manager's envelope flow). For framework internals and advanced custom-wire-format use cases. |
+
+---
+
+## Related
+
+- [AAD](./aad.md) — binding payloads to their context via the `options.aad` parameter.
+- [Purposes](./purposes.md) — `forPurpose(...)` and derived-key isolation.
+- [Drivers and algorithms](./drivers.md) — what `driver(name)` switches between.
+- [Errors](./errors.md) — every exception thrown from the methods above.

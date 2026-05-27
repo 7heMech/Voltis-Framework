@@ -111,6 +111,52 @@ Avoid:
 - Do not rename the same concept in different places
 - Follow Voltis naming conventions exactly
 
+## Related sections at the bottom of every page
+
+Every multi-page documentation topic must end with a `## Related` section listing the most relevant adjacent pages. This is the framework's standard footer pattern — readers reach a page by some path, finish it, and the Related section tells them where to go next without bouncing back to the docs index.
+
+### What to include
+
+- **Sibling pages within the same module** that the reader is likely to consult next. For an Encryption page on AAD, that's `Lockbox`, `Purposes`, `Errors`, `Wire format`.
+- **Cross-module pages** when the topic genuinely spans modules — `Result usage` from a `tryDecrypt`-style page, `Exception handling` from a module's `errors.md`, `Production builds` from a deployment-adjacent page.
+- **One-line summaries** after each link explaining why a reader would follow it. Bare link lists are a footer; annotated link lists are documentation.
+
+### What NOT to include
+
+- Tutorials, blog posts, or external links.
+- Every page in the module — pick the 3–6 most relevant.
+- Pages the current page does not actually relate to. The section is curated navigation, not a sitemap.
+
+### Shape
+
+```md
+---
+
+## Related
+
+- [The Lockbox facade](./lockbox.md) — every encrypt / decrypt method that accepts `options.aad`.
+- [Purposes](./purposes.md) — `forPurpose(...)` is a different binding mechanism, often combined with AAD.
+- [Errors — `TamperedPayloadError`](./errors.md#tamperedpayloaderror) — what fires on AAD mismatch.
+- [Wire format — AAD construction](./wire-format.md#aad-construction) — exact byte layout.
+```
+
+A leading `---` separator above the heading is conventional — it visually anchors the footer.
+
+### When to skip the section
+
+- **Module overview / `index.md` pages** that already contain a full table of contents to the module's pages. The index *is* the navigation; adding a Related section duplicates it.
+- **Single-page topics** with no genuine siblings to link to (rare — most topics live in modules with sibling pages).
+
+### Updating Related sections when adding or moving pages
+
+Treat the Related sections as part of the codebase, not as one-time content. When you:
+
+- **Add a new page**: scan the sibling pages and add back-links from any that should now mention the new page. If `errors.md` already lists `aad.md` as related, and you're adding `purposes.md`, `errors.md`'s Related section probably wants to mention `purposes.md` too.
+- **Rename or move a page**: grep for the old path across all `## Related` sections and update the references.
+- **Delete a page**: same — grep and remove dangling links.
+
+Stale Related sections (broken links, missing back-references to new sibling pages) age the documentation faster than almost anything else. Keep them current as part of any docs change.
+
 ## Placeholders and TODOs
 
 Placeholders are allowed.

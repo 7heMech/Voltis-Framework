@@ -1,4 +1,4 @@
-import { createHmac, randomBytes as nodeRandomBytes, randomInt as nodeRandomInt, randomUUID, type KeyObject } from "node:crypto";
+import { createHmac, hkdfSync, randomBytes as nodeRandomBytes, randomInt as nodeRandomInt, randomUUID, type KeyObject } from "node:crypto";
 
 import { blake3 as nobleBlake3 } from "@noble/hashes/blake3.js";
 
@@ -340,11 +340,130 @@ export abstract class Hasher
         return await CryptoUtilities.generateHmacKeyAsync(bits);
     }
 
+    /**
+     * HKDF (RFC 5869) — derive multiple cryptographically independent
+     * keys from one root secret. Use this when you have a single
+     * high-entropy root (e.g. APP_KEY) and need to produce separate
+     * keys per purpose (encryption, session signing, CSRF tokens,
+     * email verification, password reset) without those derived keys
+     * being correlated to each other.
+     *
+     * **HKDF is not a password hashing function.** It assumes the
+     * input keying material (`ikm`) is already high-entropy (random
+     * bytes, an existing 256-bit secret). It does NOT stretch
+     * low-entropy passwords — for those, use `Hash.make()`. The `info`
+     * parameter is the "purpose" label: different `info` values
+     * produce cryptographically independent outputs from the same
+     * `ikm`. Same `ikm` + same `info` always yields the same bytes
+     * (HKDF is deterministic), so derivation is repeatable across
+     * processes without coordination.
+     *
+     * Backed by `node:crypto.hkdfSync` — synchronous because the work
+     * is microseconds-fast (two HMAC operations for typical sizes);
+     * async dispatch would dominate the actual computation. Stays
+     * inside the `Hasher` family because the framework's canonical,
+     * stateless crypto-primitive surface belongs here.
+     *
+     * @param ikm    Input keying material — typically the parsed
+     *               APP_KEY or another high-entropy root secret.
+     * @param info   Purpose / context bytes — distinguishes derived
+     *               keys (e.g. `"voltis.encryption:default"`,
+     *               `"voltis.encryption:purpose:email-verification"`).
+     * @param length Desired output length in bytes (1..255*HashLen).
+     * @param options.salt Optional salt. Defaults to an empty buffer
+     *               (RFC 5869 allows empty salt; output is still
+     *               distinct per `info`).
+     * @param options.hash SHA-256 (default), SHA-384, or SHA-512.
+     *               Restricted to the SHA-2 family because HKDF over
+     *               MD5/SHA-1 is cryptographically suspect even when
+     *               technically valid.
+     *
+     * @throws {RangeError} when `length` is out of bounds or `info` exceeds 1024 bytes.
+     * @throws {UnsupportedAlgorithmError} when `options.hash` is not SHA-256/384/512.
+     */
+    public static hkdf(
+        ikm: string | Buffer,
+        info: string | Buffer,
+        length: number,
+        options?: { readonly salt?: string | Buffer; readonly hash?: DigestAlgorithm }
+    ): Buffer
+    {
+        const hashAlgorithm = options?.hash ?? DigestAlgorithm.Sha256;
+        const hashOutputLength = this.hkdfHashOutputLengthBytes(hashAlgorithm);
+
+        if (hashOutputLength === undefined)
+        {
+            throw new UnsupportedAlgorithmError(
+                hashAlgorithm,
+                [DigestAlgorithm.Sha256, DigestAlgorithm.Sha384, DigestAlgorithm.Sha512]
+            );
+        }
+
+        if (Number.isInteger(length) === false || length < 1)
+        {
+            throw new RangeError(`Hasher.hkdf: 'length' must be a positive integer, got ${length}`);
+        }
+
+        // RFC 5869 §2.3 cap: L <= 255 * HashLen
+        const maxLength = 255 * hashOutputLength;
+        if (length > maxLength)
+        {
+            throw new RangeError(
+                `Hasher.hkdf: 'length' (${length}) exceeds RFC 5869 cap of ${maxLength} bytes for ${hashAlgorithm}`
+            );
+        }
+
+        const ikmBytes = Buffer.isBuffer(ikm) ? ikm : Buffer.from(ikm, "utf8");
+        const infoBytes = Buffer.isBuffer(info) ? info : Buffer.from(info, "utf8");
+
+        // Size cap on `info` matches what `node:crypto.hkdfSync`
+        // itself enforces — 1024 bytes. Throwing here, before
+        // dispatching to node, gives a clearer error message that
+        // names this method and bounds the worst-case work an
+        // attacker-controlled value can trigger downstream.
+        // Legitimate usage is short purpose strings; 1 KiB is
+        // ample for any realistic `info` value.
+        if (infoBytes.length > 1024)
+        {
+            throw new RangeError(`Hasher.hkdf: 'info' must be <= 1024 bytes (got ${infoBytes.length} bytes)`);
+        }
+
+        const saltBytes = options?.salt === undefined
+            ? Buffer.alloc(0)
+            : Buffer.isBuffer(options.salt) ? options.salt : Buffer.from(options.salt, "utf8");
+
+        // hkdfSync returns an ArrayBuffer; wrap as Buffer for the public API.
+        const derived = hkdfSync(hashAlgorithm, ikmBytes, saltBytes, infoBytes, length);
+        return Buffer.from(derived);
+    }
+
     // TODO: streaming digest. Designed as `stream(source, options)`
     // accepting a ReadableStream / async iterable, but the concrete
     // contract is deferred until the FileSystem module lands and
     // pins down the stream shape we'll see at the boundary. Track
     // the addition alongside that module.
+
+    /**
+     * Output sizes for the three HKDF-supported SHA-2 variants
+     * (RFC 5869's HashLen). Returning `undefined` for any other
+     * input doubles as the "is this a supported HKDF hash?" check
+     * used by `hkdf()` — keeping the validation and the constant
+     * lookup in the same place avoids drift between them.
+     */
+    private static hkdfHashOutputLengthBytes(algorithm: DigestAlgorithm): number | undefined
+    {
+        switch (algorithm)
+        {
+            case DigestAlgorithm.Sha256:
+                return 32;
+            case DigestAlgorithm.Sha384:
+                return 48;
+            case DigestAlgorithm.Sha512:
+                return 64;
+            default:
+                return undefined;
+        }
+    }
 
     private static bunHasherDigest(
         algorithm: Exclude<DigestAlgorithm, typeof DigestAlgorithm.Blake3>,
