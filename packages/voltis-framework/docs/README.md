@@ -134,6 +134,13 @@ This documentation covers how to use the framework, understand its architecture,
 ## System
 
 - [Kernels](./system/kernels.md) — userland kernel definitions (`HttpKernel`, `JobKernel`, `ConsoleKernel`), the `kernels` constructor option on `App`, and how userland declarations flow into the runtime kernels at boot
+- [Graceful shutdown](./system/shutdown.md) — `SIGTERM`/`SIGINT` handling, the current shutdown sequence, logger drain, idempotency, embeddability, and the known limitations to plan around
+
+---
+
+## Servers
+
+- [HTTP server](./servers/http.md) — the Bun HTTP runtime, `app.hostname` / `app.port` configuration, and today's single-process deployment model. WebSocket and cluster docs will live here as those runtimes ship.
 
 ---
 
@@ -141,4 +148,3 @@ This documentation covers how to use the framework, understand its architecture,
 
 - Database *(coming soon)*
 - Security *(coming soon)*
-- Server *(coming soon)*

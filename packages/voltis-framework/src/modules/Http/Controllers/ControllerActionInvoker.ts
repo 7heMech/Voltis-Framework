@@ -11,6 +11,7 @@ import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConst
 import { assertHandlerResponseIsContextResponse } from "@voltis/modules/Http/ExceptionHandling/assertHandlerResponseIsContextResponse";
 import { writeExceptionReport } from "@voltis/modules/Http/ExceptionHandling/writeExceptionReport";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 
 const frameworkProvidedTypeNames: ReadonlySet<string> = new Set(["Context", "RouteContext"]);
 
@@ -124,21 +125,68 @@ export class ControllerActionInvoker
             const ControllerClass = controllerActionReference.controllerClass as ControllerClassWithHandler;
             const HandlerClass = ControllerClass.exceptionHandler;
 
-            if (HandlerClass !== undefined)
+            if (HandlerClass === undefined)
+            {
+                throw error;
+            }
+
+            // Per-controller handler safety net.
+            //
+            // The handler is user-written and can crash — and even its
+            // *resolution* can crash (DI miswiring, a factory that throws,
+            // a missing parameter the AST extractor never saw). When any
+            // of those happen, the ORIGINAL exception must still escalate
+            // to the global handlers and the framework default — never be
+            // replaced by the handler crash error itself. That would
+            // silently lose the user's exception (a domain 404 becoming a
+            // generic 500), defeat the layered design, and break
+            // observability (the original would disappear from logs,
+            // alerts, and the global handler chain).
+            //
+            // This mirrors what HttpKernel.handle() does for global
+            // handlers — but with an important advantage: the per-
+            // controller layer still has the global + default layers below
+            // it, so the original exception escalates cleanly rather than
+            // collapsing to a plain 500. The global layer is the last line
+            // of defense, so its safety net is necessarily less graceful.
+            //
+            // The resolve() call sits INSIDE the try so resolution failures
+            // get the same crash-log + escalation treatment as report() /
+            // render() crashes. A resolve failure that escaped this try
+            // would replace the original `error` for the global chain —
+            // exactly the failure mode this safety net exists to prevent.
+            //
+            // Render and report are independent. report() always runs first
+            // when the handler matches — it describes what to log and is
+            // decoupled from whether render() produces a response. The
+            // single-log-entry rule across layers is preserved by
+            // AlreadyReportedError, which signals to the kernel that
+            // downstream layers must skip their report.
+            //
+            // Whether downstream layers should skip reporting depends on
+            // whether THIS handler's report() ran cleanly before the crash:
+            //
+            //   - Handler resolution crashed → handler never ran, original
+            //     was NOT reported. Throw the raw original so the framework
+            //     default reports it normally.
+            //   - report() crashed → same: original was NOT reported.
+            //     Throw the raw original.
+            //   - report() succeeded, render() crashed (or its return value
+            //     tripped the assertion below) → original WAS reported.
+            //     Throw AlreadyReportedError(original) so downstream skips
+            //     re-reporting.
+            let reportCompleted = false;
+
+            try
             {
                 const handler: ControllerExceptionHandler = await this.serviceContainer.resolve(
                     HandlerClass,
                     requestScopedInstanceStore
                 );
 
-                // Render and report are independent. report() always runs
-                // first when the handler matches — it describes what to log
-                // and is decoupled from whether render() produces a
-                // response. The single-log-entry rule across layers is
-                // preserved by AlreadyReportedError, which signals to the
-                // kernel that downstream layers must skip their report.
                 const report = handler.report(error, context);
                 writeExceptionReport(report, context);
+                reportCompleted = true;
 
                 const handlerResponse = await handler.render(error, context);
 
@@ -146,10 +194,13 @@ export class ControllerActionInvoker
                 {
                     // Mirrors the success-path guard above on the controller
                     // action's return value: a fresh HttpResponse silently
-                    // bypasses framework decorators (CORS, response middleware)
-                    // and — in the global handler path — would be dropped
-                    // entirely by the kernel. Fail loudly here so the
-                    // misbehaving handler is easy to find.
+                    // bypasses framework decorators (CORS, response
+                    // middleware) and — in the global handler path — would
+                    // be dropped entirely by the kernel. Fail loudly here
+                    // so the misbehaving handler is easy to find. The
+                    // safety net below treats this as a handler crash and
+                    // escalates the original exception, exactly as if
+                    // render() had thrown.
                     assertHandlerResponseIsContextResponse(
                         handlerResponse,
                         context.response,
@@ -160,8 +211,44 @@ export class ControllerActionInvoker
 
                 throw new AlreadyReportedError(error);
             }
+            catch (handlerCrashError)
+            {
+                // The normal "render returned null" path throws an
+                // AlreadyReportedError above. Let that propagate
+                // unchanged — it is not a crash.
+                if (handlerCrashError instanceof AlreadyReportedError)
+                {
+                    throw handlerCrashError;
+                }
 
-            throw error;
+                // The handler itself crashed (or returned a misshapen
+                // response that tripped the assertion). Log the crash
+                // separately at ERROR so the buggy handler is visible to
+                // operators, then escalate the ORIGINAL exception so the
+                // global chain and framework default can still render the
+                // user's intended response shape.
+                log().channel("HTTP").error(
+                    "Per-controller exception handler crashed — escalating the original exception.",
+                    {
+                        handler: readConstructorName(HandlerClass),
+                        originalError: error instanceof Error ? error.message : String(error),
+                        originalStack: error instanceof Error ? error.stack : undefined,
+                        handlerCrash: handlerCrashError instanceof Error
+                            ? handlerCrashError.message
+                            : String(handlerCrashError),
+                        handlerStack: handlerCrashError instanceof Error
+                            ? handlerCrashError.stack
+                            : undefined,
+                    }
+                );
+
+                if (reportCompleted)
+                {
+                    throw new AlreadyReportedError(error);
+                }
+
+                throw error;
+            }
         }
     }
 

@@ -11,6 +11,7 @@ import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
@@ -424,6 +425,290 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
             expect(body.code).toBe("internal_server_error");
             expect(body.message).toBe("500 Internal Server Error");
+        });
+    });
+
+    describe("AlreadyReportedError unwrapping at the global handler boundary", () => {
+        // The contract: when ControllerActionInvoker reports via a per-
+        // controller handler and re-throws AlreadyReportedError(original),
+        // HttpKernel.handle must (a) unwrap to the original exception before
+        // dispatching to the global resolver — so a mapping registered for
+        // the original exception type matches, not the wrapper — and (b)
+        // propagate `errorWasAlreadyReported` into the resolver so the
+        // matched global handler's report() is skipped. Together this is
+        // what preserves the single-log-entry rule across all three layers.
+        //
+        // ExceptionFlow.test.ts already covers the AlreadyReportedError +
+        // framework-default path (no global handler involved). What this
+        // test pins is the unwrap-then-global-handler path that nothing else
+        // covers — and pins the report-skip specifically by asserting on the
+        // distinctive message that handler's report() WOULD have written.
+
+        class GlobalHandlerThatWouldReport extends HttpExceptionHandler
+        {
+            public static readonly displayName = "GlobalHandlerThatWouldReport";
+
+            public override report(_error: unknown, _context: Context): ExceptionReport
+            {
+                // If this report() ever runs, the test should fail because
+                // errorWasAlreadyReported propagation broke. We use a
+                // distinctive message so the assertion can prove which
+                // report() wrote the entry — not just "some report ran".
+                return ExceptionReport.error("Global report() ran — this should not happen for AlreadyReportedError.");
+            }
+
+            public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
+            {
+                if (error instanceof ForbiddenException)
+                {
+                    return context.response.json(
+                        { code: "global_handler_unwrapped_and_rendered" },
+                        HttpStatus.FORBIDDEN
+                    );
+                }
+
+                return null;
+            }
+        }
+
+        test("HttpKernel unwraps AlreadyReportedError, dispatches the matched global handler against the original exception, and skips the handler's report()", async () => {
+            const router = new Router();
+            const mappings: ExceptionHandlerMapping[] = [
+                { exceptions: [ForbiddenException], handler: GlobalHandlerThatWouldReport },
+            ];
+            const installed = installCapturingLogger();
+
+            try
+            {
+                const httpKernel = createTestHttpKernel(
+                    router,
+                    new MiddlewareGlobalRegistry(),
+                    null,
+                    {
+                        exceptionHandlers: mappings,
+                        serviceContainer: buildContainerWithHandlers([GlobalHandlerThatWouldReport]),
+                    }
+                );
+
+                // Throw AlreadyReportedError directly to simulate the wrapper
+                // ControllerActionInvoker produces after a per-controller
+                // handler's report() runs and its render() returns null. The
+                // wrapper's .original carries the real exception that the
+                // global resolver should match against.
+                router.get("/already-reported-with-global-handler", () => {
+                    throw new AlreadyReportedError(new ForbiddenException());
+                });
+                router.compile();
+
+                const response = await httpKernel.handle(
+                    createRequestContext("/already-reported-with-global-handler")
+                );
+                const body = await readJson(response);
+
+                await flushTestLogger();
+
+                // Render: the global handler matched the UNWRAPPED
+                // ForbiddenException and produced its custom response. If
+                // unwrap had failed, the resolver would have seen
+                // AlreadyReportedError (which is not mapped) and the
+                // framework default would have rendered a generic 500.
+                expect(response.status).toBe(HttpStatus.FORBIDDEN);
+                expect(body.code).toBe("global_handler_unwrapped_and_rendered");
+
+                // Report: pinned by the absence of the distinctive message
+                // the global handler's report() would have written. If
+                // errorWasAlreadyReported propagation broke, this message
+                // would appear. Asserting on the message text — not just
+                // record count — pins the failure path so the test cannot
+                // pass for the wrong reason (e.g. a different log entry
+                // happening to be absent for unrelated reasons).
+                const records = installed.transport.records();
+                const wouldHaveBeenReported = records.find((record) =>
+                    typeof record.message === "string"
+                    && record.message.includes("Global report() ran — this should not happen")
+                );
+                expect(wouldHaveBeenReported).toBeUndefined();
+            }
+            finally
+            {
+                installed.restore();
+            }
+        });
+    });
+
+    describe("safety net: global handler returns a fresh HttpResponse instance (not context.response)", () => {
+        // The contract: assertHandlerResponseIsContextResponse is unit-tested
+        // in GlobalExceptionResolver's suite, but that proves only the
+        // assertion's logic in isolation. This test pins the integration —
+        // when a global handler returns `new HttpResponse()...` from
+        // render() instead of mutating context.response, the resolver
+        // throws, HttpKernel.handle's outer safety net catches it, and the
+        // client sees a plain 500. Never the misbehaving fresh response,
+        // never a hang, never a partial state.
+        //
+        // The render()/report() crash variants are already covered in the
+        // "handler render() throws" describe block above. This is a
+        // distinct failure mode (no exception from user code — the
+        // assertion itself trips), so it warrants its own pin.
+
+        test("a global handler returning a fresh HttpResponse trips the assertion and the outer safety net renders a plain 500", async () => {
+            class FreshResponseGlobalHandler extends HttpExceptionHandler
+            {
+                public static readonly displayName = "FreshResponseGlobalHandler";
+
+                public override report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    return ExceptionReport.suppress();
+                }
+
+                public override async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                {
+                    // Anti-pattern: build a fresh HttpResponse instead of
+                    // mutating context.response. The assertion rejects this.
+                    const freshResponse = new HttpResponse();
+                    return freshResponse.json(
+                        { code: "should_never_be_delivered" },
+                        HttpStatus.OK
+                    );
+                }
+            }
+
+            const router = new Router();
+            const mappings: ExceptionHandlerMapping[] = [
+                { exceptions: [ForbiddenException], handler: FreshResponseGlobalHandler },
+            ];
+            const installed = installCapturingLogger();
+
+            try
+            {
+                const httpKernel = createTestHttpKernel(
+                    router,
+                    new MiddlewareGlobalRegistry(),
+                    null,
+                    {
+                        exceptionHandlers: mappings,
+                        serviceContainer: buildContainerWithHandlers([FreshResponseGlobalHandler]),
+                    }
+                );
+
+                router.get("/fresh-from-global", () => { throw new ForbiddenException(); });
+                router.compile();
+
+                const response = await httpKernel.handle(createRequestContext("/fresh-from-global"));
+                const body = await readJson(response);
+
+                await flushTestLogger();
+
+                // Safety net produced a plain 500 — never the handler's
+                // fresh-instance payload.
+                expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(body.code).toBe("internal_server_error");
+                expect(body.message).toBe("500 Internal Server Error");
+
+                // And the "Exception handler crashed" log entry fires —
+                // pinning that this case routes through the SAME outer
+                // safety net as render()/report() crashes, not some other
+                // code path. Asserting on the specific message rules out
+                // the test passing because of an unrelated 500.
+                const crashRecords = installed.transport.records().filter(
+                    (r) => r.message === "Exception handler crashed — falling back to plain 500."
+                );
+                expect(crashRecords).toHaveLength(1);
+                expect(crashRecords[0]?.level).toBe(LogLevel.ERROR);
+            }
+            finally
+            {
+                installed.restore();
+            }
+        });
+    });
+
+    describe("ExceptionReport.suppress() with a successful render", () => {
+        // The contract being pinned: render() and report() are independent.
+        // A matching global handler can produce a custom response from
+        // render() AND choose to suppress logging by returning
+        // ExceptionReport.suppress() from report(). The framework default
+        // does not write a fallback log entry, because the suppress() came
+        // from a handler that explicitly matched (alreadyReported=true is
+        // propagated downstream regardless of suppress vs error).
+        //
+        // GlobalExceptionResolver's unit suite covers suppress() in
+        // isolation. The existing "reporting-only handler" integration test
+        // covers a handler that returns null from render() and logs at WARN.
+        // The handler-renders-AND-suppresses combination is the case nothing
+        // covers — and it's the cleanest expression of "logging is never
+        // skipped because you 'claimed' the response; if you want silence,
+        // ask for it explicitly via suppress()."
+
+        test("a global handler that renders a response AND returns suppress() from report() produces no log entry — at any level", async () => {
+            class SilentRenderingHandler extends HttpExceptionHandler
+            {
+                public static readonly displayName = "SilentRenderingHandler";
+
+                public override report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    return ExceptionReport.suppress();
+                }
+
+                public override async render(error: unknown, context: Context): Promise<HttpResponse | null>
+                {
+                    if (error instanceof NotFoundException)
+                    {
+                        return context.response.json(
+                            { code: "silently_handled_not_found" },
+                            HttpStatus.NOT_FOUND
+                        );
+                    }
+
+                    return null;
+                }
+            }
+
+            const router = new Router();
+            const mappings: ExceptionHandlerMapping[] = [
+                { exceptions: [NotFoundException], handler: SilentRenderingHandler },
+            ];
+            const installed = installCapturingLogger();
+
+            try
+            {
+                const httpKernel = createTestHttpKernel(
+                    router,
+                    new MiddlewareGlobalRegistry(),
+                    null,
+                    {
+                        exceptionHandlers: mappings,
+                        serviceContainer: buildContainerWithHandlers([SilentRenderingHandler]),
+                    }
+                );
+
+                router.get("/silent-handler", () => {
+                    throw new NotFoundException("Gone — but silently.");
+                });
+                router.compile();
+
+                const response = await httpKernel.handle(createRequestContext("/silent-handler"));
+                const body = await readJson(response);
+
+                await flushTestLogger();
+
+                // Render: the handler's custom response is delivered.
+                expect(response.status).toBe(HttpStatus.NOT_FOUND);
+                expect(body.code).toBe("silently_handled_not_found");
+
+                // Report: suppress() must produce zero log entries from any
+                // handler in the chain. Asserting that nothing was written
+                // (not even at debug/info level) is the strongest possible
+                // statement of the suppress() contract. If a regression
+                // re-introduced a fallback log path, even one debug-level
+                // entry would fail this.
+                const records = installed.transport.records();
+                expect(records).toHaveLength(0);
+            }
+            finally
+            {
+                installed.restore();
+            }
         });
     });
 });

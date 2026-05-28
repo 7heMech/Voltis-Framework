@@ -1068,9 +1068,16 @@ describe("ControllerActionInvoker integration", () => {
         // return it — never construct a fresh HttpResponse. A fresh response
         // would silently bypass framework decorators (CORS, response
         // middleware) on the per-controller path and would be dropped
-        // outright on the global path. The success-path guard above
-        // enforces the same invariant for controller actions; these tests
-        // verify the catch-path guard.
+        // outright on the global path.
+        //
+        // Under the per-controller safety net, the assertion that catches
+        // this no longer propagates its diagnostic out of invoke() — instead
+        // the misuse is logged at ERROR on the HTTP channel (so the buggy
+        // handler is visible to operators) and the ORIGINAL exception
+        // escalates to the global / framework-default layers. The
+        // regression intent is unchanged ("framework loudly tells operators
+        // about the bad handler"); only the mechanism moved from
+        // exception-propagation to error-log-plus-escalation.
 
         function buildSimpleContainer(
             controllerClass: ServiceConstructor<object>,
@@ -1086,7 +1093,7 @@ describe("ControllerActionInvoker integration", () => {
             return container;
         }
 
-        test("rejects with a clear diagnostic when render() returns a fresh HttpResponse instead of context.response", async () => {
+        test("render() returning a fresh HttpResponse trips the assertion, logs the handler crash at ERROR, and escalates the original exception", async () => {
             class FreshResponseHandler extends ControllerExceptionHandler
             {
                 public override report(_error: unknown, _context: Context): ExceptionReport
@@ -1114,16 +1121,59 @@ describe("ControllerActionInvoker integration", () => {
 
             const container = buildSimpleContainer(FreshResponseController, FreshResponseHandler);
             const invoker = new ControllerActionInvoker(container);
+            const installed = installCapturingLogger();
 
-            await expect(
-                invoker.invoke(
-                    createActionReference(FreshResponseController, "index"),
-                    createRequestContext("/contract/1"),
-                    container.createRequestScopedInstanceStore()
-                )
-            ).rejects.toThrow(
-                /Controller exception handler 'FreshResponseHandler\.render\(\)' returned a different HttpResponse instance than `context\.response`/
-            );
+            try
+            {
+                // report() suppressed its own log entry but still RAN — so
+                // the safety net counts it as completed and wraps the
+                // escalated original in AlreadyReportedError. Downstream
+                // layers see "original was already reported", which is
+                // exactly the semantics we want (the suppress() opt-out is
+                // honoured all the way through).
+                let caughtError: unknown;
+
+                try
+                {
+                    await invoker.invoke(
+                        createActionReference(FreshResponseController, "index"),
+                        createRequestContext("/contract/1"),
+                        container.createRequestScopedInstanceStore()
+                    );
+                }
+                catch (error)
+                {
+                    caughtError = error;
+                }
+
+                await log().flush();
+
+                // Original exception is preserved — wrapped, not replaced.
+                expect(caughtError).toBeInstanceOf(AlreadyReportedError);
+                expect((caughtError as AlreadyReportedError).original).toBeInstanceOf(Error);
+                expect(((caughtError as AlreadyReportedError).original as Error).message).toBe("triggers the bad handler");
+
+                // Safety net wrote a single, distinctive ERROR-level entry
+                // identifying the bad handler and the diagnostic the
+                // assertion produced. Asserting on the specific message
+                // (not just "an ERROR record exists") pins the failure
+                // path so the test cannot pass for the wrong reason — a
+                // regression that silently swallowed the assertion would
+                // fail this even if some other ERROR happened to fire.
+                const crashRecords = installed.transport.records().filter(
+                    (r) => r.message === "Per-controller exception handler crashed — escalating the original exception."
+                );
+                expect(crashRecords).toHaveLength(1);
+                expect(crashRecords[0]?.level).toBe(LogLevel.ERROR);
+                expect(crashRecords[0]?.channel).toBe("HTTP");
+                expect(String(crashRecords[0]?.context.handler)).toBe("FreshResponseHandler");
+                expect(String(crashRecords[0]?.context.handlerCrash))
+                    .toContain("returned a different HttpResponse instance than `context.response`");
+            }
+            finally
+            {
+                installed.restore();
+            }
         });
 
         test("accepts context.response.* return value (the supported contract)", async () => {
@@ -1163,6 +1213,319 @@ describe("ControllerActionInvoker integration", () => {
             );
 
             expect(response.status).toBe(200);
+        });
+    });
+
+    describe("safety net: per-controller handler crash escalates the original exception", () => {
+        // The contract these tests pin:
+        //
+        //   A per-controller exception handler is userland code; it can
+        //   crash. When it does, the ORIGINAL exception must still escalate
+        //   to the global handlers and the framework default — never be
+        //   replaced by the handler-crash error. That would silently lose
+        //   the user's exception (turning a domain 404 into a generic 500),
+        //   defeat the layered exception-handling design, and break
+        //   observability (the original would disappear from logs, alerts,
+        //   and the global handler chain).
+        //
+        //   Whether downstream layers re-report depends on whether THIS
+        //   handler's report() completed before the crash:
+        //
+        //     - report() crashed → original was NOT reported. The invoker
+        //       throws the raw original so downstream reports it normally.
+        //     - report() succeeded, render() crashed → original WAS reported.
+        //       The invoker throws AlreadyReportedError(original) so
+        //       downstream skips re-reporting.
+
+        function buildCrashTestContainer(
+            controllerClass: ServiceConstructor<object>,
+            handlerClass: ServiceConstructor<object>
+        ): ServiceContainer
+        {
+            const methodParameters = new Map([
+                ["index", [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })]],
+            ]);
+            const container = buildContainerWithControllerMetadata(controllerClass, methodParameters);
+            container.registerFrameworkSingleton(controllerClass, new (controllerClass as new () => object)() as object);
+            container.registerFrameworkSingleton(handlerClass, new (handlerClass as new () => object)() as object);
+            return container;
+        }
+
+        test("handler.report() crash → invoker throws the raw original exception (NOT wrapped) so downstream reports it", async () => {
+            class CrashingReportHandler extends ControllerExceptionHandler
+            {
+                public override report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    throw new Error("report() itself blew up");
+                }
+
+                public override async render(_error: unknown, context: Context): Promise<HttpResponse | null>
+                {
+                    // This must never run — report() crashed first.
+                    return context.response.json({ should_not_render: true }, 500);
+                }
+            }
+
+            class OrderController extends Controller
+            {
+                protected static override exceptionHandler = CrashingReportHandler;
+
+                public async index(_context: Context): Promise<HttpResponse>
+                {
+                    throw new NotFoundException("Order 42 not found.");
+                }
+            }
+
+            const container = buildCrashTestContainer(OrderController, CrashingReportHandler);
+            const invoker = new ControllerActionInvoker(container);
+            const installed = installCapturingLogger();
+
+            try
+            {
+                let caughtError: unknown;
+
+                try
+                {
+                    await invoker.invoke(
+                        createActionReference(OrderController, "index"),
+                        createRequestContext("/orders/42"),
+                        container.createRequestScopedInstanceStore()
+                    );
+                }
+                catch (error)
+                {
+                    caughtError = error;
+                }
+
+                await log().flush();
+
+                // The original NotFoundException escalates RAW — not wrapped
+                // in AlreadyReportedError — because the handler's report()
+                // crashed before it could log. Downstream layers must
+                // report this themselves (normal flow), so AlreadyReported
+                // would be the wrong signal.
+                expect(caughtError).toBeInstanceOf(NotFoundException);
+                expect(caughtError).not.toBeInstanceOf(AlreadyReportedError);
+                expect((caughtError as NotFoundException).message).toBe("Order 42 not found.");
+
+                // The handler crash itself is captured at ERROR on the HTTP
+                // channel so the buggy handler is visible to operators.
+                // Asserting on the distinctive message rules out the test
+                // passing for the wrong reason if a different ERROR fires
+                // elsewhere in the flow.
+                const crashRecords = installed.transport.records().filter(
+                    (r) => r.message === "Per-controller exception handler crashed — escalating the original exception."
+                );
+                expect(crashRecords).toHaveLength(1);
+                expect(crashRecords[0]?.level).toBe(LogLevel.ERROR);
+                expect(crashRecords[0]?.channel).toBe("HTTP");
+                expect(String(crashRecords[0]?.context.handler)).toBe("CrashingReportHandler");
+                expect(String(crashRecords[0]?.context.handlerCrash)).toBe("report() itself blew up");
+                expect(String(crashRecords[0]?.context.originalError)).toBe("Order 42 not found.");
+            }
+            finally
+            {
+                installed.restore();
+            }
+        });
+
+        test("handler.render() crash (with report() already succeeded) → invoker throws AlreadyReportedError wrapping the original so downstream skips re-reporting", async () => {
+            class CrashingRenderHandler extends ControllerExceptionHandler
+            {
+                public override report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    // report() returns cleanly — the original IS considered
+                    // reported. Use an info-level entry with a distinctive
+                    // message so we can later assert "report() ran exactly
+                    // once and was THIS handler's report".
+                    return ExceptionReport.info("CrashingRenderHandler.report() ran.");
+                }
+
+                public override async render(_error: unknown, _context: Context): Promise<HttpResponse | null>
+                {
+                    throw new Error("render() itself blew up");
+                }
+            }
+
+            class OrderController extends Controller
+            {
+                protected static override exceptionHandler = CrashingRenderHandler;
+
+                public async index(_context: Context): Promise<HttpResponse>
+                {
+                    throw new NotFoundException("Order 99 not found.");
+                }
+            }
+
+            const container = buildCrashTestContainer(OrderController, CrashingRenderHandler);
+            const invoker = new ControllerActionInvoker(container);
+            const installed = installCapturingLogger();
+
+            try
+            {
+                let caughtError: unknown;
+
+                try
+                {
+                    await invoker.invoke(
+                        createActionReference(OrderController, "index"),
+                        createRequestContext("/orders/99"),
+                        container.createRequestScopedInstanceStore()
+                    );
+                }
+                catch (error)
+                {
+                    caughtError = error;
+                }
+
+                await log().flush();
+
+                // The original NotFoundException escalates wrapped in
+                // AlreadyReportedError because report() ran cleanly before
+                // the crash. Downstream layers must skip their report — the
+                // single-log-entry rule says exactly one log entry per
+                // exception across all layers.
+                expect(caughtError).toBeInstanceOf(AlreadyReportedError);
+                expect((caughtError as AlreadyReportedError).original).toBeInstanceOf(NotFoundException);
+                expect(((caughtError as AlreadyReportedError).original as NotFoundException).message)
+                    .toBe("Order 99 not found.");
+
+                const records = installed.transport.records();
+
+                // report() ran exactly once, before the render() crash.
+                // Asserting on the distinctive message pins this to THIS
+                // handler's report rather than some other log entry.
+                const reportRecords = records.filter(
+                    (r) => r.message === "CrashingRenderHandler.report() ran."
+                );
+                expect(reportRecords).toHaveLength(1);
+
+                // The handler crash itself is also logged separately so
+                // operators see the bug.
+                const crashRecords = records.filter(
+                    (r) => r.message === "Per-controller exception handler crashed — escalating the original exception."
+                );
+                expect(crashRecords).toHaveLength(1);
+                expect(crashRecords[0]?.level).toBe(LogLevel.ERROR);
+                expect(String(crashRecords[0]?.context.handler)).toBe("CrashingRenderHandler");
+                expect(String(crashRecords[0]?.context.handlerCrash)).toBe("render() itself blew up");
+            }
+            finally
+            {
+                installed.restore();
+            }
+        });
+
+        test("handler resolve() failure (e.g. DI factory throws) → invoker throws the raw original exception (NOT wrapped) so downstream reports it", async () => {
+            // The resolve() call inside ControllerActionInvoker is what gives
+            // the per-controller handler an instance to call. If resolution
+            // itself throws — a misconfigured DI binding, a factory that
+            // raises, a missing constructor parameter the AST extractor
+            // never saw — the handler never produces a response. That's
+            // morally identical to a handler crash, and the safety net's
+            // contract requires the SAME escalation: log the failure with
+            // the resolve error in handlerCrash, then escalate the ORIGINAL
+            // exception so the global + framework default layers can still
+            // render the user's intended response shape.
+            //
+            // This case is distinct from report()/render() crashing because
+            // report() never runs — so the escalated exception must be raw
+            // (NOT wrapped in AlreadyReportedError); the framework default
+            // is responsible for the single log entry on the original.
+            //
+            // The fixture uses registerFrameworkSingletonFactory with a
+            // factory that throws — the closest production-realistic
+            // analogue of a DI failure, and the cleanest way to force
+            // resolve() to fail at the exact site the safety net protects.
+
+            class ResolveFailingHandler extends ControllerExceptionHandler
+            {
+                public override report(_error: unknown, _context: Context): ExceptionReport
+                {
+                    // Unreachable — resolve() throws before this can run.
+                    return ExceptionReport.suppress();
+                }
+            }
+
+            class OrderController extends Controller
+            {
+                protected static override exceptionHandler = ResolveFailingHandler;
+
+                public async index(_context: Context): Promise<HttpResponse>
+                {
+                    throw new NotFoundException("Order 7 not found.");
+                }
+            }
+
+            const methodParameters = new Map([
+                ["index", [createTestParameterMetadata({ name: "context", declaredTypeName: "Context" })]],
+            ]);
+            const container = buildContainerWithControllerMetadata(OrderController, methodParameters);
+            container.registerFrameworkSingleton(OrderController, new OrderController());
+
+            // Register the handler via a factory that throws — the
+            // realistic "DI miswiring / constructor failure" failure mode.
+            // Cannot use registerFrameworkSingleton (which pre-instantiates),
+            // because that would surface the crash at registration time
+            // rather than at resolve time.
+            container.registerFrameworkSingletonFactory(
+                ResolveFailingHandler as never,
+                () => { throw new Error("Handler factory blew up during resolve"); },
+                "ResolveFailingHandler"
+            );
+
+            const invoker = new ControllerActionInvoker(container);
+            const installed = installCapturingLogger();
+
+            try
+            {
+                let caughtError: unknown;
+
+                try
+                {
+                    await invoker.invoke(
+                        createActionReference(OrderController, "index"),
+                        createRequestContext("/orders/7"),
+                        container.createRequestScopedInstanceStore()
+                    );
+                }
+                catch (error)
+                {
+                    caughtError = error;
+                }
+
+                await log().flush();
+
+                // Resolve failure happens BEFORE report() can run, so the
+                // original escalates RAW — not wrapped in
+                // AlreadyReportedError. Asserting on both the instance
+                // and the absence of the wrapper pins the failure path:
+                // a regression where the resolve crash replaced the
+                // original would fail the instanceof check; a regression
+                // where the original was incorrectly wrapped would fail
+                // the not.toBeInstanceOf check.
+                expect(caughtError).toBeInstanceOf(NotFoundException);
+                expect(caughtError).not.toBeInstanceOf(AlreadyReportedError);
+                expect((caughtError as NotFoundException).message).toBe("Order 7 not found.");
+
+                // Crash log fired with the resolve error in handlerCrash.
+                // The distinctive message is what proves THIS code path
+                // (the safety net's catch) wrote the entry — not some
+                // other ERROR happening to fire elsewhere.
+                const crashRecords = installed.transport.records().filter(
+                    (r) => r.message === "Per-controller exception handler crashed — escalating the original exception."
+                );
+                expect(crashRecords).toHaveLength(1);
+                expect(crashRecords[0]?.level).toBe(LogLevel.ERROR);
+                expect(crashRecords[0]?.channel).toBe("HTTP");
+                expect(String(crashRecords[0]?.context.handler)).toBe("ResolveFailingHandler");
+                expect(String(crashRecords[0]?.context.handlerCrash)).toBe("Handler factory blew up during resolve");
+                expect(String(crashRecords[0]?.context.originalError)).toBe("Order 7 not found.");
+            }
+            finally
+            {
+                installed.restore();
+            }
         });
     });
 });

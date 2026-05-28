@@ -334,14 +334,9 @@ The framework registers the same singleton Logger on the service container under
 
 ## Graceful shutdown
 
-`Application.run()` registers `SIGTERM` and `SIGINT` handlers automatically. On signal:
+The logger's drain — flushing the async queue, awaiting each transport's `flush()`, then closing each transport — is what runs when the framework's shutdown sequence calls `await log().close()`. That call is the load-bearing piece of `Application.shutdown()` today, so a transport's `close()` is also the only place where a misbehaving sink can stall the entire shutdown.
 
-1. The signal handler logs an `info` line that the signal was received.
-2. `Application.shutdown()` logs a `warn` line that the application is shutting down (expected operator action — not `fatal`, which reads as an unrecoverable failure).
-3. `await log().close()` drains the queue, flushes every transport, and ends any open file writers — so the shutdown line is persisted before transports are torn down.
-4. The signal handler then calls `process.exit(0)`.
-
-You should not need to wire signal handlers in `main.ts` yourself — the framework handles it. If you want to plug in custom shutdown logic, override or call `Application.shutdown()` from your own code.
+The full shutdown sequence — signal handlers, idempotency, the embeddable design, and the current limitations — lives in [Graceful Shutdown](../system/shutdown.md). You should not wire your own `SIGTERM`/`SIGINT` handlers in `main.ts` — the framework registers them automatically.
 
 ---
 
