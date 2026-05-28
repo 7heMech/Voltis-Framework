@@ -108,14 +108,23 @@ export class InputValueCoercer
      * Attempts to parse `value` as a finite-or-infinite number.
      * Returns `null` to signal "this string is not numeric" so the
      * caller knows to pass the raw value through to the validator
-     * instead. `Number("")` is rejected (it parses to `0`, which
-     * would silently turn missing-but-present empty params into
-     * zero) — empty strings round-trip to `null` here so the
-     * validator sees the empty string and rejects it.
+     * instead.
+     *
+     * Two JavaScript quirks share the same defense here: both
+     * `Number("")` and `Number("   ")` (any whitespace-only string)
+     * return `0`, not `NaN`. Without a guard, a permissive
+     * `v.number()` would silently accept `?page=` and `?page=%20%20`
+     * as the integer zero — a class of bug where missing-but-present
+     * input becomes a valid-looking default. The trimmed-length
+     * check catches both cases together and lets the validator's
+     * type rejection fire on the raw string instead. Non-empty
+     * trimmed values still flow through `Number(value)`, which
+     * itself tolerates surrounding whitespace (`Number(" 5 ")` is
+     * `5`), so `?page= 5 ` continues to coerce cleanly.
      */
     private static tryCoerceNumber(value: string): number | null
     {
-        if (value.length === 0)
+        if (value.trim().length === 0)
         {
             return null;
         }
