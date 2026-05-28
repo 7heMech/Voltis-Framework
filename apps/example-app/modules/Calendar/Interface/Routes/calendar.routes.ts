@@ -1,15 +1,22 @@
 import type { Router } from 'voltis/http';
 import { HttpGroup } from 'voltis/http';
+import { RequestLoggingMiddleware } from 'voltis/logging';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
 import { CalendarMiddlewareAlias } from '@modules/Calendar/Interface/Middleware/CalendarMiddlewareAliases';
 
 export function registerCalendarRoutes(router: Router): void
 {
-    // Example of a plain function route handler — no controller needed for simple responses.
+    // Health-check route — plain function handler (no controller needed) that
+    // opts out of request logging via .withoutMiddleware(). Health probes are
+    // the canonical use case: they fire constantly from load balancers and
+    // orchestrators, so adding a log entry per probe is pure noise. The route
+    // still runs through every other global middleware — only the named
+    // middleware is skipped. See docs/system/kernels.md → "Opting routes out
+    // of global middleware".
     router.get('/health', (context) =>
     {
         return context.response.json({ status: 'ok' });
-    });
+    }).withoutMiddleware(RequestLoggingMiddleware);
 
     // Demonstrates consuming HttpGroup.Web (shared stack) and the CalendarAuth alias together
     // via the group options object. Both keys are expanded to flat middleware at compile time.
