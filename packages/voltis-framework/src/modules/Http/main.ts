@@ -30,6 +30,12 @@ export { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 export { Router } from "@voltis/modules/Http/Routing/Router";
 export { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
 
+// Request input accessors — typed query / body / route-param
+// coercion against the `v.*` validator vocabulary
+export { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
+export { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
+export type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
+
 // Controllers
 export { Controller } from "@voltis/modules/Http/Controllers/Controller";
 export {
