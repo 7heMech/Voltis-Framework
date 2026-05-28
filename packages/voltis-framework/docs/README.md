@@ -53,6 +53,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Overview](./config/index.md) — `env()`, `config()`, `app()`, and the `Module.config()` hook
 - [Environment variables](./config/env.md) — `env.schema.ts`, `.env` precedence, coercion, validation
 - [Module config hook](./config/config-module.md) — how modules contribute defaults to the global config tree
+- [Loading sequence](./config/loading-sequence.md) — the six phases that assemble the config tree, and what each hook can read at each point
 
 ---
 

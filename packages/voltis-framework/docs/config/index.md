@@ -204,4 +204,5 @@ The whole point of `env.schema.ts` + `env()` + `config()` is to make "what this 
 
 - [Environment variables and `.env` files](./env.md)
 - [Module config hook](./config-module.md)
+- [Loading sequence](./loading-sequence.md) — when each part of the tree becomes available during boot
 - [Modules overview](../core-concepts/modules.md)
