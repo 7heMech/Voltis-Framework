@@ -28,7 +28,7 @@ Runs inside `Application.boot()`, before any other framework work. Implemented i
 1. **Load `env.schema.ts`** from the project root via `EnvSchemaLoader.load(basePath)`. If no schema file exists, the validated env starts as an empty frozen object.
 2. **Validate `.env` against the schema** via `EnvSchemaValidator.validate(...)` — coerces types, applies defaults, rejects required values that are missing or empty. Validation errors throw and halt boot.
 3. **Publish the validated env** via `setGlobalValidatedEnv(...)` so the `env()` helper can read from it.
-4. **Create `ConfigRepository`** and register the validated env under the reserved `env` namespace. `config('env.APP_PORT')` works from this point on.
+4. **Create `ConfigRepository`** and register the validated env under the reserved `env` namespace via `registerInternal(...)`. The repository instance now holds the `env` namespace, **but the global `config()` helper still throws** — `getGlobalConfigRepository()` raises `"config() was called before the Config module finished bootstrapping..."` until step 6 publishes the repository. Keep using `env()` inside `config/*.ts` files; `config()` is not yet usable.
 5. **Load userland `config/*.ts` files**, alphabetically by filename:
    - Each file's basename becomes its namespace (`config/app.ts` → `app.*`, `config/database.ts` → `database.*`).
    - Each file must export exactly **one** named value (not `default`); that value is registered under the namespace. Files with zero or multiple non-default exports throw at boot.
@@ -87,7 +87,7 @@ All four steps see a complete, immutable config tree.
 | Hook | `env()` available | `config('env.*')` | `config('user-namespace.*')` | `config('module-namespace.*')` |
 |---|---|---|---|---|
 | Inside `env.schema.ts` | n/a (schema declaration only) | n/a | n/a | n/a |
-| Inside `config/*.ts` files (Phase 1) | ✓ | ✗ (repository not published yet) | ✗ (registration in progress) | n/a |
+| Inside `config/*.ts` files (Phase 1) | ✓ | ✗ (global helper throws — repository not published yet; use `env()` instead) | ✗ (same — global helper throws) | n/a |
 | Kernel definition `boot()` (Phase 2) | ✗ | ✓ | ✓ | ✗ (not yet contributed) |
 | `FrameworkModule.register()` (Phase 3) | ✗ | ✓ | ✓ | ✗ (not yet contributed) |
 | Userland `Module.config()` (Phase 4) | ✗ | ✓ | ⚠ technically yes, discouraged | ✗ unsafe — order-dependent |
