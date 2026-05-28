@@ -31,6 +31,10 @@ if (condition) {
 
 Always use the Conventional Commits format: `type(scope): short description` — where type is one of `feat`, `fix`, `refactor`, `chore`, `docs`, `style`, `test`, or `perf`. Keep the subject line under 82 characters and use imperative mood (e.g. "add" not "added").
 
+## Pull request titles
+
+When you are asking for: PR titles are plain English and descriptive — **not** Conventional Commits format. Conventional Commits is for individual commits only. PR titles can be informal, capitalised, use plain noun phrases, and skip the `type:` prefix. Aim for something a reader scanning a list of merged PRs can understand without context.
+
 ## Context7
 
 Use Context7 proactively whenever a task involves library or framework documentation, API references, code generation against a specific library, or setup and configuration steps. Do not wait to be asked — reach for Context7 as the first source of truth for any library-specific knowledge.
