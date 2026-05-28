@@ -26,14 +26,14 @@ This documentation covers how to use the framework, understand its architecture,
 ## Core Concepts
 
 - [Routing](./core-concepts/routing.md)
-- [Advanced Routing](./core-concepts/advanced-routing.md)
+    - [Advanced Routing](./core-concepts/advanced-routing.md)
 - [Middleware](./core-concepts/middleware.md)
-- [Middleware Groups and Aliases](./core-concepts/middleware-groups.md)
-- [Middleware Parameters](./core-concepts/middleware-params.md)
+    - [Middleware Groups and Aliases](./core-concepts/middleware-groups.md)
+    - [Middleware Parameters](./core-concepts/middleware-params.md)
 - [Controllers](./core-concepts/controllers.md)
 - [Exceptions](./core-concepts/exceptions.md)
-- [Domain and Application Exceptions](./core-concepts/domain-exceptions.md)
-- [Exception Handling](./core-concepts/exception-handling.md)
+    - [Domain and Application Exceptions](./core-concepts/domain-exceptions.md)
+    - [Exception Handling](./core-concepts/exception-handling.md)
 - [Modules](./core-concepts/modules.md)
 - [Service Container](./core-concepts/service-container.md)
 - [Requests](./core-concepts/requests.md) *(coming soon)*
