@@ -682,4 +682,41 @@ describe("QueryInputs", () => {
             expect(params.all()).toEqual({ page: "5" });
         });
     });
+
+    describe("prototype safety — projection results never expose inherited members", () => {
+        // `query.get`/`has`/`filled` are already safe because they
+        // read through `URLSearchParams`, not a plain object. The
+        // surface that needs hardening is the objects returned by
+        // `all` / `only` / `except`: a caller poking one by an
+        // untrusted key (`query.all()[userKey]`) must not receive an
+        // `Object.prototype` member for a parameter that was never
+        // sent. The projections are built on a null-prototype map so
+        // that surface is closed — mirroring `BodyInputs`.
+
+        test("all() / only() / except() return null-prototype objects", () => {
+            const params = inputs("a=1&b=2");
+
+            expect(Object.getPrototypeOf(params.all())).toBeNull();
+            expect(Object.getPrototypeOf(params.only(["a"]))).toBeNull();
+            expect(Object.getPrototypeOf(params.except(["a"]))).toBeNull();
+        });
+
+        test("poking a projection by an inherited member name yields undefined, not a function", () => {
+            const params = inputs("a=1");
+
+            const all = params.all() as Record<string, unknown>;
+
+            expect(all["toString"]).toBeUndefined();
+            expect(all["constructor"]).toBeUndefined();
+            expect(all["__proto__"]).toBeUndefined();
+        });
+
+        test("only() omits a requested Object.prototype member name (a param that was never sent)", () => {
+            // `?a=1` — asking only(["toString"]) must return {}, never
+            // a record carrying the inherited function.
+            const result = inputs("a=1").only(["toString", "constructor"]);
+
+            expect(result).toEqual({});
+        });
+    });
 });

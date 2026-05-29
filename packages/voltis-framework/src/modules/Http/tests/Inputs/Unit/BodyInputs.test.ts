@@ -769,4 +769,143 @@ describe("BodyInputs", () => {
             expect(count).toBe(42);
         });
     });
+
+    describe("prototype safety — inherited members never leak through the data view", () => {
+        // Regression: the parsed view used to be a plain object that
+        // inherited from `Object.prototype`, and `get()` read
+        // `view[name]` without a `hasOwnProperty` guard. As a result
+        // `body.get("toString")` returned the inherited function
+        // instead of null, contradicting `has("toString") === false`
+        // and handing back a truthy value for a key the client never
+        // submitted — a footgun for any `body.get(userSuppliedKey)`.
+        // The fix guards `get()` with `hasOwnProperty` AND builds the
+        // view with a null prototype, so no accessor — nor a caller
+        // poking the returned object — can surface an inherited member.
+
+        const inheritedNames = ["toString", "constructor", "valueOf", "hasOwnProperty", "__proto__", "isPrototypeOf"];
+
+        test("get() returns null for every Object.prototype member name — not the inherited function", async () => {
+            // The headline case. A body with unrelated data must not
+            // expose any prototype member through get().
+            const request = jsonRequest({ realField: "value" });
+
+            for (const name of inheritedNames)
+            {
+                expect(await request.body.get(name)).toBeNull();
+            }
+        });
+
+        test("get() and has() agree on prototype member names (both treat them as absent)", async () => {
+            // The contradiction the bug created: has() correctly
+            // returned false (it always guarded with hasOwnProperty)
+            // while get() returned the inherited member. Pin that the
+            // two now agree.
+            const request = jsonRequest({ realField: "value" });
+
+            for (const name of inheritedNames)
+            {
+                expect(await request.body.has(name)).toBe(false);
+                expect(await request.body.get(name)).toBeNull();
+            }
+        });
+
+        test("filled() and only() also treat prototype member names as absent", async () => {
+            const request = jsonRequest({ realField: "value" });
+
+            expect(await request.body.filled("toString")).toBe(false);
+            expect(await request.body.only(["toString", "constructor"])).toEqual({});
+        });
+
+        test("as() treats a prototype member name as an absent key (required validator throws)", async () => {
+            // Pins that typed coercion sees prototype keys as absent
+            // too — a required validator must reject rather than
+            // coercing the inherited function.
+            const request = jsonRequest({ realField: "value" });
+
+            let caught: unknown = null;
+            try
+            {
+                await request.body.as("toString", v.string());
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(ValidationException);
+            if (caught instanceof ValidationException)
+            {
+                // Pin both the offending field key and its message.
+                // Note: accessing `errors.toString` directly resolves
+                // to `Object.prototype.toString` at the type level
+                // (the same inherited-member shadowing this whole
+                // feature guards against, surfacing in the type
+                // system) — so collect the messages via Object.values
+                // instead, which is also key-name agnostic.
+                expect(Object.keys(caught.errors)).toContain("toString");
+                expect(Object.values(caught.errors).flat().join(" ")).toContain("required");
+            }
+        });
+
+        test("the object returned by all() has a null prototype — caller-side poking can't reach inherited members either", async () => {
+            // The accessor-level guards protect get()/has()/etc., but
+            // they cannot protect a caller who does
+            // `(await body.all())[untrustedKey]`. The null-prototype
+            // view closes that surface: the returned map genuinely has
+            // no `toString`, `constructor`, etc.
+            const request = jsonRequest({ realField: "value" });
+
+            const all = await request.body.all();
+
+            expect(Object.getPrototypeOf(all)).toBeNull();
+            expect((all as Record<string, unknown>)["toString"]).toBeUndefined();
+            expect((all as Record<string, unknown>)["__proto__"]).toBeUndefined();
+        });
+
+        test("only() / except() results also have a null prototype", async () => {
+            const request = jsonRequest({ a: 1, b: 2 });
+
+            expect(Object.getPrototypeOf(await request.body.only(["a"]))).toBeNull();
+            expect(Object.getPrototypeOf(await request.body.except(["a"]))).toBeNull();
+        });
+
+        test("a body that legitimately contains a `toString` key returns it — the guard distinguishes own from inherited", async () => {
+            // The fix must not over-reach: a client that genuinely
+            // submits a field named "toString" should get its value
+            // back, because it is an OWN property of the parsed body,
+            // not the inherited function.
+            const request = jsonRequest({ toString: "my-custom-value" });
+
+            expect(await request.body.get("toString")).toBe("my-custom-value");
+            expect(await request.body.has("toString")).toBe(true);
+        });
+
+        test("a JSON body carrying a `__proto__` key does NOT pollute Object.prototype, and the value is readable as ordinary data", async () => {
+            // The security pin. NOTE the fixture uses a RAW JSON
+            // string, not a JS object literal: `{ "__proto__": X }`
+            // in source is the prototype-SETTER syntax (even quoted),
+            // so it would never produce an own key and would
+            // serialise to "{}". A real wire payload is a string, and
+            // `JSON.parse('{"__proto__": ...}')` produces a genuine
+            // own `__proto__` data property — the case that matters.
+            //
+            // Copying that onto the null-prototype view via
+            // Object.assign creates an ordinary own key (the target
+            // has no `__proto__` setter to trigger), so the global
+            // Object.prototype is never mutated.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+                method:  "POST",
+                headers: { "Content-Type": "application/json" },
+                body:    "{\"__proto__\": {\"polluted\": true}}",
+            }));
+
+            const value = await request.body.get("__proto__");
+
+            expect(value).toEqual({ polluted: true });
+            // The canary: an unrelated fresh object must NOT have
+            // inherited a `polluted` property — i.e. no pollution
+            // leaked onto Object.prototype.
+            expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
+        });
+    });
 });

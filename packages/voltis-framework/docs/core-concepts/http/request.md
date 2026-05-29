@@ -178,6 +178,8 @@ export const AccountController = bindController(AccountControllerDefinition);
 
 The body stream is read exactly once and the parsed view is memoised, so calling many accessors in sequence — or mixing them with the whole-body parsers — never triggers a re-parse or a "body already consumed" error.
 
+> **Untrusted keys are safe.** The parsed view is a pure data map with no inherited members, so a key the client never submitted always resolves to `null` — even for JavaScript built-ins like `toString`, `constructor`, or `__proto__`. `body.get(userSuppliedKey)` can never hand back an inherited function, and a `"__proto__"` field in a JSON body is read back as ordinary data without polluting any prototype. The same holds for `request.query.*`.
+
 ### JSON keeps native types; form bodies are always strings
 
 `BodyInputs` presents one uniform record view, but the value types differ by source. This is the central reason the typed `as()` accessor exists:

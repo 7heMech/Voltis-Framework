@@ -94,7 +94,7 @@ export class QueryInputs
      */
     public only(names: readonly string[]): Readonly<Record<string, string>>
     {
-        const result: Record<string, string> = {};
+        const result = QueryInputs.createEmptyView();
 
         for (const name of names)
         {
@@ -117,7 +117,7 @@ export class QueryInputs
     public except(names: readonly string[]): Readonly<Record<string, string>>
     {
         const exclusions = new Set(names);
-        const result: Record<string, string> = {};
+        const result = QueryInputs.createEmptyView();
 
         for (const [key, value] of this.searchParams.entries())
         {
@@ -139,7 +139,7 @@ export class QueryInputs
      */
     public all(): Readonly<Record<string, string>>
     {
-        const result: Record<string, string> = {};
+        const result = QueryInputs.createEmptyView();
 
         for (const [key, value] of this.searchParams.entries())
         {
@@ -147,6 +147,21 @@ export class QueryInputs
         }
 
         return Object.freeze(result);
+    }
+
+    /**
+     * Build a null-prototype dictionary for the `only` / `except` /
+     * `all` projections. Mirrors `BodyInputs` — the returned map must
+     * be a pure key/value snapshot with no inherited members, so a
+     * caller poking it by an untrusted key (`query.all()[userKey]`)
+     * can never receive an `Object.prototype` value (`toString`,
+     * `constructor`, `__proto__`) for a parameter that was never sent.
+     * `query.get(...)` is already safe because it reads through
+     * `URLSearchParams`, not a plain object.
+     */
+    private static createEmptyView(): Record<string, string>
+    {
+        return Object.create(null) as Record<string, string>;
     }
 
     /**

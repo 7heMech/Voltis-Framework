@@ -67,14 +67,24 @@ export class BodyInputs
     public async get(name: string): Promise<unknown | null>
     {
         const view = await this.getView();
-        const value = view[name];
 
-        if (value === undefined)
+        // Guard with hasOwnProperty so a key the client never sent
+        // resolves to null — never an inherited `Object.prototype`
+        // member (`toString`, `constructor`, `valueOf`, `__proto__`).
+        // This mirrors every sibling accessor (`has`, `filled`,
+        // `only`, `as`) and matters most when the key is
+        // attacker-influenced: `body.get(userSuppliedKey)` must not
+        // hand back a function for `"toString"`. The view is also
+        // built with a null prototype (see `createEmptyView`) so this
+        // is defence-in-depth rather than the only line.
+        if (!Object.prototype.hasOwnProperty.call(view, name))
         {
             return null;
         }
 
-        return value;
+        const value = view[name];
+
+        return value === undefined ? null : value;
     }
 
     /**
@@ -136,7 +146,7 @@ export class BodyInputs
     public async only(names: readonly string[]): Promise<Readonly<Record<string, unknown>>>
     {
         const view = await this.getView();
-        const result: Record<string, unknown> = {};
+        const result = BodyInputs.createEmptyView();
 
         for (const name of names)
         {
@@ -157,7 +167,7 @@ export class BodyInputs
     {
         const view = await this.getView();
         const exclusions = new Set(names);
-        const result: Record<string, unknown> = {};
+        const result = BodyInputs.createEmptyView();
 
         for (const [key, value] of Object.entries(view))
         {
@@ -273,7 +283,7 @@ export class BodyInputs
     {
         if (!this.bodyInstance.hasBody)
         {
-            return Object.freeze({});
+            return Object.freeze(BodyInputs.createEmptyView());
         }
 
         const mediaType = this.detectMediaType();
@@ -288,7 +298,23 @@ export class BodyInputs
             return await this.buildFormView();
         }
 
-        return Object.freeze({});
+        return Object.freeze(BodyInputs.createEmptyView());
+    }
+
+    /**
+     * Build a null-prototype dictionary for body data. The body view
+     * must be a PURE key/value map with no inherited members, so that
+     * neither the accessors (`get`, `all`, ...) nor a caller poking
+     * the returned object (`(await body.all())[key]`) can ever surface
+     * an `Object.prototype` value (`toString`, `constructor`,
+     * `valueOf`, `__proto__`) for a key the client never submitted.
+     * A plain `{}` inherits all of those; `Object.create(null)` does
+     * not. Used for the parsed view and for the `only` / `except`
+     * projections.
+     */
+    private static createEmptyView(): Record<string, unknown>
+    {
+        return Object.create(null) as Record<string, unknown>;
     }
 
     private detectMediaType(): "json" | "form" | "other"
@@ -324,16 +350,24 @@ export class BodyInputs
 
         if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
         {
-            return Object.freeze({});
+            return Object.freeze(BodyInputs.createEmptyView());
         }
 
-        return Object.freeze({ ...(parsed as Record<string, unknown>) });
+        // Copy the parsed own-enumerable keys onto a null-prototype
+        // map. `Object.assign` uses [[Set]], but the target has no
+        // prototype chain, so even a JSON-supplied `"__proto__"` key
+        // lands as an ordinary own data property rather than mutating
+        // any prototype.
+        const view = BodyInputs.createEmptyView();
+        Object.assign(view, parsed as Record<string, unknown>);
+
+        return Object.freeze(view);
     }
 
     private async buildFormView(): Promise<Readonly<Record<string, unknown>>>
     {
         const formData = await this.bodyInstance.formData();
-        const view: Record<string, unknown> = {};
+        const view = BodyInputs.createEmptyView();
 
         for (const [key, value] of formData.entries())
         {
