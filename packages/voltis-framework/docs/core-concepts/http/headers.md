@@ -2,7 +2,7 @@
 
 Voltis exposes request and response headers through the standard `Headers` interface, with one specialised accessor on top: `request.tryDateHeader(name)` for any header whose wire format is the RFC 7231 §7.1.1.1 HTTP-date. The framework also auto-stamps the `Date` response header on every outbound response per RFC 7231 §7.1.1.2.
 
-This page covers the date-header accessor, the auto-stamp, and how to set the other date-bearing headers (`Last-Modified`, `Expires`) from a controller. For the underlying parser and emitter see [HTTP-date headers](../datetime/http-dates.md).
+This page covers the date-header accessor, the auto-stamp, and how to set the other date-bearing headers (`Last-Modified`, `Expires`) from a controller. For the underlying parser and emitter see [HTTP-date headers](../../datetime/http-dates.md).
 
 ---
 
@@ -83,7 +83,7 @@ The framework does **not** pre-emptively parse incoming date headers and reject 
 
 ### Strict validation closes the silent-overflow attack surface
 
-The accessor delegates to [`Instant.tryFromHttpDate`](../datetime/http-dates.md#strict-validation--the-security-relevant-difference-from-new-datestring), which rejects out-of-range fields (`Nov 32`, `Feb 30` in a non-leap year, hour `25`) rather than silently rolling them. A peer cannot launder a different instant through the parser by overflowing a field:
+The accessor delegates to [`Instant.tryFromHttpDate`](../../datetime/http-dates.md#strict-validation--the-security-relevant-difference-from-new-date), which rejects out-of-range fields (`Nov 32`, `Feb 30` in a non-leap year, hour `25`) rather than silently rolling them. A peer cannot launder a different instant through the parser by overflowing a field:
 
 ```typescript
 // A malicious header value:
@@ -92,7 +92,7 @@ The accessor delegates to [`Instant.tryFromHttpDate`](../datetime/http-dates.md#
 // `tryDateHeader` returns Result.error instead.
 ```
 
-This is why the framework provides its own parser rather than reaching for `new Date(...)`. See [HTTP-date headers](../datetime/http-dates.md#why-a-dedicated-parser-rather-than-new-datestring).
+This is why the framework provides its own parser rather than reaching for `new Date(...)`. See [HTTP-date headers](../../datetime/http-dates.md#why-a-dedicated-parser-rather-than-new-datestring).
 
 ---
 
@@ -108,7 +108,7 @@ RFC 7231 §7.1.1.2: *"An origin server MUST send a Date header field in all resp
 Two practical consequences:
 
 1. **The value is captured at response finalisation, not at request entry.** A long-running handler that completes seconds after the request arrived will stamp the moment the response was sent, which matches every HTTP intermediary's expectation.
-2. **It reads through the `Clock` facade.** Tests can `Clock.freeze(...)` and assert on the exact header value without monkey-patching the date. See [Clock and testing](../datetime/clock-and-testing.md).
+2. **It reads through the `Clock` facade.** Tests can `Clock.freeze(...)` and assert on the exact header value without monkey-patching the date. See [Clock and testing](../../datetime/clock-and-testing.md).
 
 ### Overriding the auto-stamp
 
@@ -157,7 +157,7 @@ The setters are fluent (return `this`), so they chain after the body setters. Ta
 
 ### Underneath the setters
 
-The three methods are conveniences on top of `Headers.set` and [`Instant.toHttpDate`](../datetime/http-dates.md#instanttohttpdate). Equivalent to:
+The three methods are conveniences on top of `Headers.set` and [`Instant.toHttpDate`](../../datetime/http-dates.md#instanttohttpdate). Equivalent to:
 
 ```typescript
 context.response.setHeader('Last-Modified', post.updatedAt.toHttpDate());
@@ -174,9 +174,10 @@ The typed setters are preferred at call sites because they're discoverable via a
 
 ---
 
-## See also
+## Related
 
-- [HTTP-date headers](../datetime/http-dates.md) — the parser and emitter on `Instant`, plus the three RFC 7231 wire formats and validation rules.
-- [Clock and testing](../datetime/clock-and-testing.md) — `Clock.freeze(...)` for deterministic `Date` header values in tests.
-- [Exceptions](../core-concepts/exceptions.md) — `BadRequestException` for translating `InvalidHttpDateError` to a 400 response.
-- [Result](../utilities/result.md) — the discipline `tryDateHeader` follows.
+- [HTTP-date headers](../../datetime/http-dates.md) — the parser and emitter on `Instant`, plus the three RFC 7231 wire formats and validation rules.
+- [Clock and testing](../../datetime/clock-and-testing.md) — `Clock.freeze(...)` for deterministic `Date` header values in tests.
+- [Exceptions](../exceptions.md) — `BadRequestException` for translating `InvalidHttpDateError` to a 400 response.
+- [Result](../../utilities/result.md) — the discipline `tryDateHeader` follows.
+- [Request](./request.md) — the typed query/body/route-param accessors and the full request input surface.
