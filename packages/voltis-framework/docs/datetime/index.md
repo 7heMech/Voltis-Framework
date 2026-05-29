@@ -156,7 +156,7 @@ The internal implementation is intentionally hidden behind a single adapter seam
 ## See also
 
 - [Validation overview](../validation/index.md) — for the bigger picture of how datetime validators fit into form requests
-- [HTTP headers](../http/headers.md) — `request.tryDateHeader(name)` and the auto-stamped `Date` response header consume the HTTP-date parser
+- [HTTP headers](../core-concepts/http/headers.md) — `request.tryDateHeader(name)` and the auto-stamped `Date` response header consume the HTTP-date parser
 - [Logging](../logging/index.md) — `LogRecord.timestamp` is an `Instant`, so test-frozen clocks produce deterministic log timestamps
 - [Result](../utilities/result.md) — every parser has a `tryX` variant returning `Result<X, ...Error>`
 - [Configuration](../config/index.md) — for the broader story on `env()` / `config()` / module config files

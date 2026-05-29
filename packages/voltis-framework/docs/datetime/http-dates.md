@@ -2,7 +2,7 @@
 
 RFC 7231 §7.1.1.1 defines the wire format used by every date-bearing HTTP header — `Date`, `Last-Modified`, `If-Modified-Since`, `If-Unmodified-Since`, `Expires`, and the `Expires=` attribute on cookies (RFC 6265). Voltis exposes the format as a first-class parser and emitter on `Instant`, so reading and writing those headers is a single typed call rather than a `new Date(string)` detour with silent-overflow risk.
 
-This page covers the three `Instant` methods that parse and emit HTTP-date values. For the HTTP-side accessors (`request.tryDateHeader(name)`, response auto-stamping) see [HTTP request headers](../http/headers.md).
+This page covers the three `Instant` methods that parse and emit HTTP-date values. For the HTTP-side accessors (`request.tryDateHeader(name)`, response auto-stamping) see [HTTP request headers](../core-concepts/http/headers.md).
 
 ---
 
@@ -64,7 +64,7 @@ if (result.isError())
 const instant = result.value;
 ```
 
-In HTTP request handlers you typically don't call this directly — `request.tryDateHeader(name)` wraps both the header lookup and the parse step. See [HTTP request headers](../http/headers.md).
+In HTTP request handlers you typically don't call this directly — `request.tryDateHeader(name)` wraps both the header lookup and the parse step. See [HTTP request headers](../core-concepts/http/headers.md).
 
 ### Strict validation — the security-relevant difference from `new Date(...)`
 
@@ -129,7 +129,7 @@ return context.response
     .setHeader('Expires',        post.expiresAt.toHttpDate());
 ```
 
-The framework auto-stamps the `Date` response header for you — see [HTTP request headers](../http/headers.md#the-date-response-header-is-auto-stamped). You don't need to set it manually.
+The framework auto-stamps the `Date` response header for you — see [HTTP request headers](../core-concepts/http/headers.md#the-date-response-header-is-auto-stamped). You don't need to set it manually.
 
 ---
 
@@ -184,7 +184,7 @@ The first reason is the load-bearing one. The strict-validation tests in the par
 
 ## See also
 
-- [HTTP request headers](../http/headers.md) — `request.tryDateHeader(name)` for reading date headers from incoming requests, and the auto-stamped `Date` response header.
+- [HTTP request headers](../core-concepts/http/headers.md) — `request.tryDateHeader(name)` for reading date headers from incoming requests, and the auto-stamped `Date` response header.
 - [The type model](./type-model.md) — why HTTP-date parsing returns `Instant` (a UTC point on the timeline) rather than `ZonedDateTime` (`GMT` is implicit; there is no calendar context to recover).
 - [Result](../utilities/result.md) — the discipline `tryFromHttpDate` follows.
 - [Exception handling](../core-concepts/exception-handling.md) — `InvalidHttpDateError` extends `DateTimeError`, so a family-level catch-all handler covers it.
