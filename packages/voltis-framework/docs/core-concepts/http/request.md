@@ -399,14 +399,15 @@ Boolean coercion uses a **closed, case-insensitive token set** — there is no t
 - **Truthy:** `true`, `1`, `yes`, `on`
 - **Falsy:** `false`, `0`, `no`, `off`
 
-`1`/`0` and `on`/`off` specifically support the HTML checkbox convention. Anything outside the set fails validation loudly:
+`1`/`0` and `on`/`off` specifically support the HTML checkbox convention. Surrounding whitespace is trimmed before matching, so wire-level padding is tolerated exactly as it is for numbers. Anything outside the token set fails validation loudly:
 
 ```typescript
 await context.request.body.as("active", v.boolean());   // "on" -> true,  "off" -> false
+// "  true  "                   -> true   (padding trimmed, like " 5 " for numbers)
 // "maybe", "2", "enabled", "y" -> ValidationException ("must be a boolean")
 ```
 
-A typo or an unexpected token fails rather than being silently treated as `true`. The token set is fixed — `y`/`n` and `enabled` will **not** coerce.
+A typo or an unexpected token fails rather than being silently treated as `true`. Trimming only forgives whitespace **around** a real token — it never invents one, so a whitespace-only value is still rejected. The token set is fixed: `y`/`n` and `enabled` will **not** coerce.
 
 ---
 

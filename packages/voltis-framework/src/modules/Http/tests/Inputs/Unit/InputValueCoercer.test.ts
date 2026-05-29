@@ -286,19 +286,25 @@ describe("InputValueCoercer", () => {
             expect(result).toBe("");
         });
 
-        test("surrounding whitespace is NOT trimmed before token matching — ' true ' does not coerce", () => {
-            // Documents a deliberate asymmetry with the number path:
-            // `Number(" 5 ")` tolerates surrounding whitespace (so
-            // " 5 " coerces to 5), but boolean coercion matches the
-            // raw, lowercased value against the closed token set
-            // WITHOUT trimming — so " true " is not a recognised
-            // token and falls through to the validator, which rejects
-            // it. In practice query/form values rarely carry padding;
-            // this pins the current contract so any future decision
-            // to trim booleans for symmetry is a conscious change
-            // that flips this test rather than a silent drift.
-            expect(InputValueCoercer.coerceForValidator(" true ", v.boolean())).toBe(" true ");
-            expect(InputValueCoercer.coerceForValidator("true ", v.boolean())).toBe("true ");
+        test("surrounding whitespace is trimmed before token matching — ' true ' coerces, matching the number path", () => {
+            // Booleans tolerate surrounding whitespace exactly like
+            // the number path (`Number(" 5 ")` is 5). No boolean
+            // token contains whitespace, so trimming only forgives
+            // wire-level padding (`?flag= true `) and can never
+            // produce a false match — it brings the two coerced types
+            // into line.
+            expect(InputValueCoercer.coerceForValidator(" true ", v.boolean())).toBe(true);
+            expect(InputValueCoercer.coerceForValidator("true ", v.boolean())).toBe(true);
+            expect(InputValueCoercer.coerceForValidator("  off  ", v.boolean())).toBe(false);
+        });
+
+        test("a whitespace-only string is still not a boolean token (trims to empty, returns raw)", () => {
+            // Trimming forgives padding AROUND a real token; it does
+            // not invent a token from nothing. `"   "` trims to the
+            // empty string, which matches no token, so the raw value
+            // passes through to the validator and is rejected — the
+            // same outcome as the empty string.
+            expect(InputValueCoercer.coerceForValidator("   ", v.boolean())).toBe("   ");
         });
     });
 

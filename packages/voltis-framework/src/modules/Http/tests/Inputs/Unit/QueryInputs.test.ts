@@ -307,6 +307,17 @@ describe("QueryInputs", () => {
                 expect(result).toBe(true);
             });
 
+            test("v.boolean() coerces a whitespace-padded token (`?flag=%20true%20`) — matches the number path", async () => {
+                // Wire-level padding is forgiven on the query path
+                // exactly as it is for numbers (`?n=%205%20` -> 5):
+                // " true " trims to a recognised token and coerces to
+                // true. No boolean token contains whitespace, so this
+                // can never produce a false match.
+                const result = await inputs("flag=%20true%20").as("flag", v.boolean());
+
+                expect(result).toBe(true);
+            });
+
             test("v.enum([...]) passes through the string and validates against the allowed values", async () => {
                 const result = await inputs("status=draft").as("status", v.enum(["draft", "published"]));
 
@@ -515,31 +526,6 @@ describe("QueryInputs", () => {
                 if (caught instanceof ValidationException)
                 {
                     expect(caught.errors.active!.join(" ")).toContain("must be a boolean");
-                }
-            });
-
-            test("a boolean padded with whitespace (`?flag=%20true%20`) is rejected — mirrors the coercer's no-trim rule", async () => {
-                // Ties the coercer's documented no-trim asymmetry to
-                // the query path: " true " is not a recognised token,
-                // so it falls through to the validator and is rejected.
-                // Contrast a padded NUMBER (`?n=%205%20`) which DOES
-                // coerce, because `Number()` tolerates surrounding
-                // whitespace — that asymmetry is pinned in the
-                // InputValueCoercer unit tests.
-                let caught: unknown = null;
-                try
-                {
-                    await inputs("flag=%20true%20").as("flag", v.boolean());
-                }
-                catch (error)
-                {
-                    caught = error;
-                }
-
-                expect(caught).toBeInstanceOf(ValidationException);
-                if (caught instanceof ValidationException)
-                {
-                    expect(caught.errors.flag!.join(" ")).toContain("must be a boolean");
                 }
             });
 

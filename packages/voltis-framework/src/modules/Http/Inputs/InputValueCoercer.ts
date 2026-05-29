@@ -144,10 +144,16 @@ export class InputValueCoercer
      * sets defined above. Returns `null` to signal "this string is
      * not a recognised boolean token" so the caller knows to pass
      * the raw value through to the validator instead.
+     *
+     * Surrounding whitespace is trimmed before matching, mirroring the
+     * number path (`Number(" 5 ")` already tolerates padding). No
+     * boolean token contains whitespace, so trimming can never produce
+     * a false match — it only forgives wire-level padding like
+     * `?flag= true ` so both coerced types behave consistently.
      */
     private static tryCoerceBoolean(value: string): boolean | null
     {
-        const lowered = value.toLowerCase();
+        const lowered = value.trim().toLowerCase();
 
         if (InputValueCoercer.truthyTokens.has(lowered))
         {
