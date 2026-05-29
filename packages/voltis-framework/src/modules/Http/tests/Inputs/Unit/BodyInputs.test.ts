@@ -487,6 +487,30 @@ describe("BodyInputs", () => {
                     expect(caught.errors.name!.join(" ")).toContain("required");
                 }
             });
+
+            test("an absent key with a .default() validator resolves to the default", async () => {
+                // `.default()` is the third presence mode on a body
+                // field too — an absent key yields the configured
+                // default rather than undefined or a thrown error.
+                const request = jsonRequest({ other: "x" });
+
+                const result = await request.body.as("page", v.number().integer().default(10));
+
+                expect(result).toBe(10);
+            });
+
+            test("a .default() resolves even on a body-less request (empty view + default)", async () => {
+                // The combination case: a `GET` with no body resolves
+                // to an empty view, so every key is absent — and a
+                // `.default()` validator still produces its default.
+                // Pins that the empty-view path and the default path
+                // compose correctly.
+                const request = bodylessRequest();
+
+                const result = await request.body.as("page", v.number().integer().default(5));
+
+                expect(result).toBe(5);
+            });
         });
 
         describe("failure paths — pinned by error message, not just `.ok === false`", () => {

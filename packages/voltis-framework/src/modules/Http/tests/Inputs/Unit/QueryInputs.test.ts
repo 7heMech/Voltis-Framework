@@ -321,6 +321,19 @@ describe("QueryInputs", () => {
 
                 expect(result).toBe("foo@bar.com");
             });
+
+            test("for a repeated key, as() validates the FIRST value — consistent with get()", async () => {
+                // `?tag=a&tag=b` — `as()` reads through the same
+                // first-wins path as `get()`, so the validator sees
+                // "a". Pinning the consistency: a reader who uses
+                // `getAll()` for repeats and `as()` for a single typed
+                // read gets predictable behaviour across both, and a
+                // refactor that switched `as` to last-wins would break
+                // here.
+                const result = await inputs("tag=a&tag=b").as("tag", v.string());
+
+                expect(result).toBe("a");
+            });
         });
 
         describe("optional / nullable handling", () => {
@@ -357,6 +370,26 @@ describe("QueryInputs", () => {
                     expect(caught.errors.page).toBeDefined();
                     expect(caught.errors.page!.join(" ")).toContain("required");
                 }
+            });
+
+            test("an absent key with a .default() validator resolves to the default", async () => {
+                // `.default(value)` is the third presence mode,
+                // distinct from `.optional()` (→ undefined) and
+                // required (→ throws): an absent key yields the
+                // configured default. The return type stays narrow
+                // (`number`, not `number | undefined`) because
+                // `.default()` sets IsOptional to false.
+                const result = await inputs("other=x").as("page", v.number().integer().default(10));
+
+                expect(result).toBe(10);
+            });
+
+            test("a present value overrides the .default()", async () => {
+                // The default only applies when the key is absent —
+                // a supplied value always wins and is still validated.
+                const result = await inputs("page=5").as("page", v.number().integer().default(10));
+
+                expect(result).toBe(5);
             });
         });
 
@@ -485,6 +518,31 @@ describe("QueryInputs", () => {
                 }
             });
 
+            test("a boolean padded with whitespace (`?flag=%20true%20`) is rejected — mirrors the coercer's no-trim rule", async () => {
+                // Ties the coercer's documented no-trim asymmetry to
+                // the query path: " true " is not a recognised token,
+                // so it falls through to the validator and is rejected.
+                // Contrast a padded NUMBER (`?n=%205%20`) which DOES
+                // coerce, because `Number()` tolerates surrounding
+                // whitespace — that asymmetry is pinned in the
+                // InputValueCoercer unit tests.
+                let caught: unknown = null;
+                try
+                {
+                    await inputs("flag=%20true%20").as("flag", v.boolean());
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    expect(caught.errors.flag!.join(" ")).toContain("must be a boolean");
+                }
+            });
+
             test("invalid email rejected by the EmailRule, not by the StringField type check", async () => {
                 // Pins the rule pipeline for the string path —
                 // distinct from the type check that would fire on
@@ -594,6 +652,21 @@ describe("QueryInputs", () => {
             if (result.isError())
             {
                 expect(() => result.unwrap()).toThrow(ValidationException);
+            }
+        });
+
+        test("a .default(0) resolves through tryAs to Result.ok(0) — not collapsed to null", async () => {
+            // Guards the `resolved ?? null` collapse inside tryAs: it
+            // uses `??` (nullish), NOT `||` (falsy). A `|| null` here
+            // would wrongly turn a legitimate default of `0` into
+            // Result.ok(null). The same guard protects `false` and
+            // empty-string defaults.
+            const result = await inputs("other=x").tryAs("page", v.number().integer().default(0));
+
+            expect(result.isOk()).toBe(true);
+            if (result.isOk())
+            {
+                expect(result.value).toBe(0);
             }
         });
     });

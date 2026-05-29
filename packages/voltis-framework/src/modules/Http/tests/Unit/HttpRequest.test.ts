@@ -525,6 +525,20 @@ describe("HttpRequest", () => {
                 expect(status).toBe("published");
             });
 
+            test("v.boolean() coerces a boolean route segment — paramAs shares the coercer with query/body", async () => {
+                // A `/feature/:enabled` style route. The same closed
+                // token set applies through the param path: "true"
+                // coerces to the boolean true. Pins that `paramAs`
+                // routes through `InputValueCoercer` like the query
+                // and body accessors, rather than reimplementing
+                // coercion.
+                const request = requestWithParams({ enabled: "true" });
+
+                const enabled = await request.paramAs("enabled", v.boolean());
+
+                expect(enabled).toBe(true);
+            });
+
             test("rule-pipeline validators apply after coercion (e.g. .positive() on a number param)", async () => {
                 // Pin: chain methods on the validator (`.positive()`,
                 // `.min(...)`, etc.) all run against the coerced
@@ -655,6 +669,20 @@ describe("HttpRequest", () => {
                 const id = await request.paramAs("id", v.number().integer().optional());
 
                 expect(id).toBeUndefined();
+            });
+
+            test("absent param with a .default() validator resolves to the default", async () => {
+                // Consistency with query.as / body.as: a `.default()`
+                // validator yields its default when the param is
+                // absent. Route matching normally guarantees declared
+                // params are present, but a controller reading a
+                // param the route doesn't declare gets the default
+                // rather than a thrown error.
+                const request = requestWithParams({ otherId: "1" });
+
+                const id = await request.paramAs("id", v.number().integer().default(99));
+
+                expect(id).toBe(99);
             });
         });
 

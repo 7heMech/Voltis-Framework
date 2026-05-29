@@ -204,6 +204,22 @@ describe("InputValueCoercer", () => {
 
             expect(result).toBe(5);
         });
+
+        test("inherits the full breadth of `Number()` parsing: hex, leading sign, leading zeros", () => {
+            // These are all `Number()` semantics, pinned so the
+            // behaviour is documented rather than discovered. The
+            // coercer deliberately uses `Number()` (not `parseInt`/
+            // `parseFloat`), so `0x10` is 16, a leading `+` is
+            // accepted, and leading zeros do NOT trigger octal
+            // interpretation (decimal 7, not octal). A reader who
+            // expected `?page=0x10` to be rejected as non-numeric
+            // should see this and know it coerces to 16 — the
+            // validator's range/integer rules are the place to
+            // constrain it further, not the coercer.
+            expect(InputValueCoercer.coerceForValidator("0x10", v.number())).toBe(16);
+            expect(InputValueCoercer.coerceForValidator("+5", v.number())).toBe(5);
+            expect(InputValueCoercer.coerceForValidator("007", v.number())).toBe(7);
+        });
     });
 
     describe("string → boolean coercion (BooleanField)", () => {
@@ -268,6 +284,21 @@ describe("InputValueCoercer", () => {
             const result = InputValueCoercer.coerceForValidator("", v.boolean());
 
             expect(result).toBe("");
+        });
+
+        test("surrounding whitespace is NOT trimmed before token matching — ' true ' does not coerce", () => {
+            // Documents a deliberate asymmetry with the number path:
+            // `Number(" 5 ")` tolerates surrounding whitespace (so
+            // " 5 " coerces to 5), but boolean coercion matches the
+            // raw, lowercased value against the closed token set
+            // WITHOUT trimming — so " true " is not a recognised
+            // token and falls through to the validator, which rejects
+            // it. In practice query/form values rarely carry padding;
+            // this pins the current contract so any future decision
+            // to trim booleans for symmetry is a conscious change
+            // that flips this test rather than a silent drift.
+            expect(InputValueCoercer.coerceForValidator(" true ", v.boolean())).toBe(" true ");
+            expect(InputValueCoercer.coerceForValidator("true ", v.boolean())).toBe("true ");
         });
     });
 
