@@ -238,7 +238,7 @@ Voltis currently documents and encourages class-based middleware usage. String a
 
 Global middleware wraps the full HTTP lifecycle handled by `HttpKernel`.
 
-The framework may register its own global **before** middleware ahead of anything you pass to `app.middleware(...)`. **CORS** is always wired that way internally (first in the before stack) so preflights and response headers stay correct — configure it through [CORS](../http/cors.md), not by adding a CORS class to `app.middleware(...)`.
+The framework may register its own global **before** middleware ahead of anything you pass to `app.middleware(...)`. **CORS** is always wired that way internally (first in the before stack) so preflights and response headers stay correct — configure it through [CORS](./http/cors.md), not by adding a CORS class to `app.middleware(...)`.
 
 Use:
 
@@ -262,11 +262,11 @@ Register middleware before calling `app.boot()`. Middleware registration is part
 
 ## First-Party Middleware
 
-Voltis includes first-party CORS support implemented as middleware, but **CORS is registered internally** as global before-middleware (see [Middleware stack placement](../http/cors.md#middleware-stack-placement) in the CORS guide). Your global registrations from `app.middleware(...)` run after that layer.
+Voltis includes first-party CORS support implemented as middleware, but **CORS is registered internally** as global before-middleware (see [Middleware stack placement](./http/cors.md#middleware-stack-placement) in the CORS guide). Your global registrations from `app.middleware(...)` run after that layer.
 
 See:
 
-- [CORS](../http/cors.md)
+- [CORS](./http/cors.md)
 
 ---
 

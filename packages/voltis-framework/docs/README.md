@@ -36,15 +36,13 @@ This documentation covers how to use the framework, understand its architecture,
     - [Exception Handling](./core-concepts/exception-handling.md)
 - [Modules](./core-concepts/modules.md)
 - [Service Container](./core-concepts/service-container.md)
-- [Requests](./core-concepts/requests.md) *(coming soon)*
-
----
-
-## HTTP
-
-- [Context](./http/context.md) *(coming soon)*
-- [Headers](./http/headers.md) — reading date headers via `request.tryDateHeader`, the auto-stamped `Date` response header, and setting `Last-Modified` / `Expires`
-- [CORS](./http/cors.md)
+- [Service Providers](./core-concepts/service-providers.md)
+- HTTP
+    - [Request](./core-concepts/http/request.md) — the typed `context.request`: query/body/route-parameter accessors plus raw access to the underlying values
+    - [Response](./core-concepts/http/response.md) *(coming soon)*
+    - [Context](./core-concepts/http/context.md) — the per-request object that threads the request/response pair and shared state through middleware and handlers
+    - [Headers](./core-concepts/http/headers.md) — reading date headers via `request.tryDateHeader`, the auto-stamped `Date` response header, and setting `Last-Modified` / `Expires`
+    - [CORS](./core-concepts/http/cors.md) — first-party Cross-Origin Resource Sharing: preflight handling, response headers, and per-route policy overrides
 
 ---
 

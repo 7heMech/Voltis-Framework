@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import { InvalidHttpDateError } from "voltis/datetime";
+import { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
 import { Context } from "@voltis/modules/Http/Context";
+import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
+import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
@@ -378,6 +381,368 @@ describe("HttpRequest", () => {
             {
                 expect(result.error).toBeInstanceOf(InvalidHttpDateError);
             }
+        });
+    });
+
+    describe("query getter — typed accessor wiring", () => {
+        // The `query` getter returns a `QueryInputs` instance rather
+        // than the raw `URLSearchParams` it used to. Pinning the new
+        // contract here so a future refactor that reverted the
+        // return type (or returned a fresh instance per call) would
+        // surface immediately.
+
+        test("returns a QueryInputs instance, not a raw URLSearchParams", () => {
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users?q=hello"));
+
+            expect(request.query).toBeInstanceOf(QueryInputs);
+        });
+
+        test("the QueryInputs instance is memoised — repeated accesses return the same object", () => {
+            // Per-instance caching is a documented contract: the
+            // accessor is constructed once on first access and
+            // reused. A regression that started returning a fresh
+            // instance per call would still pass functionally but
+            // would lose identity, breaking any consumer that
+            // cached the accessor reference.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users?q=hello"));
+
+            const first = request.query;
+            const second = request.query;
+
+            expect(first).toBe(second);
+        });
+
+        test("raw URLSearchParams remains reachable via request.url.searchParams (the escape hatch)", () => {
+            // The deliberate non-removal: changing `request.query`
+            // does NOT cut off raw access. Callers wanting the
+            // underlying URLSearchParams use `request.url.searchParams`.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users?q=hello&tag=a&tag=b"));
+
+            const raw = request.url.searchParams;
+
+            expect(raw).toBeInstanceOf(URLSearchParams);
+            expect(raw.get("q")).toBe("hello");
+            expect(raw.getAll("tag")).toEqual(["a", "b"]);
+        });
+    });
+
+    describe("body getter — typed accessor wiring", () => {
+        test("returns a BodyInputs instance", () => {
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+                method:  "POST",
+                headers: { "Content-Type": "application/json" },
+                body:    JSON.stringify({ x: 1 }),
+            }));
+
+            expect(request.body).toBeInstanceOf(BodyInputs);
+        });
+
+        test("the BodyInputs instance is memoised — repeated accesses return the same object", () => {
+            // Same caching contract as `query`. Critical here
+            // because `BodyInputs` holds the parsed-view promise;
+            // a fresh instance per call would force re-parsing,
+            // negating the cache and potentially throwing
+            // stream-consumption errors on the second read.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+                method:  "POST",
+                headers: { "Content-Type": "application/json" },
+                body:    JSON.stringify({ x: 1 }),
+            }));
+
+            const first = request.body;
+            const second = request.body;
+
+            expect(first).toBe(second);
+        });
+
+        test("the body getter works on a body-less request (returns BodyInputs that resolves to an empty view)", async () => {
+            // Defensive pin: GET requests still expose `request.body`,
+            // but every accessor on it resolves to empty/null
+            // rather than throwing. Callers writing channel-
+            // agnostic middleware (which may inspect bodies on
+            // requests that don't carry one) rely on this.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", { method: "GET" }));
+
+            expect(request.body).toBeInstanceOf(BodyInputs);
+            expect(await request.body.all()).toEqual({});
+        });
+    });
+
+    describe("paramAs / tryParamAs — typed route parameter coercion", () => {
+        // The third input source. `paramAs` mirrors `query.as` and
+        // `body.as` in semantics — same `v.*` vocabulary, same
+        // ValidationException error shape — but lives directly on
+        // `HttpRequest` rather than on a separate accessor object,
+        // because wrapping `request.params` in a class would break
+        // the typed-destructure pattern (`const { id } = request.params`)
+        // that path inference gives users for free.
+
+        function requestWithParams(params: Record<string, string>): HttpRequest
+        {
+            // Construct a request and inject matched-route params
+            // directly via `setMatchedRoute`, the same path the
+            // router uses after resolution. Avoids spinning up the
+            // full kernel for what's really a unit test of the
+            // accessor methods.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users/42"));
+            request.setMatchedRoute(HttpMethod.GET, "/users/:id", params);
+            return request;
+        }
+
+        describe("happy paths", () => {
+            test("coerces a numeric route param to a number", async () => {
+                // The flagship case: `/users/42` exposes `id` as the
+                // string `"42"`, the coercer converts it, the
+                // validator accepts.
+                const request = requestWithParams({ id: "42" });
+
+                const id = await request.paramAs("id", v.number().integer());
+
+                expect(id).toBe(42);
+            });
+
+            test("v.string() passes the raw param through unchanged", async () => {
+                // The no-coercion path. A string-typed param
+                // (`/books/:slug`) reaches the validator as a
+                // string, which accepts it directly.
+                const request = requestWithParams({ slug: "hello-world" });
+
+                const slug = await request.paramAs("slug", v.string());
+
+                expect(slug).toBe("hello-world");
+            });
+
+            test("v.enum([...]) validates a string param against the allowed set", async () => {
+                // Route params are a natural fit for enum
+                // validation — `/posts/:status` with a small set
+                // of allowed values. The coercer doesn't apply
+                // (EnumField isn't NumberField or BooleanField);
+                // the validator handles the membership check.
+                const request = requestWithParams({ status: "published" });
+
+                const status = await request.paramAs("status", v.enum(["draft", "published"]));
+
+                expect(status).toBe("published");
+            });
+
+            test("v.boolean() coerces a boolean route segment — paramAs shares the coercer with query/body", async () => {
+                // A `/feature/:enabled` style route. The same closed
+                // token set applies through the param path: "true"
+                // coerces to the boolean true. Pins that `paramAs`
+                // routes through `InputValueCoercer` like the query
+                // and body accessors, rather than reimplementing
+                // coercion.
+                const request = requestWithParams({ enabled: "true" });
+
+                const enabled = await request.paramAs("enabled", v.boolean());
+
+                expect(enabled).toBe(true);
+            });
+
+            test("rule-pipeline validators apply after coercion (e.g. .positive() on a number param)", async () => {
+                // Pin: chain methods on the validator (`.positive()`,
+                // `.min(...)`, etc.) all run against the coerced
+                // value. A naive implementation that only ran the
+                // type check would miss the rule failures.
+                const request = requestWithParams({ id: "42" });
+
+                const id = await request.paramAs("id", v.number().integer().positive());
+
+                expect(id).toBe(42);
+            });
+
+            test("does not mutate request.params or affect request.param() — three access patterns coexist", async () => {
+                // Critical isolation pin: the new typed accessor
+                // must coexist with the typed-destructure pattern
+                // and the raw `param(name)` lookup. Verifying all
+                // three return the expected shapes after a
+                // `paramAs` call.
+                const request = requestWithParams({ id: "42", slug: "hello" });
+
+                const id = await request.paramAs("id", v.number().integer());
+
+                expect(id).toBe(42);
+                expect(request.param("id")).toBe("42");
+                expect(request.param("slug")).toBe("hello");
+                expect((request.params as { id: string; slug: string }).id).toBe("42");
+                expect((request.params as { id: string; slug: string }).slug).toBe("hello");
+            });
+        });
+
+        describe("failure paths — pinned by error message", () => {
+            test("non-numeric route param rejected by the NumberField type check, not by any later rule", async () => {
+                // `/users/notanumber` — coercer can't parse, raw
+                // string flows to validator, type check rejects
+                // with the field-pathed "must be a number" message.
+                const request = requestWithParams({ id: "notanumber" });
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.paramAs("id", v.number().integer());
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    expect(caught.errors.id!.join(" ")).toContain("must be a number");
+                }
+            });
+
+            test("numeric param failing .positive() is rejected by the rule, with the rule's specific message", async () => {
+                // The rule-pipeline pin for route params. Distinct
+                // from the type-check failure above — `-5` IS a
+                // number but fails `.positive()`, so the error
+                // message must be the rule's message
+                // ("Must be a positive number"), not the
+                // type-check message.
+                const request = requestWithParams({ id: "-5" });
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.paramAs("id", v.number().integer().positive());
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    expect(caught.errors.id!.join(" ")).toContain("positive");
+                }
+            });
+
+            test("enum param outside the allowed set is rejected", async () => {
+                const request = requestWithParams({ status: "archived" });
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.paramAs("status", v.enum(["draft", "published"]));
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+            });
+        });
+
+        describe("absent params", () => {
+            test("absent param with a required validator throws ValidationException", async () => {
+                // Route matching guarantees declared params will be
+                // populated, but a controller that called
+                // `paramAs('id', ...)` on a route that doesn't
+                // declare `:id` would see an absent param. Pinning
+                // the rejection rather than allowing silent
+                // undefined to propagate.
+                const request = requestWithParams({ otherId: "1" });
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.paramAs("id", v.number().integer());
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    expect(caught.errors.id!.join(" ")).toContain("required");
+                }
+            });
+
+            test("absent param with an optional validator resolves to undefined", async () => {
+                const request = requestWithParams({ otherId: "1" });
+
+                const id = await request.paramAs("id", v.number().integer().optional());
+
+                expect(id).toBeUndefined();
+            });
+
+            test("absent param with a .default() validator resolves to the default", async () => {
+                // Consistency with query.as / body.as: a `.default()`
+                // validator yields its default when the param is
+                // absent. Route matching normally guarantees declared
+                // params are present, but a controller reading a
+                // param the route doesn't declare gets the default
+                // rather than a thrown error.
+                const request = requestWithParams({ otherId: "1" });
+
+                const id = await request.paramAs("id", v.number().integer().default(99));
+
+                expect(id).toBe(99);
+            });
+        });
+
+        describe("tryParamAs — Result-flavoured counterpart", () => {
+            test("returns Result.ok(value) on successful coercion + validation", async () => {
+                const request = requestWithParams({ id: "42" });
+
+                const result = await request.tryParamAs("id", v.number().integer());
+
+                expect(result.isOk()).toBe(true);
+                if (result.isOk())
+                {
+                    expect(result.value).toBe(42);
+                }
+            });
+
+            test("returns Result.ok(null) for an absent param with an optional validator", async () => {
+                // The collapsing convention from tryDateHeader:
+                // absent / null collapse to `null` in the Ok slot
+                // for the caller's branching convenience.
+                const request = requestWithParams({ otherId: "1" });
+
+                const result = await request.tryParamAs("id", v.number().integer().optional());
+
+                expect(result.isOk()).toBe(true);
+                if (result.isOk())
+                {
+                    expect(result.value).toBeNull();
+                }
+            });
+
+            test("returns Result.error(ValidationException) on failure with the structured error map populated", async () => {
+                const request = requestWithParams({ id: "notanumber" });
+
+                const result = await request.tryParamAs("id", v.number().integer());
+
+                expect(result.isError()).toBe(true);
+                if (result.isError())
+                {
+                    expect(result.error).toBeInstanceOf(ValidationException);
+                    expect(result.error.errors.id!.join(" ")).toContain("must be a number");
+                }
+            });
+
+            test("Result.error.unwrap() throws the held ValidationException", async () => {
+                // The bridge back to the throw path — same contract
+                // as `tryAs` / `tryDateHeader`. Pinning here
+                // because it's the mechanism that lets a caller
+                // collapse a `tryParamAs` into a throwing call
+                // when they decide the Result shape isn't useful.
+                const request = requestWithParams({ id: "notanumber" });
+
+                const result = await request.tryParamAs("id", v.number().integer());
+
+                expect(result.isError()).toBe(true);
+                if (result.isError())
+                {
+                    expect(() => result.unwrap()).toThrow(ValidationException);
+                }
+            });
         });
     });
 });

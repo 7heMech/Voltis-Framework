@@ -4,6 +4,10 @@ import { HttpMethod, isHttpMethod } from "@voltis/modules/Http/Enums/HttpMethod"
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
+import { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
+import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
+import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
+import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
 import { Result } from "@voltis/modules/Utilities/Result";
 import {
     extractRequestPathDetails,
@@ -12,7 +16,10 @@ import {
 } from "@voltis/modules/Http/Routing/RoutePath";
 import { emptyRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
 import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
 import type { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
+import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 import type { InferRequest } from "@voltis/modules/Validation/Types/InferSchema";
 
 type MatchedRoute<RouteParams extends object> = {
@@ -33,6 +40,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     private readonly remoteIpAddress: string | null;
     private parsedRequestUrl: URL | null;
     private matchedRoute: MatchedRoute<RouteParamValues> | null;
+    private queryInputsInstance: QueryInputs | null;
+    private bodyInputsInstance: BodyInputs | null;
 
     private constructor(
         method: HttpMethod,
@@ -54,6 +63,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         this.remoteIpAddress = remoteIp;
         this.parsedRequestUrl = null;
         this.matchedRoute = null;
+        this.queryInputsInstance = null;
+        this.bodyInputsInstance = null;
     }
 
     /**
@@ -122,11 +133,51 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
-     * Get the query parameters
+     * Get the typed query input accessor.
+     *
+     * Returns a {@link QueryInputs} wrapping the parsed URL's
+     * `URLSearchParams`. Provides flat lookups (`get`, `getAll`,
+     * `has`, `filled`), bulk projections (`only`, `except`, `all`),
+     * and typed coercion against any `v.*` validator (`as`, `tryAs`).
+     *
+     * Raw `URLSearchParams` remains reachable via
+     * `request.url.searchParams` — `QueryInputs` is a convenience
+     * layer, not a wall.
      */
-    public get query(): URLSearchParams
+    public get query(): QueryInputs
     {
-        return this.ensureParsedRequestUrl().searchParams;
+        if (this.queryInputsInstance === null)
+        {
+            this.queryInputsInstance = new QueryInputs(this.ensureParsedRequestUrl().searchParams);
+        }
+
+        return this.queryInputsInstance;
+    }
+
+    /**
+     * Get the typed body input accessor.
+     *
+     * Returns a {@link BodyInputs} that lazily parses the request body
+     * on first access and caches the parsed view. Handles JSON,
+     * `application/x-www-form-urlencoded`, and `multipart/form-data`
+     * uniformly — see {@link BodyInputs} for the detection rules and
+     * the empty-view fallbacks for non-object JSON or unsupported
+     * content types.
+     *
+     * The whole-body parsers on this class (`json()`, `text()`,
+     * `formData()`, `bytes()`, `arrayBuffer()`, `rawBody()`) remain
+     * available — both surfaces share the same underlying
+     * `HttpRequestBody` cache, so calling either does not double-read
+     * the body stream.
+     */
+    public get body(): BodyInputs
+    {
+        if (this.bodyInputsInstance === null)
+        {
+            this.bodyInputsInstance = new BodyInputs(this.bodyInstance, this.requestHeaders.get("Content-Type"));
+        }
+
+        return this.bodyInputsInstance;
     }
 
     /**
@@ -361,27 +412,82 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
-     * Get a query parameter value
-     */
-    public queryParam(name: string): string | null
-    {
-        return this.ensureParsedRequestUrl().searchParams.get(name);
-    }
-
-    /**
-     * Get all values for a query parameter
-     */
-    public queryParamAll(name: string): string[]
-    {
-        return this.ensureParsedRequestUrl().searchParams.getAll(name);
-    }
-
-    /**
      * Get a single resolved route parameter value.
      */
     public param(name: string): string | null
     {
         return (this.params as RouteParamValues)[name] ?? null;
+    }
+
+    /**
+     * Validate a single route parameter against a `v.*` field
+     * validator and return the typed value, or throw
+     * {@link ValidationException} on failure. Route param values
+     * arrive on the wire as strings (extracted from the URL path),
+     * so coercion behaves the same as `query.as(...)`: numeric and
+     * boolean validators get a small string-coercion pre-pass via
+     * {@link InputValueCoercer}; every other validator type sees the
+     * raw string.
+     *
+     * Sits alongside the existing `request.params` (typed plain object
+     * via path inference, e.g. `request.params.id`) and the existing
+     * `request.param(name)` (single raw string lookup) — those are
+     * preserved exactly as-is. The asymmetry vs `query.as(...)` /
+     * `body.as(...)` is deliberate: wrapping `request.params` in a
+     * class to gain a `.as(...)` method would break the typed
+     * destructure pattern (`const { id, book } = request.params`),
+     * which is a far more common access path.
+     */
+    public async paramAs<Field extends FieldValidator<unknown, boolean, boolean>>(
+        name: string,
+        validator: Field
+    ): Promise<InferAsOutput<Field>>
+    {
+        const rawValue = this.param(name);
+        const value = rawValue === null
+            ? undefined
+            : InputValueCoercer.coerceForValidator(rawValue, validator);
+
+        const schema = new SchemaValidator({ [name]: validator });
+        const outcome = await schema.validateWithoutThrow({ [name]: value });
+
+        if (outcome.success)
+        {
+            return (outcome.data as Record<string, unknown>)[name] as InferAsOutput<Field>;
+        }
+
+        throw new ValidationException(outcome.errors.all());
+    }
+
+    /**
+     * `Result`-returning counterpart to {@link paramAs}. Returns
+     * `Result.ok(value)` on success (or `Result.ok(null)` when the
+     * parameter is absent and the validator permits it), and
+     * `Result.error(ValidationException)` on failure. Mirrors the
+     * existing `tryDateHeader` convention of collapsing absence and
+     * explicit null into `null` for the caller's branching
+     * convenience.
+     */
+    public async tryParamAs<Field extends FieldValidator<unknown, boolean, boolean>>(
+        name: string,
+        validator: Field
+    ): Promise<Result<InferAsOutput<Field> | null, ValidationException>>
+    {
+        const rawValue = this.param(name);
+        const value = rawValue === null
+            ? undefined
+            : InputValueCoercer.coerceForValidator(rawValue, validator);
+
+        const schema = new SchemaValidator({ [name]: validator });
+        const outcome = await schema.validateWithoutThrow({ [name]: value });
+
+        if (outcome.success)
+        {
+            const resolved = (outcome.data as Record<string, unknown>)[name];
+            return Result.ok((resolved ?? null) as InferAsOutput<Field> | null);
+        }
+
+        return Result.error(new ValidationException(outcome.errors.all()));
     }
 
     /**

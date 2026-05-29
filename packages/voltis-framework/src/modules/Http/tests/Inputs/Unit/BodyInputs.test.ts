@@ -1,0 +1,911 @@
+import { describe, expect, test } from "bun:test";
+
+import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+import { v } from "@voltis/modules/Validation/Helpers/v";
+
+// `BodyInputs` is the async typed accessor for request body fields.
+// Three sources feed it — JSON, `application/x-www-form-urlencoded`,
+// and `multipart/form-data` — and the accessor presents a single
+// uniform `Record<string, unknown>` view across all three. Tests
+// exercise every detection branch, every accessor method against
+// every body shape, and the typed-coercion paths that bridge to the
+// `v.*` validator vocabulary.
+//
+// Construction goes through `HttpRequest.fromBunRequest` so the
+// wiring of `request.body` is exercised alongside the accessor
+// itself.
+
+function jsonRequest(payload: unknown, contentType: string = "application/json"): HttpRequest
+{
+    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+        method:  "POST",
+        headers: { "Content-Type": contentType },
+        body:    JSON.stringify(payload),
+    }));
+}
+
+function urlencodedRequest(body: string): HttpRequest
+{
+    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+        method:  "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body:    body,
+    }));
+}
+
+function bodylessRequest(): HttpRequest
+{
+    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+        method: "GET",
+    }));
+}
+
+describe("BodyInputs", () => {
+    describe("content-type detection — selecting the right parsing branch", () => {
+        // `BodyInputs.buildView` inspects the Content-Type header to
+        // decide between JSON, FormData, and empty-view paths. Each
+        // case below pins one branch.
+
+        test("application/json → parsed as JSON, object becomes the view directly", async () => {
+            const request = jsonRequest({ email: "a@b.c", age: 25 });
+
+            const all = await request.body.all();
+
+            expect(all).toEqual({ email: "a@b.c", age: 25 });
+        });
+
+        test("a `+json` structured-suffix Content-Type (RFC 6839) is also parsed as JSON", async () => {
+            // JSON-API, JSON-LD, HAL, vendor-specific JSON types all
+            // carry a `+json` suffix. Same path as `application/json`
+            // — pinning so a future refactor can't accidentally
+            // drop the suffix branch.
+            const request = jsonRequest({ email: "a@b.c" }, "application/vnd.api+json");
+
+            const value = await request.body.get("email");
+
+            expect(value).toBe("a@b.c");
+        });
+
+        test("application/x-www-form-urlencoded → parsed as form data, flattened to a record", async () => {
+            const request = urlencodedRequest("name=Alice&age=30");
+
+            const all = await request.body.all();
+
+            expect(all).toEqual({ name: "Alice", age: "30" });
+        });
+
+        test("a Content-Type with a charset parameter is still recognised (charset is ignored)", async () => {
+            // `application/json; charset=utf-8` is the most common
+            // production Content-Type. The detection must use the
+            // media type alone, not the full header string.
+            const request = jsonRequest({ ok: true }, "application/json; charset=utf-8");
+
+            const value = await request.body.get("ok");
+
+            expect(value).toBe(true);
+        });
+
+        test("a missing Content-Type is treated as JSON (matches HttpRequest.parseJsonBody convention)", async () => {
+            // Many simple clients (curl with `--data`, ad-hoc fetch
+            // calls) omit the header. Rejecting them outright would
+            // be too aggressive — the convention is to permit the
+            // omission and rely on the JSON parser to fail loudly if
+            // the body genuinely isn't JSON.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+                method: "POST",
+                body:   JSON.stringify({ key: "value" }),
+            }));
+
+            const value = await request.body.get("key");
+
+            expect(value).toBe("value");
+        });
+
+        test("a body-less request resolves every accessor to an empty view", async () => {
+            // The early-return for `!hasBody`. No content-type
+            // sniffing, no parser invocation, no errors — just an
+            // empty record. Critical for GET requests.
+            const request = bodylessRequest();
+
+            expect(await request.body.get("x")).toBeNull();
+            expect(await request.body.has("x")).toBe(false);
+            expect(await request.body.filled("x")).toBe(false);
+            expect(await request.body.all()).toEqual({});
+        });
+
+        test("an unsupported Content-Type (`text/plain`) resolves to an empty view, NOT a parse error", async () => {
+            // Pin: `text/plain` is a legitimate body type but it's
+            // not key-addressable. Throwing on access would surprise
+            // callers who write defensive `if (request.body.has(...))`
+            // checks. Returning an empty view is the principle-of-
+            // least-surprise default; callers wanting the raw text
+            // have `request.text()`.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+                method:  "POST",
+                headers: { "Content-Type": "text/plain" },
+                body:    "raw text payload",
+            }));
+
+            expect(await request.body.all()).toEqual({});
+            expect(await request.body.get("anything")).toBeNull();
+        });
+    });
+
+    describe("non-object JSON bodies collapse to an empty view", () => {
+        // JSON-valid but non-object root types aren't key-addressable.
+        // Per the design, `BodyInputs` surfaces them as an empty view
+        // and points callers at `request.json()` for raw access.
+
+        test("a JSON array body resolves to an empty view (`request.json()` remains the escape hatch)", async () => {
+            const request = jsonRequest([1, 2, 3]);
+
+            expect(await request.body.all()).toEqual({});
+            expect(await request.body.get("0")).toBeNull();
+        });
+
+        test("a JSON scalar body (`\"hello\"`) resolves to an empty view", async () => {
+            const request = jsonRequest("hello");
+
+            expect(await request.body.all()).toEqual({});
+        });
+
+        test("a JSON null body resolves to an empty view", async () => {
+            // Distinct case from an absent body — the request DID
+            // carry a body, it just resolved to `null`. The accessor
+            // treats it the same as a non-object body: empty view,
+            // raw access via `request.json()`.
+            const request = jsonRequest(null);
+
+            expect(await request.body.all()).toEqual({});
+        });
+
+        test("a JSON empty object resolves to an empty view (but is structurally a real object)", async () => {
+            // The boundary between "real but empty object" and
+            // "non-object collapsed". `{}` is a real object, so the
+            // view is `{}`, and `has(name)` for any name returns
+            // false because the object has no keys.
+            const request = jsonRequest({});
+
+            expect(await request.body.all()).toEqual({});
+            expect(await request.body.has("anything")).toBe(false);
+        });
+    });
+
+    describe("get(name) — single-value lookup", () => {
+        test("JSON: returns the value with its native JSON type intact (numbers stay numbers)", async () => {
+            // Distinct from URL-encoded bodies where every value is
+            // a string. Pinning so a future refactor that
+            // accidentally string-ified JSON values would fail
+            // here.
+            const request = jsonRequest({ age: 25, name: "Alice", active: true });
+
+            expect(await request.body.get("age")).toBe(25);
+            expect(await request.body.get("name")).toBe("Alice");
+            expect(await request.body.get("active")).toBe(true);
+        });
+
+        test("JSON: returns null for an absent key", async () => {
+            const request = jsonRequest({ name: "Alice" });
+
+            expect(await request.body.get("missing")).toBeNull();
+        });
+
+        test("JSON: an explicit null value returns null too — `has` is the accessor that distinguishes the two", async () => {
+            // `{ x: null }` and missing-key both resolve to null
+            // via `get`. The distinction is exposed via `has`, which
+            // returns true for the explicit-null case and false for
+            // the missing case. Documenting the contract here so a
+            // caller relying on `get(...) === null` to detect
+            // "absent" knows to reach for `has` instead.
+            const request = jsonRequest({ x: null });
+
+            expect(await request.body.get("x")).toBeNull();
+            expect(await request.body.has("x")).toBe(true);
+            expect(await request.body.has("missing")).toBe(false);
+        });
+
+        test("urlencoded: returns the string value", async () => {
+            const request = urlencodedRequest("name=Alice");
+
+            expect(await request.body.get("name")).toBe("Alice");
+        });
+
+        test("urlencoded: returns null for an absent key", async () => {
+            const request = urlencodedRequest("name=Alice");
+
+            expect(await request.body.get("missing")).toBeNull();
+        });
+
+        test("urlencoded: repeated keys collapse to last-value-wins (matches FormData iteration order)", async () => {
+            // FormData entries are emitted in insertion order; the
+            // last write to a key wins when we flatten to a record.
+            // Pinning the contract because the alternative
+            // (first-wins, array grouping) would surprise callers.
+            const request = urlencodedRequest("tag=a&tag=b&tag=c");
+
+            expect(await request.body.get("tag")).toBe("c");
+        });
+    });
+
+    describe("has(name) and filled(name)", () => {
+        test("has(): present key returns true even when value is null (explicit-null counts as present)", async () => {
+            const request = jsonRequest({ x: null });
+
+            expect(await request.body.has("x")).toBe(true);
+        });
+
+        test("has(): present key returns true even when value is the empty string", async () => {
+            const request = jsonRequest({ name: "" });
+
+            expect(await request.body.has("name")).toBe(true);
+        });
+
+        test("has(): absent key returns false", async () => {
+            const request = jsonRequest({ name: "Alice" });
+
+            expect(await request.body.has("missing")).toBe(false);
+        });
+
+        test("filled(): null and undefined count as empty", async () => {
+            const request = jsonRequest({ a: null });
+
+            expect(await request.body.filled("a")).toBe(false);
+            expect(await request.body.filled("missing")).toBe(false);
+        });
+
+        test("filled(): the empty string counts as empty", async () => {
+            const request = jsonRequest({ name: "" });
+
+            expect(await request.body.filled("name")).toBe(false);
+        });
+
+        test("filled(): an empty array counts as empty (the user submitted no items)", async () => {
+            // Pin: `[]` is structurally a real value but the user
+            // submitted "no entries". Treating it as empty matches
+            // the common "did the form have anything for this
+            // multi-select?" check.
+            const request = jsonRequest({ tags: [] });
+
+            expect(await request.body.filled("tags")).toBe(false);
+        });
+
+        test("filled(): an empty object {} counts as FILLED — the boundary case agreed during API design", async () => {
+            // The user-facing distinction: `{}` represents a real
+            // (if intentionally empty) object value (e.g.
+            // `settings: {}` to clear every setting in a PATCH). A
+            // `[]` is "no entries"; a `{}` is "an entity with no
+            // properties". The two have different meanings on the
+            // wire and the accessor reflects that.
+            const request = jsonRequest({ settings: {} });
+
+            expect(await request.body.filled("settings")).toBe(true);
+        });
+
+        test("filled(): the literal 0 counts as filled (numeric zero is a meaningful value)", async () => {
+            // Canary against a naive `!!value` truthy check. `0` is
+            // a real submitted value — think pricing tiers,
+            // pagination, percentage offsets.
+            const request = jsonRequest({ count: 0 });
+
+            expect(await request.body.filled("count")).toBe(true);
+        });
+
+        test("filled(): the literal false counts as filled (boolean false is a meaningful value)", async () => {
+            // Same canary for booleans. A `subscribed: false` is a
+            // user explicitly choosing not to subscribe — that
+            // submission is meaningful and must not be confused
+            // with an absent field.
+            const request = jsonRequest({ subscribed: false });
+
+            expect(await request.body.filled("subscribed")).toBe(true);
+        });
+
+        test("filled(): a non-empty string with content counts as filled", async () => {
+            const request = jsonRequest({ name: "Alice" });
+
+            expect(await request.body.filled("name")).toBe(true);
+        });
+    });
+
+    describe("only(names) / except(names) / all() — projections", () => {
+        test("only() returns just the named keys, omitting any that are absent", async () => {
+            const request = jsonRequest({ a: 1, b: 2, c: 3 });
+
+            const result = await request.body.only(["a", "c", "missing"]);
+
+            expect(result).toEqual({ a: 1, c: 3 });
+        });
+
+        test("only() preserves native JSON types (numbers stay numbers)", async () => {
+            // Distinguishing from urlencoded — `only` on a JSON
+            // body must not stringify values during the projection.
+            const request = jsonRequest({ age: 25, active: true });
+
+            const result = await request.body.only(["age", "active"]);
+
+            expect(result).toEqual({ age: 25, active: true });
+        });
+
+        test("except() returns every key not in the exclusion list", async () => {
+            const request = jsonRequest({ a: 1, b: 2, c: 3 });
+
+            const result = await request.body.except(["b"]);
+
+            expect(result).toEqual({ a: 1, c: 3 });
+        });
+
+        test("all() returns a frozen object, even when populated", async () => {
+            const request = jsonRequest({ a: 1 });
+
+            const result = await request.body.all();
+
+            expect(Object.isFrozen(result)).toBe(true);
+        });
+
+        test("only() / except() also return frozen objects (snapshot semantics)", async () => {
+            const request = jsonRequest({ a: 1, b: 2 });
+
+            expect(Object.isFrozen(await request.body.only(["a"]))).toBe(true);
+            expect(Object.isFrozen(await request.body.except(["a"]))).toBe(true);
+        });
+
+        test("all() on a urlencoded body resolves to string values across the board", async () => {
+            // The type-uniformity pin: urlencoded means strings.
+            // JSON means native types. `all()` faithfully reports
+            // both without trying to "fix" either.
+            const request = urlencodedRequest("name=Alice&age=30");
+
+            expect(await request.body.all()).toEqual({ name: "Alice", age: "30" });
+        });
+    });
+
+    describe("as(name, validator) — typed coercion against a v.* validator", () => {
+        // The headline feature: hand a single wire field through
+        // the validator vocabulary and get a typed value back. Tests
+        // mirror the QueryInputs typed-coercion suite — JSON bodies
+        // pass values through with native types intact (coercer
+        // short-circuits on non-strings); urlencoded bodies are
+        // strings and run through the coercer the same as query
+        // params.
+
+        describe("happy paths — JSON bodies", () => {
+            test("v.string().email() accepts a valid email from a JSON body", async () => {
+                const request = jsonRequest({ email: "alice@example.com" });
+
+                const result = await request.body.as("email", v.string().email());
+
+                expect(result).toBe("alice@example.com");
+            });
+
+            test("v.number().integer() accepts a JSON number directly (coercer short-circuits on non-string)", async () => {
+                // Critical pin: JSON numbers don't go through the
+                // string-coercion path. The validator sees the raw
+                // `25` and accepts it. A regression that coerced
+                // numbers through `Number(...)` would still produce
+                // 25 here (and so look fine!) but would fail more
+                // subtle cases — that's why InputValueCoercer has
+                // its own dedicated tests for the no-touch contract.
+                const request = jsonRequest({ age: 25 });
+
+                const result = await request.body.as("age", v.number().integer());
+
+                expect(result).toBe(25);
+            });
+
+            test("v.boolean() accepts a JSON boolean directly", async () => {
+                const request = jsonRequest({ active: true });
+
+                const result = await request.body.as("active", v.boolean());
+
+                expect(result).toBe(true);
+            });
+
+            test("v.enum([...]) accepts a valid enum string from JSON", async () => {
+                const request = jsonRequest({ status: "draft" });
+
+                const result = await request.body.as("status", v.enum(["draft", "published"]));
+
+                expect(result).toBe("draft");
+            });
+        });
+
+        describe("happy paths — urlencoded bodies (strings on the wire)", () => {
+            test("v.number().integer() coerces a urlencoded string to a number", async () => {
+                // The flagship form-body coercion case. `age=30`
+                // arrives as the string `"30"`; the coercer
+                // recognises NumberField and converts.
+                const request = urlencodedRequest("age=30");
+
+                const result = await request.body.as("age", v.number().integer());
+
+                expect(result).toBe(30);
+            });
+
+            test("v.boolean() coerces 'yes' to true (closed token set, urlencoded path)", async () => {
+                const request = urlencodedRequest("subscribed=yes");
+
+                const result = await request.body.as("subscribed", v.boolean());
+
+                expect(result).toBe(true);
+            });
+
+            test("v.boolean() coerces 'off' to false", async () => {
+                const request = urlencodedRequest("subscribed=off");
+
+                const result = await request.body.as("subscribed", v.boolean());
+
+                expect(result).toBe(false);
+            });
+
+            test("v.string().email() handles URL-decoded values correctly", async () => {
+                // Pin: FormData parsing decodes the value before it
+                // reaches the accessor, so `%40` becomes `@`.
+                const request = urlencodedRequest("email=alice%40example.com");
+
+                const result = await request.body.as("email", v.string().email());
+
+                expect(result).toBe("alice@example.com");
+            });
+        });
+
+        describe("optional / nullable handling", () => {
+            test("an absent key with .optional() resolves to undefined", async () => {
+                const request = jsonRequest({ other: "x" });
+
+                const result = await request.body.as("missing", v.string().optional());
+
+                expect(result).toBeUndefined();
+            });
+
+            test("an explicit null with .nullable() resolves to null", async () => {
+                // JSON-only path — urlencoded can't carry null
+                // (everything's a string). Pin that the validator's
+                // null-handling fires correctly when the JSON body
+                // carries an explicit null.
+                const request = jsonRequest({ name: null });
+
+                const result = await request.body.as("name", v.string().nullable());
+
+                expect(result).toBeNull();
+            });
+
+            test("an absent key on a required validator throws ValidationException", async () => {
+                let caught: unknown = null;
+                try
+                {
+                    await jsonRequest({ other: "x" }).body.as("name", v.string());
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    expect(caught.errors.name!.join(" ")).toContain("required");
+                }
+            });
+
+            test("an absent key with a .default() validator resolves to the default", async () => {
+                // `.default()` is the third presence mode on a body
+                // field too — an absent key yields the configured
+                // default rather than undefined or a thrown error.
+                const request = jsonRequest({ other: "x" });
+
+                const result = await request.body.as("page", v.number().integer().default(10));
+
+                expect(result).toBe(10);
+            });
+
+            test("a .default() resolves even on a body-less request (empty view + default)", async () => {
+                // The combination case: a `GET` with no body resolves
+                // to an empty view, so every key is absent — and a
+                // `.default()` validator still produces its default.
+                // Pins that the empty-view path and the default path
+                // compose correctly.
+                const request = bodylessRequest();
+
+                const result = await request.body.as("page", v.number().integer().default(5));
+
+                expect(result).toBe(5);
+            });
+        });
+
+        describe("failure paths — pinned by error message, not just `.ok === false`", () => {
+            test("non-numeric JSON value rejected by the NumberField type check, not by any later rule", async () => {
+                // The JSON path's type-check pin. A string `"abc"`
+                // in a JSON field declared as a number must fail
+                // with the type-check message, NOT with a rule
+                // message — a regression that started accepting
+                // strings as numbers via silent coercion would shift
+                // the failure to a later rule.
+                let caught: unknown = null;
+                try
+                {
+                    await jsonRequest({ age: "abc" }).body.as("age", v.number().integer());
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    expect(caught.errors.age!.join(" ")).toContain("must be a number");
+                }
+            });
+
+            test("urlencoded empty value rejected by NumberField type check, NOT silently coerced to 0", async () => {
+                // The mirror of the QueryInputs empty-string canary,
+                // on the form-encoded body path. `age=` would have
+                // been the silent-coercion footgun pre-fix
+                // (`Number("") === 0` → permissive `v.number()`
+                // would have accepted zero).
+                let caught: unknown = null;
+                try
+                {
+                    await urlencodedRequest("age=").body.as("age", v.number().integer());
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    expect(caught.errors.age!.join(" ")).toContain("must be a number");
+                }
+            });
+
+            test("urlencoded whitespace-only value rejected by NumberField type check, NOT silently coerced to 0", async () => {
+                // Sister canary at the BodyInputs layer for the
+                // `Number("   ") === 0` footgun. The trimmed-length
+                // guard in the coercer is the single defence; this
+                // test ensures the guard is reachable through the
+                // form-encoded body path so a future change that
+                // bypassed the coercer would surface here.
+                let caught: unknown = null;
+                try
+                {
+                    await urlencodedRequest("age=%20%20%20").body.as("age", v.number().integer());
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    expect(caught.errors.age!.join(" ")).toContain("must be a number");
+                }
+            });
+
+            test("invalid email rejected by the EmailRule (not by the StringField type check)", async () => {
+                let caught: unknown = null;
+                try
+                {
+                    await jsonRequest({ email: "not-an-email" }).body.as("email", v.string().email());
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    expect(caught.errors.email!.join(" ")).toContain("valid email");
+                }
+            });
+
+            test("urlencoded value rejected when it can't be coerced to a known boolean token", async () => {
+                let caught: unknown = null;
+                try
+                {
+                    await urlencodedRequest("subscribed=maybe").body.as("subscribed", v.boolean());
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    expect(caught.errors.subscribed!.join(" ")).toContain("must be a boolean");
+                }
+            });
+        });
+    });
+
+    describe("tryAs(name, validator) — Result-flavoured coercion", () => {
+        test("returns Result.ok(value) on successful coercion + validation", async () => {
+            const result = await jsonRequest({ age: 25 }).body.tryAs("age", v.number().integer());
+
+            expect(result.isOk()).toBe(true);
+            if (result.isOk())
+            {
+                expect(result.value).toBe(25);
+            }
+        });
+
+        test("returns Result.ok(null) for an absent key with an optional validator (matches tryDateHeader convention)", async () => {
+            const result = await jsonRequest({ other: "x" }).body.tryAs("name", v.string().optional());
+
+            expect(result.isOk()).toBe(true);
+            if (result.isOk())
+            {
+                expect(result.value).toBeNull();
+            }
+        });
+
+        test("returns Result.error(ValidationException) on validation failure, with the per-field error map populated", async () => {
+            // Pin both the error class and the contents of the
+            // structured error map — the caller needs both to
+            // surface useful diagnostics.
+            const result = await jsonRequest({ age: "abc" }).body.tryAs("age", v.number().integer());
+
+            expect(result.isError()).toBe(true);
+            if (result.isError())
+            {
+                expect(result.error).toBeInstanceOf(ValidationException);
+                expect(result.error.errors.age!.join(" ")).toContain("must be a number");
+            }
+        });
+    });
+
+    describe("body parsing is cached — repeated accessor calls don't re-read the stream", () => {
+        // `HttpRequestBody.json` memoises its promise; `BodyInputs`
+        // additionally caches its own parsed-view promise. Together
+        // they guarantee that the body stream is read exactly once
+        // per request, regardless of how many accessor calls hit it.
+        // Pinning the contract because a regression that re-read the
+        // stream would surface as a hard runtime error
+        // ("body already consumed") on second access.
+
+        test("multiple sequential calls to body accessors do not throw stream-consumed errors", async () => {
+            const request = jsonRequest({ email: "a@b.c", age: 25, active: true });
+
+            const email = await request.body.get("email");
+            const age = await request.body.as("age", v.number().integer());
+            const hasActive = await request.body.has("active");
+            const all = await request.body.all();
+
+            expect(email).toBe("a@b.c");
+            expect(age).toBe(25);
+            expect(hasActive).toBe(true);
+            expect(all).toEqual({ email: "a@b.c", age: 25, active: true });
+        });
+
+        test("calling request.json() and then request.body.get() does not double-read (shared HttpRequestBody cache)", async () => {
+            // The integration pin: the whole-body parser
+            // (`request.json()`) and the field-level accessor
+            // (`request.body.get(...)`) share the same underlying
+            // `HttpRequestBody` instance. Both can be used in any
+            // order without stream-consumption errors.
+            const request = jsonRequest({ x: 1 });
+
+            const json = await request.json();
+            const x = await request.body.get("x");
+
+            expect(json).toEqual({ x: 1 });
+            expect(x).toBe(1);
+        });
+
+        test("calling request.body.get() and then request.json() also works (the inverse order)", async () => {
+            // Mirror of the previous test — pinning both orderings
+            // because a one-way cache (e.g. `body.x` warms but
+            // `json()` doesn't) would pass one and fail the other.
+            const request = jsonRequest({ x: 1 });
+
+            const x = await request.body.get("x");
+            const json = await request.json();
+
+            expect(x).toBe(1);
+            expect(json).toEqual({ x: 1 });
+        });
+    });
+
+    describe("multipart/form-data integration — file parts and string parts coexist", () => {
+        // The richer FormData path. Files come through unchanged
+        // as `File` instances; string parts go through the standard
+        // form-data flattening.
+
+        function multipartRequest(formData: FormData): HttpRequest
+        {
+            return HttpRequest.fromBunRequest(new Request("https://voltis.test/upload", {
+                method: "POST",
+                body:   formData,
+            }));
+        }
+
+        test("string parts in a multipart body appear in the flattened view", async () => {
+            const fd = new FormData();
+            fd.set("name", "Alice");
+            fd.set("age", "30");
+            const request = multipartRequest(fd);
+
+            const all = await request.body.all();
+
+            expect(all.name).toBe("Alice");
+            expect(all.age).toBe("30");
+        });
+
+        test("File parts in a multipart body appear as File instances in the flattened view", async () => {
+            // Pin: the accessor does not transform File parts.
+            // A richer `UploadedFile` abstraction is a separate
+            // future concern; this surface intentionally passes
+            // File parts straight through.
+            const fd = new FormData();
+            fd.set("avatar", new File(["pixels"], "avatar.png", { type: "image/png" }));
+            const request = multipartRequest(fd);
+
+            const avatar = await request.body.get("avatar");
+
+            expect(avatar).toBeInstanceOf(File);
+            if (avatar instanceof File)
+            {
+                expect(avatar.name).toBe("avatar.png");
+                expect(avatar.type).toBe("image/png");
+            }
+        });
+
+        test("string-part coercion works the same as urlencoded (NumberField path)", async () => {
+            // Demonstrates the type-uniformity claim across the two
+            // form-encoded bodies: multipart string parts and
+            // urlencoded values both arrive as strings and both
+            // route through the same coercion path.
+            const fd = new FormData();
+            fd.set("count", "42");
+            const request = multipartRequest(fd);
+
+            const count = await request.body.as("count", v.number().integer());
+
+            expect(count).toBe(42);
+        });
+    });
+
+    describe("prototype safety — inherited members never leak through the data view", () => {
+        // Regression: the parsed view used to be a plain object that
+        // inherited from `Object.prototype`, and `get()` read
+        // `view[name]` without a `hasOwnProperty` guard. As a result
+        // `body.get("toString")` returned the inherited function
+        // instead of null, contradicting `has("toString") === false`
+        // and handing back a truthy value for a key the client never
+        // submitted — a footgun for any `body.get(userSuppliedKey)`.
+        // The fix guards `get()` with `hasOwnProperty` AND builds the
+        // view with a null prototype, so no accessor — nor a caller
+        // poking the returned object — can surface an inherited member.
+
+        const inheritedNames = ["toString", "constructor", "valueOf", "hasOwnProperty", "__proto__", "isPrototypeOf"];
+
+        test("get() returns null for every Object.prototype member name — not the inherited function", async () => {
+            // The headline case. A body with unrelated data must not
+            // expose any prototype member through get().
+            const request = jsonRequest({ realField: "value" });
+
+            for (const name of inheritedNames)
+            {
+                expect(await request.body.get(name)).toBeNull();
+            }
+        });
+
+        test("get() and has() agree on prototype member names (both treat them as absent)", async () => {
+            // The contradiction the bug created: has() correctly
+            // returned false (it always guarded with hasOwnProperty)
+            // while get() returned the inherited member. Pin that the
+            // two now agree.
+            const request = jsonRequest({ realField: "value" });
+
+            for (const name of inheritedNames)
+            {
+                expect(await request.body.has(name)).toBe(false);
+                expect(await request.body.get(name)).toBeNull();
+            }
+        });
+
+        test("filled() and only() also treat prototype member names as absent", async () => {
+            const request = jsonRequest({ realField: "value" });
+
+            expect(await request.body.filled("toString")).toBe(false);
+            expect(await request.body.only(["toString", "constructor"])).toEqual({});
+        });
+
+        test("as() treats a prototype member name as an absent key (required validator throws)", async () => {
+            // Pins that typed coercion sees prototype keys as absent
+            // too — a required validator must reject rather than
+            // coercing the inherited function.
+            const request = jsonRequest({ realField: "value" });
+
+            let caught: unknown = null;
+            try
+            {
+                await request.body.as("toString", v.string());
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(ValidationException);
+            if (caught instanceof ValidationException)
+            {
+                // Pin both the offending field key and its message.
+                // Note: accessing `errors.toString` directly resolves
+                // to `Object.prototype.toString` at the type level
+                // (the same inherited-member shadowing this whole
+                // feature guards against, surfacing in the type
+                // system) — so collect the messages via Object.values
+                // instead, which is also key-name agnostic.
+                expect(Object.keys(caught.errors)).toContain("toString");
+                expect(Object.values(caught.errors).flat().join(" ")).toContain("required");
+            }
+        });
+
+        test("the object returned by all() has a null prototype — caller-side poking can't reach inherited members either", async () => {
+            // The accessor-level guards protect get()/has()/etc., but
+            // they cannot protect a caller who does
+            // `(await body.all())[untrustedKey]`. The null-prototype
+            // view closes that surface: the returned map genuinely has
+            // no `toString`, `constructor`, etc.
+            const request = jsonRequest({ realField: "value" });
+
+            const all = await request.body.all();
+
+            expect(Object.getPrototypeOf(all)).toBeNull();
+            expect((all as Record<string, unknown>)["toString"]).toBeUndefined();
+            expect((all as Record<string, unknown>)["__proto__"]).toBeUndefined();
+        });
+
+        test("only() / except() results also have a null prototype", async () => {
+            const request = jsonRequest({ a: 1, b: 2 });
+
+            expect(Object.getPrototypeOf(await request.body.only(["a"]))).toBeNull();
+            expect(Object.getPrototypeOf(await request.body.except(["a"]))).toBeNull();
+        });
+
+        test("a body that legitimately contains a `toString` key returns it — the guard distinguishes own from inherited", async () => {
+            // The fix must not over-reach: a client that genuinely
+            // submits a field named "toString" should get its value
+            // back, because it is an OWN property of the parsed body,
+            // not the inherited function.
+            const request = jsonRequest({ toString: "my-custom-value" });
+
+            expect(await request.body.get("toString")).toBe("my-custom-value");
+            expect(await request.body.has("toString")).toBe(true);
+        });
+
+        test("a JSON body carrying a `__proto__` key does NOT pollute Object.prototype, and the value is readable as ordinary data", async () => {
+            // The security pin. NOTE the fixture uses a RAW JSON
+            // string, not a JS object literal: `{ "__proto__": X }`
+            // in source is the prototype-SETTER syntax (even quoted),
+            // so it would never produce an own key and would
+            // serialise to "{}". A real wire payload is a string, and
+            // `JSON.parse('{"__proto__": ...}')` produces a genuine
+            // own `__proto__` data property — the case that matters.
+            //
+            // Copying that onto the null-prototype view via
+            // Object.assign creates an ordinary own key (the target
+            // has no `__proto__` setter to trigger), so the global
+            // Object.prototype is never mutated.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+                method:  "POST",
+                headers: { "Content-Type": "application/json" },
+                body:    "{\"__proto__\": {\"polluted\": true}}",
+            }));
+
+            const value = await request.body.get("__proto__");
+
+            expect(value).toEqual({ polluted: true });
+            // The canary: an unrelated fresh object must NOT have
+            // inherited a `polluted` property — i.e. no pollution
+            // leaked onto Object.prototype.
+            expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
+        });
+    });
+});

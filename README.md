@@ -36,8 +36,7 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 
 - `docs/getting-started/` — installation and project structure
 - `docs/architecture/` — framework architecture, conventions, request lifecycle, dependency injection internals
-- `docs/core-concepts/` — core framework features (routing, advanced routing, middleware, controllers, requests)
-- `docs/http/` — HTTP module (context, etc.)
+- `docs/core-concepts/` — core framework features (routing, advanced routing, middleware, controllers, requests, http: request/response/context/headers/cors)
 - `docs/database/` — database module
 - `docs/config/` — configuration
 - `docs/logging/` — logging module
