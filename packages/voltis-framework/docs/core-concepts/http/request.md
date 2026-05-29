@@ -1,0 +1,480 @@
+# Request
+
+The request object — reachable in every handler and middleware as `context.request` — is your typed window onto an incoming HTTP request. It exposes three input sources (query string, request body, and route parameters) through one consistent vocabulary, plus the raw underlying values whenever you need them.
+
+The design has a single guiding principle: **typed accessors are the ergonomic default, and raw access is always preserved.** Reaching for `request.query.as("page", v.number())` should be the obvious first move, but `request.url.searchParams` and `request.json()` never go away. The convenience layer sits on top of the raw values — it is not a wall in front of them.
+
+---
+
+## The three input sources
+
+Every request carries up to three kinds of input, and the request object gives each one the same method family so you only learn the vocabulary once:
+
+| Source | Accessor | Where the data comes from |
+| --- | --- | --- |
+| Query string | `request.query.*` | The `?key=value` pairs after the path |
+| Request body | `request.body.*` | The parsed JSON / form / multipart payload |
+| Route parameters | `request.params`, `request.param()`, `request.paramAs()` | The `:id` segments matched by the router |
+
+All three support the same shared verbs — `get`, `has`, `filled`, `only`, `except`, `all`, and the typed `as` / `tryAs` — with one important asymmetry covered below: **query accessors are synchronous, body accessors are asynchronous.**
+
+---
+
+## Query input
+
+`request.query` returns a `QueryInputs` instance wrapping the parsed query string. Every value in a query string is a string on the wire, so the raw accessors all return strings; the typed `as` / `tryAs` methods coerce and validate.
+
+```typescript
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+
+export class SearchControllerDefinition extends Controller
+{
+    public async index(context: Context): Promise<HttpResponse>
+    {
+        const term = context.request.query.get("q");          // string | null
+        const includeArchived = context.request.query.has("archived");
+
+        return context.response.json({ term, includeArchived });
+    }
+}
+
+export const SearchController = bindController(SearchControllerDefinition);
+```
+
+### Raw query accessors (synchronous)
+
+| Method | Returns | Behaviour |
+| --- | --- | --- |
+| `get(name)` | `string \| null` | First value for the key; `null` when absent |
+| `getAll(name)` | `string[]` | Every value for a repeated key, in URL order; `[]` when absent |
+| `has(name)` | `boolean` | `true` even for an empty value (`?foo=` or bare `?foo`) |
+| `filled(name)` | `boolean` | `true` only when present **and** non-empty |
+| `only(names)` | `Readonly<Record<string, string>>` | Frozen projection to the named keys; missing keys omitted |
+| `except(names)` | `Readonly<Record<string, string>>` | Frozen projection of every key except the named ones |
+| `all()` | `Readonly<Record<string, string>>` | Every key/value as a frozen flat record |
+
+None of these throw. The projection methods return frozen objects — treat them as read-only snapshots.
+
+### Repeated keys: choose the right accessor
+
+For a genuinely repeated key like `?tag=a&tag=b&tag=c`, the accessors deliberately disagree, and picking the wrong one is a silent data-loss bug rather than an error:
+
+```typescript
+// URL: /posts?tag=a&tag=b&tag=c
+const first = context.request.query.get("tag");        // "a"      — FIRST value only
+const every = context.request.query.getAll("tag");     // ["a","b","c"] — every value
+const picked = context.request.query.only(["tag"]);    // { tag: "a" }  — first-wins (matches get)
+const flat = context.request.query.all();              // { tag: "c" }  — last-wins
+const rest = context.request.query.except([]);         // { tag: "c" }  — last-wins
+```
+
+> **Important:** `getAll()` is the only accessor that preserves every occurrence. `get()` and `only()` agree on **first-wins**; `all()` and `except()` agree on **last-wins**. If a parameter can legitimately repeat, read it with `getAll()` — anything else quietly discards values.
+
+### `has()` vs `filled()` vs `get()`
+
+These are three distinct presence/value checks, and the difference matters whenever a form field can be submitted empty:
+
+```typescript
+// URL: /profile?foo=     (key present, empty value)
+context.request.query.get("foo");      // ""    — empty string, NOT null
+context.request.query.has("foo");      // true  — the key is present
+context.request.query.filled("foo");   // false — empty value counts as unfilled
+
+// URL: /profile          (key omitted entirely)
+context.request.query.get("foo");      // null
+context.request.query.has("foo");      // false
+context.request.query.filled("foo");   // false
+```
+
+Use `has()` to distinguish "field submitted empty" from "field omitted" — `get(...) === null` cannot tell them apart. Note that `filled()` is purely an emptiness check, not a content check: a whitespace-only `?name=%20%20` is still `filled() === true`. If you need to reject blank-but-not-empty values, validate the content yourself with `as()`.
+
+### Typed query input (asynchronous)
+
+`as()` validates a single query parameter against a `v.*` field validator and returns the typed value. `tryAs()` is its `Result`-returning counterpart. Both are `async` — see [Typed coercion is async](#typed-coercion-is-async-even-on-query) for why.
+
+```typescript
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+import { v } from "voltis/validation";
+
+export class PostsControllerDefinition extends Controller
+{
+    public async index(context: Context): Promise<HttpResponse>
+    {
+        // /posts?page=5  ->  the string "5" is coerced to the number 5,
+        // then validated. A missing ?page passes because the validator is optional.
+        const page = await context.request.query.as("page", v.number().integer().min(1).optional());
+
+        return context.response.json({ page: page ?? 1 });
+    }
+}
+
+export const PostsController = bindController(PostsControllerDefinition);
+```
+
+`as()` throws a `ValidationException` on failure — the same 422 error the rest of the framework uses, so your existing exception handlers render it unchanged. The error map is keyed by field name, and the message pins the exact branch that failed:
+
+```typescript
+// /posts?page=0  ->  passes the type check (0 is a number) but fails .min(1):
+//   ValidationException, errors.page contains "at least 1"
+// /posts?page=abc  ->  fails the type check:
+//   ValidationException, errors.page contains "must be a number"
+await context.request.query.as("page", v.number().integer().min(1));
+```
+
+### Branching with `tryAs()`
+
+When a validation failure is a normal outcome you want to handle inline rather than throw, reach for `tryAs()`. It returns a `Result` from `voltis/utilities` — never throws for validation failure:
+
+```typescript
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+import { v } from "voltis/validation";
+
+export class ReportControllerDefinition extends Controller
+{
+    public async index(context: Context): Promise<HttpResponse>
+    {
+        const result = await context.request.query.tryAs("limit", v.number().integer().between(1, 100));
+
+        if (result.ok === false)
+        {
+            // Fall back to a sensible default instead of surfacing a 422.
+            return context.response.json({ limit: 25, note: "limit was invalid; using default" });
+        }
+
+        // result.value is `number | null` — null when ?limit was absent.
+        return context.response.json({ limit: result.value ?? 25 });
+    }
+}
+
+export const ReportController = bindController(ReportControllerDefinition);
+```
+
+> **Note:** For an absent key, `tryAs()` resolves to `Result.ok(null)` — it collapses "absent" and "validator permits null" into a single `null` so you branch on one shape. `as()` resolves an absent optional key to `undefined` instead. Keep that asymmetry in mind when switching between the two.
+
+---
+
+## Body input
+
+`request.body` returns a `BodyInputs` instance with the **same method family** as `QueryInputs` — `get`, `has`, `filled`, `only`, `except`, `all`, `as`, `tryAs`. The one structural difference: **every body method is asynchronous**, because the body is read off a stream and parsed lazily on first access.
+
+```typescript
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+import { v } from "voltis/validation";
+
+export class AccountControllerDefinition extends Controller
+{
+    public async store(context: Context): Promise<HttpResponse>
+    {
+        const email = await context.request.body.as("email", v.string().required().email());
+        const age = await context.request.body.as("age", v.number().integer().min(18));
+        const wantsNewsletter = await context.request.body.has("newsletter");
+
+        return context.response.json({ email, age, wantsNewsletter });
+    }
+}
+
+export const AccountController = bindController(AccountControllerDefinition);
+```
+
+The body stream is read exactly once and the parsed view is memoised, so calling many accessors in sequence — or mixing them with the whole-body parsers — never triggers a re-parse or a "body already consumed" error.
+
+### JSON keeps native types; form bodies are always strings
+
+`BodyInputs` presents one uniform record view, but the value types differ by source. This is the central reason the typed `as()` accessor exists:
+
+```typescript
+// JSON body:  { "age": 25, "active": true }
+await context.request.body.get("age");      // 25    (number — native JSON type)
+await context.request.body.get("active");   // true  (boolean — native JSON type)
+
+// Form body:  age=30&active=on   (application/x-www-form-urlencoded)
+await context.request.body.get("age");      // "30"  (string — form values are always strings)
+await context.request.body.get("active");   // "on"  (string)
+```
+
+`get()` faithfully reports each source's types without "fixing" either. Code that does arithmetic on `body.get("age")` works on JSON but breaks on a form post. **Use `body.as("age", v.number())` to get a number regardless of content type** — the coercion layer handles the difference for you.
+
+### `filled()` semantics on a body
+
+On a parsed body, `filled()` answers "is this a meaningful submitted value?" The boundaries are deliberate and worth memorising:
+
+| Value | `filled()` | Reasoning |
+| --- | --- | --- |
+| `null` | `false` | Absent / explicitly empty |
+| missing key | `false` | Not submitted |
+| `""` (empty string) | `false` | Blank field |
+| `[]` (empty array) | `false` | No entries |
+| `{}` (empty object) | **`true`** | An entity with no properties is still a value (e.g. `settings: {}` to clear settings) |
+| `0` | **`true`** | A real numeric value (price tier, offset…) |
+| `false` | **`true`** | An explicit opt-out is meaningful |
+
+```typescript
+// JSON body: { count: 0, active: false, tags: [], settings: {}, name: "" }
+await context.request.body.filled("count");      // true  — 0 is real data
+await context.request.body.filled("active");     // true  — explicit false is meaningful
+await context.request.body.filled("settings");   // true  — {} is a real (empty) object
+await context.request.body.filled("tags");       // false — [] means "no entries"
+await context.request.body.filled("name");       // false — empty string
+```
+
+The `[]`-is-empty / `{}`-is-filled asymmetry is the surprising one: an empty array means "no items", but an empty object means "an object that happens to have no properties". A naive `!!value` truthy check would also wrongly treat `0` and `false` as empty — `filled()` does not.
+
+### Non-object JSON bodies collapse to an empty view
+
+`BodyInputs` is a key-addressable view, so a JSON body whose root is **not** an object — an array, a scalar, or `null` — cannot be addressed by key. Rather than throw, the accessors surface an empty view:
+
+```typescript
+// POST body:  [1, 2, 3]   (a top-level JSON array)
+await context.request.body.all();          // {}    — no error, just empty
+await context.request.body.get("0");       // null
+await context.request.body.has("0");       // false
+
+// Reach for the whole-body parser to read non-object roots:
+const items = await context.request.json<number[]>();   // [1, 2, 3]
+```
+
+There is no exception to signal this — the empty view is silent — so if your endpoint accepts a top-level array (a bulk endpoint, say), read it with `request.json()` rather than the field accessors.
+
+### Content-Type handling
+
+`BodyInputs` detects the media type from the `Content-Type` header and parses accordingly:
+
+| `Content-Type` | Treated as | View |
+| --- | --- | --- |
+| `application/json` | JSON | Object keys become the view |
+| `application/vnd.api+json` and any `+json` suffix | JSON | Same (RFC 6839 structured suffix) |
+| `application/json; charset=utf-8` | JSON | The charset parameter is recognised |
+| *(missing header)* | JSON | Supports `curl --data` and ad-hoc `fetch` |
+| `application/x-www-form-urlencoded` | Form | Flattened, last-value-wins |
+| `multipart/form-data` | Form | Flattened; `File` parts pass through |
+| `text/plain` *(or any other type)* | Empty view | Raw text via `request.text()` |
+| *(no body, e.g. a `GET`)* | Empty view | No parser invoked |
+
+Defensive `if (await request.body.has(...))` checks never blow up on a `text/plain` body or a body-less `GET` — they simply see an empty view. JSON-API, HAL, and vendor media types just work, as does the ubiquitous `charset` suffix.
+
+### Multipart files pass through as `File`
+
+In a `multipart/form-data` body, string parts flatten into the view (and coerce identically to form fields), while file parts appear as standard Web `File` instances:
+
+```typescript
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+import { v } from "voltis/validation";
+
+export class UploadControllerDefinition extends Controller
+{
+    public async store(context: Context): Promise<HttpResponse>
+    {
+        const avatar = await context.request.body.get("avatar");   // a File instance
+        const count = await context.request.body.as("count", v.number());   // "42" -> 42
+
+        if (avatar instanceof File)
+        {
+            return context.response.json({ filename: avatar.name, type: avatar.type, count });
+        }
+
+        return context.response.json({ count });
+    }
+}
+
+export const UploadController = bindController(UploadControllerDefinition);
+```
+
+Files and string fields coexist in one body view — the accessor hands you the raw `File` object (with `.name`, `.type`, `.arrayBuffer()`, etc.) and string fields in the same request coerce as normal.
+
+---
+
+## Route parameters
+
+Route parameters — the `:id` segments matched by the router — have **three coexisting access patterns**. They are additive: using one never disturbs the others.
+
+### Three ways to access route params
+
+```typescript
+// Property access — typed via path inference, preserved
+const { id, book } = context.request.params;             // both string
+const bookId = context.request.params.book;              // string
+
+// Single raw lookup — preserved
+const idStr = context.request.param("id");               // string | null
+
+// Typed coercion — new
+const id = await context.request.paramAs("id", v.number().integer());  // number
+```
+
+These three patterns work simultaneously and independently. Calling `paramAs()` does **not** mutate `request.params` or affect `request.param()` — both still return the raw string `"42"` afterwards.
+
+> **Why `paramAs` lives on `HttpRequest`, not on a `params` accessor:** `request.params` is deliberately a plain typed object so the `const { id } = request.params` destructure keeps working. Wrapping it in a class would break that pattern, so the typed coercion method sits directly on the request alongside it.
+
+### When to use each
+
+- **`request.params.id` (property access)** — the common case. You want a route segment as a string and the typed destructure reads cleanly.
+- **`request.param("id")` (single raw lookup)** — when absence is expected and you want to branch on `null` without a validator.
+- **`request.paramAs("id", v.number())` (typed coercion)** — when you want a validated, typed value without hand-rolling the parse-and-error-handle dance. It supports the same validator vocabulary, coercion rules, optional/required handling, and `ValidationException` shape as `query.as` and `body.as`:
+
+```typescript
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+import { v } from "voltis/validation";
+
+// Route: /books/:id
+export class BookControllerDefinition extends Controller
+{
+    public async show(context: Context): Promise<HttpResponse>
+    {
+        // "42" -> 42, validated as a positive integer.
+        // A non-numeric :id throws ValidationException (rendered as 422).
+        const id = await context.request.paramAs("id", v.number().integer().positive());
+
+        return context.response.json({ id });
+    }
+}
+
+export const BookController = bindController(BookControllerDefinition);
+```
+
+`tryParamAs()` is the `Result`-returning counterpart, mirroring `query.tryAs` exactly — `Result.ok(value)`, `Result.ok(null)` for an absent param the validator permits, or `Result.error(ValidationException)` on failure.
+
+---
+
+## Typed coercion is async (even on query)
+
+The typed-coercion methods are **always asynchronous**, even `query.as()`, despite `query.get()` being synchronous. This is intentional and honest, not an accident:
+
+```typescript
+const q = context.request.query.get("q");                       // sync — returns the string
+const page = await context.request.query.as("page", v.number()); // async — must be awaited
+```
+
+The reason: `as()`, `tryAs()`, and `paramAs()` run the value through a validator pipeline, and `v.*` field validators support **async validation rules**. Pretending the call is synchronous would either lock typed coercion out of half the validation vocabulary or silently block under the hood. Async is the honest contract.
+
+The practical rule:
+
+- **`QueryInputs` raw accessors** (`get`, `getAll`, `has`, `filled`, `only`, `except`, `all`) — **synchronous**.
+- **All `BodyInputs` accessors** — **asynchronous** (the body must be parsed first).
+- **All typed coercion** (`as`, `tryAs`, `paramAs`, `tryParamAs`) — **asynchronous**, on every source.
+
+> **Important:** Forgetting to `await` `query.as()` yields a `Promise`, not the value — a subtle bug precisely because the sibling `query.get()` needs no `await`. When in doubt: if the method name is `as` / `tryAs` / `paramAs` / `tryParamAs`, or you touched `request.body`, you must `await`.
+
+---
+
+## String coercion
+
+Coercion is documented behaviour, not silent magic. Query strings and form-encoded bodies are untyped — `?page=5` arrives as the **string** `"5"` — so the typed accessors run a small, narrow pre-pass before validation. The contract is deliberately conservative:
+
+- **Only `v.number()` and `v.boolean()` are coerced.** Every other validator type — `v.string()`, `v.enum([...])`, `v.instant()` and the other temporal fields — accepts strings natively and receives its value untouched.
+- **The validator type is the single lever.** `?id=5` typed as `v.string()` stays the string `"5"`; typed as `v.number()` becomes `5`. `"true"` against `v.string()` stays `"true"`.
+- **JSON values pass through with native types.** A non-string value (a JSON number, boolean, `File`, etc.) is never coerced — which is why `body.as()` works the same for JSON and form bodies without branching on Content-Type.
+- **Coercion never silently fixes invalid input.** When a string cannot be coerced cleanly, the raw string is handed to the validator so its own type check fires with the real, field-specific error message.
+
+```typescript
+await context.request.query.as("id", v.string());   // ?id=5    -> "5"   (string, untouched)
+await context.request.query.as("id", v.number());   // ?id=5    -> 5     (coerced)
+await context.request.query.as("on", v.boolean());  // ?on=on   -> true  (coerced)
+```
+
+### Numbers
+
+Numeric coercion guards against JavaScript's `Number("") === 0` footgun: **empty and whitespace-only strings are rejected, never coerced to `0`.**
+
+```typescript
+// ?page=        -> ValidationException ("must be a number"), NOT 0
+// ?page=%20%20  -> ValidationException ("must be a number"), NOT 0
+await context.request.query.as("page", v.number());
+```
+
+Without this guard, a permissive `v.number()` with no `.min()` would silently accept an empty `?page=` as `0` and corrupt your pagination logic with no error. Other behaviours:
+
+```typescript
+// " 5 "   -> 5      (surrounding whitespace is tolerated; only trimmed-empty is rejected)
+// "5abc"  -> stays "5abc" -> ValidationException (strict Number(), not parseInt — no truncation)
+// "1e3"   -> 1000   (Number() semantics)
+// "abc"   -> stays "abc"  -> ValidationException
+```
+
+Partial-numeric garbage like `"5abc"` is rejected outright rather than silently truncated to `5` — you never receive a half-parsed value.
+
+### Booleans
+
+Boolean coercion uses a **closed, case-insensitive token set** — there is no truthy fallback:
+
+- **Truthy:** `true`, `1`, `yes`, `on`
+- **Falsy:** `false`, `0`, `no`, `off`
+
+`1`/`0` and `on`/`off` specifically support the HTML checkbox convention. Anything outside the set fails validation loudly:
+
+```typescript
+await context.request.body.as("active", v.boolean());   // "on" -> true,  "off" -> false
+// "maybe", "2", "enabled", "y" -> ValidationException ("must be a boolean")
+```
+
+A typo or an unexpected token fails rather than being silently treated as `true`. The token set is fixed — `y`/`n` and `enabled` will **not** coerce.
+
+---
+
+## Validating the whole payload
+
+When you want to validate an entire request body against a reusable schema — rather than pulling fields one at a time — use a Form Request and `request.validate()`:
+
+```typescript
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+import { CreateEventRequest } from "@modules/Calendar/Interface/Requests/CreateEventRequest";
+
+export class CalendarControllerDefinition extends Controller
+{
+    public async store(context: Context): Promise<HttpResponse>
+    {
+        // Runs the full schema; throws ValidationException (rendered as 422) on failure.
+        const data = await context.request.validate(CreateEventRequest);
+
+        return context.response.json(data);
+    }
+}
+
+export const CalendarController = bindController(CalendarControllerDefinition);
+```
+
+`request.validate(RequestClass)` is the **whole-payload** path; `body.as()` / `query.as()` / `paramAs()` are the **field-level** path. Use the Form Request when an endpoint has a real input contract worth naming and reusing; reach for the field accessors for one-off reads, route params, and query flags. See [Form Requests](../../validation/form-requests.md) for the full class-based pattern.
+
+---
+
+## Raw access is always preserved
+
+The typed accessors are a convenience layer, never a replacement. Every raw value remains directly reachable on the request:
+
+| Raw accessor | Returns | Notes |
+| --- | --- | --- |
+| `request.url.searchParams` | `URLSearchParams` | The exact object `request.query` wraps; use `.getAll()` for raw repeated-key access |
+| `request.json<JsonType>()` | `Promise<JsonType>` | Whole-body JSON parse |
+| `request.text()` | `Promise<string>` | Whole-body text read |
+| `request.formData()` | `Promise<FormData>` | Whole-body form parse |
+| `request.bytes()` | `Promise<Uint8Array>` | Whole-body bytes |
+| `request.arrayBuffer()` | `Promise<ArrayBuffer>` | Whole-body buffer |
+| `request.rawBody()` | `Promise<Uint8Array>` | Raw body bytes (delegates to `bytes()`) |
+| `request.headers` | `Headers` | The raw WHATWG `Headers` object |
+| `request.header(name)` | `string \| null` | Single header value |
+| `request.hasHeader(name)` | `boolean` | Header presence |
+| `request.tryDateHeader(name)` | `Result<Instant \| null, InvalidHttpDateError>` | **Synchronous** HTTP-date header parser |
+| `request.hasBody` | `boolean` | Whether the request carries a body |
+
+```typescript
+// Raw repeated-key access — bypasses the QueryInputs first/last-wins choice entirely:
+const tags = context.request.url.searchParams.getAll("tag");   // ["a", "b", "c"]
+
+// The whole-body parser shares the body cache with the field accessors, in EITHER order:
+const body = await context.request.json();           // reads the stream once
+const name = await context.request.body.get("name"); // no re-parse, no "body already consumed"
+```
+
+The shared body cache means the stream is read exactly once per request: `request.json()`, `request.text()`, and the `request.body.*` accessors all draw from the same parsed result, so you can freely mix the whole-body parser and field-level accessors across middleware and controllers.
+
+The memoised accessor instances are stable too — `request.query === request.query` and `request.body === request.body` return the same object on repeat access, so caching a reference is safe. `request.body` is a `BodyInputs` even on a body-less `GET` (resolving to an empty view), so channel-agnostic middleware can inspect it unconditionally.
+
+---
+
+## Related
+
+- [Context](./context.md) — how `request` reaches your handler, plus the per-request state map for sharing data across middleware.
+- [Headers](./headers.md) — reading date headers via `request.tryDateHeader`, and the response-side header API.
+- [CORS](./cors.md) — how cross-origin headers are applied to the response on the way out.
+- [Form Requests](../../validation/form-requests.md) — the class-based whole-payload validation path behind `request.validate()`, and the full `v.*` validator vocabulary.
+- [Routing](../routing.md) — how route parameters (`:id`) are defined and matched before they reach `request.params`.
+- [Result](../../utilities/result.md) — the return type of `tryAs` / `tryParamAs` / `tryDateHeader`, including `.unwrap()` to bridge back to the throwing path.
