@@ -1,0 +1,152 @@
+# Context
+
+The `Context` is the per-request object that Voltis threads through every middleware and into your controller actions. It wraps the request/response pair for the current request and carries a small per-request state map for sharing data along the pipeline.
+
+One `Context` exists per HTTP request. It is created when the request arrives, passed to each middleware as the first argument, handed to the matched route handler, and discarded once the response is sent. Everything a handler needs to read the incoming request and shape the outgoing response hangs off it.
+
+```typescript
+import { type Context, type HttpResponse } from "voltis/http";
+
+export class CalendarControllerDefinition extends Controller
+{
+    public async show(context: Context): Promise<HttpResponse>
+    {
+        return context.response.json({ id: context.request.param("id") });
+    }
+}
+```
+
+---
+
+## The request and response
+
+A `Context` exposes exactly two getters for the request lifecycle:
+
+- `context.request` — the [`HttpRequest`](./request.md) for the current request. Read headers, query parameters, body, and route parameters from here.
+- `context.response` — the `HttpResponse` you build up and return. Set the status, headers, and body here.
+
+```typescript
+public async store(context: Context): Promise<HttpResponse>
+{
+    const payload = await context.request.json();
+
+    return context.response.json({ received: payload }, 201);
+}
+```
+
+Both getters return the same instance for the whole request. Mutating `context.response` in a middleware and then returning it later from a handler operates on one shared object — this is what lets a CORS or timing middleware decorate a response the handler produced. See [Middleware](../middleware.md) for the return contract that depends on this.
+
+> **Note:** The full request surface — typed query and body accessors, route parameters, header helpers, and the date-header parser — lives on `HttpRequest`. Start with the [Request](./request.md) page for the complete reference. The response surface is documented separately *(coming soon)*.
+
+---
+
+## The state map
+
+Beyond the request and response, every `Context` carries a string-keyed state map. This is the sanctioned channel for passing data **forward** through the pipeline — a middleware computes something once, stashes it, and a later middleware or the route handler reads it back.
+
+The state map is deliberately separate from the request and response. It is not serialised, not sent over the wire, and not visible to the client. It exists purely to share per-request data between the components that handle that request.
+
+### Reading and writing state
+
+```typescript
+context.set("requestId", crypto.randomUUID());
+
+const requestId = context.get<string>("requestId");   // string | undefined
+const hasRequestId = context.has("requestId");          // boolean
+context.delete("requestId");                            // true if the key existed
+```
+
+The full surface:
+
+| Method | Returns | Behaviour |
+| --- | --- | --- |
+| `context.set<StateType>(key, value)` | `void` | Writes `value` under `key`. The `StateType` generic types the value you store. |
+| `context.get<StateType>(key)` | `StateType \| undefined` | Reads the value back, cast to `StateType`; `undefined` when the key is absent. |
+| `context.has(key)` | `boolean` | Whether the key is present. |
+| `context.delete(key)` | `boolean` | Removes the entry; `true` if the key existed (`Map.delete` semantics). |
+| `context.state` | `Map<string, unknown>` | The raw underlying `Map`, for when you need direct iteration or inspection. |
+
+> **Important:** `context.get(...)`, `context.has(...)`, and `context.delete(...)` operate on the **state map** — they are not the request/response getters. `context.get("user")` reads state; `context.request` reads the request. The naming overlap is intentional (the state map reads like a small key/value store) but the two are entirely distinct. To read the incoming request, always reach for `context.request`.
+
+`get<StateType>` casts the stored value to the generic you pass — the map itself holds `unknown`, so the type you assert is a contract you are responsible for keeping consistent between the writer and the reader. Pairing a typed `set<User>("user", user)` with a matching `get<User>("user")` keeps both ends honest.
+
+### A realistic example: auth middleware stashes the user
+
+The canonical use of the state map is an authentication middleware that resolves the current user once, then makes it available to every handler downstream without re-running the lookup.
+
+```typescript
+import {
+    HttpStatus,
+    Middleware,
+    type Context,
+    type HttpResponse,
+    type MiddlewareNext,
+} from "voltis/http";
+
+export class AuthMiddleware extends Middleware
+{
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        const token = context.request.header("Authorization");
+
+        if (token === null)
+        {
+            return context.response.text("Unauthorized", HttpStatus.UNAUTHORIZED);
+        }
+
+        const user = await this.authService.resolveUser(token);
+
+        // Share the resolved user with everything further down the pipeline.
+        context.set<User>("user", user);
+
+        return next();
+    }
+}
+```
+
+The handler then reads it back with the same key and type, with no second lookup:
+
+```typescript
+public async profile(context: Context): Promise<HttpResponse>
+{
+    const user = context.get<User>("user");
+
+    if (user === undefined)
+    {
+        return context.response.text("Unauthorized", HttpStatus.UNAUTHORIZED);
+    }
+
+    return context.response.json({ id: user.id, email: user.email });
+}
+```
+
+Because the auth middleware runs earlier in the pipeline and short-circuits when there is no token, a handler that is mounted behind it can rely on the `"user"` key being present — but reading defensively (the `undefined` check above) keeps the handler safe if it is ever mounted on a route the middleware does not cover.
+
+---
+
+## How a Context is created
+
+`Context` has a private constructor and is built through a static factory:
+
+```typescript
+public static create(bunRequest: Request, remoteIp: string | null = null): Context
+```
+
+`Context.create(...)` wires up an `HttpRequest` (via `HttpRequest.fromBunRequest(bunRequest, remoteIp)`) and a fresh `HttpResponse`, then wraps both in a single `Context`. The framework's server calls this for you on every incoming request — it is how the client's remote IP is threaded down to `context.request`.
+
+You will rarely call `Context.create(...)` directly in application code; the framework hands you a fully-built `Context` in every middleware and handler. It is occasionally useful when constructing a request context by hand, for example in a test that exercises a controller action in isolation.
+
+```typescript
+import { Context } from "voltis/http";
+
+const context = Context.create(new Request("https://example.test/calendar"));
+```
+
+---
+
+## Related
+
+- [Request](./request.md) — the full `HttpRequest` surface: typed query and body accessors, route parameters, and header helpers reached through `context.request`.
+- [Middleware](../middleware.md) — the pipeline that threads the `Context` through your app, including the response-return contract that relies on the shared `context.response`.
+- [Middleware Parameters](../middleware-params.md) — typed per-registration parameters and constructor injection, the other way middleware receives data alongside the `Context`.
+- [Headers](./headers.md) — reading request headers and the date-header parser, all accessed via `context.request`.
