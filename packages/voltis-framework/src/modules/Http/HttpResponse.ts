@@ -5,6 +5,10 @@ import { XmlSerialiser } from "@voltis/modules/Http/Xml/XmlSerialiser";
 
 export class HttpResponse
 {
+    // Appended to the text-based content types below so the on-wire
+    // Content-Type carries an explicit UTF-8 charset.
+    private static readonly CHARSET: string = "; charset=utf-8";
+
     private responseStatus: HttpStatus;
     private responseHeaders: Headers;
     private responseBody: Bun.BodyInit | null;
@@ -101,7 +105,7 @@ export class HttpResponse
     {
         this.responseStatus = status;
         this.responseBody = content;
-        this.responseHeaders.set("Content-Type", "text/html; charset=utf-8");
+        this.responseHeaders.set("Content-Type", MediaType.Html + HttpResponse.CHARSET);
         return this;
     }
 
@@ -112,7 +116,7 @@ export class HttpResponse
     {
         this.responseStatus = status;
         this.responseBody = JSON.stringify(data);
-        this.responseHeaders.set("Content-Type", "application/json; charset=utf-8");
+        this.responseHeaders.set("Content-Type", MediaType.Json + HttpResponse.CHARSET);
         return this;
     }
 
@@ -123,6 +127,10 @@ export class HttpResponse
     {
         this.responseStatus = status;
         this.responseBody = content;
+        this.responseHeaders.set("Content-Type", MediaType.Text + HttpResponse.CHARSET);
+        return this;
+    }
+
     /**
      * Send an XML response.
      *
