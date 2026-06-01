@@ -1,5 +1,6 @@
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 
 export class HttpResponse
 {
