@@ -1,6 +1,7 @@
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+import { XmlSerialiser } from "@voltis/modules/Http/Xml/XmlSerialiser";
 
 export class HttpResponse
 {
@@ -122,7 +123,21 @@ export class HttpResponse
     {
         this.responseStatus = status;
         this.responseBody = content;
-        this.responseHeaders.set("Content-Type", "text/plain; charset=utf-8");
+    /**
+     * Send an XML response.
+     *
+     * Pass a JS object to have it serialised to XML (via {@link XmlSerialiser},
+     * the XML counterpart to `json()`'s `JSON.stringify`), or a string to send
+     * pre-built/raw XML through unchanged. Sets `application/xml; charset=utf-8`.
+     *
+     *     context.response.xml({ user: { "@_id": 1, name: "Al" } });
+     *     context.response.xml("<user id=\"1\"><name>Al</name></user>");
+     */
+    public xml(data: object | string, status: HttpStatus = HttpStatus.OK): this
+    {
+        this.responseStatus = status;
+        this.responseBody = typeof data === "string" ? data : XmlSerialiser.serialise(data);
+        this.responseHeaders.set("Content-Type", MediaType.Xml + HttpResponse.CHARSET);
         return this;
     }
 

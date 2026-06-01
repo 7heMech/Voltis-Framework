@@ -1,4 +1,5 @@
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
+import { XmlBodyParser } from "@voltis/modules/Http/Xml/XmlBodyParser";
 
 interface RequestWithBytes extends Request
 {
@@ -14,6 +15,7 @@ export class HttpRequestBody
     private bytesPromise: Promise<Uint8Array> | null;
     private textPromise: Promise<string> | null;
     private jsonPromise: Promise<unknown> | null;
+    private xmlPromise: Promise<unknown> | null;
     private formDataPromise: Promise<FormData> | null;
 
     public constructor(originalRequest: Request)
@@ -23,6 +25,7 @@ export class HttpRequestBody
         this.bytesPromise = null;
         this.textPromise = null;
         this.jsonPromise = null;
+        this.xmlPromise = null;
         this.formDataPromise = null;
     }
 
@@ -80,6 +83,23 @@ export class HttpRequestBody
         this.jsonPromise = this.parseJson();
 
         return await this.jsonPromise as JsonType;
+    }
+
+    /**
+     * Get the request body parsed as XML, through the security-hardened
+     * {@link XmlBodyParser}. Memoised like {@link json}, so repeated reads
+     * reuse the single parsed result and the body stream is read once.
+     */
+    public async xml<XmlType = unknown>(): Promise<XmlType>
+    {
+        if (this.xmlPromise !== null)
+        {
+            return await this.xmlPromise as XmlType;
+        }
+
+        this.xmlPromise = this.parseXml();
+
+        return await this.xmlPromise as XmlType;
     }
 
     /**
@@ -152,6 +172,18 @@ export class HttpRequestBody
         }
 
         return JSON.parse(bodyText) as unknown;
+    }
+
+    private async parseXml(): Promise<unknown>
+    {
+        const bodyText = await this.text();
+
+        if (bodyText.length === 0)
+        {
+            throw new Error("Cannot parse request body as XML because the body is empty.");
+        }
+
+        return XmlBodyParser.parse(bodyText);
     }
 
     private async parseFormData(): Promise<FormData>

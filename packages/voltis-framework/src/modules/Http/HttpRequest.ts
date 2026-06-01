@@ -456,6 +456,49 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
+     * Get the request body parsed as XML, through the security-hardened
+     * parser. The whole-body XML counterpart to {@link json}.
+     *
+     * Guards the `Content-Type` is XML-family (`application/xml`, `text/xml`,
+     * or any `+xml` suffix); a non-XML type, or a body the hardened parser
+     * rejects (malformed, too deeply nested, entity-expansion limit), surfaces
+     * as `MalformedBodyException` (400) so bad input is a client error rather
+     * than an unhandled 500. A missing `Content-Type` is permitted and treated
+     * as XML, mirroring the JSON body contract.
+     */
+    public async xml<XmlType = unknown>(): Promise<XmlType>
+    {
+        const rawContentType = this.header("Content-Type");
+
+        if (rawContentType !== null && rawContentType.length > 0)
+        {
+            const mediaType = ContentTypeHeader.parse(rawContentType).mediaType;
+            const isXmlMediaType = mediaType === MediaType.Xml
+                || mediaType === MediaType.XmlText
+                || mediaType.endsWith("+xml");
+
+            if (!isXmlMediaType)
+            {
+                throw new MalformedBodyException(
+                    `Expected request body to be XML, but Content-Type was "${mediaType}".`
+                );
+            }
+        }
+
+        try
+        {
+            return await this.bodyInstance.xml<XmlType>();
+        }
+        catch (error)
+        {
+            throw new MalformedBodyException(
+                "The request body is not valid XML.",
+                { cause: error }
+            );
+        }
+    }
+
+    /**
      * Get the request body as text
      */
     public async text(): Promise<string>
