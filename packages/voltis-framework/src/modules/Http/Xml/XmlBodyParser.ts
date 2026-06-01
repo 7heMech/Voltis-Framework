@@ -18,13 +18,18 @@ import { XMLParser } from "fast-xml-parser";
  *    definitions / external DTDs — precisely the XXE and entity-expansion
  *    attack surface. Rejecting it removes that whole class at the door (OWASP's
  *    recommended posture for untrusted XML) while losing no legitimate input.
- *  - **`onDangerousProperty`** — the parser's prototype-pollution guard. A
- *    `<__proto__>` / `<constructor>` / `<prototype>` tag would otherwise let
- *    crafted XML write those keys while the object tree is built; the
- *    sanitiser prefixes them so they become inert own properties and can
- *    never reach `Object.prototype`. This protects the parser's *internal*
- *    construction (the historically-exploited surface), which a post-hoc
- *    guard on the returned object cannot.
+ *  - **Prototype-pollution defense (two tiers, both applied during parsing)** —
+ *    for the three critical keys `__proto__`, `constructor`, and `prototype`,
+ *    fast-xml-parser's internal `sanitizeName` *throws* unconditionally the
+ *    moment such a tag name resolves, so a `<__proto__>` element rejects the
+ *    whole body (surfaced as `MalformedBodyException`, 400) and never builds an
+ *    object — this throw is the library's own hardcoded guard, independent of
+ *    the options here. For the lesser prototype-shadowing names (`toString`,
+ *    `valueOf`, `hasOwnProperty`, …) the configured **`onDangerousProperty`**
+ *    callback renames them to `_${name}`, so they land as inert own properties.
+ *    Dangerous *attribute* names are additionally defused by the `@_` prefix
+ *    (`__proto__` arrives as the inert `@___proto__`). In every case
+ *    `Object.prototype` is unreachable.
  *  - **`processEntities` with explicit bounds** — entity decoding stays on so
  *    legitimate predefined entities (`&lt;`, `&amp;`, …) still resolve, but
  *    expansion is capped (`maxTotalExpansions`, `maxExpandedLength`,
@@ -33,8 +38,20 @@ import { XMLParser } from "fast-xml-parser";
  *    already blocks the custom entities that make such a bomb possible.
  *    fast-xml-parser resolves no external entities or DTDs, so there is no
  *    classic XXE vector either.
- *  - **`maxNestedTags`** — caps nesting depth to defeat deeply-nested-XML DoS.
- *  - **`strictReservedNames`** — rejects reserved tag names.
+ *  - **`maxNestedTags`** — caps nesting depth (set to 100) to defeat
+ *    deeply-nested-XML DoS. The library compares with a strict `>` against an
+ *    ancestor stack that already holds the document's root wrapper, so the
+ *    *effective* ceiling sits a level or two above the literal value (a
+ *    ~101-deep document still parses; ~102 rejects). The exact figure is a
+ *    library-internal counting detail; what matters is that depth is firmly
+ *    bounded to roughly this number.
+ *  - **`strictReservedNames`** — a deliberately narrow guard: it rejects only a
+ *    tag whose name collides with the parser's own structural sentinel keys
+ *    (the `#text` node name and the comment / cdata / attribute-group names).
+ *    It does NOT reject XML-reserved names such as `<xml>` or `<xmlns>` (those
+ *    parse), and it is not the prototype-pollution guard — that is the
+ *    `sanitizeName` throw described above. Kept on so a crafted tag cannot
+ *    impersonate the parser's own value keys.
  *  - **`parseTagValue` / `parseAttributeValue` both off** — values come back as
  *    raw strings, never coerced. This matches `request.json()` (which preserves
  *    the client's types) and the form / query contract, leaving all coercion
@@ -52,12 +69,13 @@ import { XMLParser } from "fast-xml-parser";
  * (`request.xml()`) translate the throw into a `MalformedBodyException` (400)
  * so malicious/malformed input is a client error, never a server 500.
  *
- * Prototype-pollution note: protection is the `onDangerousProperty` sanitiser
- * applied during construction, deliberately NOT a recursive null-prototype
- * re-clone of the (arbitrarily deep) result. That keeps `request.xml()`
- * consistent with `request.json()` (which also returns ordinary objects) and
- * avoids a heavy deep transform; the sanitiser already prevents the keys from
- * ever existing.
+ * Prototype-pollution note: the defenses above act *during* parsing — the
+ * library's hardcoded critical-key throw and the `onDangerousProperty` rename —
+ * deliberately NOT via a post-parse recursive null-prototype re-clone of the
+ * (arbitrarily deep) result. That keeps `request.xml()` consistent with
+ * `request.json()` (both return ordinary objects) and avoids a heavy deep
+ * transform; the dangerous keys are refused or renamed before they could ever
+ * land on the prototype.
  */
 export class XmlBodyParser
 {
