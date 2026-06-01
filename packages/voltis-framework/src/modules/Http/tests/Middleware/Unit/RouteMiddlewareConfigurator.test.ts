@@ -38,6 +38,7 @@ class TestRouteMiddlewareConfigurator extends RouteMiddlewareConfigurator
         super(
             createEmptyRouteMiddlewareDefinition(),
             createInheritedRouteCorsDefinition(),
+            [],
             routeMutationGuard
         );
     }
