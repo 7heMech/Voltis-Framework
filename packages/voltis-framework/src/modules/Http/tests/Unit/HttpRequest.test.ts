@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
 import { InvalidHttpDateError } from "voltis/datetime";
+import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
 import { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
+import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
@@ -140,11 +142,15 @@ describe("HttpRequest", () => {
             }
         });
 
-        test("an empty body with a JSON Content-Type also surfaces as MalformedBodyException, not a 500", async () => {
+        test("an empty body with a JSON Content-Type surfaces as MalformedBodyException via the invalid-body path, not a 500 and not the Content-Type guard", async () => {
             // `HttpRequestBody.parseJson` throws for empty bodies because
             // an empty string is not a valid JSON document. That throw
             // used to escape as a 500 — the fix routes it through the
-            // same MalformedBodyException path.
+            // same MalformedBodyException path. The Content-Type here is a
+            // valid `application/json`, so the rejection must come from the
+            // invalid-body branch (path B), NOT the Content-Type guard
+            // (path A): pinning the invalid-body wording keeps the two
+            // MalformedBodyException reasons tellable apart.
             const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "application/json", "Content-Length": "0" },
@@ -155,7 +161,23 @@ describe("HttpRequest", () => {
                 body:    " ",
             }));
 
-            await expect(request.validate(EchoTitleRequest)).rejects.toBeInstanceOf(MalformedBodyException);
+            let caught: unknown = null;
+            try
+            {
+                await request.validate(EchoTitleRequest);
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            if (caught instanceof MalformedBodyException)
+            {
+                expect(caught.statusCode).toBe(HttpStatus.BAD_REQUEST);
+                expect(caught.message).toContain("not valid JSON");
+                expect(caught.message).not.toContain("Expected request body to be JSON");
+            }
         });
 
         test("a non-JSON Content-Type raises MalformedBodyException before the body is parsed", async () => {
@@ -184,13 +206,37 @@ describe("HttpRequest", () => {
             }
         });
 
-        test("a multipart/form-data Content-Type is rejected by the same guard", async () => {
-            // Same scenario as above with the other common form encoding —
-            // pinned separately so a future refactor that special-cases
-            // only one of the two would be caught.
+        test("a multipart/form-data Content-Type is rejected by the Content-Type guard, naming the offending type — not by a downstream JSON.parse failure", async () => {
+            // Same scenario as the form-urlencoded case with the other common
+            // form encoding — pinned separately so a future refactor that
+            // special-cases only one of the two would be caught. The assertion
+            // pins the Content-Type-guard path by its message: a multipart body
+            // would ALSO trip JSON.parse if the guard were removed, so a bare
+            // `instanceof MalformedBodyException` would stay green for the wrong
+            // reason (path B instead of path A). Pinning the guard's wording —
+            // and that it names the offending media type — locks the early
+            // rejection in place.
             const request = jsonRequest("--boundary\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nx\r\n--boundary--", "multipart/form-data; boundary=boundary");
 
-            await expect(request.validate(EchoTitleRequest)).rejects.toBeInstanceOf(MalformedBodyException);
+            let caught: unknown = null;
+            try
+            {
+                await request.validate(EchoTitleRequest);
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            if (caught instanceof MalformedBodyException)
+            {
+                expect(caught.message).toContain("Expected request body to be JSON");
+                expect(caught.message).toContain("multipart/form-data");
+                // The guard fires before the body is read, so the invalid-body
+                // wording must NOT appear.
+                expect(caught.message).not.toContain("not valid JSON");
+            }
         });
 
         test("a Content-Type with a `+json` structured suffix is accepted (RFC 6839)", async () => {
@@ -742,6 +788,762 @@ describe("HttpRequest", () => {
                 {
                     expect(() => result.unwrap()).toThrow(ValidationException);
                 }
+            });
+        });
+    });
+
+    describe("acceptHeader() — parsed Accept accessor", () => {
+        // `acceptHeader()` is the escape hatch to the full negotiation
+        // engine. It must parse the raw `Accept` header once and cache
+        // the resulting `AcceptHeader`, mirroring the per-instance
+        // memoisation contract of `query` and `body`.
+
+        function getRequestWithAccept(acceptHeaderValue: string | null): HttpRequest
+        {
+            const headers: Record<string, string> = {};
+            if (acceptHeaderValue !== null)
+            {
+                headers["Accept"] = acceptHeaderValue;
+            }
+            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+                method:  "GET",
+                headers: headers,
+            }));
+        }
+
+        test("returns an AcceptHeader instance", () => {
+            const request = getRequestWithAccept("application/json");
+
+            expect(request.acceptHeader()).toBeInstanceOf(AcceptHeader);
+        });
+
+        test("the AcceptHeader is memoised — repeated calls return the same instance", () => {
+            // Per-instance caching is a documented contract: parsing the
+            // header is non-trivial (tokenise, score specificity, sort by
+            // quality) and must happen once per request. A regression that
+            // re-parsed on every call would still be functionally correct
+            // but would lose identity and silently repeat the parse cost on
+            // every predicate (`accepts`, `wantsJson`, …) that delegates here.
+            const request = getRequestWithAccept("application/json, text/html;q=0.9");
+
+            const first = request.acceptHeader();
+            const second = request.acceptHeader();
+
+            expect(first).toBe(second);
+        });
+
+        test("an absent Accept header still yields a (cached) indifferent AcceptHeader", () => {
+            // Absent Accept means "accept anything" (RFC 9110 §12.5.1) and is
+            // modelled as an indifferent header. The accessor must still
+            // return a real instance (never null) and still cache it, so the
+            // predicates below behave identically whether or not the client
+            // sent the header.
+            const request = getRequestWithAccept(null);
+
+            const accept = request.acceptHeader();
+
+            expect(accept).toBeInstanceOf(AcceptHeader);
+            expect(accept.isIndifferent).toBe(true);
+            expect(request.acceptHeader()).toBe(accept);
+        });
+    });
+
+    describe("accepts() / prefers() — delegation to the parsed Accept header", () => {
+        // These two methods are thin pass-throughs to the parsed
+        // `AcceptHeader`. The negotiation algorithm itself is covered
+        // exhaustively in AcceptHeader's own suite; here we only pin that
+        // `HttpRequest` forwards to it correctly (and through the cached
+        // instance), not that the algorithm is right a second time.
+
+        function getRequestWithAccept(acceptHeaderValue: string): HttpRequest
+        {
+            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+                method:  "GET",
+                headers: { "Accept": acceptHeaderValue },
+            }));
+        }
+
+        test("accepts(type) returns true for a media type the client lists", () => {
+            const request = getRequestWithAccept("application/json, text/html");
+
+            expect(request.accepts("application/json")).toBe(true);
+            expect(request.accepts("text/html")).toBe(true);
+        });
+
+        test("accepts(type) returns false for a media type the client does not list", () => {
+            // A concrete, non-wildcard Accept that omits XML must reject XML —
+            // pins that the delegation does not accidentally widen the set.
+            const request = getRequestWithAccept("application/json");
+
+            expect(request.accepts("application/xml")).toBe(false);
+        });
+
+        test("accepts(type) honours a structured `+json` suffix via the underlying header", () => {
+            // The structured-suffix compatibility (`application/json` accepts
+            // `application/vnd.api+json`) lives in AcceptHeader.matches; this
+            // confirms the request-level method reaches it.
+            const request = getRequestWithAccept("application/json");
+
+            expect(request.accepts("application/vnd.api+json")).toBe(true);
+        });
+
+        test("prefers(offered) returns the offered type the client most prefers, in the caller's spelling", () => {
+            // The client ranks JSON above HTML; offered in the opposite order.
+            // `prefers` must return the client's most-preferred *of the offered
+            // set*, spelled exactly as the caller wrote it.
+            const request = getRequestWithAccept("application/json;q=1.0, text/html;q=0.5");
+
+            expect(request.prefers(["text/html", "application/json"])).toBe("application/json");
+        });
+
+        test("prefers(offered) returns null when the client accepts none of the offered types", () => {
+            // A client that only accepts JSON, offered only XML, must get null
+            // — the signal a caller uses to emit 406 Not Acceptable.
+            const request = getRequestWithAccept("application/json");
+
+            expect(request.prefers(["application/xml", "text/xml"])).toBeNull();
+        });
+    });
+
+    describe("acceptsJson() / acceptsHtml() / acceptsXml() — family predicates", () => {
+        // Set-membership predicates (not decisions). Each delegates to the
+        // matching AcceptHeader family check. We pin the request-level
+        // forwarding plus the primary positive/negative for each family.
+
+        function getRequestWithAccept(acceptHeaderValue: string): HttpRequest
+        {
+            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+                method:  "GET",
+                headers: { "Accept": acceptHeaderValue },
+            }));
+        }
+
+        test("acceptsJson() is true for application/json and false for an HTML-only Accept", () => {
+            expect(getRequestWithAccept("application/json").acceptsJson()).toBe(true);
+            expect(getRequestWithAccept("text/html").acceptsJson()).toBe(false);
+        });
+
+        test("acceptsHtml() is true for text/html and false for a JSON-only Accept", () => {
+            expect(getRequestWithAccept("text/html").acceptsHtml()).toBe(true);
+            expect(getRequestWithAccept("application/json").acceptsHtml()).toBe(false);
+        });
+
+        test("acceptsXml() is true for application/xml, true for text/xml, and false for a JSON-only Accept", () => {
+            // XML uniquely spans two top-level types (`application/xml` and
+            // `text/xml`); the predicate must answer true for either spelling
+            // and stay false when neither is acceptable.
+            expect(getRequestWithAccept("application/xml").acceptsXml()).toBe(true);
+            expect(getRequestWithAccept("text/xml").acceptsXml()).toBe(true);
+            expect(getRequestWithAccept("application/json").acceptsXml()).toBe(false);
+        });
+
+        test("acceptsXml() is true for a structured `+xml` suffix advertised under the matching family base", () => {
+            // `application/xml` in the Accept header is compatible with an
+            // `application/...+xml` offered type per the structured-suffix
+            // rule; confirms the request-level predicate honours it.
+            const request = getRequestWithAccept("application/atom+xml");
+
+            // The header advertises a +xml type; acceptsXml probes the family
+            // bases (application/xml | text/xml) against it.
+            expect(request.acceptsXml()).toBe(true);
+        });
+    });
+
+    describe("isXmlHttpRequest() — X-Requested-With detection", () => {
+        // The AJAX signal, used as the tie-breaker inside `wantsJson`. The
+        // match is case-insensitive on the *value* (`Headers.get` already
+        // makes the header *name* case-insensitive), so every realistic
+        // casing of the canonical token must read true, and any other value
+        // (or absence) must read false.
+
+        function getRequestWithRequestedWith(value: string | null): HttpRequest
+        {
+            const headers: Record<string, string> = {};
+            if (value !== null)
+            {
+                headers["X-Requested-With"] = value;
+            }
+            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+                method:  "GET",
+                headers: headers,
+            }));
+        }
+
+        test("true for the canonical XMLHttpRequest casing", () => {
+            expect(getRequestWithRequestedWith("XMLHttpRequest").isXmlHttpRequest()).toBe(true);
+        });
+
+        test("true for an all-lowercase xmlhttprequest value (case-insensitive value match)", () => {
+            // jQuery and most fetch wrappers send the canonical casing, but
+            // the value comparison is explicitly case-insensitive so a client
+            // sending the lowercased token is still recognised.
+            expect(getRequestWithRequestedWith("xmlhttprequest").isXmlHttpRequest()).toBe(true);
+        });
+
+        test("true for a mixed-case XmlHttpRequest value", () => {
+            expect(getRequestWithRequestedWith("XmlHttpRequest").isXmlHttpRequest()).toBe(true);
+        });
+
+        test("false when the X-Requested-With header is absent", () => {
+            // The overwhelmingly common case — a normal browser navigation or
+            // server-to-server call sends no such header.
+            expect(getRequestWithRequestedWith(null).isXmlHttpRequest()).toBe(false);
+        });
+
+        test("false for an unrelated X-Requested-With value", () => {
+            // Some legacy clients send other tokens here; only the
+            // XMLHttpRequest token counts as an AJAX signal.
+            expect(getRequestWithRequestedWith("Fetch").isXmlHttpRequest()).toBe(false);
+        });
+
+        test("false for an empty X-Requested-With value", () => {
+            // Edge: an explicitly-empty header value is not the AJAX token.
+            expect(getRequestWithRequestedWith("").isXmlHttpRequest()).toBe(false);
+        });
+
+        test("false for a multi-token value that merely contains the AJAX token (exact match, not substring)", () => {
+            // Pins that the check is whole-value equality, not a substring
+            // / `includes` test: a value like `fetch XMLHttpRequest` embeds
+            // the token but is not itself the token, so it must read false.
+            // A regression that relaxed the comparison to `includes(...)`
+            // would wrongly treat this as an AJAX call.
+            expect(getRequestWithRequestedWith("fetch XMLHttpRequest").isXmlHttpRequest()).toBe(false);
+        });
+    });
+
+    describe("wantsJson() — the single JSON-vs-HTML content-negotiation decision", () => {
+        // The full decision tree from `wantsJson`:
+        //
+        //   1. JSON acceptable AND HTML acceptable AND header is not indifferent:
+        //        - JSON ranks above HTML (lower rankOf index) → true
+        //        - HTML ranks above JSON                      → false
+        //        - equal rank                                 → defer to isXmlHttpRequest()
+        //   2. JSON acceptable, HTML not                      → true
+        //   3. HTML acceptable, JSON not                      → false
+        //   4. otherwise (indifferent, or neither)            → defer to isXmlHttpRequest()
+        //
+        // Each branch is pinned independently so a regression that collapses
+        // any one of them surfaces on its own test rather than hiding behind
+        // a broader case.
+
+        function getRequest(headers: Record<string, string>): HttpRequest
+        {
+            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+                method:  "GET",
+                headers: headers,
+            }));
+        }
+
+        test("a JSON-only Accept wants JSON (branch: JSON acceptable, HTML not)", () => {
+            expect(getRequest({ Accept: "application/json" }).wantsJson()).toBe(true);
+        });
+
+        test("an HTML-only Accept does not want JSON (branch: HTML acceptable, JSON not)", () => {
+            // The canonical browser navigation: `Accept: text/html` must
+            // resolve to an HTML response, never JSON.
+            expect(getRequest({ Accept: "text/html" }).wantsJson()).toBe(false);
+        });
+
+        test("an Accept ranking JSON above HTML wants JSON (branch: both acceptable, JSON ranks first)", () => {
+            // `application/json` at q=1 outranks `text/html` at q=0.9, so the
+            // lower rankOf index is JSON → true.
+            const request = getRequest({ Accept: "application/json, text/html;q=0.9" });
+
+            // Guard the premise the assertion rests on: this fixture really
+            // does rank JSON above HTML (rank 0 vs 1), so we are exercising
+            // the "JSON ranks first" arm, not the equal-rank tie-breaker.
+            expect(request.acceptHeader().rankOf(MediaType.Json)).toBeLessThan(
+                request.acceptHeader().rankOf(MediaType.Html)
+            );
+            expect(request.wantsJson()).toBe(true);
+        });
+
+        test("an Accept ranking HTML above JSON does not want JSON (branch: both acceptable, HTML ranks first)", () => {
+            const request = getRequest({ Accept: "text/html, application/json;q=0.9" });
+
+            expect(request.acceptHeader().rankOf(MediaType.Html)).toBeLessThan(
+                request.acceptHeader().rankOf(MediaType.Json)
+            );
+            expect(request.wantsJson()).toBe(false);
+        });
+
+        describe("equal-rank tie-break (both JSON and HTML matched by the same range, header not indifferent)", () => {
+            // The inner tie-breaker: when JSON and HTML resolve to the *same*
+            // rankOf index — only possible when a single wildcard range
+            // matches both — but the header carries extra ranges so it is NOT
+            // classified as indifferent. `Accept: */*, text/plain` is the
+            // canonical fixture: `*/*` matches both JSON and HTML at index 1,
+            // `text/plain` at index 0 matches neither, and the two-range
+            // header is not indifferent. The decision then defers to the XHR
+            // signal — distinct from the outer indifferent branch.
+
+            test("defers to isXmlHttpRequest() — false without the XHR header", () => {
+                const request = getRequest({ Accept: "*/*, text/plain" });
+
+                // Pin the premise: equal rank, both acceptable, not indifferent.
+                const accept = request.acceptHeader();
+                expect(accept.isIndifferent).toBe(false);
+                expect(accept.acceptsJson()).toBe(true);
+                expect(accept.acceptsHtml()).toBe(true);
+                expect(accept.rankOf(MediaType.Json)).toBe(accept.rankOf(MediaType.Html));
+
+                expect(request.wantsJson()).toBe(false);
+            });
+
+            test("defers to isXmlHttpRequest() — true with the XHR header", () => {
+                const request = getRequest({
+                    Accept:             "*/*, text/plain",
+                    "X-Requested-With": "XMLHttpRequest",
+                });
+
+                const accept = request.acceptHeader();
+                expect(accept.rankOf(MediaType.Json)).toBe(accept.rankOf(MediaType.Html));
+
+                expect(request.wantsJson()).toBe(true);
+            });
+        });
+
+        describe("indifferent / wildcard tie-break (outer branch)", () => {
+            // A bare `*/*` (or an absent Accept) is *indifferent*: the client
+            // expressed no preference at all. The first `if` is skipped
+            // because of the `!isIndifferent` guard, JSON and HTML are both
+            // acceptable so the middle branches are skipped too, and the
+            // method falls through to the final `return isXmlHttpRequest()`.
+
+            test("a bare */* without the XHR header does not want JSON", () => {
+                // A wildcard client with no AJAX signal is treated as a
+                // browser-like caller → HTML.
+                expect(getRequest({ Accept: "*/*" }).wantsJson()).toBe(false);
+            });
+
+            test("a bare */* WITH the XHR header wants JSON", () => {
+                expect(getRequest({
+                    Accept:             "*/*",
+                    "X-Requested-With": "XMLHttpRequest",
+                }).wantsJson()).toBe(true);
+            });
+
+            test("an absent Accept header without the XHR header does not want JSON", () => {
+                // Absent Accept is modelled as indifferent; with no AJAX
+                // signal the decision is HTML.
+                const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+                    method: "GET",
+                }));
+
+                expect(request.wantsJson()).toBe(false);
+            });
+
+            test("an absent Accept header WITH the XHR header wants JSON", () => {
+                // The classic fetch()/jQuery AJAX call that omits Accept but
+                // sets X-Requested-With — the request must be served JSON.
+                const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+                    method:  "GET",
+                    headers: { "X-Requested-With": "XMLHttpRequest" },
+                }));
+
+                expect(request.wantsJson()).toBe(true);
+            });
+        });
+    });
+
+    describe("xml() — whole-body XML parsing with the hardened parser", () => {
+        // `request.xml()` is the XML counterpart to `request.json()`. It
+        // guards the Content-Type is XML-family, then routes the body through
+        // the security-hardened XmlBodyParser, translating any parser throw
+        // into a MalformedBodyException (400). Two distinct rejection reasons
+        // share that one exception class and MUST stay distinguishable by
+        // message:
+        //
+        //   A. wrong Content-Type → 'Expected request body to be XML, but
+        //      Content-Type was "<type>".'  (fails before the body is read)
+        //   B. unparseable body   → 'The request body is not valid XML.'
+        //      (fires for malformed XML, DOCTYPE, depth/entity overruns)
+
+        function xmlRequest(body: string, contentType: string | null): HttpRequest
+        {
+            const headers: Record<string, string> = {};
+            if (contentType !== null)
+            {
+                headers["Content-Type"] = contentType;
+            }
+            return HttpRequest.fromBunRequest(new Request("https://voltis.test/feed", {
+                method:  "POST",
+                headers: headers,
+                body:    body,
+            }));
+        }
+
+        describe("Content-Type guard — accepted XML-family types", () => {
+            test("parses a well-formed body under application/xml", async () => {
+                const request = xmlRequest("<root><item>1</item></root>", MediaType.Xml);
+
+                const parsed = await request.xml();
+
+                // fast-xml-parser returns string leaf values (coercion is
+                // deliberately off) — `1` comes back as the string "1".
+                expect(parsed).toEqual({ root: { item: "1" } });
+            });
+
+            test("parses a well-formed body under text/xml", async () => {
+                const request = xmlRequest("<root><item>x</item></root>", MediaType.XmlText);
+
+                const parsed = await request.xml();
+
+                expect(parsed).toEqual({ root: { item: "x" } });
+            });
+
+            test("parses a well-formed body under a structured `+xml` suffix (e.g. application/atom+xml)", async () => {
+                // RFC 6839 structured suffixes: the guard accepts any
+                // `*/*+xml` media type as XML-family, mirroring the `+json`
+                // acceptance on the JSON path.
+                const request = xmlRequest("<feed><title>Hi</title></feed>", "application/atom+xml");
+
+                const parsed = await request.xml();
+
+                expect(parsed).toEqual({ feed: { title: "Hi" } });
+            });
+
+            test("a charset parameter on an XML Content-Type does not change the guard's decision", async () => {
+                // `application/xml; charset=utf-8` must be recognised by its
+                // base media type, ignoring the parameter section — the same
+                // contract the JSON guard upholds.
+                const request = xmlRequest("<root/>", "application/xml; charset=utf-8");
+
+                const parsed = await request.xml();
+
+                expect(parsed).toEqual({ root: "" });
+            });
+
+            test("a missing Content-Type is permitted and the body is parsed as XML (curl-friendly)", async () => {
+                // Mirrors the JSON body contract: a body with no declared
+                // Content-Type is treated as the expected format rather than
+                // rejected, so simple clients keep working.
+                const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/feed", {
+                    method: "POST",
+                    body:   "<root><item>1</item></root>",
+                }));
+
+                // Premise: this really is a body-less-header request that the
+                // runtime still sees as having a body.
+                expect(request.header("Content-Type")).toBeNull();
+
+                const parsed = await request.xml();
+
+                expect(parsed).toEqual({ root: { item: "1" } });
+            });
+        });
+
+        describe("Content-Type guard — wrong-Content-Type rejection (path A)", () => {
+            test("a JSON Content-Type is rejected with MalformedBodyException naming the offending Content-Type", async () => {
+                // Path A: the guard fails on the declared media type before
+                // the body is ever read. The message must NAME the rejected
+                // type so the client can see what it sent wrong.
+                const request = xmlRequest("<root/>", MediaType.Json);
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.xml();
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(MalformedBodyException);
+                if (caught instanceof MalformedBodyException)
+                {
+                    expect(caught.statusCode).toBe(HttpStatus.BAD_REQUEST);
+                    expect(caught.code).toBe("malformed_body");
+                    // The Content-Type guard message — names the offending
+                    // type (normalised to lower case by ContentTypeHeader).
+                    expect(caught.message).toContain("Expected request body to be XML");
+                    expect(caught.message).toContain("application/json");
+                }
+            });
+
+            test("Regression: the wrong-Content-Type rejection (path A) is distinct from the invalid-body rejection (path B) by message", async () => {
+                // Both rejection reasons share MalformedBodyException, so a
+                // refactor could accidentally collapse them into one message
+                // and a caller branching on the reason would silently break.
+                // This canary pins that path A carries the Content-Type
+                // wording and explicitly does NOT carry the invalid-body
+                // wording — the two reasons must remain tellable apart.
+                const request = xmlRequest("<root/>", MediaType.Json);
+
+                let message: string | null = null;
+                try
+                {
+                    await request.xml();
+                }
+                catch (error)
+                {
+                    if (error instanceof MalformedBodyException)
+                    {
+                        message = error.message;
+                    }
+                }
+
+                expect(message).not.toBeNull();
+                expect(message).toContain("Expected request body to be XML");
+                expect(message).not.toContain("not valid XML");
+            });
+
+            test("the wrong-Content-Type guard fires even when the body would itself be invalid XML — Content-Type is checked first", async () => {
+                // Ordering pin: the guard short-circuits before the parser
+                // runs, so a JSON-typed request whose body is also garbage XML
+                // still reports the Content-Type reason (path A), not the
+                // invalid-body reason (path B).
+                const request = xmlRequest("<not valid xml", MediaType.Json);
+
+                let message: string | null = null;
+                try
+                {
+                    await request.xml();
+                }
+                catch (error)
+                {
+                    if (error instanceof MalformedBodyException)
+                    {
+                        message = error.message;
+                    }
+                }
+
+                expect(message).toContain("Expected request body to be XML");
+                expect(message).not.toContain("not valid XML");
+            });
+        });
+
+        describe("body parsing — invalid-body rejection (path B)", () => {
+            test("a structurally malformed XML body raises MalformedBodyException with the invalid-body message and the parser error as cause", async () => {
+                // Path B: the Content-Type is fine but the document does not
+                // parse. The throw from XmlBodyParser is wrapped, so the
+                // status is 400 and the original parser error is preserved on
+                // `cause` for diagnostics. `<not valid xml` has no closing
+                // `>` and no recognisable tag, so the underlying parser
+                // genuinely fails on it (fast-xml-parser is lenient about
+                // unclosed elements but rejects an unparseable tag head).
+                const request = xmlRequest("<not valid xml", MediaType.Xml);
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.xml();
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(MalformedBodyException);
+                if (caught instanceof MalformedBodyException)
+                {
+                    expect(caught.statusCode).toBe(HttpStatus.BAD_REQUEST);
+                    expect(caught.code).toBe("malformed_body");
+                    expect(caught.message).toContain("not valid XML");
+                    expect(caught.cause).toBeDefined();
+                }
+            });
+
+            test("Regression: a DOCTYPE body is rejected as an invalid body (path B), not as a wrong Content-Type", async () => {
+                // Security contract: the hardened parser rejects any
+                // `<!DOCTYPE` outright (XXE / entity-expansion door). That
+                // rejection is a body-parse failure, so it travels path B and
+                // carries the invalid-body message — NOT path A. Pinning the
+                // message side keeps the two reasons distinguishable and locks
+                // the DOCTYPE-rejection security posture against a regression
+                // that stopped wrapping the parser throw.
+                const request = xmlRequest(
+                    "<!DOCTYPE foo [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><root>&xxe;</root>",
+                    MediaType.Xml
+                );
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.xml();
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(MalformedBodyException);
+                if (caught instanceof MalformedBodyException)
+                {
+                    expect(caught.statusCode).toBe(HttpStatus.BAD_REQUEST);
+                    // Path B message — and explicitly not the path A wording.
+                    expect(caught.message).toContain("not valid XML");
+                    expect(caught.message).not.toContain("Expected request body to be XML");
+                    // The DOCTYPE-specific reason is preserved on cause for
+                    // diagnostics even though it never reaches the response.
+                    expect(caught.cause).toBeInstanceOf(Error);
+                    expect((caught.cause as Error).message).toContain("DOCTYPE");
+                }
+            });
+
+            test("Regression: the two MalformedBodyException reasons (wrong Content-Type vs invalid body) remain distinguishable by message", async () => {
+                // The central contract for this method, asserted as a single
+                // comparison so a future change that unified the two messages
+                // fails loudly here. Wrong Content-Type and unparseable body
+                // are different client mistakes and a caller (or a log
+                // pipeline) may legitimately branch on which occurred.
+                const wrongContentTypeRequest = xmlRequest("<root/>", MediaType.Json);
+                const invalidBodyRequest = xmlRequest("<not valid xml", MediaType.Xml);
+
+                let wrongContentTypeMessage = "";
+                let invalidBodyMessage = "";
+
+                try { await wrongContentTypeRequest.xml(); }
+                catch (error) { if (error instanceof MalformedBodyException) wrongContentTypeMessage = error.message; }
+
+                try { await invalidBodyRequest.xml(); }
+                catch (error) { if (error instanceof MalformedBodyException) invalidBodyMessage = error.message; }
+
+                expect(wrongContentTypeMessage).toContain("Expected request body to be XML");
+                expect(invalidBodyMessage).toContain("not valid XML");
+                expect(wrongContentTypeMessage).not.toBe(invalidBodyMessage);
+            });
+        });
+
+        describe("body parsing — edge cases", () => {
+            test("an empty body under an XML Content-Type surfaces as MalformedBodyException, not an unhandled 500", async () => {
+                // The empty-document guard in HttpRequestBody.parseXml throws
+                // ("the body is empty") for a zero-length body; that throw
+                // must be wrapped on path B rather than escaping to the
+                // default 500 handler. The body is a genuinely empty string —
+                // unlike the JSON empty-body test which uses whitespace,
+                // because the hardened XML parser is lenient enough to accept
+                // a whitespace-only body (it parses to `{}`), so only a truly
+                // zero-length body trips the empty-document guard here. An
+                // explicit Content-Type keeps `hasBody` true so xml() runs.
+                const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/feed", {
+                    method:  "POST",
+                    headers: { "Content-Type": MediaType.Xml },
+                    body:    "",
+                }));
+
+                // Premise: the runtime must still see this as a request that
+                // carries a body, otherwise the empty-document guard is never
+                // reached and the assertion below would be vacuous.
+                expect(request.hasBody).toBe(true);
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.xml();
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(MalformedBodyException);
+                if (caught instanceof MalformedBodyException)
+                {
+                    expect(caught.message).toContain("not valid XML");
+                    // The underlying empty-document reason is preserved on
+                    // cause for diagnostics.
+                    expect(caught.cause).toBeInstanceOf(Error);
+                    expect((caught.cause as Error).message).toContain("empty");
+                }
+            });
+
+            test("Regression: a deeply-nested XML body is rejected by the nesting-depth cap (maxNestedTags), not parsed into a deep object", async () => {
+                // Security contract: the hardened parser caps nesting depth
+                // (`maxNestedTags`) to defeat deeply-nested-XML DoS. That cap
+                // is a documented hardening control, so it needs a regression
+                // guard: a well-formed but pathologically deep document would
+                // otherwise parse cleanly into an arbitrarily deep object and
+                // a regression removing the cap would ship silently green.
+                // 200 levels sits comfortably past the configured limit so the
+                // fixture is unambiguously on the reject side. The DoS-guard
+                // reason is pinned on the preserved cause so the rejection is
+                // tied to the depth cap specifically, not any path-B failure.
+                const depth = 200;
+                const deeplyNested = `${"<a>".repeat(depth)}x${"</a>".repeat(depth)}`;
+                const request = xmlRequest(deeplyNested, MediaType.Xml);
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.xml();
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(MalformedBodyException);
+                if (caught instanceof MalformedBodyException)
+                {
+                    expect(caught.statusCode).toBe(HttpStatus.BAD_REQUEST);
+                    expect(caught.message).toContain("not valid XML");
+                    expect(caught.cause).toBeInstanceOf(Error);
+                    expect((caught.cause as Error).message).toContain("nested tags");
+                }
+            });
+
+            test("Regression: an XML body carrying a `__proto__` tag is rejected by the prototype-pollution guard and never pollutes Object.prototype", async () => {
+                // Security contract: a `<__proto__>` element must never write
+                // through to Object.prototype while the parser builds its
+                // object tree. The hardened parser blocks the dangerous tag
+                // name, so xml() rejects the document as an invalid body
+                // (path B, MalformedBodyException) rather than producing a
+                // polluted object.
+                //
+                // Two things are pinned here, both load-bearing:
+                //  1. The rejection is specifically the prototype-pollution
+                //     guard firing — confirmed via the preserved cause naming
+                //     `__proto__`. Without this, a regression that dropped the
+                //     guard but left the document failing for an unrelated
+                //     reason (e.g. a generic malformed-tag rejection) would
+                //     still satisfy a bare `instanceof MalformedBodyException`
+                //     and ship green — the wrong-reason failure mode.
+                //  2. The prototype chain stays clean regardless.
+                const request = xmlRequest(
+                    "<root><__proto__><polluted>yes</polluted></__proto__></root>",
+                    MediaType.Xml
+                );
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.xml();
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(MalformedBodyException);
+                if (caught instanceof MalformedBodyException)
+                {
+                    expect(caught.statusCode).toBe(HttpStatus.BAD_REQUEST);
+                    expect(caught.message).toContain("not valid XML");
+                    // Pin the dangerous-property guard as the reason via the
+                    // preserved cause, not just any path-B rejection.
+                    expect(caught.cause).toBeInstanceOf(Error);
+                    expect((caught.cause as Error).message).toContain("__proto__");
+                }
+
+                // The prototype must be untouched regardless of how the
+                // dangerous tag was handled.
+                expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
+                expect(Object.prototype.hasOwnProperty.call(Object.prototype, "polluted")).toBe(false);
+            });
+
+            test("a typed xml<T>() call returns the parsed object shaped to the caller's generic", async () => {
+                // The generic is a compile-time convenience with no runtime
+                // coercion — pinning that the value flows through unchanged
+                // and the declared type is purely a view over it.
+                interface Feed { feed: { title: string } }
+
+                const request = xmlRequest("<feed><title>Voltis</title></feed>", MediaType.Xml);
+
+                const parsed = await request.xml<Feed>();
+
+                expect(parsed.feed.title).toBe("Voltis");
             });
         });
     });

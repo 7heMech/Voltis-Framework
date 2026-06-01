@@ -168,4 +168,147 @@ describe("HttpResponse", () => {
             expect(response.headers.get("Date")).toBe("Sat, 15 Jun 2024 12:00:30 GMT");
         });
     });
+
+    describe("xml", () => {
+        test("serialises a plain object to an XML body and sets the XML Content-Type with charset", () => {
+            // xml(object) is the XML counterpart to json(object): the object is
+            // run through XmlSerialiser (attributes via the @_ prefix) and the
+            // Content-Type announces application/xml with an explicit UTF-8
+            // charset, mirroring json()/html()/text().
+            const response = new HttpResponse();
+
+            response.xml({ user: { "@_id": 1, name: "Al" } });
+
+            expect(response.body).toBe("<user id=\"1\"><name>Al</name></user>");
+            expect(response.headers.get("Content-Type")).toBe("application/xml; charset=utf-8");
+        });
+
+        test("passes a string body through verbatim without re-serialising it", () => {
+            // The string overload exists for pre-built / raw XML. It must be sent
+            // byte-for-byte — NOT fed back through the serialiser (which would
+            // wrap or escape it). This locks the raw-XML escape hatch: what the
+            // caller hands in is exactly what goes on the wire.
+            const rawXml = "<user id=\"1\"><name>Al</name></user>";
+            const response = new HttpResponse();
+
+            response.xml(rawXml);
+
+            expect(response.body).toBe(rawXml);
+            expect(response.headers.get("Content-Type")).toBe("application/xml; charset=utf-8");
+        });
+
+        test("treats an arbitrary string as a verbatim body even when it is not well-formed XML", () => {
+            // Edge case proving the string branch never inspects or re-encodes
+            // its input: a string that is plainly not XML still passes straight
+            // through. If the implementation ever routed strings through the
+            // serialiser, this body would change shape.
+            const notXml = "just-a-string & <not> closed";
+            const response = new HttpResponse();
+
+            response.xml(notXml);
+
+            expect(response.body).toBe(notXml);
+        });
+
+        test("an empty string is sent verbatim as an empty body, not coerced to null or serialised", () => {
+            // Edge case on the string/object discriminant: typeof "" === "string"
+            // is true, so the empty string must take the verbatim branch and land
+            // as a "" body — NOT fall through to XmlSerialiser (which would build
+            // markup from it) and NOT be treated as "no body" (null). The XML
+            // Content-Type is still set because xml() was the chosen writer.
+            const response = new HttpResponse();
+
+            response.xml("");
+
+            expect(response.body).toBe("");
+            expect(response.headers.get("Content-Type")).toBe("application/xml; charset=utf-8");
+        });
+
+        test("escapes XML special characters in object text so a value cannot break the document", () => {
+            // The serialiser encodes <, &, " in text/attribute values. This is
+            // both a correctness and an injection-safety property: a user-
+            // supplied string containing markup is encoded, never emitted as raw
+            // tags that would corrupt or inject structure into the document.
+            const response = new HttpResponse();
+
+            response.xml({ note: "a<b&c" });
+
+            expect(response.body).toBe("<note>a&lt;b&amp;c</note>");
+        });
+
+        test("applies the explicit status argument to an object body", () => {
+            const response = new HttpResponse();
+
+            response.xml({ created: true }, HttpStatus.CREATED);
+
+            expect(response.status).toBe(HttpStatus.CREATED);
+            expect(response.headers.get("Content-Type")).toBe("application/xml; charset=utf-8");
+        });
+
+        test("applies the explicit status argument to a verbatim string body", () => {
+            const response = new HttpResponse();
+
+            response.xml("<error/>", HttpStatus.UNPROCESSABLE_ENTITY);
+
+            expect(response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+            expect(response.body).toBe("<error/>");
+        });
+
+        test("defaults the status to 200 OK when none is supplied", () => {
+            const response = new HttpResponse();
+
+            response.xml({ ok: true });
+
+            expect(response.status).toBe(HttpStatus.OK);
+        });
+
+        test("returns `this` so it chains alongside the date-bearing header setters", () => {
+            const response = new HttpResponse();
+
+            expect(response.xml({ ok: true })).toBe(response);
+        });
+    });
+
+    describe("body-setter Content-Type wire format", () => {
+        // Regression guard for the MediaType-enum / charset refactor. The
+        // Content-Type strings json(), html(), text() and xml() emit are part
+        // of the on-wire contract: clients and content negotiation key off the
+        // exact value, including the "; charset=utf-8" suffix and the single
+        // space after the semicolon. These assert the literal strings so the
+        // refactor (MediaType.* + HttpResponse.CHARSET) cannot silently alter
+        // what ships, e.g. drop the charset, change spacing, or pick the wrong
+        // media type.
+
+        test("Regression: json() emits exactly \"application/json; charset=utf-8\"", () => {
+            const response = new HttpResponse();
+
+            response.json({ ok: true });
+
+            expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
+        });
+
+        test("Regression: html() emits exactly \"text/html; charset=utf-8\"", () => {
+            const response = new HttpResponse();
+
+            response.html("<p>hi</p>");
+
+            expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+        });
+
+        test("Regression: text() emits exactly \"text/plain; charset=utf-8\"", () => {
+            const response = new HttpResponse();
+
+            response.text("hi");
+
+            expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+        });
+
+        test("Regression: xml() emits exactly \"application/xml; charset=utf-8\"", () => {
+            const response = new HttpResponse();
+
+            response.xml({ ok: true });
+
+            expect(response.headers.get("Content-Type")).toBe("application/xml; charset=utf-8");
+        });
+    });
 });
