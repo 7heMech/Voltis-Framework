@@ -1,5 +1,6 @@
 import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import type { Context } from "@voltis/modules/Http/Context";
+import { ErrorPageRenderer } from "@voltis/modules/Http/ExceptionHandling/ErrorPageRenderer";
 import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
@@ -69,13 +70,12 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             // pipeline's HTTP response shape. Other channels (CLI,
             // jobs) have their own handler chains that translate
             // the same exception however their transport requires.
-            context.response.json(
-                {
-                    code: error.code,
-                    message: this.prefixStatus(HttpStatus.UNPROCESSABLE_ENTITY, error.message),
-                    errors: error.errors,
-                },
-                HttpStatus.UNPROCESSABLE_ENTITY
+            this.renderNegotiated(
+                context,
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                error.code,
+                this.prefixStatus(HttpStatus.UNPROCESSABLE_ENTITY, error.message),
+                error.errors
             );
             return;
         }
@@ -87,10 +87,7 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 context.response.setHeader("Retry-After", String(error.retryAfter));
             }
 
-            context.response.json(
-                { code: error.code, message: this.prefixStatus(error.statusCode, error.message) },
-                error.statusCode
-            );
+            this.renderNegotiated(context, error.statusCode, error.code, this.prefixStatus(error.statusCode, error.message));
             return;
         }
 
@@ -101,19 +98,13 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
                 context.response.setHeader("Retry-After", String(error.retryAfter));
             }
 
-            context.response.json(
-                { code: error.code, message: this.prefixStatus(error.statusCode, error.message) },
-                error.statusCode
-            );
+            this.renderNegotiated(context, error.statusCode, error.code, this.prefixStatus(error.statusCode, error.message));
             return;
         }
 
         if (error instanceof HttpException)
         {
-            context.response.json(
-                { code: error.code, message: this.prefixStatus(error.statusCode, error.message) },
-                error.statusCode
-            );
+            this.renderNegotiated(context, error.statusCode, error.code, this.prefixStatus(error.statusCode, error.message));
             return;
         }
 
@@ -128,35 +119,58 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
             // fall through to the 500 path below, which is wrong
             // for peer input — the input is malformed, not the
             // server.
-            context.response.json(
-                { code: error.code, message: this.prefixStatus(HttpStatus.BAD_REQUEST, error.message) },
-                HttpStatus.BAD_REQUEST
-            );
+            this.renderNegotiated(context, HttpStatus.BAD_REQUEST, error.code, this.prefixStatus(HttpStatus.BAD_REQUEST, error.message));
             return;
         }
 
-        context.response.json(
-            { code: "internal_server_error", message: "500 Internal Server Error" },
-            HttpStatus.INTERNAL_SERVER_ERROR
-        );
+        this.renderNegotiated(context, HttpStatus.INTERNAL_SERVER_ERROR, "internal_server_error", "500 Internal Server Error");
     }
 
     public renderNotFound(context: Context): void
     {
-        context.response.json(
-            { code: "not_found", message: "404 Not Found" },
-            HttpStatus.NOT_FOUND
-        );
+        this.renderNegotiated(context, HttpStatus.NOT_FOUND, "not_found", "404 Not Found");
     }
 
     public renderMethodNotAllowed(context: Context, allowHeader: string): void
     {
-        context.response
-            .setHeader("Allow", allowHeader)
-            .json(
-                { code: "method_not_allowed", message: "405 Method Not Allowed" },
-                HttpStatus.METHOD_NOT_ALLOWED
+        context.response.setHeader("Allow", allowHeader);
+        this.renderNegotiated(context, HttpStatus.METHOD_NOT_ALLOWED, "method_not_allowed", "405 Method Not Allowed");
+    }
+
+    /**
+     * Render an error response in the format the client prefers.
+     *
+     * JSON clients (and AJAX requests) get the framework's stable
+     * `{ code, message, errors? }` shape; browsers and other HTML clients
+     * get the built-in {@link ErrorPageRenderer} page. The decision is the
+     * request's own `wantsJson()` — so the same exception is a JSON body for
+     * an API caller and an HTML page for a browser, with no per-handler work.
+     *
+     * Any `Retry-After` / `Allow` headers set by the caller before this runs
+     * persist through both branches (the content methods set only status,
+     * body, and Content-Type).
+     */
+    private renderNegotiated(
+        context: Context,
+        status: HttpStatus,
+        code: string,
+        message: string,
+        errors?: Readonly<Record<string, string[]>>
+    ): void
+    {
+        if (context.request.wantsJson())
+        {
+            context.response.json(
+                errors === undefined
+                    ? { code: code, message: message }
+                    : { code: code, message: message, errors: errors },
+                status
             );
+
+            return;
+        }
+
+        context.response.html(ErrorPageRenderer.render(status, message, errors), status);
     }
 
     private prefixStatus(statusCode: number, message: string): string
