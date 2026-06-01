@@ -9,6 +9,11 @@ export type RouteDefinitionMetadata = {
     readonly subdomain: string | null;
     readonly middleware: RouteMiddlewareDefinition;
     readonly cors: RouteCorsDefinition;
+    // Media types this route declares it can produce, for the content-
+    // negotiation `produces` gate. Empty = gate off (opt-in). The array is
+    // mutable until `Router.compile()` freezes it (mirroring `middleware`'s
+    // inner arrays); consumers must treat it as read-only.
+    readonly produces: string[];
 };
 
 export type RouteDefinition = {

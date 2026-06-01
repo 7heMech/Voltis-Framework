@@ -18,16 +18,19 @@ export abstract class RouteMiddlewareConfigurator
 {
     protected readonly routeMiddlewareDefinition: RouteMiddlewareDefinition;
     protected readonly routeCorsDefinition: RouteCorsDefinition;
+    protected readonly routeProduces: string[];
     protected readonly routeMutationGuard: RouteMutationGuard;
 
     protected constructor(
         routeMiddlewareDefinition: RouteMiddlewareDefinition,
         routeCorsDefinition: RouteCorsDefinition,
+        routeProduces: string[],
         routeMutationGuard: RouteMutationGuard
     )
     {
         this.routeMiddlewareDefinition = routeMiddlewareDefinition;
         this.routeCorsDefinition = routeCorsDefinition;
+        this.routeProduces = routeProduces;
         this.routeMutationGuard = routeMutationGuard;
     }
 
@@ -35,6 +38,21 @@ export abstract class RouteMiddlewareConfigurator
     {
         this.routeMutationGuard();
         this.routeMiddlewareDefinition.before.push(...middlewareReferences);
+        return this;
+    }
+
+    /**
+     * Declare the media types this route (or group) can produce. The kernel
+     * gates incoming requests against this list: a request whose `Accept`
+     * header matches none of them is rejected with 406 Not Acceptable before
+     * the handler runs. Declaring none (the default) leaves the gate off.
+     *
+     *     router.get("/users", UserController.index).produces(MediaType.Json);
+     */
+    public produces(...mediaTypes: string[]): this
+    {
+        this.routeMutationGuard();
+        this.routeProduces.push(...mediaTypes);
         return this;
     }
 

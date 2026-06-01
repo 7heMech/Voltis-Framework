@@ -43,7 +43,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         metadata: RouteGroupMetadata
     )
     {
-        super(metadata.middleware, metadata.cors, routeMutationGuard);
+        super(metadata.middleware, metadata.cors, metadata.produces, routeMutationGuard);
         this.routeDefinitionRegistrar = routeDefinitionRegistrar;
         this.metadata = metadata;
     }
@@ -60,6 +60,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             subdomain: null,
             middleware: createEmptyRouteMiddlewareDefinition(),
             cors: createInheritedRouteCorsDefinition(),
+            produces: [],
         });
     }
 
@@ -162,6 +163,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         return new RouteDefinitionBuilder(
             routeDefinitionMetadata.middleware,
             routeDefinitionMetadata.cors,
+            routeDefinitionMetadata.produces,
             this.routeMutationGuard
         );
     }
@@ -174,6 +176,9 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             subdomain: this.metadata.subdomain,
             middleware: cloneRouteMiddlewareDefinition(this.metadata.middleware),
             cors: cloneRouteCorsDefinition(this.metadata.cors),
+            // Clone per route so a route's own `.produces()` cannot leak into
+            // its siblings (each route owns its array).
+            produces: [...this.metadata.produces],
         };
     }
 
@@ -196,6 +201,9 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             subdomain: groupOptions.subdomain ?? this.metadata.subdomain,
             middleware: childGroupMiddlewareDefinition,
             cors: cloneRouteCorsDefinition(this.metadata.cors),
+            // Child groups accumulate produced types from the parent, mirroring
+            // middleware inheritance.
+            produces: [...this.metadata.produces, ...(groupOptions.produces ?? [])],
         };
     }
 

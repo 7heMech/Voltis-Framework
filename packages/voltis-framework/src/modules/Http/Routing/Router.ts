@@ -135,6 +135,7 @@ function createRootRouteDefinitionMetadata(): RouteDefinitionMetadata
         subdomain: null,
         middleware: createEmptyRouteMiddlewareDefinition(),
         cors: createInheritedRouteCorsDefinition(),
+        produces: [],
     };
 }
 
@@ -420,6 +421,7 @@ export class Router
         return new RouteDefinitionBuilder(
             routeDefinitionMetadata.middleware,
             routeDefinitionMetadata.cors,
+            routeDefinitionMetadata.produces,
             this.ensureRoutesAreMutable.bind(this)
         );
     }
@@ -631,6 +633,7 @@ export class Router
             Object.freeze(routeDefinition.metadata.middleware.excluded);
             Object.freeze(routeDefinition.metadata.middleware);
             Object.freeze(routeDefinition.metadata.cors);
+            Object.freeze(routeDefinition.metadata.produces);
             Object.freeze(routeDefinition.metadata);
         }
     }
