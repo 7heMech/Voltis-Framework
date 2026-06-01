@@ -22,7 +22,13 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 
 function createContext(path: string, method: string = "GET"): Context
 {
-    return Context.create(new Request(`https://voltis.test${path}`, { method }));
+    // These tests assert the JSON error shape, so they act as a JSON/API
+    // client — the framework negotiates error responses and would otherwise
+    // return an HTML page for a request with no `Accept` header.
+    return Context.create(new Request(`https://voltis.test${path}`, {
+        method: method,
+        headers: { Accept: "application/json" },
+    }));
 }
 
 async function readResponseBody(context: Context): Promise<Record<string, unknown>>
