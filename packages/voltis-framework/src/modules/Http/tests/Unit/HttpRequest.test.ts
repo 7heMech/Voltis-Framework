@@ -1316,13 +1316,12 @@ describe("HttpRequest", () => {
 
         describe("body parsing — invalid-body rejection (path B)", () => {
             test("a structurally malformed XML body raises MalformedBodyException with the invalid-body message and the parser error as cause", async () => {
-                // Path B: the Content-Type is fine but the document does not
-                // parse. The throw from XmlBodyParser is wrapped, so the
-                // status is 400 and the original parser error is preserved on
-                // `cause` for diagnostics. `<not valid xml` has no closing
-                // `>` and no recognisable tag, so the underlying parser
-                // genuinely fails on it (fast-xml-parser is lenient about
-                // unclosed elements but rejects an unparseable tag head).
+                // Path B: the Content-Type is fine but the document is not
+                // well-formed. The throw from XmlBodyParser is wrapped, so the
+                // status is 400 and the underlying reason is preserved on
+                // `cause` for diagnostics. `<not valid xml` has no closing `>`
+                // and no recognisable tag, so the well-formedness pre-pass
+                // rejects it before the object parser ever runs.
                 const request = xmlRequest("<not valid xml", MediaType.Xml);
 
                 let caught: unknown = null;
@@ -1341,7 +1340,37 @@ describe("HttpRequest", () => {
                     expect(caught.statusCode).toBe(HttpStatus.BAD_REQUEST);
                     expect(caught.code).toBe("malformed_body");
                     expect(caught.message).toContain("not valid XML");
-                    expect(caught.cause).toBeDefined();
+                    expect(caught.cause).toBeInstanceOf(Error);
+                    expect((caught.cause as Error).message).toContain("Malformed XML");
+                }
+            });
+
+            test("Regression: a body fast-xml-parser would once have leniently best-effort-parsed (mismatched tags) is now rejected as an invalid body", async () => {
+                // Before the well-formedness pre-pass, `<a><b></a>` parsed
+                // leniently to { a: { b: "" } } and request.xml() returned that
+                // partial object. Strict parsing now rejects it at the boundary —
+                // a 400 with the invalid-body message and the well-formedness
+                // reason preserved on cause — locking the lenient→strict change
+                // end-to-end at request.xml().
+                const request = xmlRequest("<a><b></a>", MediaType.Xml);
+
+                let caught: unknown = null;
+                try
+                {
+                    await request.xml();
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(MalformedBodyException);
+                if (caught instanceof MalformedBodyException)
+                {
+                    expect(caught.statusCode).toBe(HttpStatus.BAD_REQUEST);
+                    expect(caught.message).toContain("not valid XML");
+                    expect(caught.cause).toBeInstanceOf(Error);
+                    expect((caught.cause as Error).message).toContain("Malformed XML");
                 }
             });
 
@@ -1411,12 +1440,11 @@ describe("HttpRequest", () => {
                 // The empty-document guard in HttpRequestBody.parseXml throws
                 // ("the body is empty") for a zero-length body; that throw
                 // must be wrapped on path B rather than escaping to the
-                // default 500 handler. The body is a genuinely empty string —
-                // unlike the JSON empty-body test which uses whitespace,
-                // because the hardened XML parser is lenient enough to accept
-                // a whitespace-only body (it parses to `{}`), so only a truly
-                // zero-length body trips the empty-document guard here. An
-                // explicit Content-Type keeps `hasBody` true so xml() runs.
+                // default 500 handler. The body is a genuinely empty string so
+                // it trips the length===0 empty-document guard upstream, before
+                // the well-formedness pre-pass runs — a whitespace-only body
+                // would instead be rejected as malformed XML, a different path.
+                // An explicit Content-Type keeps `hasBody` true so xml() runs.
                 const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/feed", {
                     method:  "POST",
                     headers: { "Content-Type": MediaType.Xml },

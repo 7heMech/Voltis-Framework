@@ -1,4 +1,5 @@
 import { XMLParser } from "fast-xml-parser";
+import { SyntaxValidator, type ValidationError } from "fast-xml-validator";
 
 /**
  * Parses an XML request body into a JS object for `request.xml<T>()`, with
@@ -18,6 +19,15 @@ import { XMLParser } from "fast-xml-parser";
  *    definitions / external DTDs — precisely the XXE and entity-expansion
  *    attack surface. Rejecting it removes that whole class at the door (OWASP's
  *    recommended posture for untrusted XML) while losing no legitimate input.
+ *  - **Well-formedness pre-pass** — the body is checked with
+ *    `fast-xml-validator`'s `SyntaxValidator` before parsing, so a
+ *    non-well-formed document (mismatched or unclosed tags, stray characters, a
+ *    value-less "boolean" attribute, an empty body) is rejected up front.
+ *    fast-xml-parser's object parser is otherwise lenient and would
+ *    best-effort-parse malformed input into a partial object; this pass makes
+ *    `request.xml()` reject malformed bodies with a 400, matching the strictness
+ *    of `request.json()` over `JSON.parse`. It runs after the DOCTYPE guard and
+ *    before parsing.
  *  - **Prototype-pollution defense (two tiers, both applied during parsing)** —
  *    for the three critical keys `__proto__`, `constructor`, and `prototype`,
  *    fast-xml-parser's internal `sanitizeName` *throws* unconditionally the
@@ -64,10 +74,11 @@ import { XMLParser } from "fast-xml-parser";
  *    cannot drift on a library default change.
  *
  * Attributes are parsed (not ignored) under the `@_` prefix so the parsed
- * object carries the full document shape. A rejected DOCTYPE, parse failures,
- * depth overruns, and entity-limit breaches all throw — callers
- * (`request.xml()`) translate the throw into a `MalformedBodyException` (400)
- * so malicious/malformed input is a client error, never a server 500.
+ * object carries the full document shape. A rejected DOCTYPE, a non-well-formed
+ * document, parse failures, depth overruns, and entity-limit breaches all
+ * throw — callers (`request.xml()`) translate the throw into a
+ * `MalformedBodyException` (400) so malicious/malformed input is a client
+ * error, never a server 500.
  *
  * Prototype-pollution note: the defenses above act *during* parsing — the
  * library's hardcoded critical-key throw and the `onDangerousProperty` rename —
@@ -108,6 +119,7 @@ export class XmlBodyParser
     public static parse<XmlType = unknown>(raw: string): XmlType
     {
         XmlBodyParser.guardAgainstDoctype(raw);
+        XmlBodyParser.guardAgainstMalformedXml(raw);
 
         return XmlBodyParser.parser.parse(raw) as XmlType;
     }
@@ -125,6 +137,45 @@ export class XmlBodyParser
         if (XmlBodyParser.doctypePattern.test(raw))
         {
             throw new Error("XML DOCTYPE declarations are not permitted in request bodies.");
+        }
+    }
+
+    /**
+     * Rejects any body that is not well-formed XML before parsing.
+     * fast-xml-parser's object parser is lenient — it best-effort-parses
+     * mismatched or unclosed tags, stray leading text, and value-less
+     * attributes into a partial object rather than failing. This pre-pass runs
+     * `fast-xml-validator`'s `SyntaxValidator` so malformed input is rejected
+     * with a 400 at the door, matching the strictness of `request.json()` over
+     * `JSON.parse`.
+     *
+     * `SyntaxValidator.validate` *throws* a `ValidationError` for malformed
+     * input in practice (despite its documented `true | ValidationError`
+     * return), so both the thrown and returned forms are normalised into one
+     * rejection whose message is prefixed `Malformed XML:` — distinct from the
+     * DOCTYPE guard and the parser's own security throws, so each failure path
+     * stays independently pinnable.
+     */
+    private static guardAgainstMalformedXml(raw: string): void
+    {
+        let result: true | ValidationError;
+
+        try
+        {
+            // allowBooleanAttributes is pinned off explicitly (it is also the
+            // library default) so a value-less attribute — an HTML-ism, never
+            // well-formed XML — is rejected, and the strict posture cannot drift
+            // on a future validator default change.
+            result = SyntaxValidator.validate(raw, { allowBooleanAttributes: false });
+        }
+        catch (error)
+        {
+            throw new Error(`Malformed XML: ${(error as Error).message}`);
+        }
+
+        if (result !== true)
+        {
+            throw new Error(`Malformed XML: ${result.err.msg}`);
         }
     }
 }

@@ -175,80 +175,82 @@ describe("HttpRequestBody", () =>
             await expect(attempt).rejects.toThrow("XML DOCTYPE declarations are not permitted in request bodies.");
         });
 
-        test("a genuinely unparseable body surfaces the parser's own failure — a different path from the DOCTYPE guard and the empty-body check", async () =>
+        test("a non-well-formed body surfaces the well-formedness rejection — a different path from the DOCTYPE guard and the empty-body check", async () =>
         {
-            // A lone "<" is not a DOCTYPE, is not empty, and is not well-formed:
-            // it trips fast-xml-parser's tokeniser. The assertion pins the
-            // parser's own message ("readTagExp returned undefined") so this case
-            // cannot pass by accidentally hitting the DOCTYPE guard or the
-            // empty-body guard instead — it must be the parse path that throws.
+            // A lone "<" is not a DOCTYPE and is not empty, but it is not
+            // well-formed XML — it trips the SyntaxValidator pre-pass. The
+            // assertion pins the "Malformed XML:" prefix so this case cannot pass
+            // by accidentally hitting the DOCTYPE guard or the empty-body guard
+            // instead — it must be the well-formedness path that rejects.
             const body = new HttpRequestBody(createXmlRequest("<"));
 
             const attempt = body.xml();
 
-            await expect(attempt).rejects.toThrow("readTagExp returned undefined");
+            await expect(attempt).rejects.toThrow("Malformed XML:");
         });
 
-        test("Regression: a parse failure is not memoised as a success — a second xml() rejects with the same error", async () =>
+        test("Regression: a rejection is not memoised as a success — a second xml() rejects with the same error", async () =>
         {
             // The memo caches the promise unconditionally, so when the first
             // xml() rejects the cached promise stays rejected: a second xml()
             // re-awaits it and throws the same error rather than resolving to a
-            // stale/blank value. Pinning the identical parser message on both
-            // calls proves the rejection is sticky, not silently swallowed.
+            // stale/blank value. Pinning the identical well-formedness message on
+            // both calls proves the rejection is sticky, not silently swallowed.
             const body = new HttpRequestBody(createXmlRequest("<"));
 
-            await expect(body.xml()).rejects.toThrow("readTagExp returned undefined");
-            await expect(body.xml()).rejects.toThrow("readTagExp returned undefined");
+            await expect(body.xml()).rejects.toThrow("Malformed XML:");
+            await expect(body.xml()).rejects.toThrow("Malformed XML:");
         });
     });
 
-    describe("xml() lenient acceptance of structurally-broken-but-tokenisable XML", () =>
+    describe("xml() propagates well-formedness rejections for structurally-broken XML", () =>
     {
-        // XmlBodyParser is hardened against attack vectors (DOCTYPE / entity
-        // expansion / prototype pollution / depth), NOT against well-formedness.
-        // Only a small set of inputs reject (a lone unparseable token, a
-        // DOCTYPE, depth/entity-limit breaches); a great many malformed bodies
-        // are instead accepted as a best-effort object. These tests characterise
-        // that sharp edge so it cannot drift silently: if a future parser-config
-        // change (e.g. enabling a strict mode) flipped any of these from
-        // "accepted" to "rejected", the resolved value would change shape or the
-        // call would start throwing, and one of these assertions would break.
-        // A caller must not assume xml() rejects every malformed body — these
-        // are the boundary cases proving it does not.
+        // XmlBodyParser runs a SyntaxValidator pre-pass, so structurally-broken
+        // bodies that fast-xml-parser would once have best-effort-parsed are now
+        // rejected. These pin that request.xml()'s wrapper surfaces that
+        // rejection (it does not swallow it or fall back to a partial object),
+        // and that the malformed-XML path stays distinct from the empty-body
+        // guard. Exhaustive well-formedness cases live in XmlBodyParser's own
+        // suite; here we confirm propagation through the wrapper.
 
-        test("an unclosed root tag resolves to a best-effort object rather than rejecting", async () =>
+        test("Regression: an unclosed root tag is rejected rather than resolved to a best-effort object", async () =>
         {
             const body = new HttpRequestBody(createXmlRequest("<root>"));
 
-            await expect(body.xml()).resolves.toEqual({ root: "" });
+            await expect(body.xml()).rejects.toThrow("Malformed XML:");
         });
 
-        test("a mismatched closing tag resolves to a best-effort object rather than rejecting", async () =>
+        test("Regression: a mismatched closing tag is rejected rather than resolved to a nested best-effort shape", async () =>
         {
-            // <a><b></a> — the </a> closes against an open <b>; the parser does
-            // not enforce matched tags and yields a nested best-effort shape.
+            // <a><b></a> — the </a> closes against an open <b>. Previously the
+            // lenient parser yielded { a: { b: "" } }; it is now rejected.
             const body = new HttpRequestBody(createXmlRequest("<a><b></a>"));
 
-            await expect(body.xml()).resolves.toEqual({ a: { b: "" } });
+            await expect(body.xml()).rejects.toThrow("Malformed XML:");
         });
 
-        test("leading non-markup text before a valid element is discarded, not rejected", async () =>
+        test("Regression: bare text with no markup is rejected via the malformed-XML path, not the empty-body guard", async () =>
         {
-            const body = new HttpRequestBody(createXmlRequest("garbage<root/>"));
-
-            await expect(body.xml()).resolves.toEqual({ root: "" });
-        });
-
-        test("a body of bare text with no markup at all resolves to an empty object", async () =>
-        {
-            // Distinct from the empty-body guard: "hello" has length > 0 so it
-            // passes the length===0 check and reaches the parser, which finds no
-            // element and returns {}. This is the silent-acceptance floor — a
-            // body that is not XML in any sense still does not throw.
+            // "hello" has length > 0, so it passes the empty-body check and
+            // reaches the parser layer, where the well-formedness pre-pass
+            // rejects it. Capturing the message proves the rejection is the
+            // malformed-XML path ("Malformed XML:") and NOT the empty-body path
+            // (whose message names an empty body) — the two must stay distinct.
             const body = new HttpRequestBody(createXmlRequest("hello"));
 
-            await expect(body.xml()).resolves.toEqual({});
+            let message = "";
+
+            try
+            {
+                await body.xml();
+            }
+            catch (error)
+            {
+                message = (error as Error).message;
+            }
+
+            expect(message).toContain("Malformed XML:");
+            expect(message).not.toContain("the body is empty");
         });
     });
 });

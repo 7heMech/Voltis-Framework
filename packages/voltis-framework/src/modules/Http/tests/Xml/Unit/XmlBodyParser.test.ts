@@ -496,41 +496,109 @@ describe("XmlBodyParser", () =>
         });
     });
 
-    describe("malformed XML and structural failures", () =>
+    describe("well-formedness pre-pass — strict rejection of malformed XML", () =>
     {
-        test("Regression: an incomplete opening tag with no closing bracket is rejected as a parse error", () =>
+        // request.xml() rejects malformed XML up front via fast-xml-validator's
+        // SyntaxValidator, rather than letting fast-xml-parser's lenient object
+        // parser best-effort-parse it into a partial object. Every rejection
+        // here carries the "Malformed XML:" prefix — distinct from the DOCTYPE
+        // guard's message and from the parser's own security throws ([SECURITY],
+        // "Maximum nested tags exceeded") — so the failure path stays pinned to
+        // the well-formedness pre-pass and cannot pass for the wrong reason.
+
+        test("Regression: a mismatched closing tag is rejected as malformed, not best-effort-parsed", () =>
         {
-            // `<root` is genuinely unparseable markup — the tag expression never
-            // terminates. fast-xml-parser surfaces this via readTagExp. Pin that
-            // signal so this stays distinct from the DOCTYPE / nesting guards.
+            // The lenient object parser previously yielded { a: { b: "" } } here;
+            // strict validation rejects the document instead.
+            const attempt = function(): unknown
+            {
+                return XmlBodyParser.parse("<a><b></a>");
+            };
+
+            expect(attempt).toThrow("Malformed XML:");
+            expect(attempt).toThrow("closing tag");
+        });
+
+        test("Regression: an unclosed root tag is rejected as malformed", () =>
+        {
+            const attempt = function(): unknown
+            {
+                return XmlBodyParser.parse("<root>");
+            };
+
+            expect(attempt).toThrow("Malformed XML:");
+            expect(attempt).toThrow("Unclosed tag");
+        });
+
+        test("Regression: an unclosed CHILD tag is rejected rather than auto-closed to a partial object", () =>
+        {
+            // Before the well-formedness pre-pass, fast-xml-parser's lenient
+            // object parser auto-closed <a> and returned { root: { a: "" } }.
+            // Strict parsing now refuses the document rather than surfacing
+            // best-effort data the caller never sent.
+            const attempt = function(): unknown
+            {
+                return XmlBodyParser.parse("<root><a></root>");
+            };
+
+            expect(attempt).toThrow("Malformed XML:");
+        });
+
+        test("Regression: an incomplete opening tag with no closing bracket is rejected as malformed", () =>
+        {
             const attempt = function(): unknown
             {
                 return XmlBodyParser.parse("<root");
             };
 
-            expect(attempt).toThrow("readTagExp returned undefined");
+            expect(attempt).toThrow("Malformed XML:");
         });
 
-        test("Regression: a lone opening angle bracket is rejected as a parse error", () =>
+        test("Regression: a lone opening angle bracket is rejected as malformed", () =>
         {
             const attempt = function(): unknown
             {
                 return XmlBodyParser.parse("<");
             };
 
-            expect(attempt).toThrow("readTagExp returned undefined");
+            expect(attempt).toThrow("Malformed XML:");
         });
 
-        test("an unclosed child tag is tolerated rather than thrown — fast-xml-parser auto-closes it", () =>
+        test("Regression: stray non-markup text before the root element is rejected, not silently discarded", () =>
         {
-            // Documents the REAL behaviour observed against fast-xml-parser v5:
-            // `<root><a></root>` does NOT throw. The parser treats <a> as an
-            // empty element and returns { root: { a: "" } }. This is lenient
-            // parsing, not a guard — locked here so a future strictness change
-            // is visible.
-            const parsed = XmlBodyParser.parse<{ root: { a: unknown } }>("<root><a></root>");
+            // The lenient parser discarded the leading "garbage" and returned
+            // { root: ... }; strict validation rejects the stray characters.
+            const attempt = function(): unknown
+            {
+                return XmlBodyParser.parse("garbage<root/>");
+            };
 
-            expect(parsed.root.a).toBe("");
+            expect(attempt).toThrow("Malformed XML:");
+        });
+
+        test("a well-formed document passes the pre-pass untouched and parses to the expected shape", () =>
+        {
+            // The guard must reject only malformed input — a valid document is
+            // unaffected. This is the over-rejection canary for the pre-pass.
+            const parsed = XmlBodyParser.parse<{ root: { id: unknown } }>("<root><id>5</id></root>");
+
+            expect(parsed.root.id).toBe("5");
+        });
+
+        test("the DOCTYPE guard takes precedence over the well-formedness pre-pass", () =>
+        {
+            // A DOCTYPE-bearing body is rejected by the DOCTYPE pre-scan, which
+            // runs first — so the message is the DOCTYPE one, never the generic
+            // "Malformed XML:" prefix. Pins the guard ordering so a future
+            // reorder that let malformed-but-DOCTYPE input report the wrong
+            // reason would break here.
+            const attempt = function(): unknown
+            {
+                return XmlBodyParser.parse("<!DOCTYPE foo><root></root>");
+            };
+
+            expect(attempt).toThrow("XML DOCTYPE declarations are not permitted");
+            expect(attempt).not.toThrow("Malformed XML:");
         });
     });
 
@@ -554,30 +622,35 @@ describe("XmlBodyParser", () =>
             expect(parsed.root.v).toBe("&copy;");
         });
 
-        test("Regression: with allowBooleanAttributes off, a valueless attribute is dropped and never becomes a property", () =>
+        test("Regression: a value-less boolean attribute is rejected as malformed — XML attributes require values", () =>
         {
-            // Documents the REAL behaviour: a bare boolean attribute is NOT
-            // accepted as a property (it would be an empty/true value if
-            // allowBooleanAttributes were on). Instead the whole element with a
-            // valueless attribute collapses to an empty string and the attribute
-            // is silently dropped. The contract this pins: a valueless attribute
-            // is never silently turned into a usable property.
-            const parsed = XmlBodyParser.parse<{ root: unknown }>("<root disabled></root>");
+            // A bare `disabled` is an HTML-ism, not well-formed XML (every XML
+            // attribute must carry a value). The well-formedness pre-pass rejects
+            // it rather than silently dropping it. allowBooleanAttributes is
+            // pinned off explicitly on the validator, so this stays rejected even
+            // if the library default ever changes. Pinned to the validator's
+            // boolean-attribute message so the rejection path is unambiguous.
+            const attempt = function(): unknown
+            {
+                return XmlBodyParser.parse("<root disabled></root>");
+            };
 
-            expect(parsed.root).toBe("");
-            expect(parsed).not.toHaveProperty(["root", "@_disabled"]);
+            expect(attempt).toThrow("Malformed XML:");
+            expect(attempt).toThrow("boolean attribute");
         });
 
-        test("with allowBooleanAttributes off, valued attributes alongside a bare one survive while the bare attribute is dropped", () =>
+        test("Regression: a single value-less attribute among valued ones rejects the whole document", () =>
         {
-            // Pins the precise observed shape: the two real attributes are kept
-            // under @_, and the valueless `flag` attribute simply vanishes rather
-            // than being coerced into a property.
-            const parsed = XmlBodyParser.parse<{ root: Record<string, unknown> }>('<root a="1" flag b="2"></root>');
+            // Strict parsing does not partially accept a malformed element: one
+            // bare `flag` attribute is enough to reject, even alongside valid
+            // valued attributes.
+            const attempt = function(): unknown
+            {
+                return XmlBodyParser.parse('<root a="1" flag b="2"></root>');
+            };
 
-            expect(parsed.root["@_a"]).toBe("1");
-            expect(parsed.root["@_b"]).toBe("2");
-            expect(parsed.root).not.toHaveProperty("@_flag");
+            expect(attempt).toThrow("Malformed XML:");
+            expect(attempt).toThrow("boolean attribute");
         });
     });
 
@@ -610,34 +683,45 @@ describe("XmlBodyParser", () =>
         });
     });
 
-    describe("empty and whitespace-only input", () =>
+    describe("empty, whitespace-only, and text-only input", () =>
     {
-        // Empty-body handling proper lives upstream in HttpRequestBody; this only
-        // documents what the parser itself does when handed such strings directly.
+        // The well-formedness pre-pass requires a root element, so a body with
+        // no markup is rejected as malformed. Empty-BODY semantics proper still
+        // live upstream in HttpRequestBody, which rejects a zero-length body with
+        // its own "body is empty" message before XmlBodyParser is reached; these
+        // cases pin the parser's own direct behaviour for such strings.
 
-        test("an empty string parses to an empty object rather than throwing", () =>
+        test("Regression: an empty string is rejected as malformed — there is no root element", () =>
         {
-            // Documents the REAL behaviour: XmlBodyParser.parse("") returns {} and
-            // does NOT throw. The DOCTYPE guard finds nothing to reject and
-            // fast-xml-parser yields an empty object for empty input. Callers
-            // (HttpRequestBody) are responsible for empty-body semantics upstream.
-            const parsed = XmlBodyParser.parse("");
+            const attempt = function(): unknown
+            {
+                return XmlBodyParser.parse("");
+            };
 
-            expect(parsed).toEqual({});
+            expect(attempt).toThrow("Malformed XML:");
         });
 
-        test("a whitespace-only string parses to an empty object rather than throwing", () =>
+        test("Regression: a whitespace-only string is rejected as malformed", () =>
         {
-            const parsed = XmlBodyParser.parse("   ");
+            const attempt = function(): unknown
+            {
+                return XmlBodyParser.parse("   ");
+            };
 
-            expect(parsed).toEqual({});
+            expect(attempt).toThrow("Malformed XML:");
         });
 
-        test("plain text with no tags parses to an empty object rather than throwing", () =>
+        test("Regression: plain text with no markup is rejected as malformed", () =>
         {
-            const parsed = XmlBodyParser.parse("hello");
+            // Previously the lenient parser returned {} for bare text; strict
+            // validation rejects it — a body that is not XML in any sense is a
+            // client error, not a silently-empty parse.
+            const attempt = function(): unknown
+            {
+                return XmlBodyParser.parse("hello");
+            };
 
-            expect(parsed).toEqual({});
+            expect(attempt).toThrow("Malformed XML:");
         });
     });
 
