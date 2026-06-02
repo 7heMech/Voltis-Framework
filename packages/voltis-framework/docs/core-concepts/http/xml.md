@@ -1,0 +1,162 @@
+# XML Requests and Responses
+
+Voltis treats XML as a first-class body format on both sides of a request. `response.xml(...)` serialises a JS object to an XML payload — the XML counterpart to `response.json(...)` — and `request.xml<T>()` parses an incoming XML body through a **security-hardened engine** built for untrusted input.
+
+XML support pairs naturally with [content negotiation](./content-negotiation.md): an endpoint can serve JSON to API clients and XML to a legacy integration from the same handler. But each side works perfectly well on its own, with no negotiation involved.
+
+---
+
+## Sending XML: `response.xml()`
+
+`response.xml(data, status?)` writes an XML response and sets `Content-Type: application/xml; charset=utf-8`. It accepts either an object to serialise or a pre-built string to pass through verbatim.
+
+### Serialising an object
+
+Pass a plain object and Voltis serialises it to XML — the same ergonomic as `response.json` over `JSON.stringify`:
+
+```typescript
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+
+export class FeedControllerDefinition extends Controller
+{
+    public async show(context: Context): Promise<HttpResponse>
+    {
+        return context.response.xml({
+            article: {
+                "@_id": 42,
+                title: "Hello, Voltis",
+                body: "First & foremost, <safe>.",
+            },
+        });
+    }
+}
+
+export const FeedController = bindController(FeedControllerDefinition);
+```
+
+This produces:
+
+```xml
+<article id="42"><title>Hello, Voltis</title><body>First &amp; foremost, &lt;safe&gt;.</body></article>
+```
+
+Two conventions shape the output:
+
+- **Attributes use the `@_` prefix.** A key like `"@_id": 42` becomes the attribute `id="42"` on its element, rather than a child node.
+- **`#text` sets element text** when an element needs both attributes and a text value: `{ note: { "@_lang": "en", "#text": "Hi" } }` → `<note lang="en">Hi</note>`.
+
+Special characters (`<`, `&`, `>`, quotes) in both text and attribute values are **escaped automatically**, so a value can never break out of the document or inject markup. Output is compact (no indentation) — it is a wire payload, not a document for humans.
+
+### Passing through pre-built XML
+
+When you already hold an XML string — rendered from a template, produced by another system, or cached — pass it directly. Voltis sends it verbatim, without re-serialising:
+
+```typescript
+const xml = `<?xml version="1.0"?><status>ok</status>`;
+
+return context.response.xml(xml);   // sent as-is, with the XML Content-Type
+```
+
+The discriminator is simply the argument type: an **object** is serialised, a **string** is treated as raw XML.
+
+---
+
+## Receiving XML: `request.xml<T>()`
+
+`request.xml<T>()` reads the whole request body and parses it to an object, mirroring `request.json<T>()`:
+
+```typescript
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+
+// POST body (application/xml):
+//   <order id="A-1"><item>book</item><quantity>3</quantity></order>
+export class OrderControllerDefinition extends Controller
+{
+    public async store(context: Context): Promise<HttpResponse>
+    {
+        const body = await context.request.xml<{
+            order: { "@_id": string; item: string; quantity: string };
+        }>();
+
+        return context.response.json({
+            id: body.order["@_id"],       // "A-1"
+            item: body.order.item,        // "book"
+            quantity: body.order.quantity, // "3"  — a string, see below
+        });
+    }
+}
+
+export const OrderController = bindController(OrderControllerDefinition);
+```
+
+The parsed shape follows the same conventions as the serialiser: attributes appear under the `@_` prefix, element text under `#text` when an element also has attributes, and repeated sibling elements collapse into an array.
+
+### Values come back as strings — validate to get types
+
+`request.xml()` returns every element and attribute value as a **raw string**, never a coerced number or boolean. `<quantity>3</quantity>` is the string `"3"`, `<id>007</id>` stays `"007"`, and a 20-digit identifier survives intact with no floating-point rounding.
+
+This is deliberate and matches `request.json()`'s contract of handing you the data and leaving typing to you. Eager coercion is *lossy* on untrusted input (leading zeros, large integers, values like `1e3`), so Voltis never does it. Run the parsed object through the validation layer to get typed, checked values — the same `v.*` vocabulary you use everywhere else:
+
+```typescript
+import { v } from "voltis/validation";
+
+const body = await context.request.xml();
+const quantity = await v.number().integer().min(1).validate(/* ... */);
+```
+
+### Content-Type guard
+
+`request.xml()` first checks the `Content-Type` is XML-family — `application/xml`, `text/xml`, or any `+xml` structured suffix. A non-XML `Content-Type` (say `application/json`) is rejected with a `400` rather than mis-parsed. A missing `Content-Type` is permitted and treated as XML, so `curl --data` and ad-hoc clients work.
+
+---
+
+## Security: parsing untrusted XML safely
+
+XML is a notoriously dangerous format to parse — entity-expansion bombs, external-entity (XXE) file disclosure, and prototype pollution have all shipped as real CVEs across the ecosystem. `request.xml()` is built for **untrusted, public-facing input** and hardens every one of these vectors by default. There is nothing to configure — the safe posture is baked in.
+
+| Threat | Voltis's defence |
+| --- | --- |
+| **DOCTYPE / DTD abuse** (the gateway to XXE and custom entities) | Any body containing a `<!DOCTYPE` declaration is **rejected outright** before parsing. DOCTYPEs are never needed in an API body, so this removes the entire class at the door. |
+| **External entities (XXE)** — file disclosure / SSRF | The engine resolves **no** external entities or system identifiers; there is no file or URL access in the parse path. |
+| **Entity-expansion / "billion laughs" DoS** | Entity expansion is **bounded** (count, depth, and total expanded size are all capped). The five predefined XML entities (`&lt;`, `&amp;`, …) still resolve normally. |
+| **Deeply-nested-XML DoS** | Nesting depth is **capped** so a pathologically deep document is rejected rather than exhausting the stack. |
+| **Prototype pollution** (`<__proto__>`, `<constructor>`, `<prototype>`) | Dangerous keys can never reach `Object.prototype` — critical keys are rejected during parsing and lesser prototype-shadowing names are neutralised into inert own-properties. |
+| **Malformed XML** | The body is validated for **well-formedness** before parsing. Mismatched or unclosed tags, stray characters, and value-less attributes are rejected with a `400`, rather than best-effort-parsed into a misleading partial object. |
+| **Silent value coercion** | Disabled — values are returned as raw strings, so a crafted value can never change type underneath your validation. |
+
+Every one of these rejections surfaces as a `MalformedBodyException` (HTTP `400`) at the `request.xml()` boundary, so malicious or malformed input is always a **client error**, never an unhandled `500`:
+
+```typescript
+// Each of these is rejected with a 400 MalformedBodyException:
+//   <!DOCTYPE x><root/>                      — DOCTYPE not permitted
+//   <a><b></a>                               — not well-formed (mismatched tags)
+//   <root><__proto__>x</__proto__></root>    — prototype-pollution attempt
+//   <a>…200 levels of nesting…</a>           — exceeds the depth cap
+await context.request.xml();
+```
+
+> **Strictness matches `request.json()`.** Just as `request.json()` rejects malformed JSON with a `400`, `request.xml()` rejects malformed or unsafe XML with a `400`. You never receive a half-parsed or attacker-shaped object from a body that wasn't valid, safe XML.
+
+---
+
+## XML in a negotiated handler
+
+Because `response.xml()` and `request.xml()` are ordinary response/request methods, they slot straight into [`respondTo`](./content-negotiation.md#responding-in-multiple-formats-respondto) — the `xml` branch typically just serialises an object:
+
+```typescript
+return await context.respondTo({
+    json: () => context.response.json(order),
+    xml:  () => context.response.xml({ order }),
+});
+```
+
+A client sending `Accept: application/xml` (or any `+xml` suffix) gets the XML branch; an `Accept: application/json` client gets JSON; and a client that accepts neither receives an automatic `406`.
+
+---
+
+## Related
+
+- [Content Negotiation](./content-negotiation.md) — serving XML or JSON from one endpoint, the `acceptsXml()` predicate, and `respondTo`.
+- [Response](./response.md) — `response.xml()` alongside `json` / `html` / `text` and the rest of the response builder.
+- [Request](./request.md) — `request.xml()` alongside `request.json()` and the typed input accessors; values come back as strings to validate.
+- [Validation](../../validation/index.md) — the `v.*` vocabulary for turning the raw string values from `request.xml()` into typed, checked data.

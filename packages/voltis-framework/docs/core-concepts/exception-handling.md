@@ -6,7 +6,7 @@ Voltis has a three-layer exception handling model:
 2. **Global handlers** — declared on `bootstrap/HttpKernel.ts`, scoped to the whole app, dispatched by walking the thrown exception's prototype chain so the closest registered ancestor wins (registration order is irrelevant).
 3. **Framework default handler** — the unconditional safety floor that runs whenever the userland layers do not produce a response.
 
-For most applications you do not need to implement any of these — the framework default produces sensible JSON responses for all exception types out of the box. Userland handlers are for situations where a module or the whole app needs to shape its error responses differently from the defaults, or attach additional logging.
+For most applications you do not need to implement any of these — the framework default produces sensible responses for all exception types out of the box, negotiating the format per client (JSON for API callers, an HTML page for browsers — see [Negotiated rendering](#negotiated-rendering-json-vs-html)). Userland handlers are for situations where a module or the whole app needs to shape its error responses differently from the defaults, or attach additional logging.
 
 | Layer | Lives on | Best for |
 |---|---|---|
@@ -62,9 +62,20 @@ The framework default never goes away — it remains the safety floor regardless
 
 You do not need to configure anything. `DefaultExceptionHandler` is built into the kernel and handles all exceptions out of the box.
 
+### Negotiated rendering (JSON vs HTML)
+
+The default handler does not blindly emit JSON — it negotiates the error format the same way the rest of the framework does, using [`request.wantsJson()`](./http/content-negotiation.md#wantsjson-the-json-or-html-decision):
+
+- **API and XHR clients** (`wantsJson()` is `true`) receive the JSON envelope documented below.
+- **Browsers** receive a minimal, self-contained **HTML error page** — the status, the message, and (for validation failures) the list of invalid fields. It carries no stack traces and no internal detail, and every value is HTML-escaped.
+
+The decision is automatic and applies to every error the default handler renders: thrown exceptions, `ValidationException` (422), the `404` / `405` routing outcomes, and the `406 Not Acceptable` raised by [`respondTo`](./http/content-negotiation.md#responding-in-multiple-formats-respondto) and [`.produces()`](./routing.md#producible-media-types-and-the-406-gate). The JSON shape is exactly as it was before negotiation existed, so existing API clients are unaffected.
+
+This negotiation belongs to the **framework default's** fallback rendering only. A userland handler whose `render()` returns an `HttpResponse` still wins outright and is never second-guessed; if you want your own handler to negotiate, branch on `context.request.wantsJson()` inside its `render()`.
+
 ### JSON response envelope
 
-Every exception becomes a JSON response with a `code` and a `message`. The message is always prefixed with the HTTP status code:
+For API and XHR clients, every exception becomes a JSON response with a `code` and a `message`. The message is always prefixed with the HTTP status code:
 
 ```json
 { "code": "not_found", "message": "404 Not Found." }

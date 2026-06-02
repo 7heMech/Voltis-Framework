@@ -32,8 +32,10 @@ This documentation covers how to use the framework, understand its architecture,
     - [Middleware Parameters](./core-concepts/middleware-params.md)
 - [Controllers](./core-concepts/controllers.md)
 - HTTP
-    - [Request](./core-concepts/http/request.md) — the typed `context.request`: query/body/route-parameter accessors plus raw access to the underlying values
-    - [Response](./core-concepts/http/response.md) *(coming soon)*
+    - [Request](./core-concepts/http/request.md) — the typed `context.request`: query/body/route-parameter accessors, content-negotiation reads, plus raw access to the underlying values
+    - [Response](./core-concepts/http/response.md) — the `context.response` builder: JSON / HTML / text / XML helpers, status, headers, redirects, and empty responses
+    - [Content Negotiation](./core-concepts/http/content-negotiation.md) — serving JSON / HTML / XML from one endpoint: `accepts` / `prefers` / `wantsJson`, the declarative `respondTo` responder, `.produces(...)` route gating, and negotiated error responses
+    - [XML requests and responses](./core-concepts/http/xml.md) — `request.xml()` and `response.xml()`, the attribute / text conventions, and the security-hardened parser for untrusted XML
     - [Context](./core-concepts/http/context.md) — the per-request object that threads the request/response pair and shared state through middleware and handlers
     - [Headers](./core-concepts/http/headers.md) — reading date headers via `request.tryDateHeader`, the auto-stamped `Date` response header, and setting `Last-Modified` / `Expires`
     - [CORS](./core-concepts/http/cors.md) — first-party Cross-Origin Resource Sharing: preflight handling, response headers, and per-route policy overrides

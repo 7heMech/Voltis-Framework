@@ -381,6 +381,7 @@ The available options are:
 |---|---|---|
 | `prefix` | `string` | Path prefix applied to all routes in the group |
 | `name` | `string` | Name prefix for route naming (concatenated with `.` for nested groups) |
+| `produces` | `readonly string[]` | Producible media types inherited by every route in the group (see [Producible media types](#producible-media-types-and-the-406-gate)) |
 | `domain` | `string` | Domain constraint (planned — see below) |
 | `subdomain` | `string` | Subdomain constraint (planned — see below) |
 
@@ -467,6 +468,60 @@ Allow: GET, HEAD, POST
 ```
 
 `HEAD` is automatically included in the `Allow` header whenever a `GET` handler is registered.
+
+---
+
+## Producible Media Types and the 406 Gate
+
+A route can declare the media types it is able to produce with `.produces(...)`. When a route declares producible types, the kernel **gates** the request against the client's `Accept` header: if the client's explicit `Accept` matches none of the declared types, the request is rejected with **406 Not Acceptable** before the handler runs.
+
+```typescript
+import { MediaType } from "voltis/http";
+
+// JSON-only endpoint. A browser sending `Accept: text/html` gets a 406 and the
+// handler never executes; an `Accept: application/json` client — or one with no
+// preference — passes through.
+router.get("/api/articles", handler)
+    .produces(MediaType.Json);
+```
+
+`.produces()` chains on the route builder alongside `middleware()` and friends, and accepts any number of media types:
+
+```typescript
+router.get("/reports/:id", handler)
+    .produces(MediaType.Json, MediaType.Xml);
+```
+
+### The gate is opt-in and capability-based
+
+- **No `.produces()` means no gate.** A route that does not declare producible types returns whatever the handler produces, regardless of `Accept` — the backwards-compatible default for simple JSON APIs.
+- **Indifferent clients always pass.** A client that sends `*/*` or no `Accept` header is never rejected.
+- **The gate checks declared capability, not handler output.** `.produces(MediaType.Json, MediaType.Html)` lets a `text/html` client through even if the handler only ever returns JSON. Use `.produces(MediaType.Json)` alone for a strict "JSON-only, reject anyone who can't take JSON" endpoint, and pair `.produces(...)` with [`respondTo`](./http/content-negotiation.md#responding-in-multiple-formats-respondto) when the handler genuinely serves every declared type.
+
+The gate runs after global middleware (so CORS headers are already applied) and before the route's own middleware and handler. The resulting `406` is rendered through the standard exception pipeline — JSON for API clients, an HTML page for browsers (see [Negotiated error responses](./http/content-negotiation.md#negotiated-error-responses)).
+
+### Group Inheritance
+
+`.produces()` is inherited by route groups, so an entire API surface can declare its producible types once — either inside the group callback or via the `produces` option:
+
+```typescript
+// Method form — like group.middleware(...)
+router.group("/api", (api) => {
+    api.produces(MediaType.Json);
+
+    api.get("/articles", handler);   // gated to application/json
+    api.get("/authors", handler);    // gated to application/json
+});
+
+// Options form
+router.group({ prefix: "/api", produces: [MediaType.Json] }, (api) => {
+    api.get("/articles", handler);
+});
+```
+
+Group declarations **accumulate** down nested groups (a child group adds to its parent's list, mirroring middleware inheritance), and a route's own `.produces()` combines with whatever it inherited. A `.produces()` call on a single route is **isolated to that route** — it never leaks to sibling routes in the same group.
+
+See [Content Negotiation](./http/content-negotiation.md) for the full negotiation toolkit this gate is part of — `respondTo`, `wantsJson()`, and the `Accept`-header engine.
 
 ---
 

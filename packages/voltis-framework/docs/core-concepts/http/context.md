@@ -36,7 +36,20 @@ public async store(context: Context): Promise<HttpResponse>
 
 Both getters return the same instance for the whole request. Mutating `context.response` in a middleware and then returning it later from a handler operates on one shared object — this is what lets a CORS or timing middleware decorate a response the handler produced. See [Middleware](../middleware.md) for the return contract that depends on this.
 
-> **Note:** The full request surface — typed query and body accessors, route parameters, header helpers, and the date-header parser — lives on `HttpRequest`. Start with the [Request](./request.md) page for the complete reference. The response surface is documented separately *(coming soon)*.
+### Negotiating the response
+
+`context` also carries `respondTo({...})`, which spans the request and response together: it picks the representation — `json`, `html`, `text`, or `xml` — that best matches the client's `Accept` header, runs only that branch, and raises an automatic `406` when none fit.
+
+```typescript
+return await context.respondTo({
+    json: () => context.response.json(article),
+    html: () => context.response.html(renderArticle(article)),
+});
+```
+
+It lives on `context` precisely because it needs both halves of the pair. See [Content Negotiation](./content-negotiation.md) for the full selection rules and route-level `.produces(...)` gating.
+
+> **Note:** The full request surface — typed query and body accessors, route parameters, header helpers, and the date-header parser — lives on `HttpRequest`. Start with the [Request](./request.md) page for the complete reference. The response surface is documented on the [Response](./response.md) page.
 
 ---
 
@@ -147,6 +160,8 @@ const context = Context.create(new Request("https://example.test/calendar"));
 ## Related
 
 - [Request](./request.md) — the full `HttpRequest` surface: typed query and body accessors, route parameters, and header helpers reached through `context.request`.
+- [Response](./response.md) — the `context.response` builder: JSON / HTML / text / XML helpers, status, headers, and redirects.
+- [Content Negotiation](./content-negotiation.md) — `context.respondTo({...})`, `request.wantsJson()`, and serving the right representation per `Accept`.
 - [Middleware](../middleware.md) — the pipeline that threads the `Context` through your app, including the response-return contract that relies on the shared `context.response`.
 - [Middleware Parameters](../middleware-params.md) — typed per-registration parameters and constructor injection, the other way middleware receives data alongside the `Context`.
 - [Headers](./headers.md) — reading request headers and the date-header parser, all accessed via `context.request`.
