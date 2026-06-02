@@ -492,6 +492,8 @@ router.get("/reports/:id", handler)
     .produces(MediaType.Json, MediaType.Xml);
 ```
 
+> **XML has two media-type spellings.** `.produces(...)` takes media types literally, so `MediaType.Xml` (`application/xml`) alone does **not** admit a `text/xml` client. If your route serves both, list both — `.produces(MediaType.Xml, MediaType.XmlText)`. (The `respondTo` `xml` branch unions them for you; the gate stays literal because it is your explicit declaration of what the route emits.)
+
 ### The gate is opt-in and capability-based
 
 - **No `.produces()` means no gate.** A route that does not declare producible types returns whatever the handler produces, regardless of `Accept` — the backwards-compatible default for simple JSON APIs.

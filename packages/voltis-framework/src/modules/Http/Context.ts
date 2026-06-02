@@ -154,11 +154,18 @@ export class Context
         return await selected.callback();
     }
 
-    private static readonly mediaTypeByRepresentationKey: Readonly<Record<keyof RespondToMap, string>> = {
-        json: MediaType.Json,
-        html: MediaType.Html,
-        text: MediaType.Text,
-        xml: MediaType.Xml,
+    // Each representation key maps to one or more concrete media types. XML has
+    // two interchangeable top-level spellings — `application/xml` and `text/xml`
+    // — and `request.acceptsXml()` unions both, so the `xml` representation
+    // offers both too. Without this, an `Accept: text/xml` client would be told
+    // it accepts XML yet receive a 406 from `respondTo({ xml })`. The negotiated
+    // pick may be either spelling; the callback still emits the canonical
+    // `application/xml` (via `response.xml`) regardless.
+    private static readonly mediaTypesByRepresentationKey: Readonly<Record<keyof RespondToMap, readonly string[]>> = {
+        json: [MediaType.Json],
+        html: [MediaType.Html],
+        text: [MediaType.Text],
+        xml: [MediaType.Xml, MediaType.XmlText],
     };
 
     private static collectRepresentations(map: RespondToMap): RespondToEntry[]
@@ -171,7 +178,10 @@ export class Context
 
             if (callback !== undefined)
             {
-                entries.push({ mediaType: Context.mediaTypeByRepresentationKey[key], callback: callback });
+                for (const mediaType of Context.mediaTypesByRepresentationKey[key])
+                {
+                    entries.push({ mediaType: mediaType, callback: callback });
+                }
             }
         }
 

@@ -111,6 +111,28 @@ describe("Context.respondTo (declarative responder)", () =>
             expect(response.headers.get("Content-Type")).toBe(MediaType.Xml + "; charset=utf-8");
             expect(response.body).toBe("<root>xml</root>");
         });
+
+        test("Regression: an Accept: text/xml client runs the xml callback — the xml branch unions application/xml and text/xml, matching acceptsXml()", async () =>
+        {
+            // acceptsXml() unions application/xml + text/xml, so the xml
+            // representation must too — otherwise the common
+            // `if (request.acceptsXml()) return respondTo({ xml })` shape would
+            // 406 a text/xml client the predicate said it accepts. The
+            // negotiated pick is text/xml; the callback still emits the
+            // canonical application/xml.
+            const context = contextAccepting(MediaType.XmlText);
+
+            // The predicate and the responder must agree the client is served.
+            expect(context.request.acceptsXml()).toBe(true);
+
+            const response = await context.respondTo({
+                json: () => context.response.json({ format: "json" }),
+                xml: () => context.response.xml("<root>xml</root>"),
+            });
+
+            expect(response.body).toBe("<root>xml</root>");
+            expect(response.headers.get("Content-Type")).toBe(MediaType.Xml + "; charset=utf-8");
+        });
     });
 
     describe("lazy dispatch: only the negotiated representation's callback executes", () =>

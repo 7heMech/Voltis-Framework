@@ -150,7 +150,7 @@ return await context.respondTo({
 });
 ```
 
-A client sending `Accept: application/xml` (or any `+xml` suffix) gets the XML branch; an `Accept: application/json` client gets JSON; and a client that accepts neither receives an automatic `406`.
+A client sending `Accept: application/xml`, `Accept: text/xml`, or any `+xml` suffix gets the XML branch — the `xml` branch accepts both XML spellings, exactly matching `request.acceptsXml()`. An `Accept: application/json` client gets JSON; a client that accepts neither receives an automatic `406`. (Whichever spelling is negotiated, `response.xml()` emits the canonical `application/xml`.)
 
 ---
 

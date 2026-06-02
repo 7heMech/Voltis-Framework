@@ -183,6 +183,7 @@ The map keys are `json`, `html`, `text`, and `xml`. The rules:
 - **No acceptable match → `406`.** When the client sends an explicit `Accept` that matches none of the offered formats, `respondTo()` throws `NotAcceptableException`, which the framework renders as a `406 Not Acceptable`.
 - **Callbacks may be async.** Each callback returns `context.response.*` (or a promise of it); `respondTo` awaits and returns it.
 - **An empty map is a programming error**, not a `406` — it throws a developer-facing `Error` so the mistake surfaces immediately.
+- **The `xml` key accepts both XML spellings.** It serves clients sending either `application/xml` or `text/xml` (matching `acceptsXml()`), so `if (request.acceptsXml()) return respondTo({ xml })` never 406s a `text/xml` client. Whichever is negotiated, the response is the canonical `application/xml`.
 
 > `respondTo()` is the **only** API that performs automatic representation *selection*. A plain `context.response.json(...)` never inspects `Accept`. Pair `respondTo` with `.produces(...)` below when you also want the route to reject unacceptable clients before the handler runs.
 
