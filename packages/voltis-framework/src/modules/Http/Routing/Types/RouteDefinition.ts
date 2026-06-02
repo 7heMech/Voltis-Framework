@@ -10,10 +10,13 @@ export type RouteDefinitionMetadata = {
     readonly middleware: RouteMiddlewareDefinition;
     readonly cors: RouteCorsDefinition;
     // Media types this route declares it can produce, for the content-
-    // negotiation `produces` gate. Empty = gate off (opt-in). The array is
-    // mutable until `Router.compile()` freezes it (mirroring `middleware`'s
-    // inner arrays); consumers must treat it as read-only.
-    readonly produces: string[];
+    // negotiation `produces` gate. Empty = gate off (opt-in). Typed
+    // `readonly string[]` so consumers (the kernel's produces gate, userland)
+    // cannot mutate it — the compile-time contract matching the runtime
+    // `Object.freeze` that `Router.compile()` applies. The route builder mutates
+    // a separate `string[]` handle to the same array before compilation; once
+    // frozen, the type and the runtime agree it is immutable.
+    readonly produces: readonly string[];
 };
 
 export type RouteDefinition = {

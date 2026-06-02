@@ -442,6 +442,12 @@ describe("RouteGroupRegistrar", () => {
             expect(metadata.produces).toEqual([MediaType.Json]);
             expect(Object.isFrozen(metadata.produces)).toBe(true);
 
+            // `produces` is typed `readonly string[]`, so the cast is a
+            // deliberate escape of the compile-time contract to exercise the
+            // *runtime* guarantee: the array is `Object.freeze`d at compile time,
+            // so a push must throw a TypeError. Compile-time readonly and the
+            // runtime freeze are complementary — this asserts the latter, which
+            // the type system alone cannot prove.
             expect(() => {
                 (metadata.produces as string[]).push(MediaType.Xml);
             }).toThrow(/readonly property/i);
