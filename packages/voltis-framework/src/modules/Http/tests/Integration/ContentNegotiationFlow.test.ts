@@ -7,6 +7,7 @@ import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import {
@@ -34,16 +35,16 @@ import {
  * wiring — that the kernel routes a real request through those pieces and
  * produces the right status, body, Content-Type, and side effects.
  *
- * Note on `Accept` defaulting: `createRequestContext` injects
- * `Accept: application/json` whenever a test does not supply one (so JSON
- * error-shape assertions hold by default). Tests that need a different
- * negotiation outcome therefore pass `Accept` explicitly, and the
- * genuinely-absent-`Accept` case is built via `Context.create` directly so the
- * header truly never appears on the wire.
+ * Note on `Accept`: every test here sets the `Accept` header explicitly via
+ * `createContextWithAccept`, because content negotiation is the whole subject of
+ * this suite — the header is never incidental. The genuinely-absent-`Accept`
+ * case is built by passing `null`, so the header truly never appears on the wire
+ * (distinct from sending `*` / `*`, which is present-but-indifferent).
  */
 
 const JSON_CONTENT_TYPE = `${MediaType.Json}; charset=utf-8`;
 const HTML_CONTENT_TYPE = `${MediaType.Html}; charset=utf-8`;
+const XML_CONTENT_TYPE = `${MediaType.Xml}; charset=utf-8`;
 
 class RecordingGlobalMiddleware extends Middleware
 {
@@ -111,6 +112,12 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
 
             expect(response.status).toBe(HttpStatus.NOT_ACCEPTABLE);
             expect(handlerRan).toBe(false);
+            // The gate 406 is rendered through the same negotiated error
+            // pipeline as a thrown exception, so a browser must receive the HTML
+            // error page — not the JSON envelope. A regression that hard-coded
+            // the gate 406 to JSON would still satisfy the status assertion, so
+            // pin the Content-Type explicitly.
+            expect(response.headers.get("Content-Type")).toBe(HTML_CONTENT_TYPE);
         });
 
         test("Regression: a json-only route hit with a veto-all Accept: */*;q=0 returns 406 and the handler never executes", async () =>
@@ -432,6 +439,105 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             expect(body).toContain("cannot produce a representation acceptable");
             expect(body).toContain(MediaType.Json);
         });
+
+        test("produces(MediaType.Xml) gates a text/xml client with 406 while an application/xml client passes — the gate matches the exact declared spelling, unlike acceptsXml()", async () =>
+        {
+            // request.acceptsXml() unions both XML spellings (application/xml and
+            // text/xml), but .produces(...) is a *literal* declaration of exactly
+            // what the route emits. A route declaring only MediaType.Xml
+            // (application/xml) therefore gates a text/xml-only client with a 406
+            // — even though acceptsXml() would report true for that same client —
+            // while the canonical application/xml spelling passes. This asymmetry
+            // is intentional and documented: to serve both spellings, declare
+            // both (the sibling test below). The gate never bridges
+            // text/* ↔ application/* on its own.
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+            let handlerRan = false;
+
+            router.get("/feed", (context) => {
+                handlerRan = true;
+                return context.response.xml("<feed/>");
+            }).produces(MediaType.Xml);
+            router.compile();
+
+            const textXmlResponse = await httpKernel.handle(
+                createContextWithAccept("/feed", MediaType.XmlText)
+            );
+
+            expect(textXmlResponse.status).toBe(HttpStatus.NOT_ACCEPTABLE);
+            expect(handlerRan).toBe(false);
+
+            const applicationXmlResponse = await httpKernel.handle(
+                createContextWithAccept("/feed", MediaType.Xml)
+            );
+
+            expect(applicationXmlResponse.status).toBe(HttpStatus.OK);
+            expect(handlerRan).toBe(true);
+        });
+
+        test("declaring both XML spellings — produces(MediaType.Xml, MediaType.XmlText) — lets a text/xml client through with 200", async () =>
+        {
+            // The documented remedy for the asymmetry above: a route that emits
+            // XML and wants to serve both spellings declares both. A text/xml
+            // client now passes the gate and reaches the handler, and the
+            // response still carries the canonical application/xml Content-Type
+            // (response.xml() always emits application/xml regardless of which
+            // spelling the client negotiated).
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+            let handlerRan = false;
+
+            router.get("/feed", (context) => {
+                handlerRan = true;
+                return context.response.xml("<feed/>");
+            }).produces(MediaType.Xml, MediaType.XmlText);
+            router.compile();
+
+            const response = await httpKernel.handle(
+                createContextWithAccept("/feed", MediaType.XmlText)
+            );
+
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(handlerRan).toBe(true);
+            expect(response.headers.get("Content-Type")).toBe(XML_CONTENT_TYPE);
+        });
+
+        test("an API client's gate 406 renders as the JSON error shape (Content-Type application/json), mirroring the browser's HTML 406", async () =>
+        {
+            // The mirror of the browser gate-406-renders-as-HTML case above. A
+            // JSON client the gate rejects — here a json client against an
+            // xml-only route — must receive the { code, message } JSON envelope
+            // with the JSON Content-Type. Together the two directions pin that
+            // the gate 406 is genuinely negotiated, not hard-coded to one format.
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+            router.get("/feed", (context) => {
+                return context.response.xml("<feed/>");
+            }).produces(MediaType.Xml);
+            router.compile();
+
+            const response = await httpKernel.handle(
+                createContextWithAccept("/feed", MediaType.Json)
+            );
+
+            expect(response.status).toBe(HttpStatus.NOT_ACCEPTABLE);
+            expect(response.headers.get("Content-Type")).toBe(JSON_CONTENT_TYPE);
+
+            const body = JSON.parse(await response.text());
+            expect(body.code).toBe("not_acceptable");
+            // Gate-unique message fragment — pins that the 406 came from the
+            // produces gate (which enumerates the available types) and names the
+            // declared type, not from a respondTo call or another 406 source.
+            expect(body.message).toContain("cannot produce a representation acceptable");
+            expect(body.message).toContain(MediaType.Xml);
+        });
     });
 
     describe("context.respondTo selects the representation per Accept through the full kernel", () =>
@@ -726,6 +832,39 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
 
             const body = JSON.parse(await response.text());
             expect(body.message).toContain("<script>alert(1)</script>");
+        });
+
+        test("a thrown ValidationException renders the { code, message, errors } JSON shape end-to-end for an API client, with the field payload intact", async () =>
+        {
+            // ValidationException is the one error envelope that carries a third
+            // field — `errors` — and userland form handling depends on the
+            // per-field map surviving the negotiated render unchanged. The other
+            // negotiated-error tests use NotFoundException, whose body is only
+            // { code, message }; this pins the fuller validation shape end-to-end
+            // through the kernel's catch → negotiated JSON render path: the 422
+            // status, the prefixed message, and the exact field-errors map.
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+            const fieldErrors = { email: ["required", "invalid format"], name: ["too short"] };
+
+            router.post("/users", () => {
+                throw new ValidationException(fieldErrors);
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(
+                createContextWithAccept("/users", MediaType.Json, "POST")
+            );
+
+            expect(response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+            expect(response.headers.get("Content-Type")).toBe(JSON_CONTENT_TYPE);
+
+            const body = JSON.parse(await response.text());
+            expect(body.code).toBe("validation_failed");
+            expect(body.message).toBe("422 The given data was invalid.");
+            expect(body.errors).toEqual(fieldErrors);
         });
     });
 });
