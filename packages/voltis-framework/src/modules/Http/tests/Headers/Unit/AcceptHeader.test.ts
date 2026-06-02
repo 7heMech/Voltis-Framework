@@ -78,16 +78,35 @@ describe("AcceptHeader", () =>
             expect(header.accepts("application/json")).toBe(true);
         });
 
-        test("a wildcard that carries a quality factor is NOT indifferent (only a bare */* is)", () =>
+        test("a lone wildcard with a positive quality factor stays indifferent; adding a second range removes the shortcut", () =>
         {
-            // isIndifferent requires exactly one range that is */* — a q-factor
-            // does not change type/subtype, so it stays indifferent; but the
-            // moment a second range exists the single-range condition fails.
+            // A q-factor above 0 does not change "no preference" — the client
+            // still accepts anything. (A q=0 wildcard is the exception, pinned
+            // by the regression test below.) A second range fails the
+            // single-range condition outright.
             const justWildcardWithQuality = AcceptHeader.parse("*/*;q=0.5");
             expect(justWildcardWithQuality.isIndifferent).toBe(true);
 
             const wildcardPlusConcrete = AcceptHeader.parse("*/*, application/json");
             expect(wildcardPlusConcrete.isIndifferent).toBe(false);
+        });
+
+        test("Regression: a lone full wildcard with q=0 (\"accept nothing\") is NOT indifferent, so prefers() returns null instead of offered[0]", () =>
+        {
+            // RFC 9110 §12.5.1: a full wildcard with q=0 means the client
+            // accepts nothing. isIndifferent is computed structurally (a single
+            // full wildcard), so without the quality guard this header would be
+            // flagged indifferent and prefers() would short-circuit to
+            // offered[0] — serving a representation the client explicitly
+            // refused, and letting a veto-all client through the produces 406
+            // gate. The quality guard pins q=0 as not-indifferent.
+            const acceptNothing = AcceptHeader.parse("*/*;q=0");
+
+            expect(acceptNothing.isIndifferent).toBe(false);
+            expect(acceptNothing.prefers(["application/json"])).toBeNull();
+            expect(acceptNothing.prefers(["application/json", "text/html"])).toBeNull();
+            expect(acceptNothing.accepts("application/json")).toBe(false);
+            expect(acceptNothing.quality("application/json")).toBe(0);
         });
     });
 

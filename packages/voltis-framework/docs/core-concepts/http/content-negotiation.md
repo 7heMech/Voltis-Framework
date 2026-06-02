@@ -96,7 +96,7 @@ An `Accept` header is a ranked list of media ranges. Voltis parses it to the let
 Accept: text/html, application/xhtml+xml, application/xml;q=0.9, */*;q=0.8
 ```
 
-- **Quality factors (`q`)** rank the ranges. `q` defaults to `1`; `q=0` means "explicitly not acceptable" and can veto an otherwise-matching wildcard. Values outside `0–1` and malformed `q` values are repaired, never thrown.
+- **Quality factors (`q`)** rank the ranges. `q` defaults to `1`; `q=0` means "explicitly not acceptable" and can veto an otherwise-matching wildcard. A lone `*/*;q=0` is the client saying "accept nothing" — it is **not** the indifferent default, so `prefers()` returns `null` and negotiation yields a `406`. Values outside `0–1` and malformed `q` values are repaired, never thrown.
 - **Specificity wins ties.** A concrete `text/html` beats `text/*`, which beats `*/*`, even when a broader range carries a higher `q`. The *most specific* matching range decides a type's quality.
 - **Wildcards** match as you'd expect: `*/*` matches anything, `type/*` matches any subtype of that type.
 - **Structured suffixes** (`+json`, `+xml`, per RFC 6839) are understood both ways: a client accepting `application/json` is served `application/vnd.api+json`, and vice versa. Two *distinct* vendor suffixes (`application/vnd.api+json` vs `application/ld+json`) are **not** treated as interchangeable — they share a syntax, not a format.

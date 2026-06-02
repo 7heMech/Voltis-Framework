@@ -327,6 +327,26 @@ describe("Context.respondTo (declarative responder)", () =>
             await expect(respond()).rejects.toBeInstanceOf(NotAcceptableException);
             expect(tracker.invoked).toHaveLength(0);
         });
+
+        test("Regression: a veto-all Accept: */*;q=0 raises 406 rather than serving the first-listed representation", async () =>
+        {
+            // `*/*;q=0` is the RFC 9110 §12.5.1 way of saying "accept nothing".
+            // It parses to a lone full wildcard, so the structural indifferent
+            // shortcut would have flagged it indifferent and served offered[0] —
+            // a representation the client explicitly refused. The quality guard
+            // on isIndifferent keeps it out of that shortcut, so prefers()
+            // returns null and respondTo raises a 406 here, with no callback run.
+            const context = contextAccepting("*/*;q=0");
+            const tracker = new RepresentationCallTracker();
+
+            const respond = () => context.respondTo({
+                json: () => { tracker.record("json"); return context.response.json({ ok: true }); },
+                html: () => { tracker.record("html"); return context.response.html("<p>x</p>"); },
+            });
+
+            await expect(respond()).rejects.toBeInstanceOf(NotAcceptableException);
+            expect(tracker.invoked).toHaveLength(0);
+        });
     });
 
     describe("async representation callbacks are awaited and their resolved response returned", () =>

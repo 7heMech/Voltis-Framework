@@ -113,6 +113,34 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             expect(handlerRan).toBe(false);
         });
 
+        test("Regression: a json-only route hit with a veto-all Accept: */*;q=0 returns 406 and the handler never executes", async () =>
+        {
+            // `*/*;q=0` ("accept nothing", RFC 9110 §12.5.1) parses to a lone
+            // full wildcard. Before the isIndifferent quality guard, that lone
+            // wildcard counted as indifferent, so prefers() returned the first
+            // produced type and the gate let this veto-all client straight
+            // through — running the handler for a client that accepts no
+            // representation at all. The gate must reject it with a 406, unrun.
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+            let handlerRan = false;
+
+            router.get("/exports", (context) => {
+                handlerRan = true;
+                return context.response.json({ exports: [] });
+            }).produces(MediaType.Json);
+            router.compile();
+
+            const response = await httpKernel.handle(
+                createContextWithAccept("/exports", "*/*;q=0")
+            );
+
+            expect(response.status).toBe(HttpStatus.NOT_ACCEPTABLE);
+            expect(handlerRan).toBe(false);
+        });
+
         test("Regression: the gated 406 reports the available media types, distinguishing it from a generic 406", async () =>
         {
             // Pins the failure path: the kernel's enforceProducesGate raises a

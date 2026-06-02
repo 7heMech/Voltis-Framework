@@ -26,10 +26,13 @@ interface SplitMediaType
  * {@link prefers}, plus the family predicates and {@link rankOf}.
  *
  * Built via {@link AcceptHeader.parse}. An absent/empty header, or one that
- * parses to a single bare wildcard, is **indifferent** (`isIndifferent === true`): the
- * client expressed no real preference, which `prefers` and `wantsJson` treat
- * specially (the server's own ordering wins, and the JSON-vs-HTML default
- * defers to whether the request looks like an XHR call).
+ * parses to a single bare wildcard *with positive quality*, is **indifferent**
+ * (`isIndifferent === true`): the client expressed no real preference, which
+ * `prefers` and `wantsJson` treat specially (the server's own ordering wins,
+ * and the JSON-vs-HTML default defers to whether the request looks like an XHR
+ * call). An explicit full wildcard carrying `q=0` ("accept nothing") is
+ * deliberately NOT indifferent — it matches no offered type, so `prefers`
+ * returns null and negotiation yields a 406.
  *
  * Structured-suffix support (`+json` / `+xml`) is handled in {@link matches}:
  * a generic family base (`application/json`, `application/xml`) is compatible
@@ -76,9 +79,16 @@ export class AcceptHeader
         }));
 
         const sorted = [...ranges].sort(AcceptHeader.compareRanges);
+
+        // A lone full wildcard means "no preference" — UNLESS it carries q=0,
+        // which is RFC 9110 §12.5.1's way of saying "accept nothing". The
+        // quality guard keeps `*/*;q=0` out of the indifferent shortcut, so
+        // `prefers()` returns null (→ 406) instead of handing back the first
+        // offered type the client explicitly refused.
         const isIndifferent = sorted.length === 1
             && sorted[0]!.type === "*"
-            && sorted[0]!.subtype === "*";
+            && sorted[0]!.subtype === "*"
+            && sorted[0]!.quality > 0;
 
         return new AcceptHeader(sorted, isIndifferent);
     }
