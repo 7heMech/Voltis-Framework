@@ -14,7 +14,7 @@ import { ValidationException } from "@voltis/modules/Validation/Exceptions/Valid
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
-import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createJsonRequestContext, createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import {
     flushTestLogger,
     installCapturingLogger,
@@ -150,7 +150,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             router.get("/missing", () => { throw new NotFoundException("Gone."); });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/missing"));
+            const response = await httpKernel.handle(createJsonRequestContext("/missing"));
             const body = await readJson(response);
 
             // Framework default produces the standard envelope — unchanged from before.
@@ -244,7 +244,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 router.get("/boom", () => { throw new Error("bang"); });
                 router.compile();
 
-                const response = await httpKernel.handle(createRequestContext("/boom"));
+                const response = await httpKernel.handle(createJsonRequestContext("/boom"));
                 const body = await readJson(response);
 
                 // Framework default rendered the response shape.

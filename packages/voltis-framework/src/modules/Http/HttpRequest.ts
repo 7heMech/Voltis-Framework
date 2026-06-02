@@ -1,7 +1,9 @@
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import type { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import { HttpMethod, isHttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
+import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
@@ -42,6 +44,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     private matchedRoute: MatchedRoute<RouteParamValues> | null;
     private queryInputsInstance: QueryInputs | null;
     private bodyInputsInstance: BodyInputs | null;
+    private acceptHeaderInstance: AcceptHeader | null;
 
     private constructor(
         method: HttpMethod,
@@ -65,6 +68,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         this.matchedRoute = null;
         this.queryInputsInstance = null;
         this.bodyInputsInstance = null;
+        this.acceptHeaderInstance = null;
     }
 
     /**
@@ -324,11 +328,174 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
+     * Get the parsed `Accept` header — the content-negotiation engine.
+     * Lazily parsed once and cached. This is the escape hatch for advanced
+     * negotiation; the predicates below cover the common cases.
+     */
+    public acceptHeader(): AcceptHeader
+    {
+        if (this.acceptHeaderInstance === null)
+        {
+            this.acceptHeaderInstance = AcceptHeader.parse(this.requestHeaders.get("Accept"));
+        }
+
+        return this.acceptHeaderInstance;
+    }
+
+    /**
+     * Whether the client accepts the given media type (honours `*` / `type/*`
+     * wildcards and `+json` / `+xml` structured suffixes).
+     */
+    public accepts(mediaType: string): boolean
+    {
+        return this.acceptHeader().accepts(mediaType);
+    }
+
+    /**
+     * Of the media types this endpoint can produce, return the one the client
+     * most prefers (in the caller's spelling), or `null` when the client
+     * accepts none of them.
+     */
+    public prefers(offered: readonly string[]): string | null
+    {
+        return this.acceptHeader().prefers(offered);
+    }
+
+    /**
+     * Whether the client accepts JSON (`application/json`, any `+json`
+     * structured suffix, `application/*`, or `*` / *).
+     */
+    public acceptsJson(): boolean
+    {
+        return this.acceptHeader().acceptsJson();
+    }
+
+    /**
+     * Whether the client accepts HTML (`text/html`, `text/*`, or `*` / *).
+     */
+    public acceptsHtml(): boolean
+    {
+        return this.acceptHeader().acceptsHtml();
+    }
+
+    /**
+     * Whether the client accepts XML (`application/xml`, `text/xml`, any
+     * `+xml` structured suffix, the matching `type/*`, or `*` / *).
+     */
+    public acceptsXml(): boolean
+    {
+        return this.acceptHeader().acceptsXml();
+    }
+
+    /**
+     * Whether the request was made by an AJAX client (`X-Requested-With:
+     * XMLHttpRequest`, case-insensitive). Used as the tie-breaker in
+     * {@link wantsJson} when the `Accept` header expresses no JSON-vs-HTML
+     * preference.
+     */
+    public isXmlHttpRequest(): boolean
+    {
+        return this.requestHeaders.get("X-Requested-With")?.toLowerCase() === "xmlhttprequest";
+    }
+
+    /**
+     * The single content-negotiation decision method: should this request be
+     * answered with JSON (rather than HTML)?
+     *
+     *  - `Accept` ranks JSON above HTML → `true`
+     *  - `Accept` ranks HTML above JSON → `false`
+     *  - the client is indifferent (`*` / * or no `Accept`) → `true` only when
+     *    the request is an XHR call, else `false`
+     *
+     * Use the pure {@link acceptsJson} / {@link acceptsHtml} predicates when
+     * you need set-membership rather than a decision.
+     */
+    public wantsJson(): boolean
+    {
+        const accept = this.acceptHeader();
+        const jsonAcceptable = accept.acceptsJson();
+        const htmlAcceptable = accept.acceptsHtml();
+
+        if (jsonAcceptable && htmlAcceptable && !accept.isIndifferent)
+        {
+            const jsonRank = accept.rankOf(MediaType.Json);
+            const htmlRank = accept.rankOf(MediaType.Html);
+
+            if (jsonRank < htmlRank)
+            {
+                return true;
+            }
+
+            if (htmlRank < jsonRank)
+            {
+                return false;
+            }
+
+            return this.isXmlHttpRequest();
+        }
+
+        if (jsonAcceptable && !htmlAcceptable)
+        {
+            return true;
+        }
+
+        if (htmlAcceptable && !jsonAcceptable)
+        {
+            return false;
+        }
+
+        return this.isXmlHttpRequest();
+    }
+
+    /**
      * Get the request body as JSON
      */
     public async json<JsonType = unknown>(): Promise<JsonType>
     {
         return await this.bodyInstance.json<JsonType>();
+    }
+
+    /**
+     * Get the request body parsed as XML, through the security-hardened
+     * parser. The whole-body XML counterpart to {@link json}.
+     *
+     * Guards the `Content-Type` is XML-family (`application/xml`, `text/xml`,
+     * or any `+xml` suffix); a non-XML type, or a body the hardened parser
+     * rejects (malformed, too deeply nested, entity-expansion limit), surfaces
+     * as `MalformedBodyException` (400) so bad input is a client error rather
+     * than an unhandled 500. A missing `Content-Type` is permitted and treated
+     * as XML, mirroring the JSON body contract.
+     */
+    public async xml<XmlType = unknown>(): Promise<XmlType>
+    {
+        const rawContentType = this.header("Content-Type");
+
+        if (rawContentType !== null && rawContentType.length > 0)
+        {
+            const mediaType = ContentTypeHeader.parse(rawContentType).mediaType;
+            const isXmlMediaType = mediaType === MediaType.Xml
+                || mediaType === MediaType.XmlText
+                || mediaType.endsWith("+xml");
+
+            if (!isXmlMediaType)
+            {
+                throw new MalformedBodyException(
+                    `Expected request body to be XML, but Content-Type was "${mediaType}".`
+                );
+            }
+        }
+
+        try
+        {
+            return await this.bodyInstance.xml<XmlType>();
+        }
+        catch (error)
+        {
+            throw new MalformedBodyException(
+                "The request body is not valid XML.",
+                { cause: error }
+            );
+        }
     }
 
     /**

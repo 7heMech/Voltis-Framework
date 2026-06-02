@@ -9,6 +9,7 @@ import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/
 import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/FallbackExceptionHandler";
 import { GlobalExceptionResolver } from "@voltis/modules/Http/ExceptionHandling/GlobalExceptionResolver";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
@@ -119,6 +120,8 @@ export class HttpKernel
 
                 if (routeResolveResult.status === "matched")
                 {
+                    this.enforceProducesGate(context, routeResolveResult.handle.definition.metadata.produces);
+
                     return this.router.executeMatchedRoute(
                         context,
                         routeResolveResult.handle,
@@ -199,6 +202,32 @@ export class HttpKernel
         finally
         {
             requestScopedInstanceStore.dispose();
+        }
+    }
+
+    /**
+     * The route-level content-negotiation gate. When a matched route declares
+     * the media types it can produce (via `.produces(...)`), a request whose
+     * `Accept` header matches none of them is rejected with 406 Not Acceptable
+     * before the handler runs. Routes that declare nothing are never gated
+     * (opt-in); an indifferent client (no / `*` Accept) always passes.
+     *
+     * The thrown `NotAcceptableException` unwinds to the kernel's exception
+     * path and renders through the (negotiated) default handler — the same
+     * 406 `context.respondTo` raises, rendered consistently.
+     */
+    private enforceProducesGate(context: Context, producedMediaTypes: readonly string[]): void
+    {
+        if (producedMediaTypes.length === 0)
+        {
+            return;
+        }
+
+        if (context.request.prefers(producedMediaTypes) === null)
+        {
+            throw new NotAcceptableException(
+                `This resource cannot produce a representation acceptable to the request. Available: ${producedMediaTypes.join(", ")}.`
+            );
         }
     }
 

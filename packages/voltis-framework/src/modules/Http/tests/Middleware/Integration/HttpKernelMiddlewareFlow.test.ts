@@ -9,6 +9,7 @@ import { Router } from "@voltis/modules/Http/Routing/Router";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import {
     appendTrail,
+    createJsonRequestContext,
     createRequestContext,
     readTrail,
 } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
@@ -249,7 +250,7 @@ describe("HttpKernel middleware integration", () => {
             }).middleware(ThrowingRouteMiddleware);
             router.compile();
 
-            const context = createRequestContext("/explode");
+            const context = createJsonRequestContext("/explode");
 
             try
             {
@@ -631,7 +632,7 @@ describe("HttpKernel middleware integration", () => {
 
             try
             {
-                const response = await httpKernel.handle(createRequestContext("/fresh"));
+                const response = await httpKernel.handle(createJsonRequestContext("/fresh"));
                 await log().flush();
 
                 expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -679,7 +680,7 @@ describe("HttpKernel middleware integration", () => {
 
             try
             {
-                const response = await httpKernel.handle(createRequestContext("/forgot-return"));
+                const response = await httpKernel.handle(createJsonRequestContext("/forgot-return"));
                 await log().flush();
 
                 expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);

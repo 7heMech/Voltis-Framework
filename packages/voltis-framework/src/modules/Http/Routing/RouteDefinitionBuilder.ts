@@ -10,9 +10,10 @@ export class RouteDefinitionBuilder extends RouteMiddlewareConfigurator
     public constructor(
         routeMiddlewareDefinition: RouteMiddlewareDefinition,
         routeCorsDefinition: RouteCorsDefinition,
+        routeProduces: string[],
         routeMutationGuard: RouteMutationGuard
     )
     {
-        super(routeMiddlewareDefinition, routeCorsDefinition, routeMutationGuard);
+        super(routeMiddlewareDefinition, routeCorsDefinition, routeProduces, routeMutationGuard);
     }
 }

@@ -127,7 +127,7 @@ type ResolvedRouteMethod =
         statusCode: HttpStatus;
     };
 
-function createRootRouteDefinitionMetadata(): RouteDefinitionMetadata
+function createRootRouteDefinitionMetadata(produces: string[]): RouteDefinitionMetadata
 {
     return {
         namePrefix: null,
@@ -135,6 +135,7 @@ function createRootRouteDefinitionMetadata(): RouteDefinitionMetadata
         subdomain: null,
         middleware: createEmptyRouteMiddlewareDefinition(),
         cors: createInheritedRouteCorsDefinition(),
+        produces: produces,
     };
 }
 
@@ -413,13 +414,18 @@ export class Router
         handler: RouteHandler
     ): RouteDefinitionBuilder
     {
-        const routeDefinitionMetadata = createRootRouteDefinitionMetadata();
+        // Mutable backing the route builder pushes to via `.produces()`; the
+        // metadata exposes the same array as `readonly string[]`, frozen at
+        // compile time.
+        const produces: string[] = [];
+        const routeDefinitionMetadata = createRootRouteDefinitionMetadata(produces);
 
         this.registerRouteDefinition(method, path, handler, routeDefinitionMetadata);
 
         return new RouteDefinitionBuilder(
             routeDefinitionMetadata.middleware,
             routeDefinitionMetadata.cors,
+            produces,
             this.ensureRoutesAreMutable.bind(this)
         );
     }
@@ -631,6 +637,7 @@ export class Router
             Object.freeze(routeDefinition.metadata.middleware.excluded);
             Object.freeze(routeDefinition.metadata.middleware);
             Object.freeze(routeDefinition.metadata.cors);
+            Object.freeze(routeDefinition.metadata.produces);
             Object.freeze(routeDefinition.metadata);
         }
     }

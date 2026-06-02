@@ -17,6 +17,7 @@ export { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundExcep
 export { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
 export { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
 export { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
+export { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 export { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
 export { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 
@@ -24,6 +25,8 @@ export { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/Ser
 export { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 export { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 export { Context } from "@voltis/modules/Http/Context";
+export type { RespondToMap, RespondToCallback } from "@voltis/modules/Http/Context";
+export { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
 export { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 export { HttpKernelDefinition } from "@voltis/modules/Http/HttpKernelDefinition";
 export { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
@@ -46,6 +49,7 @@ export {
 // Enums
 export { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 export { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+export { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 
 // Middleware
 export type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";

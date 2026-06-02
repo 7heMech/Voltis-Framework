@@ -30,6 +30,12 @@ type RouteDefinitionRegistrar = (
 
 type RouteGroupMetadata = RouteDefinitionMetadata & {
     prefix: string;
+    // The group-level accumulator is internal plumbing the group builder pushes
+    // to (and clones into each per-route metadata), so it stays mutable here,
+    // overriding the frozen, consumer-facing `readonly string[]` it inherits
+    // from RouteDefinitionMetadata. The frozen read-only view is the per-route
+    // metadata produced for each registered route, never this group state.
+    produces: string[];
 };
 
 export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends RouteMiddlewareConfigurator
@@ -43,7 +49,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         metadata: RouteGroupMetadata
     )
     {
-        super(metadata.middleware, metadata.cors, routeMutationGuard);
+        super(metadata.middleware, metadata.cors, metadata.produces, routeMutationGuard);
         this.routeDefinitionRegistrar = routeDefinitionRegistrar;
         this.metadata = metadata;
     }
@@ -60,6 +66,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             subdomain: null,
             middleware: createEmptyRouteMiddlewareDefinition(),
             cors: createInheritedRouteCorsDefinition(),
+            produces: [],
         });
     }
 
@@ -150,7 +157,12 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
     private registerGroupedRoute(method: HttpMethod, path: string, handler: RouteHandler): RouteDefinitionBuilder
     {
         const resolvedRoutePath = joinRoutePaths(this.metadata.prefix, path);
-        const routeDefinitionMetadata = this.createRouteDefinitionMetadata();
+        // Mutable backing the route builder pushes to via `.produces()`; the
+        // metadata exposes the same array as `readonly string[]`, frozen at
+        // compile time. Cloned from the group accumulator so a route's own
+        // `.produces()` cannot leak into its siblings (each route owns its array).
+        const produces: string[] = [...this.metadata.produces];
+        const routeDefinitionMetadata = this.createRouteDefinitionMetadata(produces);
 
         this.routeDefinitionRegistrar(
             method,
@@ -162,11 +174,12 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         return new RouteDefinitionBuilder(
             routeDefinitionMetadata.middleware,
             routeDefinitionMetadata.cors,
+            produces,
             this.routeMutationGuard
         );
     }
 
-    private createRouteDefinitionMetadata(): RouteDefinitionMetadata
+    private createRouteDefinitionMetadata(produces: string[]): RouteDefinitionMetadata
     {
         return {
             namePrefix: this.metadata.namePrefix,
@@ -174,6 +187,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             subdomain: this.metadata.subdomain,
             middleware: cloneRouteMiddlewareDefinition(this.metadata.middleware),
             cors: cloneRouteCorsDefinition(this.metadata.cors),
+            produces: produces,
         };
     }
 
@@ -196,6 +210,9 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             subdomain: groupOptions.subdomain ?? this.metadata.subdomain,
             middleware: childGroupMiddlewareDefinition,
             cors: cloneRouteCorsDefinition(this.metadata.cors),
+            // Child groups accumulate produced types from the parent, mirroring
+            // middleware inheritance.
+            produces: [...this.metadata.produces, ...(groupOptions.produces ?? [])],
         };
     }
 

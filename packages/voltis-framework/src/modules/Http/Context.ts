@@ -1,5 +1,33 @@
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
+
+/**
+ * A single representation callback for {@link Context.respondTo}. Returns the
+ * (mutated) `context.response`. Only the negotiated callback is invoked, so
+ * the others never run — building a representation the client didn't ask for
+ * is avoided entirely. May be sync or async.
+ */
+export type RespondToCallback = () => HttpResponse | Promise<HttpResponse>;
+
+/**
+ * The representations a handler can produce, keyed by friendly format name.
+ * Insertion order is the server's preference order: an indifferent client
+ * (no/`*` Accept) receives the first-listed representation.
+ */
+export type RespondToMap = {
+    json?: RespondToCallback;
+    html?: RespondToCallback;
+    text?: RespondToCallback;
+    xml?: RespondToCallback;
+};
+
+interface RespondToEntry
+{
+    readonly mediaType: string;
+    readonly callback: RespondToCallback;
+}
 
 export class Context
 {
@@ -82,6 +110,82 @@ export class Context
     public delete(key: string): boolean
     {
         return this.stateMap.delete(key);
+    }
+
+    /**
+     * Respond with the representation the client most prefers, chosen from the
+     * formats this handler can produce. Content negotiation, done declaratively:
+     *
+     *     return await context.respondTo({
+     *         json: () => context.response.json(user),
+     *         html: () => context.response.html(renderUserPage(user)),
+     *     });
+     *
+     * The map's key order is the server's preference order. The client's
+     * `Accept` header selects which representation runs — and only that one
+     * callback is invoked. An indifferent client (no/`*` `Accept`) gets the
+     * first-listed representation. A client whose `Accept` matches none of the
+     * offered formats raises `NotAcceptableException` (406) — the same status
+     * the route-level `produces` gate raises.
+     */
+    public async respondTo(map: RespondToMap): Promise<HttpResponse>
+    {
+        const entries = Context.collectRepresentations(map);
+
+        if (entries.length === 0)
+        {
+            throw new Error(
+                "Context.respondTo was called with no representations. Provide at least one of: json, html, text, xml."
+            );
+        }
+
+        const offered = entries.map((entry) => entry.mediaType);
+        const chosen = this.requestInstance.prefers(offered);
+
+        if (chosen === null)
+        {
+            throw new NotAcceptableException(
+                `This resource can only produce: ${offered.join(", ")}.`
+            );
+        }
+
+        const selected = entries.find((entry) => entry.mediaType === chosen)!;
+
+        return await selected.callback();
+    }
+
+    // Each representation key maps to one or more concrete media types. XML has
+    // two interchangeable top-level spellings — `application/xml` and `text/xml`
+    // — and `request.acceptsXml()` unions both, so the `xml` representation
+    // offers both too. Without this, an `Accept: text/xml` client would be told
+    // it accepts XML yet receive a 406 from `respondTo({ xml })`. The negotiated
+    // pick may be either spelling; the callback still emits the canonical
+    // `application/xml` (via `response.xml`) regardless.
+    private static readonly mediaTypesByRepresentationKey: Readonly<Record<keyof RespondToMap, readonly string[]>> = {
+        json: [MediaType.Json],
+        html: [MediaType.Html],
+        text: [MediaType.Text],
+        xml: [MediaType.Xml, MediaType.XmlText],
+    };
+
+    private static collectRepresentations(map: RespondToMap): RespondToEntry[]
+    {
+        const entries: RespondToEntry[] = [];
+
+        for (const key of Object.keys(map) as Array<keyof RespondToMap>)
+        {
+            const callback = map[key];
+
+            if (callback !== undefined)
+            {
+                for (const mediaType of Context.mediaTypesByRepresentationKey[key])
+                {
+                    entries.push({ mediaType: mediaType, callback: callback });
+                }
+            }
+        }
+
+        return entries;
     }
 }
 

@@ -447,6 +447,7 @@ The typed accessors are a convenience layer, never a replacement. Every raw valu
 | --- | --- | --- |
 | `request.url.searchParams` | `URLSearchParams` | The exact object `request.query` wraps; use `.getAll()` for raw repeated-key access |
 | `request.json<JsonType>()` | `Promise<JsonType>` | Whole-body JSON parse |
+| `request.xml<XmlType>()` | `Promise<XmlType>` | Whole-body XML parse through the hardened XML engine (see [XML](./xml.md)) |
 | `request.text()` | `Promise<string>` | Whole-body text read |
 | `request.formData()` | `Promise<FormData>` | Whole-body form parse |
 | `request.bytes()` | `Promise<Uint8Array>` | Whole-body bytes |
@@ -473,9 +474,37 @@ The memoised accessor instances are stable too — `request.query === request.qu
 
 ---
 
+## Content negotiation
+
+The request also reads the client's `Accept` header, so a handler can decide which representation to return. The headline accessors:
+
+| Method | Returns | Answers |
+| --- | --- | --- |
+| `request.wantsJson()` | `boolean` | "JSON or HTML?" — the single decision method |
+| `request.accepts(type)` | `boolean` | "Will the client take this media type?" |
+| `request.prefers(offered)` | `string \| null` | "Of the types I can produce, which does the client prefer?" |
+| `request.acceptsJson()` / `acceptsHtml()` / `acceptsXml()` | `boolean` | Family predicates for the common types |
+| `request.isXmlHttpRequest()` | `boolean` | Whether this is a scripted `XMLHttpRequest` / `fetch` call |
+| `request.acceptHeader()` | `AcceptHeader` | The parsed `Accept` engine (quality factors, ordering) |
+
+```typescript
+if (context.request.wantsJson())
+{
+    return context.response.json(payload);
+}
+
+return context.response.html(renderPage(payload));
+```
+
+This is the quick tour — the full toolkit, including the declarative `context.respondTo({...})` responder and route-level `.produces(...)` gating, lives in [Content Negotiation](./content-negotiation.md).
+
+---
+
 ## Related
 
 - [Context](./context.md) — how `request` reaches your handler, plus the per-request state map for sharing data across middleware.
+- [Content Negotiation](./content-negotiation.md) — `accepts` / `prefers` / `wantsJson`, the `respondTo` responder, and `.produces(...)` route gating.
+- [XML requests and responses](./xml.md) — `request.xml()` and `response.xml()`, and the hardened XML engine's security posture.
 - [Headers](./headers.md) — reading date headers via `request.tryDateHeader`, and the response-side header API.
 - [CORS](./cors.md) — how cross-origin headers are applied to the response on the way out.
 - [Form Requests](../../validation/form-requests.md) — the class-based whole-payload validation path behind `request.validate()`, and the full `v.*` validator vocabulary.

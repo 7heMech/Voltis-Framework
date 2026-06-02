@@ -13,6 +13,8 @@ import { ValidationException } from "@voltis/modules/Validation/Exceptions/Valid
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
+import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
+import { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import {
     installCapturingLogger,
     ensureTestLoggerBootstrapped,
@@ -22,13 +24,41 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 
 function createContext(path: string, method: string = "GET"): Context
 {
-    return Context.create(new Request(`https://voltis.test${path}`, { method }));
+    // These tests assert the JSON error shape, so they act as a JSON/API
+    // client — the framework negotiates error responses and would otherwise
+    // return an HTML page for a request with no `Accept` header.
+    return Context.create(new Request(`https://voltis.test${path}`, {
+        method: method,
+        headers: { Accept: "application/json" },
+    }));
 }
 
 async function readResponseBody(context: Context): Promise<Record<string, unknown>>
 {
     const bunResponse = context.response.toBunResponse();
     return JSON.parse(await bunResponse.text());
+}
+
+function createBrowserContext(path: string, method: string = "GET"): Context
+{
+    // A browser sends `Accept: text/html`, which `wantsJson()` resolves to
+    // `false` — so the handler renders the negotiated HTML error page rather
+    // than the JSON envelope. This is the counterpart to `createContext`, which
+    // acts as a JSON/API client.
+    return Context.create(new Request(`https://voltis.test${path}`, {
+        method: method,
+        headers: { Accept: "text/html" },
+    }));
+}
+
+async function readResponseHtml(context: Context): Promise<string>
+{
+    return await context.response.toBunResponse().text();
+}
+
+function responseContentType(context: Context): string | null
+{
+    return context.response.toBunResponse().headers.get("Content-Type");
 }
 
 describe("DefaultExceptionHandler", () => {
@@ -348,6 +378,52 @@ describe("DefaultExceptionHandler", () => {
                 const body = await readResponseBody(context);
                 expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
                 expect(body.code).toBe("internal_server_error");
+            });
+        });
+
+        describe("InvalidHttpDateError maps to a 400 JSON body on the API path", () => {
+            test("Regression: InvalidHttpDateError is mapped to 400 via its dedicated branch, NOT the 500 fallback (code is 'invalid-http-date', not 'internal_server_error')", async () => {
+                // A malformed peer-supplied date header (`If-Modified-Since:
+                // not a date`) is a client error, so the handler has a
+                // dedicated branch that maps `InvalidHttpDateError` to 400.
+                // The status alone does not pin that branch — the 500 fallback
+                // would also produce a non-200. The path-unique signal is the
+                // `code`: the dedicated branch surfaces the error's own
+                // `"invalid-http-date"` code, whereas the fallback this branch
+                // would collapse into on regression emits
+                // `"internal_server_error"`. Pinning the code here means a
+                // change that deleted the dedicated branch (letting the error
+                // fall through to the 500 path) fails this test on the JSON
+                // side, not only the HTML side.
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/page");
+
+                handler.render(new InvalidHttpDateError("not a date"), context);
+
+                const body = await readResponseBody(context);
+                expect(context.response.status).toBe(HttpStatus.BAD_REQUEST);
+                expect(body.code).toBe("invalid-http-date");
+                // The offending input is embedded via JSON.stringify, so the
+                // message carries the surrounding double quotes around the
+                // input — confirming the error's own message, prefixed with the
+                // 400 status, reaches the envelope verbatim.
+                expect(body.message).toBe(
+                    "400 Input \"not a date\" is not a valid RFC 7231 HTTP-date (IMF-fixdate, RFC 850, or asctime)."
+                );
+            });
+
+            test("Regression: the InvalidHttpDateError JSON envelope is exactly { code, message } — the error's `input` field is not echoed into the body", async () => {
+                // `InvalidHttpDateError` carries an extra `input` property
+                // beyond `code`/`message`. The envelope must stay the stable
+                // `{ code, message }` shape — the error's internal `input`
+                // field must not widen it for API clients.
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/page");
+
+                handler.render(new InvalidHttpDateError("not a date"), context);
+
+                const body = await readResponseBody(context);
+                expect(Object.keys(body).sort()).toEqual(["code", "message"]);
             });
         });
     });
@@ -678,6 +754,297 @@ describe("DefaultExceptionHandler", () => {
             handler.renderMethodNotAllowed(context, "GET");
 
             expect(context.response.toBunResponse().headers.get("Allow")).toBe("GET");
+        });
+    });
+
+    // The blocks below exercise the OTHER branch of `renderNegotiated`: a
+    // browser client (`Accept: text/html`) receives the built-in HTML error
+    // page instead of the JSON envelope. The same exception that is a JSON body
+    // for an API caller must be an HTML page for a browser, with the same status
+    // code and any `Retry-After` / `Allow` headers preserved across the branch.
+    // `wantsJson()` is the single decision point; these tests confirm the HTML
+    // side of every terminal branch in `render()`, `renderNotFound()`, and
+    // `renderMethodNotAllowed()`.
+    describe("negotiated HTML rendering for browser clients (Accept: text/html)", () => {
+        describe("response carries a text/html Content-Type on the HTML branch", () => {
+            test("a browser request yields a text/html (charset utf-8) Content-Type", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/page");
+
+                handler.render(new NotFoundException(), context);
+
+                expect(responseContentType(context)).toBe("text/html; charset=utf-8");
+            });
+        });
+
+        describe("HttpException subclasses render an HTML page with the status in the heading", () => {
+            test("BadRequestException renders a 400 HTML page", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/page");
+
+                handler.render(new BadRequestException(), context);
+
+                const html = await readResponseHtml(context);
+                expect(context.response.status).toBe(HttpStatus.BAD_REQUEST);
+                expect(html.startsWith("<!doctype html>")).toBe(true);
+                expect(html).toContain("<h1>400</h1>");
+                expect(html).toContain("<p>400 Bad Request.</p>");
+            });
+
+            test("a generic HttpException renders its status and prefixed message as an HTML page", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/page");
+
+                handler.render(new HttpException(HttpStatus.CONFLICT, "custom_code", "Custom."), context);
+
+                const html = await readResponseHtml(context);
+                expect(context.response.status).toBe(HttpStatus.CONFLICT);
+                expect(html).toContain("<h1>409</h1>");
+                expect(html).toContain("<p>409 Custom.</p>");
+            });
+
+            test("NotAcceptableException (406) is rendered negotiated through the generic HttpException path", async () => {
+                // `NotAcceptableException` is a plain `HttpException` (406), so it
+                // falls through to the generic branch and is rendered as HTML for
+                // a browser — there is no dedicated 406 short-circuit.
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/page");
+
+                handler.render(new NotAcceptableException(), context);
+
+                const html = await readResponseHtml(context);
+                expect(context.response.status).toBe(HttpStatus.NOT_ACCEPTABLE);
+                expect(html).toContain("<h1>406</h1>");
+                expect(html).toContain("<p>406 Not Acceptable.</p>");
+            });
+        });
+
+        describe("ValidationException renders an HTML page listing the field names", () => {
+            test("ValidationException renders a 422 HTML page that lists each invalid field name", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/page");
+                const errors = { email: ["required", "invalid format"], name: ["too short"] };
+
+                handler.render(new ValidationException(errors), context);
+
+                const html = await readResponseHtml(context);
+                expect(context.response.status).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
+                expect(responseContentType(context)).toBe("text/html; charset=utf-8");
+                expect(html).toContain("<h1>422</h1>");
+                expect(html).toContain("<p>422 The given data was invalid.</p>");
+                // The field names appear in the rendered list.
+                expect(html).toContain("<strong>email</strong>: required, invalid format");
+                expect(html).toContain("<strong>name</strong>: too short");
+            });
+
+            test("Regression: a hostile validation field name is HTML-escaped on the browser path (XSS guard end-to-end)", async () => {
+                // The handler passes `error.errors` straight to the renderer, so
+                // the renderer's escaping must hold through the full handler path.
+                // A field name a hostile client controls must never reach the
+                // page as live markup.
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/page");
+
+                handler.render(
+                    new ValidationException({ "<script>alert(1)</script>": ["required"] }),
+                    context
+                );
+
+                const html = await readResponseHtml(context);
+                expect(html).not.toContain("<script>alert(1)</script>");
+                expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+            });
+        });
+
+        describe("Retry-After survives into the HTML branch (header is set before negotiation)", () => {
+            test("Regression: TooManyRequestsException sets Retry-After AND renders HTML — the header is present on the HTML path", async () => {
+                // The branch sets `Retry-After` before calling `renderNegotiated`,
+                // and the HTML content method only touches status/body/Content-Type.
+                // Pin that the header is NOT lost when the client wants HTML.
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/page");
+
+                handler.render(new TooManyRequestsException(60), context);
+
+                const html = await readResponseHtml(context);
+                expect(context.response.status).toBe(HttpStatus.TOO_MANY_REQUESTS);
+                expect(responseContentType(context)).toBe("text/html; charset=utf-8");
+                expect(context.response.toBunResponse().headers.get("Retry-After")).toBe("60");
+                expect(html).toContain("<h1>429</h1>");
+                expect(html).toContain("<p>429 Too Many Requests.</p>");
+            });
+
+            test("Regression: ServiceUnavailableException sets Retry-After AND renders HTML — the header is present on the HTML path", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/page");
+
+                handler.render(new ServiceUnavailableException(300), context);
+
+                const html = await readResponseHtml(context);
+                expect(context.response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+                expect(context.response.toBunResponse().headers.get("Retry-After")).toBe("300");
+                expect(html).toContain("<h1>503</h1>");
+                expect(html).toContain("<p>503 Service Unavailable.</p>");
+            });
+        });
+
+        describe("InvalidHttpDateError maps to a 400 HTML page on the browser path", () => {
+            test("InvalidHttpDateError renders a 400 HTML page (malformed peer date header is a client error, not a 500)", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/page");
+
+                handler.render(new InvalidHttpDateError("not a date"), context);
+
+                const html = await readResponseHtml(context);
+                expect(context.response.status).toBe(HttpStatus.BAD_REQUEST);
+                expect(html).toContain("<h1>400</h1>");
+                // The error message embeds the offending input via JSON.stringify,
+                // whose surrounding quotes are HTML-escaped in the page.
+                expect(html).toContain("400 Input &quot;not a date&quot; is not a valid RFC 7231 HTTP-date");
+            });
+        });
+
+        describe("the 500 fallback renders an HTML page for unknown errors", () => {
+            test("a plain Error renders a 500 HTML page with the literal message (not double-prefixed)", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/page");
+
+                handler.render(new Error("internal detail that must not leak"), context);
+
+                const html = await readResponseHtml(context);
+                expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(html).toContain("<h1>500</h1>");
+                // The fallback message is the fixed string, NOT the Error's own
+                // message — internal detail must never reach the page.
+                expect(html).toContain("<p>500 Internal Server Error</p>");
+                expect(html).not.toContain("internal detail that must not leak");
+            });
+
+            test("Regression: the 500 HTML page carries no stack trace even though the thrown Error has one", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/page");
+                const error = new Error("boom");
+
+                // The Error genuinely has a stack — the page still must not show it.
+                expect(typeof error.stack).toBe("string");
+
+                handler.render(error, context);
+
+                const html = await readResponseHtml(context);
+                expect(html).not.toMatch(/\n\s*at \S+ \(/);
+                expect(html).not.toContain("node_modules");
+            });
+
+            test("a non-Error thrown value renders a 500 HTML page", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/page");
+
+                handler.render("string error", context);
+
+                const html = await readResponseHtml(context);
+                expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(html).toContain("<h1>500</h1>");
+            });
+        });
+
+        describe("renderNotFound() on the browser path", () => {
+            test("renders a 404 HTML page with the status in the heading", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/missing");
+
+                handler.renderNotFound(context);
+
+                const html = await readResponseHtml(context);
+                expect(context.response.status).toBe(HttpStatus.NOT_FOUND);
+                expect(responseContentType(context)).toBe("text/html; charset=utf-8");
+                expect(html).toContain("<h1>404</h1>");
+                expect(html).toContain("<p>404 Not Found</p>");
+            });
+        });
+
+        describe("renderMethodNotAllowed() on the browser path", () => {
+            test("Regression: 405 sets the Allow header AND renders HTML — the header is present on the HTML path", async () => {
+                // Mirror of the JSON-path assertion: the `Allow` header is set
+                // before negotiation and must survive the HTML branch.
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/resource", "DELETE");
+
+                handler.renderMethodNotAllowed(context, "GET, POST");
+
+                const html = await readResponseHtml(context);
+                expect(context.response.status).toBe(HttpStatus.METHOD_NOT_ALLOWED);
+                expect(context.response.toBunResponse().headers.get("Allow")).toBe("GET, POST");
+                expect(html).toContain("<h1>405</h1>");
+                expect(html).toContain("<p>405 Method Not Allowed</p>");
+            });
+        });
+    });
+
+    // The JSON envelope `{ code, message }` (plus `errors` for validation) is a
+    // stable part of the framework's public API. These tests pin the exact key
+    // set on each terminal branch so a future renderer change cannot silently
+    // widen or rename the envelope for API clients.
+    describe("Regression: the JSON error envelope shape is exactly { code, message } (plus errors for validation)", () => {
+        test("a generic HttpException JSON body has exactly the keys code and message — no extras", async () => {
+            const handler = new DefaultExceptionHandler();
+            const context = createContext("/test");
+
+            handler.render(new HttpException(HttpStatus.BAD_REQUEST, "bad_request", "Bad Request."), context);
+
+            const body = await readResponseBody(context);
+            expect(Object.keys(body).sort()).toEqual(["code", "message"]);
+        });
+
+        test("the 500 fallback JSON body has exactly the keys code and message — no stack or cause leaks", async () => {
+            const handler = new DefaultExceptionHandler();
+            const context = createContext("/test");
+
+            handler.render(new Error("secret internal detail"), context);
+
+            const body = await readResponseBody(context);
+            expect(Object.keys(body).sort()).toEqual(["code", "message"]);
+            // The internal Error message must not surface in the envelope.
+            expect(body.message).toBe("500 Internal Server Error");
+        });
+
+        test("a Retry-After branch (429) still produces exactly the { code, message } envelope — the header is not echoed into the body", async () => {
+            const handler = new DefaultExceptionHandler();
+            const context = createContext("/test");
+
+            handler.render(new TooManyRequestsException(60), context);
+
+            const body = await readResponseBody(context);
+            expect(Object.keys(body).sort()).toEqual(["code", "message"]);
+        });
+
+        test("renderNotFound() produces exactly the { code, message } envelope", async () => {
+            const handler = new DefaultExceptionHandler();
+            const context = createContext("/missing");
+
+            handler.renderNotFound(context);
+
+            const body = await readResponseBody(context);
+            expect(Object.keys(body).sort()).toEqual(["code", "message"]);
+        });
+
+        test("renderMethodNotAllowed() produces exactly the { code, message } envelope — the Allow header is not echoed into the body", async () => {
+            const handler = new DefaultExceptionHandler();
+            const context = createContext("/resource", "DELETE");
+
+            handler.renderMethodNotAllowed(context, "GET, POST");
+
+            const body = await readResponseBody(context);
+            expect(Object.keys(body).sort()).toEqual(["code", "message"]);
+        });
+
+        test("only ValidationException widens the envelope with an errors key (exactly code, errors, message)", async () => {
+            const handler = new DefaultExceptionHandler();
+            const context = createContext("/test");
+
+            handler.render(new ValidationException({ email: ["required"] }), context);
+
+            const body = await readResponseBody(context);
+            expect(Object.keys(body).sort()).toEqual(["code", "errors", "message"]);
         });
     });
 });

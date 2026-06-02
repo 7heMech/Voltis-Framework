@@ -1,10 +1,159 @@
 # Response
 
-The `HttpResponse` object is the per-request response builder. It carries the status code, headers, and body, and exposes expressive helpers for JSON, HTML, and text payloads as well as redirects. You reach for it through `context.response` inside a controller action or route handler.
+The `HttpResponse` object is the per-request response builder. It carries the status code, headers, and body, and exposes expressive helpers for JSON, HTML, plain text, and XML payloads, as well as redirects and empty responses. You reach for it through `context.response` inside a controller action or route handler.
 
-> **Coming soon** — the full Response API reference is being written as part of the upcoming response-focused work.
+Every handler must **return `context.response`** — see [Routing → Route Handler Contract](../routing.md#route-handler-contract) for why the single-instance return is mandatory. The methods below all mutate that instance and return `this`, so they chain freely and the return satisfies the contract on every branch.
 
-Until then, the surrounding pages already show `context.response` in action:
+```typescript
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+
+export class HealthControllerDefinition extends Controller
+{
+    public async index(context: Context): Promise<HttpResponse>
+    {
+        return context.response.json({ status: "ok" });
+    }
+}
+
+export const HealthController = bindController(HealthControllerDefinition);
+```
+
+---
+
+## Body helpers
+
+Each helper sets the body, the matching `Content-Type`, and (optionally) the status in one call. They are the everyday surface of the response object.
+
+| Method | `Content-Type` | Notes |
+| --- | --- | --- |
+| `json(data, status?)` | `application/json; charset=utf-8` | Serialises `data` with `JSON.stringify` |
+| `html(content, status?)` | `text/html; charset=utf-8` | `content` is a string |
+| `text(content, status?)` | `text/plain; charset=utf-8` | `content` is a string |
+| `xml(data, status?)` | `application/xml; charset=utf-8` | Object → serialised; string → raw passthrough (see [XML](./xml.md)) |
+| `empty(status?)` | — | No body; defaults to `204 No Content` |
+| `noContent()` | — | Semantic alias for `empty()` (always `204`) |
+
+```typescript
+return context.response.json({ id: 1 });                 // 200, application/json
+return context.response.json({ id: 1 }, 201);            // 201 Created
+return context.response.html("<h1>Hi</h1>");             // 200, text/html
+return context.response.text("pong");                    // 200, text/plain
+return context.response.xml({ pong: "" });               // 200, application/xml
+return context.response.empty();                         // 204 No Content
+return context.response.empty(200);                      // 200 with no body
+```
+
+The status argument defaults to `200 OK` for the content helpers (and `204` for `empty()`); pass an `HttpStatus` value for anything else. All four content helpers attach `; charset=utf-8` to the `Content-Type` — the wire payload is always UTF-8.
+
+> **`empty()` vs `noContent()`** — both produce a `204`. `empty()` is the canonical name; `noContent()` reads more clearly when the semantic intent is "this resource genuinely has no body" (e.g. a `DELETE`). See [Routing → Responses With No Body](../routing.md#responses-with-no-body).
+
+### XML responses
+
+`response.xml()` serialises a JS object to XML, escaping every value automatically — the safe, default way to emit XML:
+
+```typescript
+return context.response.xml({ user: { "@_id": 1, name: "Al" } });
+// <user id="1"><name>Al</name></user>
+```
+
+Attributes use the `@_` prefix; special characters (`< & > "`) in text and attribute values are escaped automatically, so a value can never break out of the document.
+
+When you already hold pre-built XML **as a string** — rendered from a template, produced by another system, or cached — send it verbatim with `response.xmlRaw()`:
+
+```typescript
+return context.response.xmlRaw(`<?xml version="1.0"?><ok/>`);   // sent as-is
+```
+
+`xmlRaw()` writes the string byte-for-byte: Voltis does **not** parse, validate, or escape it, so **you own safety on this path** — the string must be well-formed, and any user-controlled data interpolated into it must already be escaped. Prefer `xml(object)` whenever you can; it escapes for you. See [XML requests and responses](./xml.md) for the full serialisation conventions.
+
+---
+
+## Status
+
+The status is usually set via the body helper's second argument, but you can also set it explicitly with `setStatus()` and read it back via the `status` getter:
+
+```typescript
+context.response.setStatus(202).json({ queued: true });   // 202 Accepted
+context.response.status;                                  // 202
+```
+
+`setStatus()` chains, so it composes with everything else on the builder.
+
+---
+
+## Headers
+
+The response carries a standard WHATWG `Headers` object, with chainable mutators for the common operations:
+
+| Method | Behaviour |
+| --- | --- |
+| `setHeader(name, value)` | Set (replace) a header |
+| `appendHeader(name, value)` | Append a value (for repeatable headers) |
+| `removeHeader(name)` | Remove a header |
+| `setContentType(value)` | Shorthand for setting `Content-Type` |
+| `headers` *(getter)* | The raw `Headers` object |
+
+```typescript
+return context.response
+    .setHeader("X-Request-Id", requestId)
+    .setHeader("Cache-Control", "no-store")
+    .json(payload);
+```
+
+Because every mutator returns `this`, header configuration and the body helper read as one fluent statement. Framework middleware (CORS, response timing, the auto-stamped `Date` header) also writes to this same instance on the way out — which is exactly why handlers must return `context.response` rather than a fresh object.
+
+For the date-oriented header helpers — `lastModified()`, `expires()`, and `date()` — see [Headers](./headers.md).
+
+---
+
+## Redirects
+
+`redirect(url, status?)` sets the `Location` header and a redirect status (default `302 Found`):
+
+```typescript
+return context.response.redirect("/login");              // 302
+return context.response.redirect("/articles/1", 301);    // 301 Moved Permanently
+```
+
+---
+
+## Responding in multiple formats
+
+When an endpoint serves more than one representation, do not branch by hand on the `Accept` header — use `context.respondTo({...})`, which selects and runs the matching branch and raises an automatic `406` when nothing fits:
+
+```typescript
+return await context.respondTo({
+    json: () => context.response.json(article),
+    html: () => context.response.html(renderArticle(article)),
+    xml:  () => context.response.xml({ article }),
+});
+```
+
+`respondTo` lives on `context` (it needs both the request and the response). See [Content Negotiation](./content-negotiation.md) for the full responder, the selection rules, and route-level `.produces(...)` gating.
+
+---
+
+## Raw access
+
+The builder never hides the underlying primitives:
+
+| Member | Returns | Use for |
+| --- | --- | --- |
+| `status` *(getter)* | `HttpStatus` | Reading the current status |
+| `headers` *(getter)* | `Headers` | Direct WHATWG header access |
+| `body` *(getter)* | `Bun.BodyInit \| null` | Inspecting the staged body |
+| `setBody(body)` | `this` | Setting a raw body (streams, `Blob`, `ArrayBuffer`, …) |
+| `reset()` | `this` | Clearing the response back to a blank `200` |
+
+`setBody()` accepts any `Bun.BodyInit`, so streaming and binary responses are a `setContentType()` + `setBody()` pair when the typed helpers do not fit.
+
+---
+
+## Related
 
 - [Request](./request.md) — the read side of the request/response pair, accessed through `context.request`.
-- [Controllers](../controllers.md) — every action returns an `HttpResponse`, with `context.response.json(...)` shown throughout.
+- [Content Negotiation](./content-negotiation.md) — `respondTo`, `wantsJson()`, and serving the right representation per `Accept`.
+- [XML requests and responses](./xml.md) — `response.xml()` serialisation conventions and the hardened `request.xml()` parser.
+- [Headers](./headers.md) — the date-header helpers (`lastModified` / `expires` / `date`) and the auto-stamped `Date` response header.
+- [Routing — Route Handler Contract](../routing.md#route-handler-contract) — why every handler must return `context.response`.
+- [Controllers](../controllers.md) — actions return an `HttpResponse`, with `context.response` shown throughout.

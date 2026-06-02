@@ -28,6 +28,13 @@
  *      `CalendarThrottleMiddleware.with(5, '1h')` must still receive its
  *      bound args at `handle()` time, and the composed `CalendarAdmin` group
  *      must still expand to its constituent middleware.
+ *   9. Content negotiation survives minification — a `GET /negotiated` request
+ *      with `Accept: application/xml` selects the non-default XML branch of
+ *      `context.respondTo({...})` (proving the choice is Accept-driven, not a
+ *      fixed first-branch fallback) and serialises through the bundled XML
+ *      engine. The `MediaType` string literals the negotiator and the produces
+ *      gate match on are exactly the kind of identity that must not be
+ *      `.name`-derived.
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
@@ -39,6 +46,9 @@
  *     controller handler should have rendered.
  *   - Validation schema reflection missing fields or the HTTP boundary failing to
  *     translate `ValidationException` to a 422 with a field-errors map.
+ *   - Content-negotiation selection or XML serialisation breaking once bundled /
+ *     minified (the XML engine failing to bundle, or `MediaType` matching
+ *     collapsing under identifier mangling so the wrong branch is selected).
  */
 
 import { resolve as resolvePath, dirname as dirnamePath } from "node:path";
@@ -98,7 +108,8 @@ type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 async function httpRequest(
     method: HttpMethod,
     path: string,
-    jsonBody?: unknown
+    jsonBody?: unknown,
+    extraHeaders?: Record<string, string>
 ): Promise<{ status: number; body: unknown; headers: Headers }>
 {
     const requestInit: RequestInit = {
@@ -106,10 +117,17 @@ async function httpRequest(
         redirect: "follow",
     };
 
+    const headers: Record<string, string> = { ...(extraHeaders ?? {}) };
+
     if (jsonBody !== undefined)
     {
-        requestInit.headers = { "Content-Type": "application/json" };
+        headers["Content-Type"] = "application/json";
         requestInit.body = JSON.stringify(jsonBody);
+    }
+
+    if (Object.keys(headers).length > 0)
+    {
+        requestInit.headers = headers;
     }
 
     const response = await fetch(`http://127.0.0.1:${testPort}${path}`, requestInit);
@@ -237,6 +255,7 @@ const smokeTests: Array<{
     readonly method: HttpMethod;
     readonly path: string;
     readonly jsonBody?: unknown;
+    readonly headers?: Record<string, string>;
     readonly expectedStatus: number;
     readonly bodyCheck: (body: unknown) => boolean;
     readonly headerCheck?: (headers: Headers) => boolean;
@@ -513,6 +532,41 @@ const smokeTests: Array<{
             return passwordHashOk && hasherOk;
         },
     },
+
+    // Proves content negotiation survives minification, end-to-end through the
+    // bundled kernel. `GET /negotiated` registers a `context.respondTo({...})`
+    // with json (first), html, then xml branches. Sending `Accept:
+    // application/xml` must select the XML branch — the THIRD, non-default one
+    // — purely from the Accept header. This is the load-bearing assertion: if
+    // the negotiation engine regressed under minification (e.g. `MediaType`
+    // matching collapsed onto mangled identifiers, or `prefers()` fell back to
+    // the first offered representation), the request would receive the default
+    // JSON branch instead and the XML element checks below would fail. The body
+    // also proves the bundled XML engine still serialises an object — including
+    // array expansion (`tags` -> repeated `<tags>` elements) — under `--minify`.
+    {
+        description: "GET /negotiated with Accept: application/xml selects the non-default XML branch and serialises through the bundled XML engine",
+        method: "GET",
+        path: "/negotiated",
+        headers: { Accept: "application/xml" },
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "string")
+            {
+                return false;
+            }
+
+            return body.includes("<article>")
+                && body.includes("<title>Content negotiation in Voltis</title>")
+                && body.includes("<tags>http</tags>");
+        },
+        headerCheck: (headers) =>
+        {
+            const contentType = headers.get("Content-Type");
+            return contentType !== null && contentType.startsWith("application/xml");
+        },
+    },
 ];
 
 let allPassed = true;
@@ -521,7 +575,7 @@ for (const smokeTest of smokeTests)
 {
     try
     {
-        const { status, body, headers } = await httpRequest(smokeTest.method, smokeTest.path, smokeTest.jsonBody);
+        const { status, body, headers } = await httpRequest(smokeTest.method, smokeTest.path, smokeTest.jsonBody, smokeTest.headers);
 
         if (status !== smokeTest.expectedStatus)
         {

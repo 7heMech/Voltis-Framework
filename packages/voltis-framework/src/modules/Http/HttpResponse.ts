@@ -1,8 +1,14 @@
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+import { XmlSerialiser } from "@voltis/modules/Http/Xml/XmlSerialiser";
 
 export class HttpResponse
 {
+    // Appended to the text-based content types below so the on-wire
+    // Content-Type carries an explicit UTF-8 charset.
+    private static readonly CHARSET: string = "; charset=utf-8";
+
     private responseStatus: HttpStatus;
     private responseHeaders: Headers;
     private responseBody: Bun.BodyInit | null;
@@ -99,7 +105,7 @@ export class HttpResponse
     {
         this.responseStatus = status;
         this.responseBody = content;
-        this.responseHeaders.set("Content-Type", "text/html; charset=utf-8");
+        this.responseHeaders.set("Content-Type", MediaType.Html + HttpResponse.CHARSET);
         return this;
     }
 
@@ -110,7 +116,7 @@ export class HttpResponse
     {
         this.responseStatus = status;
         this.responseBody = JSON.stringify(data);
-        this.responseHeaders.set("Content-Type", "application/json; charset=utf-8");
+        this.responseHeaders.set("Content-Type", MediaType.Json + HttpResponse.CHARSET);
         return this;
     }
 
@@ -121,7 +127,52 @@ export class HttpResponse
     {
         this.responseStatus = status;
         this.responseBody = content;
-        this.responseHeaders.set("Content-Type", "text/plain; charset=utf-8");
+        this.responseHeaders.set("Content-Type", MediaType.Text + HttpResponse.CHARSET);
+        return this;
+    }
+
+    /**
+     * Send a JS object serialised to XML — the XML counterpart to `json()`'s
+     * `JSON.stringify`. Sets `application/xml; charset=utf-8`.
+     *
+     * Every value is escaped by {@link XmlSerialiser}, so `<`, `&`, `>`, and
+     * quotes in element text or attribute values can never break out of the
+     * document or inject markup. This is the safe, default way to emit XML and
+     * the one to reach for unless you specifically hold pre-built XML as a
+     * string — in which case use {@link xmlRaw} (and read its safety contract).
+     *
+     *     context.response.xml({ user: { "@_id": 1, name: "Al" } });
+     *     // -> <user id="1"><name>Al</name></user>
+     */
+    public xml(data: object, status: HttpStatus = HttpStatus.OK): this
+    {
+        this.responseStatus = status;
+        this.responseBody = XmlSerialiser.serialise(data);
+        this.responseHeaders.set("Content-Type", MediaType.Xml + HttpResponse.CHARSET);
+        return this;
+    }
+
+    /**
+     * Send a pre-built XML **string** verbatim, with `application/xml;
+     * charset=utf-8`. The string is written byte-for-byte — Voltis does **not**
+     * parse, validate, or escape it.
+     *
+     * This is the escape hatch for XML you already hold as a string: rendered
+     * from a template, produced by another system, or cached. **The caller owns
+     * safety on this path** — the string must be well-formed XML, and any
+     * user-controlled data interpolated into it must already be escaped, or you
+     * risk malformed output and markup injection when the payload is rendered.
+     * To emit XML from data safely, pass an object to {@link xml} instead, which
+     * escapes every value for you.
+     *
+     *     const cached = `<?xml version="1.0"?><status>ok</status>`;
+     *     context.response.xmlRaw(cached);   // sent as-is
+     */
+    public xmlRaw(xml: string, status: HttpStatus = HttpStatus.OK): this
+    {
+        this.responseStatus = status;
+        this.responseBody = xml;
+        this.responseHeaders.set("Content-Type", MediaType.Xml + HttpResponse.CHARSET);
         return this;
     }
 

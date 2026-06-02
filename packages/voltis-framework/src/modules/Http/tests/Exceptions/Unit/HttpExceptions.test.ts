@@ -6,6 +6,7 @@ import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenExc
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
 import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
+import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
@@ -225,6 +226,52 @@ describe("GoneException (410)", () => {
     });
 });
 
+describe("NotAcceptableException (406)", () => {
+    test("has 406 status code", () => {
+        expect(new NotAcceptableException().statusCode).toBe(HttpStatus.NOT_ACCEPTABLE);
+    });
+
+    test("has machine-readable code 'not_acceptable'", () => {
+        expect(new NotAcceptableException().code).toBe("not_acceptable");
+    });
+
+    test("uses default message 'Not Acceptable.' when none is provided", () => {
+        expect(new NotAcceptableException().message).toBe("Not Acceptable.");
+    });
+
+    test("uses custom message when provided", () => {
+        // Raised by `context.respondTo` and the route `.produces(...)` gate,
+        // both of which may pass a descriptive message naming the offered types.
+        expect(new NotAcceptableException("None of text/html, application/json could be produced.").message)
+            .toBe("None of text/html, application/json could be produced.");
+    });
+
+    test("carries the cause through the options bag", () => {
+        const root = new Error("negotiation failed");
+        expect(new NotAcceptableException(undefined, { cause: root }).cause).toBe(root);
+    });
+
+    test("cause is undefined when no options bag is given", () => {
+        // The base only assigns `cause` when it is explicitly present, so an
+        // un-caused 406 must report `undefined` rather than a stray value.
+        expect(new NotAcceptableException().cause).toBeUndefined();
+    });
+
+    test("static displayName is the class name (minification-safe diagnostics)", () => {
+        // Read by `readConstructorName(...)` for error output; a mangled
+        // production bundle would otherwise surface a single-letter name.
+        expect(NotAcceptableException.displayName).toBe("NotAcceptableException");
+    });
+
+    test("instance name is the class name", () => {
+        expect(new NotAcceptableException().name).toBe("NotAcceptableException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new NotAcceptableException()).toBeInstanceOf(HttpException);
+    });
+});
+
 describe("TooManyRequestsException (429)", () => {
     test("has 429 status code", () => {
         expect(new TooManyRequestsException().statusCode).toBe(HttpStatus.TOO_MANY_REQUESTS);
@@ -357,6 +404,7 @@ describe("instanceof hierarchy", () => {
             new NotFoundException(),
             new ConflictException(),
             new GoneException(),
+            new NotAcceptableException(),
             new TooManyRequestsException(),
             new InternalServerErrorException(),
             new ServiceUnavailableException(),
@@ -375,5 +423,35 @@ describe("instanceof hierarchy", () => {
 
         expect(notFound).not.toBeInstanceOf(BadRequestException);
         expect(badRequest).not.toBeInstanceOf(NotFoundException);
+    });
+});
+
+describe("Http public export surface (main.ts)", () => {
+    // The content-negotiation surface is only useful to userland if it is
+    // reachable from the single public entry point. These assertions lock the
+    // intended userland imports — `MediaType`, `AcceptHeader`, and
+    // `NotAcceptableException` — and verify each barrel re-export points at the
+    // *same* symbol as its deep import, so a renamed or accidentally-dropped
+    // export breaks the build rather than silently shipping a smaller surface.
+    test("re-exports the NotAcceptableException class as the canonical constructor", async () => {
+        const httpPublicApi = await import("@voltis/modules/Http/main");
+
+        expect(httpPublicApi.NotAcceptableException).toBe(NotAcceptableException);
+        expect(new httpPublicApi.NotAcceptableException().statusCode).toBe(HttpStatus.NOT_ACCEPTABLE);
+    });
+
+    test("re-exports the MediaType const object with its negotiation values intact", async () => {
+        const httpPublicApi = await import("@voltis/modules/Http/main");
+        const { MediaType } = await import("@voltis/modules/Http/Enums/MediaType");
+
+        expect(httpPublicApi.MediaType).toBe(MediaType);
+        expect(httpPublicApi.MediaType.Json).toBe("application/json");
+    });
+
+    test("re-exports the AcceptHeader content-negotiation class", async () => {
+        const httpPublicApi = await import("@voltis/modules/Http/main");
+        const { AcceptHeader } = await import("@voltis/modules/Http/Headers/AcceptHeader");
+
+        expect(httpPublicApi.AcceptHeader).toBe(AcceptHeader);
     });
 });

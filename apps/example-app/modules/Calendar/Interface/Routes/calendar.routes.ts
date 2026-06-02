@@ -1,5 +1,5 @@
 import type { Router } from 'voltis/http';
-import { HttpGroup } from 'voltis/http';
+import { HttpGroup, MediaType, NotFoundException } from 'voltis/http';
 import { RequestLoggingMiddleware } from 'voltis/logging';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
 import { CalendarMiddlewareAlias } from '@modules/Calendar/Interface/Middleware/CalendarMiddlewareAliases';
@@ -17,6 +17,57 @@ export function registerCalendarRoutes(router: Router): void
     {
         return context.response.json({ status: 'ok' });
     }).withoutMiddleware(RequestLoggingMiddleware);
+
+    // Error-page showcase: this handler always throws, so navigating here in a
+    // browser (Accept: text/html) renders the framework's built-in HTML error
+    // page via ErrorPageRenderer, while an API client (Accept: application/json)
+    // receives the JSON { code, message } envelope — the same exception, negotiated.
+    router.get('/error-404-demo', () =>
+    {
+        throw new NotFoundException(
+            "There's nothing at this address — but this tidy error screen is Voltis's built-in HTML error page.",
+        );
+    });
+
+    // Content-negotiation showcase — one endpoint, three representations.
+    // context.respondTo() picks the branch matching the client's Accept header
+    // and runs ONLY that one (the other branches never execute):
+    //   curl -H 'Accept: application/json' .../negotiated  -> JSON
+    //   curl -H 'Accept: text/html'        .../negotiated  -> HTML
+    //   curl -H 'Accept: application/xml'  .../negotiated  -> XML
+    //   no Accept (or Accept: */*)                         -> the first branch listed (JSON)
+    //   curl -H 'Accept: application/pdf'  .../negotiated  -> 406 Not Acceptable
+    router.get('/negotiated', async (context) =>
+    {
+        const article = {
+            id: 1,
+            title: 'Content negotiation in Voltis',
+            tags: ['http', 'content-negotiation'],
+        };
+
+        return await context.respondTo({
+            json: () => context.response.json(article),
+            html: () => context.response.html(
+                `<!doctype html><title>${article.title}</title>`
+                + `<h1>${article.title}</h1><p>Article #${article.id}</p>`,
+            ),
+            xml: () => context.response.xml({ article }),
+        });
+    });
+
+    // .produces() showcase — this endpoint can only emit JSON, so the kernel
+    // rejects any client whose Accept cannot take JSON with a 406 *before* the
+    // handler runs (no work wasted producing a representation the client can't use):
+    //   curl -H 'Accept: application/json' .../produces-demo  -> 200 JSON
+    //   curl -H 'Accept: text/html'        .../produces-demo  -> 406 (handler never runs)
+    //   no Accept                                             -> 200 (indifferent clients always pass)
+    router.get('/produces-demo', (context) =>
+    {
+        return context.response.json({
+            format: 'json-only',
+            note: 'This route declares .produces(MediaType.Json); a text/html client receives a 406.',
+        });
+    }).produces(MediaType.Json);
 
     // Demonstrates consuming HttpGroup.Web (shared stack) and the CalendarAuth alias together
     // via the group options object. Both keys are expanded to flat middleware at compile time.

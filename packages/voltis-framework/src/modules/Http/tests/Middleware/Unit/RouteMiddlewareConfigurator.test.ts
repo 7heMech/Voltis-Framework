@@ -11,6 +11,7 @@ import { RouteCorsMode, createInheritedRouteCorsDefinition } from "@voltis/modul
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import { defineMiddlewareGroups } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
 import { defineMiddlewareAliases } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
+import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 
 class ExampleMiddleware extends Middleware
 {
@@ -38,6 +39,7 @@ class TestRouteMiddlewareConfigurator extends RouteMiddlewareConfigurator
         super(
             createEmptyRouteMiddlewareDefinition(),
             createInheritedRouteCorsDefinition(),
+            [],
             routeMutationGuard
         );
     }
@@ -50,6 +52,11 @@ class TestRouteMiddlewareConfigurator extends RouteMiddlewareConfigurator
     public get corsDefinition()
     {
         return this.routeCorsDefinition;
+    }
+
+    public get producesDefinition()
+    {
+        return this.routeProduces;
     }
 }
 
@@ -187,6 +194,137 @@ describe("RouteMiddlewareConfigurator", () => {
             expect(mutationGuardCallCount).toBe(1);
             expect(configurator.corsDefinition.mode).toBe(RouteCorsMode.DISABLED);
             expect(configurator.corsDefinition.config).toBeNull();
+        });
+    });
+
+    describe("produces() content-negotiation declaration", () => {
+        test("appends declared media types to the produces list and returns the same configurator for chaining", () => {
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            // produces() must be chainable like middleware()/cors(), so the
+            // fluent route-builder syntax `router.get(...).produces(...).cors(...)`
+            // composes without breaking the chain.
+            const returned = configurator.produces(MediaType.Json);
+
+            expect(returned).toBe(configurator);
+            expect(configurator.producesDefinition).toEqual([MediaType.Json]);
+        });
+
+        test("appends every media type passed in a single variadic call, preserving argument order", () => {
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            configurator.produces(MediaType.Json, MediaType.Xml, MediaType.Html);
+
+            expect(configurator.producesDefinition).toEqual([
+                MediaType.Json,
+                MediaType.Xml,
+                MediaType.Html,
+            ]);
+        });
+
+        test("calls the route mutation guard exactly once per produces() invocation, like middleware() does", () => {
+            let mutationGuardCallCount = 0;
+            const configurator = new TestRouteMiddlewareConfigurator(() => {
+                mutationGuardCallCount++;
+            });
+
+            configurator.produces(MediaType.Json);
+
+            expect(mutationGuardCallCount).toBe(1);
+        });
+
+        test("accumulates media types across multiple produces() calls in call order rather than replacing them", () => {
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            configurator.produces(MediaType.Json);
+            configurator.produces(MediaType.Xml, MediaType.Html);
+
+            // Each call appends; a later call never resets earlier declarations —
+            // this mirrors how middleware().before accumulates.
+            expect(configurator.producesDefinition).toEqual([
+                MediaType.Json,
+                MediaType.Xml,
+                MediaType.Html,
+            ]);
+        });
+
+        test("Regression: a throwing mutation guard prevents the produces list from being mutated", () => {
+            // The guard fires before the push, so when the router is frozen
+            // (guard throws) the media type must never reach the backing array.
+            // This pins the guard-before-mutation ordering for produces() the
+            // same way it is pinned for middleware().
+            const configurator = new TestRouteMiddlewareConfigurator(() => {
+                throw new Error("Routes are frozen.");
+            });
+
+            expect(() => {
+                configurator.produces(MediaType.Json);
+            }).toThrow("Routes are frozen.");
+            expect(configurator.producesDefinition).toEqual([]);
+        });
+
+        test("treats an empty variadic produces() call as a no-op that still consults the mutation guard", () => {
+            // Edge case: produces() with no arguments. The guard must still run
+            // (it is the frozen-route gate), but nothing is appended.
+            let mutationGuardCallCount = 0;
+            const configurator = new TestRouteMiddlewareConfigurator(() => {
+                mutationGuardCallCount++;
+            });
+
+            const returned = configurator.produces();
+
+            expect(returned).toBe(configurator);
+            expect(mutationGuardCallCount).toBe(1);
+            expect(configurator.producesDefinition).toEqual([]);
+        });
+
+        test("stores arbitrary registered media-type strings verbatim, not only MediaType enum members", () => {
+            // The signature accepts any string; produces() must not normalise,
+            // validate, or coerce — it stores exactly what the caller passes so
+            // bespoke registered media types survive to the negotiation gate.
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            configurator.produces("application/vnd.voltis.v2+json");
+
+            expect(configurator.producesDefinition).toEqual(["application/vnd.voltis.v2+json"]);
+        });
+
+        test("appends an empty-string media type verbatim rather than silently dropping the falsy entry", () => {
+            // String-domain edge case: "" is falsy, so a future guard that
+            // skipped blank entries (e.g. `if (type) push(type)`) would silently
+            // swallow it. produces() is a thin append with no filtering — the
+            // empty string must reach the backing array untouched, and the count
+            // must reflect it.
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            configurator.produces("", MediaType.Json);
+
+            expect(configurator.producesDefinition).toEqual(["", MediaType.Json]);
+        });
+
+        test("stores a media-type string containing Accept-header delimiters verbatim without splitting on them", () => {
+            // String-domain edge case: a comma is the delimiter between entries
+            // in a real Accept header. produces() does no parsing, so a single
+            // argument that happens to contain a comma is one entry, never split
+            // into two — pinning that the configurator stays a pure append.
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            configurator.produces("application/json, text/html");
+
+            expect(configurator.producesDefinition).toEqual(["application/json, text/html"]);
+        });
+
+        test("retains duplicate media types as separate entries without de-duplicating them", () => {
+            // Edge case: the configurator is a thin append; de-duplication is not
+            // its responsibility. Pinning this guards against a future change that
+            // silently collapses duplicates and surprises a caller relying on the
+            // raw declared order/count.
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            configurator.produces(MediaType.Json);
+            configurator.produces(MediaType.Json);
+
+            expect(configurator.producesDefinition).toEqual([MediaType.Json, MediaType.Json]);
         });
     });
 });
