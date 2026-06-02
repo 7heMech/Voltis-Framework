@@ -118,6 +118,12 @@ export class XmlBodyParser
         htmlEntities: false,
         captureMetaData: false,
         strictReservedNames: true,
+        // TODO: source these parse limits (maxNestedTags + the processEntities
+        // bounds below) from config — e.g. config('http.xml.maxNestedTags') —
+        // with the hardcoded values here as the fallback when unset. They are
+        // DoS-protection upper bounds: an override may raise them for a
+        // document-heavy API, but the wiring must keep them bounded and never let
+        // config disable the guard (no Infinity / unbounded ceiling).
         maxNestedTags: 100,
         processEntities: {
             enabled: true,
