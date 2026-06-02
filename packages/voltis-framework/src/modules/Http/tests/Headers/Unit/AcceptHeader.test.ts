@@ -78,12 +78,13 @@ describe("AcceptHeader", () =>
             expect(header.accepts("application/json")).toBe(true);
         });
 
-        test("a lone wildcard with a positive quality factor stays indifferent; adding a second range removes the shortcut", () =>
+        test("a lone wildcard stays indifferent even with a positive quality factor; a wildcard alongside a concrete range is not indifferent", () =>
         {
             // A q-factor above 0 does not change "no preference" — the client
             // still accepts anything. (A q=0 wildcard is the exception, pinned
             // by the regression test below.) A second range fails the
-            // single-range condition outright.
+            // single-range condition isIndifferent depends on, so the header is
+            // no longer flagged indifferent.
             const justWildcardWithQuality = AcceptHeader.parse("*/*;q=0.5");
             expect(justWildcardWithQuality.isIndifferent).toBe(true);
 
