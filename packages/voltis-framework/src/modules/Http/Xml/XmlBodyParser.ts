@@ -41,11 +41,28 @@ import { SyntaxValidator, type ValidationError } from "fast-xml-validator";
  *    (`__proto__` arrives as the inert `@___proto__`). In every case
  *    `Object.prototype` is unreachable.
  *  - **`processEntities` with explicit bounds** — entity decoding stays on so
- *    legitimate predefined entities (`&lt;`, `&amp;`, …) still resolve, but
- *    expansion is capped (`maxTotalExpansions`, `maxExpandedLength`,
- *    `maxEntityCount`, `maxExpansionDepth`) as belt-and-braces against
- *    entity-expansion / "billion laughs" DoS — even though DOCTYPE rejection
- *    already blocks the custom entities that make such a bomb possible.
+ *    legitimate predefined entities (`&lt;`, `&amp;`, …) still resolve. The four
+ *    numeric bounds split across two paths, and it is worth being precise about
+ *    which gates what, because they are easy to misread as one shared cap:
+ *      - `maxEntityCount` / `maxEntitySize` / `maxExpansionDepth` gate the
+ *        **custom `<!ENTITY>` / DOCTYPE path only** (they are read inside
+ *        fast-xml-parser's `DocTypeReader`). The DOCTYPE guard above rejects
+ *        every such body first, so these three are **never reached** under this
+ *        configuration — they are pure belt-and-braces that would re-activate
+ *        only if the DOCTYPE guard were ever removed.
+ *      - `maxTotalExpansions` (100_000) and `maxExpandedLength` (100_000) gate
+ *        the **decode pass** that runs on accepted bodies. Only the five
+ *        predefined entities can appear there (custom ones need a DOCTYPE), and
+ *        the decoder is a single non-recursive linear pass, so a predefined
+ *        entity expands exactly **1:1** (`&amp;` → `&`) and *cannot amplify* —
+ *        there is no "billion laughs" surface left once DOCTYPEs are blocked.
+ *        Each predefined occurrence counts toward `maxTotalExpansions`; none
+ *        touch `maxExpandedLength` (their expansion *shrinks* the text, so the
+ *        tracked growth delta is negative). `maxTotalExpansions` is therefore
+ *        set high — well above any realistic count of escaped characters in a
+ *        legitimate field (pasted code, escaped markup / JSON) — so it never
+ *        false-rejects honest input, while still bounding the custom-entity path
+ *        as a finite backstop should the DOCTYPE guard ever regress.
  *    fast-xml-parser resolves no external entities or DTDs, so there is no
  *    classic XXE vector either.
  *  - **`maxNestedTags`** — caps nesting depth (set to 100) to defeat
@@ -106,7 +123,7 @@ export class XmlBodyParser
             enabled: true,
             maxEntityCount: 100,
             maxExpansionDepth: 10,
-            maxTotalExpansions: 1000,
+            maxTotalExpansions: 100_000,
             maxExpandedLength: 100_000,
             maxEntitySize: 10_000,
         },

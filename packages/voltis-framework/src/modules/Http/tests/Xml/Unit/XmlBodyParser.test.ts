@@ -129,6 +129,59 @@ describe("XmlBodyParser", () =>
             expect(parsed.root.v).toBe("<".repeat(50));
         });
 
+        test("Regression: a body with far more predefined entities than maxEntityCount still parses — maxEntityCount caps custom DTD <!ENTITY> definitions, not predefined-entity usage", () =>
+        {
+            // maxEntityCount (100) is read only on the DOCTYPE / custom-<!ENTITY>
+            // path inside fast-xml-parser's DocTypeReader, which the DOCTYPE guard
+            // makes unreachable. It does NOT cap usage of the five predefined
+            // entities. 101 — and far beyond — must therefore parse, so an honest
+            // body containing 100+ escaped characters (a common shape for an
+            // HTML-escaped text field) is never falsely rejected at the 100 mark.
+            const justOverEntityCount = XmlBodyParser.parse<{ root: { v: unknown } }>(
+                `<root><v>${"&amp;".repeat(101)}</v></root>`,
+            );
+
+            expect(justOverEntityCount.root.v).toBe("&".repeat(101));
+
+            const wellBeyondEntityCount = XmlBodyParser.parse<{ root: { v: unknown } }>(
+                `<root><v>${"&amp;".repeat(5_000)}</v></root>`,
+            );
+
+            expect(wellBeyondEntityCount.root.v).toBe("&".repeat(5_000));
+        });
+
+        test("Regression: predefined-entity decoding is bounded by maxTotalExpansions (100,000), not maxEntityCount — 100,000 resolve, the 100,001st is rejected by the expansion-count limit", () =>
+        {
+            // The only limit that actually gates predefined-entity usage in an
+            // accepted body is maxTotalExpansions. Predefined entities expand 1:1
+            // and cannot amplify — the decoder is a single non-recursive linear
+            // pass, and DOCTYPEs (the sole source of recursive custom entities)
+            // are rejected up front — so the cap is set high enough never to clip
+            // a legitimate escape-heavy field while still bounding the
+            // custom-entity path as a finite backstop. Pin both sides of the exact
+            // threshold so any drift in the configured bound, or in the library's
+            // counting, surfaces as a red test.
+            const atLimit = XmlBodyParser.parse<{ root: { v: unknown } }>(
+                `<root><v>${"&amp;".repeat(100_000)}</v></root>`,
+            );
+
+            expect(atLimit.root.v).toBe("&".repeat(100_000));
+
+            const overLimit = function(): unknown
+            {
+                return XmlBodyParser.parse(`<root><v>${"&amp;".repeat(100_001)}</v></root>`);
+            };
+
+            // Pin the failure PATH, not merely "it threw": the expansion-count
+            // limit emits this exact phrase — distinct from maxEntityCount's
+            // "Entity count ... exceeds maximum", maxExpandedLength's "Expanded
+            // content length limit", the nesting cap's "Maximum nested tags
+            // exceeded", the DOCTYPE guard, and the "Malformed XML:" pre-pass.
+            // The "100000" assertion ties the test to the configured cap value.
+            expect(overLimit).toThrow("Entity expansion count limit exceeded");
+            expect(overLimit).toThrow("100000");
+        });
+
         test("Regression: a decimal numeric character reference is left undecoded as a literal string, never expanded to its character", () =>
         {
             // Contrast with the five NAMED predefined entities above, which DO
