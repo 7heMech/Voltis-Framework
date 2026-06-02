@@ -49,16 +49,22 @@ The status argument defaults to `200 OK` for the content helpers (and `204` for 
 
 ### XML responses
 
-`response.xml()` accepts either an object to serialise or a pre-built XML string to pass through verbatim:
+`response.xml()` serialises a JS object to XML, escaping every value automatically — the safe, default way to emit XML:
 
 ```typescript
 return context.response.xml({ user: { "@_id": 1, name: "Al" } });
 // <user id="1"><name>Al</name></user>
-
-return context.response.xml("<?xml version=\"1.0\"?><ok/>");   // sent as-is
 ```
 
-Attributes use the `@_` prefix and special characters are escaped automatically. See [XML requests and responses](./xml.md) for the full serialisation conventions.
+Attributes use the `@_` prefix; special characters (`< & > "`) in text and attribute values are escaped automatically, so a value can never break out of the document.
+
+When you already hold pre-built XML **as a string** — rendered from a template, produced by another system, or cached — send it verbatim with `response.xmlRaw()`:
+
+```typescript
+return context.response.xmlRaw(`<?xml version="1.0"?><ok/>`);   // sent as-is
+```
+
+`xmlRaw()` writes the string byte-for-byte: Voltis does **not** parse, validate, or escape it, so **you own safety on this path** — the string must be well-formed, and any user-controlled data interpolated into it must already be escaped. Prefer `xml(object)` whenever you can; it escapes for you. See [XML requests and responses](./xml.md) for the full serialisation conventions.
 
 ---
 

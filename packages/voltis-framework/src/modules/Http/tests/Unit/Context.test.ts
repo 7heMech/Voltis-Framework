@@ -105,7 +105,7 @@ describe("Context.respondTo (declarative responder)", () =>
 
             const response = await context.respondTo({
                 json: () => context.response.json({ format: "json" }),
-                xml: () => context.response.xml("<root>xml</root>"),
+                xml: () => context.response.xmlRaw("<root>xml</root>"),
             });
 
             expect(response.headers.get("Content-Type")).toBe(MediaType.Xml + "; charset=utf-8");
@@ -127,7 +127,7 @@ describe("Context.respondTo (declarative responder)", () =>
 
             const response = await context.respondTo({
                 json: () => context.response.json({ format: "json" }),
-                xml: () => context.response.xml("<root>xml</root>"),
+                xml: () => context.response.xmlRaw("<root>xml</root>"),
             });
 
             expect(response.body).toBe("<root>xml</root>");
@@ -151,7 +151,7 @@ describe("Context.respondTo (declarative responder)", () =>
                 json: () => { tracker.record("json"); return context.response.json({ ok: true }); },
                 html: () => { tracker.record("html"); return context.response.html("<p>nope</p>"); },
                 text: () => { tracker.record("text"); return context.response.text("nope"); },
-                xml: () => { tracker.record("xml"); return context.response.xml("<nope/>"); },
+                xml: () => { tracker.record("xml"); return context.response.xmlRaw("<nope/>"); },
             });
 
             expect(tracker.ranExactly(["json"])).toBe(true);
@@ -166,7 +166,7 @@ describe("Context.respondTo (declarative responder)", () =>
                 json: () => { tracker.record("json"); return context.response.json({ ok: true }); },
                 html: () => { tracker.record("html"); return context.response.html("<p>nope</p>"); },
                 text: () => { tracker.record("text"); return context.response.text("nope"); },
-                xml: () => { tracker.record("xml"); return context.response.xml("<chosen/>"); },
+                xml: () => { tracker.record("xml"); return context.response.xmlRaw("<chosen/>"); },
             });
 
             expect(tracker.ranExactly(["xml"])).toBe(true);
@@ -265,7 +265,7 @@ describe("Context.respondTo (declarative responder)", () =>
 
             await context.respondTo({
                 json: () => { tracker.record("json"); return context.response.json({ "@context": {} }); },
-                xml: () => { tracker.record("xml"); return context.response.xml("<nope/>"); },
+                xml: () => { tracker.record("xml"); return context.response.xmlRaw("<nope/>"); },
             });
 
             expect(tracker.ranExactly(["json"])).toBe(true);
@@ -301,7 +301,7 @@ describe("Context.respondTo (declarative responder)", () =>
             {
                 await context.respondTo({
                     json: () => context.response.json({ ok: true }),
-                    xml: () => context.response.xml("<root/>"),
+                    xml: () => context.response.xmlRaw("<root/>"),
                 });
                 throw new Error("Expected respondTo to reject, but it resolved.");
             }
@@ -535,7 +535,7 @@ describe("Context.respondTo (declarative responder)", () =>
             const response = await context.respondTo({
                 json: () => { tracker.record("json"); return context.response.json({ q: 0.2 }); },
                 text: () => { tracker.record("text"); return context.response.text("q=0.3"); },
-                xml: () => { tracker.record("xml"); return context.response.xml("<top/>"); },
+                xml: () => { tracker.record("xml"); return context.response.xmlRaw("<top/>"); },
             });
 
             expect(tracker.ranExactly(["xml"])).toBe(true);

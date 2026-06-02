@@ -6,9 +6,14 @@ XML support pairs naturally with [content negotiation](./content-negotiation.md)
 
 ---
 
-## Sending XML: `response.xml()`
+## Sending XML: `response.xml()` and `response.xmlRaw()`
 
-`response.xml(data, status?)` writes an XML response and sets `Content-Type: application/xml; charset=utf-8`. It accepts either an object to serialise or a pre-built string to pass through verbatim.
+There are two ways to send XML, and the split is deliberate:
+
+- **`response.xml(object)`** serialises a JS object to XML and **escapes every value** — the safe, default path.
+- **`response.xmlRaw(string)`** sends a pre-built XML **string** verbatim — the advanced escape hatch, where you own well-formedness and escaping.
+
+Both set `Content-Type: application/xml; charset=utf-8`. Reach for `xml(object)` unless you specifically already hold XML as a string.
 
 ### Serialising an object
 
@@ -47,17 +52,17 @@ Two conventions shape the output:
 
 Special characters (`<`, `&`, `>`, quotes) in both text and attribute values are **escaped automatically**, so a value can never break out of the document or inject markup. Output is compact (no indentation) — it is a wire payload, not a document for humans.
 
-### Passing through pre-built XML
+### Passing through pre-built XML: `response.xmlRaw()`
 
-When you already hold an XML string — rendered from a template, produced by another system, or cached — pass it directly. Voltis sends it verbatim, without re-serialising:
+When you already hold an XML string — rendered from a template, produced by another system, or cached — send it with `xmlRaw()`. Voltis writes it verbatim, without re-serialising:
 
 ```typescript
 const xml = `<?xml version="1.0"?><status>ok</status>`;
 
-return context.response.xml(xml);   // sent as-is, with the XML Content-Type
+return context.response.xmlRaw(xml);   // sent as-is, with the XML Content-Type
 ```
 
-The discriminator is simply the argument type: an **object** is serialised, a **string** is treated as raw XML.
+> **`xmlRaw()` does not escape — you own safety here.** The string is written byte-for-byte: Voltis does not parse, validate, or escape it. The string must be well-formed XML, and **any user-controlled data interpolated into it must already be escaped**, or you risk malformed output and markup injection when the payload is rendered. Pass an object to `xml()` instead whenever you can — it escapes every value for you. `xmlRaw()` is the escape hatch for XML you already trust, not a place to build documents from untrusted input.
 
 ---
 

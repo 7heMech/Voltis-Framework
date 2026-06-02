@@ -389,7 +389,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
 
             router.get("/feed", (context) => {
                 handlerRan = true;
-                return context.response.xml("<feed/>");
+                return context.response.xmlRaw("<feed/>");
             }).produces(MediaType.Json, MediaType.Xml);
             router.compile();
 
@@ -459,7 +459,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
 
             router.get("/feed", (context) => {
                 handlerRan = true;
-                return context.response.xml("<feed/>");
+                return context.response.xmlRaw("<feed/>");
             }).produces(MediaType.Xml);
             router.compile();
 
@@ -494,7 +494,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
 
             router.get("/feed", (context) => {
                 handlerRan = true;
-                return context.response.xml("<feed/>");
+                return context.response.xmlRaw("<feed/>");
             }).produces(MediaType.Xml, MediaType.XmlText);
             router.compile();
 
@@ -519,7 +519,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             router.get("/feed", (context) => {
-                return context.response.xml("<feed/>");
+                return context.response.xmlRaw("<feed/>");
             }).produces(MediaType.Xml);
             router.compile();
 
