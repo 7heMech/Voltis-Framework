@@ -723,6 +723,40 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
         });
     });
 
+    describe("response.xml(object) serialises and escapes through the full kernel", () =>
+    {
+        test("an object handed to response.xml is serialised to escaped XML with the application/xml Content-Type, end-to-end", async () =>
+        {
+            // The xml(object) safe path exercised through a real dispatch, not
+            // only at the unit level: the kernel must finalise the body the
+            // serialiser produced — attributes via the @_ prefix, child elements,
+            // and special characters escaped — and ship it with the canonical XML
+            // Content-Type. The ampersand in the title is the load-bearing part:
+            // it proves escaping survives the full round-trip, which is exactly
+            // what separates xml(object) from the verbatim xmlRaw(string) path.
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+
+            router.get("/article", (context) => {
+                return context.response.xml({
+                    article: { "@_id": 7, title: "Tom & Jerry" },
+                });
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(
+                createContextWithAccept("/article", MediaType.Xml)
+            );
+
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(response.headers.get("Content-Type")).toBe(XML_CONTENT_TYPE);
+            expect(await response.text()).toBe(
+                "<article id=\"7\"><title>Tom &amp; Jerry</title></article>"
+            );
+        });
+    });
+
     describe("thrown exceptions render in the format the client prefers (negotiated errors end-to-end)", () =>
     {
         function registerThrowingRoute(router: Router): void
