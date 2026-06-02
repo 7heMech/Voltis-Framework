@@ -14,6 +14,7 @@ import { Router } from "@voltis/modules/Http/Routing/Router";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import {
     appendTrail,
+    createJsonRequestContext,
     createRequestContext,
     readTrail,
 } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
@@ -232,7 +233,7 @@ describe("CorsMiddleware integration", () => {
             });
             router.compile();
 
-            const context = createRequestContext("/explode", {
+            const context = createJsonRequestContext("/explode", {
                 headers: {
                     Origin: "http://frontend.voltis.test",
                 },

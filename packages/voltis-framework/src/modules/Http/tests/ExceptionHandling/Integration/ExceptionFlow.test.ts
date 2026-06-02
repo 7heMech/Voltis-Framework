@@ -18,7 +18,7 @@ import { Instant } from "voltis/datetime";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
-import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createJsonRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import {
     installCapturingLogger,
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -43,7 +43,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/events/99"));
+            const response = await httpKernel.handle(createJsonRequestContext("/events/99"));
             const body = await readJson(response);
 
             expect(response.status).toBe(HttpStatus.NOT_FOUND);
@@ -59,7 +59,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.compile();
 
             const response = await httpKernel.handle(
-                createRequestContext("/submit", { method: "POST" })
+                createJsonRequestContext("/submit", { method: "POST" })
             );
             const body = await readJson(response);
 
@@ -75,7 +75,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.get("/secure", () => { throw new UnauthorisedException(); });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/secure"));
+            const response = await httpKernel.handle(createJsonRequestContext("/secure"));
             const body = await readJson(response);
 
             expect(response.status).toBe(HttpStatus.UNAUTHORIZED);
@@ -89,7 +89,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.get("/admin", () => { throw new ForbiddenException(); });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/admin"));
+            const response = await httpKernel.handle(createJsonRequestContext("/admin"));
             const body = await readJson(response);
 
             expect(response.status).toBe(HttpStatus.FORBIDDEN);
@@ -104,7 +104,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.compile();
 
             const response = await httpKernel.handle(
-                createRequestContext("/register", { method: "POST" })
+                createJsonRequestContext("/register", { method: "POST" })
             );
             const body = await readJson(response);
 
@@ -120,7 +120,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.get("/deprecated", () => { throw new GoneException(); });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/deprecated"));
+            const response = await httpKernel.handle(createJsonRequestContext("/deprecated"));
 
             expect(response.status).toBe(HttpStatus.GONE);
         });
@@ -134,7 +134,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/custom"));
+            const response = await httpKernel.handle(createJsonRequestContext("/custom"));
             const body = await readJson(response);
 
             expect(response.status).toBe(HttpStatus.BAD_REQUEST);
@@ -153,7 +153,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.compile();
 
             const response = await httpKernel.handle(
-                createRequestContext("/validate", { method: "POST" })
+                createJsonRequestContext("/validate", { method: "POST" })
             );
             const body = await readJson(response);
 
@@ -193,7 +193,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/parse-date"));
+            const response = await httpKernel.handle(createJsonRequestContext("/parse-date"));
             const body = await readJson(response);
 
             expect(response.status).toBe(HttpStatus.BAD_REQUEST);
@@ -220,7 +220,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
 
             try
             {
-                await httpKernel.handle(createRequestContext("/parse-date"));
+                await httpKernel.handle(createJsonRequestContext("/parse-date"));
                 await log().flush();
 
                 const errorRecords = transport.records().filter((record) =>
@@ -257,7 +257,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/cached", {
+            const response = await httpKernel.handle(createJsonRequestContext("/cached", {
                 headers: { "If-Modified-Since": "definitely not a date" },
             }));
 
@@ -273,7 +273,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.get("/rate-limited", () => { throw new TooManyRequestsException(60); });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/rate-limited"));
+            const response = await httpKernel.handle(createJsonRequestContext("/rate-limited"));
             const body = await readJson(response);
 
             expect(response.status).toBe(HttpStatus.TOO_MANY_REQUESTS);
@@ -288,7 +288,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.get("/rate-limited", () => { throw new TooManyRequestsException(null); });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/rate-limited"));
+            const response = await httpKernel.handle(createJsonRequestContext("/rate-limited"));
 
             expect(response.headers.get("Retry-After")).toBeNull();
         });
@@ -302,7 +302,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.get("/maintenance", () => { throw new ServiceUnavailableException(300); });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/maintenance"));
+            const response = await httpKernel.handle(createJsonRequestContext("/maintenance"));
             const body = await readJson(response);
 
             expect(response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
@@ -319,7 +319,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.get("/crash", () => { throw new Error("Unexpected crash."); });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/crash"));
+            const response = await httpKernel.handle(createJsonRequestContext("/crash"));
             const body = await readJson(response);
 
             expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -337,7 +337,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
 
             try
             {
-                await httpKernel.handle(createRequestContext("/logged-crash"));
+                await httpKernel.handle(createJsonRequestContext("/logged-crash"));
                 await log().flush();
 
                 const record = transport.records().find((r) =>
@@ -369,7 +369,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
 
             try
             {
-                await httpKernel.handle(createRequestContext("/not-found"));
+                await httpKernel.handle(createJsonRequestContext("/not-found"));
                 await log().flush();
 
                 const errorRecords = transport.records().filter((r) =>
@@ -396,7 +396,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
 
             try
             {
-                await httpKernel.handle(createRequestContext("/server-error"));
+                await httpKernel.handle(createJsonRequestContext("/server-error"));
                 await log().flush();
 
                 const record = transport.records().find((r) =>
@@ -432,7 +432,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.get("/protected", (context) => context.response.json({ ok: true }));
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/protected"));
+            const response = await httpKernel.handle(createJsonRequestContext("/protected"));
             const body = await readJson(response);
 
             expect(response.status).toBe(HttpStatus.UNAUTHORIZED);
@@ -458,7 +458,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.get("/guarded", (context) => context.response.json({ ok: true }));
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/guarded"));
+            const response = await httpKernel.handle(createJsonRequestContext("/guarded"));
             const body = await readJson(response);
 
             expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -473,7 +473,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.compile();
 
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
-            const response = await httpKernel.handle(createRequestContext("/does-not-exist"));
+            const response = await httpKernel.handle(createJsonRequestContext("/does-not-exist"));
             const body = await readJson(response);
 
             expect(response.status).toBe(HttpStatus.NOT_FOUND);
@@ -489,7 +489,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
 
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
             const response = await httpKernel.handle(
-                createRequestContext("/resource", { method: "DELETE" })
+                createJsonRequestContext("/resource", { method: "DELETE" })
             );
             const body = await readJson(response);
 
@@ -514,7 +514,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/partial"));
+            const response = await httpKernel.handle(createJsonRequestContext("/partial"));
 
             expect(response.status).toBe(HttpStatus.FORBIDDEN);
             expect(response.headers.get("X-Partial")).toBeNull();
@@ -544,7 +544,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             try
             {
                 const response = await httpKernel.handle(
-                    createRequestContext("/already-reported")
+                    createJsonRequestContext("/already-reported")
                 );
                 await log().flush();
 
@@ -578,7 +578,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
 
             try
             {
-                await httpKernel.handle(createRequestContext("/plain-5xx"));
+                await httpKernel.handle(createJsonRequestContext("/plain-5xx"));
                 await log().flush();
 
                 const errorRecords = transport.records().filter((r) =>
@@ -610,7 +610,7 @@ describe("Exception flow through HttpKernel (integration)", () => {
             router.get("/no-globals", () => { throw new BadRequestException("Plain old 400."); });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/no-globals"));
+            const response = await httpKernel.handle(createJsonRequestContext("/no-globals"));
             const body = await readJson(response);
 
             // Framework default still produces the standard envelope. No userland
