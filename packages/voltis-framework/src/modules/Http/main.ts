@@ -21,12 +21,20 @@ export { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAccep
 export { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
 export { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 
+// HTTP header value-object errors — library/mechanism failures (a value could
+// not be expressed in a header's grammar), not HTTP-status responses. They
+// extend Error via HttpHeaderError, not HttpException.
+export { HttpHeaderError } from "@voltis/modules/Http/Headers/Errors/HttpHeaderError";
+export { InvalidEntityTagError } from "@voltis/modules/Http/Headers/Errors/InvalidEntityTagError";
+export { InvalidCacheDirectiveError } from "@voltis/modules/Http/Headers/Errors/InvalidCacheDirectiveError";
+
 // Core classes
 export { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 export { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 export { Context } from "@voltis/modules/Http/Context";
 export type { RespondToMap, RespondToCallback } from "@voltis/modules/Http/Context";
 export { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
+export { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
 export { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 export { HttpKernelDefinition } from "@voltis/modules/Http/HttpKernelDefinition";
 export { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
