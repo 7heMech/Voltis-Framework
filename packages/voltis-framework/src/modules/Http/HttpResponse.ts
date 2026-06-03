@@ -1,13 +1,28 @@
 import type { Instant } from "@voltis/modules/DateTime/Instant";
+import { ConditionalRequestEvaluator } from "@voltis/modules/Http/Conditional/ConditionalRequestEvaluator";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+import { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
+import { EntityTag } from "@voltis/modules/Http/Headers/EntityTag";
 import { XmlSerialiser } from "@voltis/modules/Http/Xml/XmlSerialiser";
+import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 
 export class HttpResponse
 {
     // Appended to the text-based content types below so the on-wire
     // Content-Type carries an explicit UTF-8 charset.
     private static readonly CHARSET: string = "; charset=utf-8";
+
+    // Representation metadata a 304 Not Modified must not carry (RFC 9110
+    // §15.4.5). notModified() strips these; validator and caching headers
+    // (ETag, Last-Modified, Cache-Control, Expires, Date, Vary) are kept.
+    private static readonly HEADERS_STRIPPED_ON_NOT_MODIFIED: readonly string[] = [
+        "Content-Type",
+        "Content-Length",
+        "Content-Encoding",
+        "Content-Language",
+        "Transfer-Encoding",
+    ];
 
     private responseStatus: HttpStatus;
     private responseHeaders: Headers;
@@ -257,6 +272,122 @@ export class HttpResponse
     public date(instant: Instant): this
     {
         this.responseHeaders.set("Date", instant.toHttpDate());
+        return this;
+    }
+
+    /**
+     * Set the `ETag` response header (RFC 9110 §8.8.3) from an opaque value.
+     *
+     * Pass the bare opaque value — the surrounding quotes are added for you.
+     * A strong validator is emitted by default; pass `{ weak: true }` for a
+     * weak (`W/"..."`) validator, appropriate when byte-for-byte equality is
+     * not guaranteed (e.g. semantically-equivalent representations).
+     *
+     *     context.response.json(user).etag(user.versionHash);
+     *     context.response.json(feed).etag(feedHash, { weak: true });
+     *
+     * Pairs with {@link isNotModified} to short-circuit an unchanged response
+     * to `304 Not Modified`. Throws `InvalidEntityTagError` if the value
+     * contains characters illegal in an entity-tag.
+     */
+    public etag(value: string, options?: { weak?: boolean }): this
+    {
+        this.responseHeaders.set("ETag", EntityTag.create(value, options).toHeaderValue());
+        return this;
+    }
+
+    /**
+     * Set the `Cache-Control` response header (RFC 9111) from a
+     * {@link CacheControl} directive set.
+     *
+     *     context.response
+     *         .json(asset)
+     *         .cacheControl(CacheControl.public().maxAge(31536000).immutable());
+     *
+     * For the common "never store this" case, {@link noStore} is a shortcut.
+     */
+    public cacheControl(directives: CacheControl): this
+    {
+        this.responseHeaders.set("Cache-Control", directives.toHeaderValue());
+        return this;
+    }
+
+    /**
+     * Shortcut for `cacheControl(CacheControl.noStore())` — sets
+     * `Cache-Control: no-store`, instructing every cache never to store the
+     * response. Use for responses carrying sensitive data.
+     *
+     *     return context.response.json(account).noStore();
+     */
+    public noStore(): this
+    {
+        return this.cacheControl(CacheControl.noStore());
+    }
+
+    /**
+     * Report whether the client's cached copy is still fresh for this request
+     * — i.e. whether a `304 Not Modified` may be sent instead of the full body
+     * (RFC 9110 §13). The request's `If-None-Match` / `If-Modified-Since`
+     * preconditions are evaluated against this response's current validators
+     * (its `ETag` / `Last-Modified` headers), so set those first via
+     * {@link etag} / {@link lastModified}.
+     *
+     * By default this is a pure predicate with no side effects. Pass
+     * `{ convertToNotModified: true }` to also rewrite this response into a 304
+     * (via {@link notModified}) when the result is `true`, so one call both
+     * checks and applies:
+     *
+     *     context.response.json(user).etag(user.versionHash);
+     *
+     *     // Pure check — apply the 304 yourself:
+     *     if (context.response.isNotModified(context.request))
+     *     {
+     *         return context.response.notModified();
+     *     }
+     *
+     *     // Or check-and-convert in a single call:
+     *     context.response.isNotModified(context.request, { convertToNotModified: true });
+     *     return context.response;
+     */
+    public isNotModified(request: HttpRequest, options?: { convertToNotModified?: boolean }): boolean
+    {
+        const notModified = new ConditionalRequestEvaluator(request).isNotModified(
+            this.responseHeaders.get("ETag"),
+            this.responseHeaders.get("Last-Modified")
+        );
+
+        if (notModified === true && options?.convertToNotModified === true)
+        {
+            this.notModified();
+        }
+
+        return notModified;
+    }
+
+    /**
+     * Rewrite this response into a `304 Not Modified` (RFC 9110 §15.4.5): set
+     * the status to 304, clear the body, and strip the representation metadata
+     * a 304 must not carry (`Content-Type`, `Content-Length`,
+     * `Content-Encoding`, `Content-Language`, `Transfer-Encoding`). Validator
+     * and caching headers (`ETag`, `Last-Modified`, `Cache-Control`, `Expires`,
+     * `Date`, `Vary`, `Content-Location`) are deliberately preserved.
+     *
+     * Clearing the body is mandatory, not cosmetic: 304 is a null-body status,
+     * so the underlying `Response` throws if constructed with a body.
+     *
+     * Usually reached via `isNotModified(request, { convertToNotModified: true })`
+     * or `if (response.isNotModified(request)) return response.notModified();`.
+     */
+    public notModified(): this
+    {
+        this.responseStatus = HttpStatus.NOT_MODIFIED;
+        this.responseBody = null;
+
+        for (const headerName of HttpResponse.HEADERS_STRIPPED_ON_NOT_MODIFIED)
+        {
+            this.responseHeaders.delete(headerName);
+        }
+
         return this;
     }
 
