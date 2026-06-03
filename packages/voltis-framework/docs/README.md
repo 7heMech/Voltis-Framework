@@ -38,6 +38,7 @@ This documentation covers how to use the framework, understand its architecture,
     - [XML requests and responses](./core-concepts/http/xml.md) — `request.xml()` and `response.xml()`, the attribute / text conventions, and the security-hardened parser for untrusted XML
     - [Context](./core-concepts/http/context.md) — the per-request object that threads the request/response pair and shared state through middleware and handlers
     - [Headers](./core-concepts/http/headers.md) — reading date headers via `request.tryDateHeader`, the auto-stamped `Date` response header, and setting `Last-Modified` / `Expires`
+    - [Caching and conditional requests](./core-concepts/http/caching.md) — `ETag`, `If-None-Match` / `If-Modified-Since` → `304` via `isNotModified()` / `notModified()`, and the `CacheControl` directive builder
     - [CORS](./core-concepts/http/cors.md) — first-party Cross-Origin Resource Sharing: preflight handling, response headers, and per-route policy overrides
 - [Exceptions](./core-concepts/exceptions.md)
     - [Domain and Application Exceptions](./core-concepts/domain-exceptions.md)
