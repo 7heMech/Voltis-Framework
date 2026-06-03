@@ -58,6 +58,8 @@ public async show(context: Context): Promise<HttpResponse>
 }
 ```
 
+> This hand-rolls the `304` to demonstrate `tryDateHeader`. For everyday conditional GETs, the higher-level `response.isNotModified()` / `response.notModified()` primitives evaluate `If-None-Match` *and* `If-Modified-Since` for you (and add `ETag` support) — see [Caching and conditional requests](./caching.md). Reach for `tryDateHeader` directly when you need the parsed `Instant` for custom logic, as shown here.
+
 The header lookup is case-insensitive (per standard `Headers` semantics), so `tryDateHeader('Date')`, `tryDateHeader('date')`, and `tryDateHeader('DATE')` all behave identically.
 
 ### Malformed date headers — the framework maps `InvalidHttpDateError` to 400 by default
@@ -168,14 +170,15 @@ The typed setters are preferred at call sites because they're discoverable via a
 ### What's not in the framework yet
 
 - **Automatic `Last-Modified` from a `Resource` or `Repository` convention** — deferred. The current API requires the controller to call `response.lastModified(...)` itself.
-- **Conditional-request middleware** — `If-Modified-Since` → 304, `If-Unmodified-Since` → 412 short-circuits per RFC 7232 are not yet built-in middleware. The example earlier in this page shows how to implement the 304 case manually in a handler. A dedicated middleware (combined with ETag support) is planned.
-- **`Cache-Control` header helpers** — the modern preferred form for caching policy. Planned alongside the conditional-request work.
+- **Automatic conditional-request middleware** — a kernel-level middleware that generates ETags and short-circuits matching requests to a `304` without the handler asking. Deferred. The manual primitives that do this today — `response.etag()`, `response.isNotModified()`, `response.notModified()`, and the `CacheControl` builder — are documented in [Caching and conditional requests](./caching.md).
+- **Write preconditions (`If-Match` / `If-Unmodified-Since` → `412`)** — optimistic-concurrency short-circuits per RFC 9110 §13 for unsafe writes. Deferred.
 - **`Retry-After`** — the date variant of this header takes `Instant`; the delta-seconds variant takes a number. A typed setter for it lands with the throttling/rate-limit work where the dual format makes sense.
 
 ---
 
 ## Related
 
+- [Caching and conditional requests](./caching.md) — `ETag`, the `isNotModified()` / `notModified()` 304 primitives, and the `CacheControl` builder that build on these date headers.
 - [HTTP-date headers](../../datetime/http-dates.md) — the parser and emitter on `Instant`, plus the three RFC 7231 wire formats and validation rules.
 - [Clock and testing](../../datetime/clock-and-testing.md) — `Clock.freeze(...)` for deterministic `Date` header values in tests.
 - [Exceptions](../exceptions.md) — `BadRequestException` for translating `InvalidHttpDateError` to a 400 response.

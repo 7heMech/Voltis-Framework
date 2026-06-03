@@ -185,6 +185,7 @@ The first reason is the load-bearing one. The strict-validation tests in the par
 ## See also
 
 - [HTTP request headers](../core-concepts/http/headers.md) — `request.tryDateHeader(name)` for reading date headers from incoming requests, and the auto-stamped `Date` response header.
+- [Caching and conditional requests](../core-concepts/http/caching.md) — how `Last-Modified` and `If-Modified-Since` drive `304 Not Modified` via `response.isNotModified()`.
 - [The type model](./type-model.md) — why HTTP-date parsing returns `Instant` (a UTC point on the timeline) rather than `ZonedDateTime` (`GMT` is implicit; there is no calendar context to recover).
 - [Result](../utilities/result.md) — the discipline `tryFromHttpDate` follows.
 - [Exception handling](../core-concepts/exception-handling.md) — `InvalidHttpDateError` extends `DateTimeError`, so a family-level catch-all handler covers it.

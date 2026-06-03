@@ -228,11 +228,12 @@ export class HttpResponse
      * an {@link Instant} and emits the value in the RFC 7231
      * IMF-fixdate form the wire format requires.
      *
-     * Typically paired with a conditional GET — the future
-     * conditional-request middleware reads `Last-Modified` off the
-     * response and compares it with the request's `If-Modified-Since`
-     * to short-circuit to a `304 Not Modified`. Setting it on every
-     * cacheable response is what makes that middleware work.
+     * Typically paired with a conditional GET: {@link isNotModified}
+     * reads `Last-Modified` off the response and compares it with the
+     * request's `If-Modified-Since` to decide whether a `304 Not
+     * Modified` may be sent. Setting it on cacheable responses is what
+     * enables that check. (An automatic conditional-request middleware
+     * is still future; the primitive is manual today.)
      */
     public lastModified(instant: Instant): this
     {
@@ -246,10 +247,11 @@ export class HttpResponse
      * form.
      *
      * `Expires` is the legacy companion to `Cache-Control: max-age=...`
-     * — modern caches prefer `max-age` when both are present, but
-     * `Expires` is still meaningful for clients that don't understand
-     * `Cache-Control` (and is the format browser cookies use when
-     * persisting via the `Expires=` attribute).
+     * — modern caches prefer `max-age` when both are present, so prefer
+     * {@link cacheControl} for new code; `Expires` is still meaningful
+     * for clients that don't understand `Cache-Control` (and is the
+     * format browser cookies use when persisting via the `Expires=`
+     * attribute).
      */
     public expires(instant: Instant): this
     {

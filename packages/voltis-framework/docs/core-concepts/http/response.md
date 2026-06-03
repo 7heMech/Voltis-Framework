@@ -117,6 +117,30 @@ return context.response.redirect("/articles/1", 301);    // 301 Moved Permanentl
 
 ---
 
+## Caching and conditional requests
+
+The response carries first-class HTTP caching helpers: `etag()` for a validator, `cacheControl()` / `noStore()` for cache policy, and `isNotModified()` / `notModified()` for `304 Not Modified` short-circuiting.
+
+```typescript
+// Illustrative — assumes an Article with a versionHash field.
+import { CacheControl } from "voltis/http";
+
+context.response.json(article).etag(article.versionHash);
+
+// Send a 304 when the client's cached copy is still fresh:
+if (context.response.isNotModified(context.request))
+{
+    return context.response.notModified();
+}
+
+// Or state a cache policy on the response:
+return context.response.json(asset).cacheControl(CacheControl.public().maxAge(3600));
+```
+
+See [Caching and conditional requests](./caching.md) for ETags, the conditional-request semantics, and the full `CacheControl` directive set.
+
+---
+
 ## Responding in multiple formats
 
 When an endpoint serves more than one representation, do not branch by hand on the `Accept` header — use `context.respondTo({...})`, which selects and runs the matching branch and raises an automatic `406` when nothing fits:
@@ -155,5 +179,6 @@ The builder never hides the underlying primitives:
 - [Content Negotiation](./content-negotiation.md) — `respondTo`, `wantsJson()`, and serving the right representation per `Accept`.
 - [XML requests and responses](./xml.md) — `response.xml()` serialisation conventions and the hardened `request.xml()` parser.
 - [Headers](./headers.md) — the date-header helpers (`lastModified` / `expires` / `date`) and the auto-stamped `Date` response header.
+- [Caching and conditional requests](./caching.md) — `etag()`, `cacheControl()` / `noStore()`, and the `isNotModified()` / `notModified()` 304 primitives.
 - [Routing — Route Handler Contract](../routing.md#route-handler-contract) — why every handler must return `context.response`.
 - [Controllers](../controllers.md) — actions return an `HttpResponse`, with `context.response` shown throughout.
