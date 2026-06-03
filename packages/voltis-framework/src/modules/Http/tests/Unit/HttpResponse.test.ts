@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { Instant } from "voltis/datetime";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
+import { InvalidEntityTagError } from "@voltis/modules/Http/Headers/Errors/InvalidEntityTagError";
 
 describe("HttpResponse", () => {
     describe("empty", () => {
@@ -322,6 +325,162 @@ describe("HttpResponse", () => {
             response.xml({ ok: true });
 
             expect(response.headers.get("Content-Type")).toBe("application/xml; charset=utf-8");
+        });
+    });
+
+    describe("etag", () => {
+        test("sets a strong ETag wrapped in quotes from a bare opaque value", () => {
+            // The caller passes the opaque value without quotes; the wire form
+            // adds them. Strong is the default (no W/ prefix).
+            const response = new HttpResponse();
+
+            response.etag("abc123");
+
+            expect(response.headers.get("ETag")).toBe("\"abc123\"");
+        });
+
+        test("emits a weak validator with the W/ prefix when { weak: true }", () => {
+            const response = new HttpResponse();
+
+            response.etag("abc123", { weak: true });
+
+            expect(response.headers.get("ETag")).toBe("W/\"abc123\"");
+        });
+
+        test("returns `this` so it chains after a body setter", () => {
+            const response = new HttpResponse();
+
+            expect(response.json({ id: 1 }).etag("v1")).toBe(response);
+        });
+
+        test("throws InvalidEntityTagError when the value would break the wire syntax", () => {
+            // A literal double quote in the opaque value would close the "..."
+            // framing early, so it is rejected at the call site rather than
+            // emitting a corrupt header.
+            const response = new HttpResponse();
+
+            expect(() => response.etag("a\"b")).toThrow(InvalidEntityTagError);
+        });
+    });
+
+    describe("cacheControl and noStore", () => {
+        test("cacheControl() serialises a CacheControl directive set onto the header", () => {
+            const response = new HttpResponse();
+
+            response.cacheControl(CacheControl.public().maxAge(3600));
+
+            expect(response.headers.get("Cache-Control")).toBe("public, max-age=3600");
+        });
+
+        test("noStore() is a shortcut for Cache-Control: no-store", () => {
+            const response = new HttpResponse();
+
+            response.noStore();
+
+            expect(response.headers.get("Cache-Control")).toBe("no-store");
+        });
+
+        test("both return `this` for fluent chaining", () => {
+            const viaCacheControl = new HttpResponse();
+            const viaNoStore = new HttpResponse();
+
+            expect(viaCacheControl.json({ id: 1 }).cacheControl(CacheControl.noStore())).toBe(viaCacheControl);
+            expect(viaNoStore.json({ id: 1 }).noStore()).toBe(viaNoStore);
+        });
+    });
+
+    describe("notModified", () => {
+        test("sets status 304 and clears the body", () => {
+            // 304 is a null-body status — the body MUST be cleared or the
+            // underlying Response would reject it. This is the load-bearing
+            // behaviour behind the whole conditional-GET path.
+            const response = new HttpResponse();
+            response.json({ id: 1 }).etag("v1");
+
+            response.notModified();
+
+            expect(response.status).toBe(HttpStatus.NOT_MODIFIED);
+            expect(response.body).toBeNull();
+        });
+
+        test("strips representation headers but preserves validator and caching headers", () => {
+            // RFC 9110 §15.4.5: a 304 carries no representation, so Content-Type
+            // goes, but ETag / Last-Modified / Cache-Control stay so the cache can
+            // refresh its freshness metadata.
+            const response = new HttpResponse();
+            response
+                .json({ id: 1 })
+                .etag("v1")
+                .lastModified(Instant.fromIso("2024-06-15T12:00:00Z"))
+                .cacheControl(CacheControl.public().maxAge(60));
+
+            response.notModified();
+
+            expect(response.headers.get("Content-Type")).toBeNull();
+            expect(response.headers.get("ETag")).toBe("\"v1\"");
+            expect(response.headers.get("Last-Modified")).toBe("Sat, 15 Jun 2024 12:00:00 GMT");
+            expect(response.headers.get("Cache-Control")).toBe("public, max-age=60");
+        });
+
+        test("converts to a valid Bun Response with status 304 and an empty body", async () => {
+            // End-to-end guard: a null-body 304 must construct a valid Bun
+            // Response (304 is a null-body status, so a non-null body throws) and
+            // yield an empty string body.
+            const response = new HttpResponse();
+            response.json({ id: 1 }).etag("v1").notModified();
+
+            const bunResponse = response.toBunResponse();
+
+            expect(bunResponse.status).toBe(304);
+            expect(await bunResponse.text()).toBe("");
+        });
+    });
+
+    describe("isNotModified", () => {
+        const matchingRequest = () =>
+            HttpRequest.fromBunRequest(
+                new Request("https://voltis.test/r", { method: "GET", headers: { "If-None-Match": "\"v1\"" } })
+            );
+
+        test("returns true when the request's If-None-Match matches the response ETag", () => {
+            const response = new HttpResponse().json({ id: 1 }).etag("v1");
+
+            expect(response.isNotModified(matchingRequest())).toBe(true);
+        });
+
+        test("is a pure predicate by default — it does NOT mutate the response", () => {
+            // The default contract: ask the question, change nothing. A caller who
+            // wants the 304 applies it via notModified(). If this regresses to
+            // auto-converting, the status/body assertions below break.
+            const response = new HttpResponse().json({ id: 1 }).etag("v1");
+
+            const result = response.isNotModified(matchingRequest());
+
+            expect(result).toBe(true);
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(response.body).not.toBeNull();
+        });
+
+        test("with { convertToNotModified: true } it rewrites the response into a 304 when matched", () => {
+            const response = new HttpResponse().json({ id: 1 }).etag("v1");
+
+            const result = response.isNotModified(matchingRequest(), { convertToNotModified: true });
+
+            expect(result).toBe(true);
+            expect(response.status).toBe(HttpStatus.NOT_MODIFIED);
+            expect(response.body).toBeNull();
+        });
+
+        test("with { convertToNotModified: true } it leaves a non-matching response untouched", () => {
+            // Convert only fires on a match. A fresh ETag means the full response
+            // must survive intact.
+            const response = new HttpResponse().json({ id: 1 }).etag("different");
+
+            const result = response.isNotModified(matchingRequest(), { convertToNotModified: true });
+
+            expect(result).toBe(false);
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(response.body).not.toBeNull();
         });
     });
 });
