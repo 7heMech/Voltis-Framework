@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EntityTag } from "@voltis/modules/Http/Headers/EntityTag";
+import { HttpHeaderError } from "@voltis/modules/Http/Headers/Errors/HttpHeaderError";
 import { InvalidEntityTagError } from "@voltis/modules/Http/Headers/Errors/InvalidEntityTagError";
 
 describe("EntityTag", () =>
@@ -57,6 +58,14 @@ describe("EntityTag", () =>
         {
             expect(() => EntityTag.create("a\x7Fb")).toThrow(InvalidEntityTagError);
         });
+
+        test("the thrown error belongs to the HttpHeaderError family for catch-all dispatch", () =>
+        {
+            // Documented contract: { exceptions: [HttpHeaderError], handler }
+            // matches every subclass via prototype-chain dispatch. Pin the chain
+            // so refactoring the base cannot silently break that family handler.
+            expect(() => EntityTag.create("bad\"value")).toThrow(HttpHeaderError);
+        });
     });
 
     describe("parse", () =>
@@ -100,6 +109,14 @@ describe("EntityTag", () =>
         test("returns null for a W/ prefix without a quoted body", () =>
         {
             expect(EntityTag.parse("W/xyzzy")).toBeNull();
+        });
+
+        test("returns null for a quoted token whose opaque value contains an illegal character", () =>
+        {
+            // Distinct from the unquoted-token case: here the framing is correct
+            // but a DEL (0x7F) inside the quotes is not valid etagc, so parse
+            // rejects a token that could never have been legitimately emitted.
+            expect(EntityTag.parse("\"a\x7Fb\"")).toBeNull();
         });
     });
 

@@ -434,6 +434,19 @@ describe("HttpResponse", () => {
             expect(bunResponse.status).toBe(304);
             expect(await bunResponse.text()).toBe("");
         });
+
+        test("preserves a Vary header — 304s must keep it, and CORS depends on it", () => {
+            // RFC 9110 §15.4.5 requires a 304 to carry Vary, and the CORS layer
+            // sets Vary on responses. A regression that added Vary to
+            // HEADERS_STRIPPED_ON_NOT_MODIFIED would silently break CORS on 304s,
+            // so this pins Vary as a kept header rather than a stripped one.
+            const response = new HttpResponse();
+            response.json({ id: 1 }).etag("v1").setHeader("Vary", "Origin, Accept");
+
+            response.notModified();
+
+            expect(response.headers.get("Vary")).toBe("Origin, Accept");
+        });
     });
 
     describe("isNotModified", () => {

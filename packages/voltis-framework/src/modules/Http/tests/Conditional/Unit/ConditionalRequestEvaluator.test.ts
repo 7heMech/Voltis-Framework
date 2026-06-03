@@ -89,6 +89,16 @@ describe("ConditionalRequestEvaluator", () =>
 
             expect(new ConditionalRequestEvaluator(request).isNotModified(null, null)).toBe(false);
         });
+
+        test("a non-null but unparseable response ETag is treated as no match (graceful degradation)", () =>
+        {
+            // The validator string comes from a header userland can set directly
+            // (e.g. response.setHeader("ETag", "garbage")). An unparseable value
+            // must degrade to "modified" rather than crash the evaluator.
+            const request = requestWith("GET", { "If-None-Match": "\"v1\"" });
+
+            expect(new ConditionalRequestEvaluator(request).isNotModified("not-a-valid-etag", null)).toBe(false);
+        });
     });
 
     describe("If-Modified-Since", () =>
@@ -128,6 +138,15 @@ describe("ConditionalRequestEvaluator", () =>
             const request = requestWith("GET", { "If-Modified-Since": RESOURCE_HTTP_DATE });
 
             expect(new ConditionalRequestEvaluator(request).isNotModified(null, null)).toBe(false);
+        });
+
+        test("a non-null but unparseable Last-Modified is treated as no match (graceful degradation)", () =>
+        {
+            // A malformed stored Last-Modified (again, userland-settable) cannot
+            // be compared, so it degrades to "modified" rather than throwing.
+            const request = requestWith("GET", { "If-Modified-Since": RESOURCE_HTTP_DATE });
+
+            expect(new ConditionalRequestEvaluator(request).isNotModified(null, "definitely-not-a-date")).toBe(false);
         });
     });
 

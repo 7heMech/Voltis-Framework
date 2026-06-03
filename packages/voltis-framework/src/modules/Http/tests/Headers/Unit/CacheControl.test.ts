@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
+import { HttpHeaderError } from "@voltis/modules/Http/Headers/Errors/HttpHeaderError";
 import { InvalidCacheDirectiveError } from "@voltis/modules/Http/Headers/Errors/InvalidCacheDirectiveError";
 
 describe("CacheControl", () =>
@@ -104,6 +105,13 @@ describe("CacheControl", () =>
             // caught, not merely that *some* error fired.
             expect(() => CacheControl.empty().sharedMaxAge(-5)).toThrow("s-maxage");
             expect(() => CacheControl.empty().sharedMaxAge(-5)).toThrow("-5");
+        });
+
+        test("the thrown error belongs to the HttpHeaderError family for catch-all dispatch", () =>
+        {
+            // Same prototype-chain contract as the entity-tag errors: a catch-all
+            // { exceptions: [HttpHeaderError] } handler must match this subclass.
+            expect(() => CacheControl.empty().maxAge(-1)).toThrow(HttpHeaderError);
         });
     });
 
