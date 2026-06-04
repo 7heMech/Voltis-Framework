@@ -1,6 +1,7 @@
 import { DateTimeFrameworkModule } from "@voltis/modules/DateTime/DateTimeFrameworkModule";
 import { EncryptionFrameworkModule } from "@voltis/modules/Encryption/EncryptionFrameworkModule";
 import { HashingFrameworkModule } from "@voltis/modules/Hashing/HashingFrameworkModule";
+import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
 import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { LoggingFrameworkModule } from "@voltis/modules/Logging/LoggingFrameworkModule";
 import { ValidationFrameworkModule } from "@voltis/modules/Validation/ValidationFrameworkModule";
@@ -22,6 +23,7 @@ import { ValidationFrameworkModule } from "@voltis/modules/Validation/Validation
  */
 export const frameworkModules: readonly FrameworkModule[] = [
     new LoggingFrameworkModule(),
+    new HttpFrameworkModule(),
     new DateTimeFrameworkModule(),
     new ValidationFrameworkModule(),
     new HashingFrameworkModule(),
