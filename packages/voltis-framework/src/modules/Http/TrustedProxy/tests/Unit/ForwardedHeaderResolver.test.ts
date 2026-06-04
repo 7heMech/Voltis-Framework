@@ -373,14 +373,23 @@ describe("ForwardedHeaderResolver", () => {
             expect(result.port).toBe(8443);
         });
 
-        test("a bracketed IPv6 X-Forwarded-Host is unwrapped and de-ported", () => {
-            const result = resolve(
+        test("an IPv6 X-Forwarded-Host is de-ported and kept canonically bracketed (bracketed-with-port or bare)", () => {
+            // Both spellings normalise to the same bracketed form so the host
+            // composes into a URL authority unambiguously and matches the
+            // bracketed shape the direct (URL.hostname) path produces.
+            const fromBracketed = resolve(
                 resolverFor({ trustedProxies: "10.0.0.0/8" }),
                 "10.0.0.1",
                 { "X-Forwarded-Host": "[2001:db8::1]:8443" }
             );
+            const fromBare = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                "10.0.0.1",
+                { "X-Forwarded-Host": "2001:db8::1" }
+            );
 
-            expect(result.host).toBe("2001:db8::1");
+            expect(fromBracketed.host).toBe("[2001:db8::1]");
+            expect(fromBare.host).toBe("[2001:db8::1]");
         });
     });
 });

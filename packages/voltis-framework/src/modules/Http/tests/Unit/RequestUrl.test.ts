@@ -214,13 +214,26 @@ describe("RequestUrl", () => {
         });
     });
 
-    describe("IPv6 literal host (direct mode)", () => {
-        test("an IPv6 host keeps its brackets through host / httpHost / full", () => {
+    describe("IPv6 literal host", () => {
+        test("a direct-mode IPv6 host keeps its brackets through host / httpHost / full", () => {
             const url = urlFor("http://[2001:db8::1]:8080/x");
 
             expect(url.host).toBe("[2001:db8::1]");
             expect(url.httpHost).toBe("[2001:db8::1]:8080");
             expect(url.full()).toBe("http://[2001:db8::1]:8080/x");
+        });
+
+        test("a proxy-resolved (bracketed) IPv6 host renders correctly through httpHost and full()", () => {
+            // The resolver canonicalises a forwarded IPv6 host to the
+            // bracketed form, so the authority composes unambiguously here.
+            const overlaid = new RequestUrl(
+                new URL("http://0.0.0.0:3000/x"),
+                new ResolvedForwarding(null, [], HttpScheme.Https, "[2001:db8::1]", 8443)
+            );
+
+            expect(overlaid.host).toBe("[2001:db8::1]");
+            expect(overlaid.httpHost).toBe("[2001:db8::1]:8443");
+            expect(overlaid.full()).toBe("https://[2001:db8::1]:8443/x");
         });
     });
 

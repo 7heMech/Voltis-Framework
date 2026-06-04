@@ -71,14 +71,14 @@ export class ForwardedHeaderResolver
                 input.rawPeerIp,
                 clientIps,
                 input.localScheme,
-                input.localHost,
+                this.canonicaliseHost(input.localHost),
                 input.localPort
             );
         }
 
         const resolvedClient = this.resolveClientIps(input);
         const scheme = this.resolveScheme(input);
-        const host = this.resolveHost(input);
+        const host = this.canonicaliseHost(this.resolveHost(input));
         const port = this.resolvePort(input, scheme);
 
         return new ResolvedForwarding(resolvedClient.clientIp, resolvedClient.clientIps, scheme, host, port);
@@ -380,6 +380,31 @@ export class ForwardedHeaderResolver
         }
 
         return host.slice(0, firstColonIndex);
+    }
+
+    /**
+     * Canonicalise the effective host so it composes into a URL authority
+     * unambiguously: a bare IPv6 literal is wrapped in brackets (matching
+     * `URL.hostname`), while an already-bracketed host, an IPv4 address,
+     * or a domain passes through unchanged. This keeps the host the same
+     * shape whether it came from the request URL (direct connection) or a
+     * stripped `X-Forwarded-Host` (proxy), so `request.host()`,
+     * `request.url.host`, and `request.url.httpHost` stay consistent and
+     * never render a malformed `host:port` for an IPv6 literal.
+     */
+    private canonicaliseHost(host: string | null): string | null
+    {
+        if (host === null)
+        {
+            return null;
+        }
+
+        if (host.includes(":") && host.startsWith("[") === false)
+        {
+            return `[${host}]`;
+        }
+
+        return host;
     }
 
     private parsePort(value: string): number | null
