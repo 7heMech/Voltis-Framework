@@ -6,6 +6,9 @@ import { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
+import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
+import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
@@ -40,14 +43,14 @@ function jsonRequest(body: string, contentType: string | null = "application/jso
 }
 
 describe("HttpRequest", () => {
-    describe("ip getter", () => {
+    describe("rawIp getter", () => {
         test("returns null when no remote IP is supplied at construction (default test scenario)", () => {
             // Tests typically build requests without a real socket — the IP
             // must be `null`, not undefined or an empty string. Callers that
             // include the IP in log output rely on `null` to skip the field.
             const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users"));
 
-            expect(request.ip).toBeNull();
+            expect(request.rawIp).toBeNull();
         });
 
         test("returns the explicit remote IP when one is supplied via fromBunRequest", () => {
@@ -56,42 +59,115 @@ describe("HttpRequest", () => {
             // through without modification.
             const request = HttpRequest.fromBunRequest(
                 new Request("https://voltis.test/users"),
-                "203.0.113.42"
+                { remoteIp: "203.0.113.42" }
             );
 
-            expect(request.ip).toBe("203.0.113.42");
+            expect(request.rawIp).toBe("203.0.113.42");
         });
 
-        test("returns the IPv6 address verbatim — no normalisation", () => {
-            // We do not coerce, lowercase, or strip brackets. Whatever Bun
-            // gives us is what callers see.
+        test("returns the IPv6 address verbatim — rawIp is the raw socket string, not normalised", () => {
+            // rawIp is the address exactly as the server reported it; we do
+            // not coerce, lowercase, or strip brackets here (clientIp() is the
+            // normalised, proxy-aware counterpart).
             const request = HttpRequest.fromBunRequest(
                 new Request("https://voltis.test/x"),
-                "2001:db8::1"
+                { remoteIp: "2001:db8::1" }
             );
 
-            expect(request.ip).toBe("2001:db8::1");
+            expect(request.rawIp).toBe("2001:db8::1");
         });
 
-        test("Context.create threads the remote IP through to request.ip", () => {
+        test("Context.create threads the remote IP through to request.rawIp", () => {
             // The HttpServer hands the IP to Context.create, which constructs
             // the HttpRequest. This integration check confirms the chain is
             // intact without spinning up a real Bun server.
-            const context = Context.create(new Request("https://voltis.test/orders"), "198.51.100.7");
+            const context = Context.create(new Request("https://voltis.test/orders"), { remoteIp: "198.51.100.7" });
 
-            expect(context.request.ip).toBe("198.51.100.7");
+            expect(context.request.rawIp).toBe("198.51.100.7");
         });
 
         test("Context.create defaults the remote IP to null when omitted", () => {
             const context = Context.create(new Request("https://voltis.test/orders"));
 
-            expect(context.request.ip).toBeNull();
+            expect(context.request.rawIp).toBeNull();
         });
 
-        test("Context.create accepts an explicit null remoteIp parameter without altering behaviour", () => {
-            const context = Context.create(new Request("https://voltis.test/orders"), null);
+        test("Context.create accepts an explicit null remoteIp without altering behaviour", () => {
+            const context = Context.create(new Request("https://voltis.test/orders"), { remoteIp: null });
 
-            expect(context.request.ip).toBeNull();
+            expect(context.request.rawIp).toBeNull();
+        });
+    });
+
+    describe("proxy-aware accessors (clientIp / clientIps / scheme / secure / host)", () => {
+        // A resolver that trusts the 10.0.0.0/8 range — as a load balancer
+        // on a private subnet would be configured. The full resolution
+        // matrix lives in ForwardedHeaderResolver.test.ts; these cases prove
+        // the threading is intact end-to-end through HttpRequest.
+        function trustingResolver(): ForwardedHeaderResolver
+        {
+            return new ForwardedHeaderResolver(
+                TrustedProxyConfiguration.fromConfig({ trustedProxies: "10.0.0.0/8" })
+            );
+        }
+
+        test("clientIp resolves the real client from X-Forwarded-For when the peer is a trusted proxy", () => {
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "X-Forwarded-For": "203.0.113.9, 10.0.0.99" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: trustingResolver() }
+            );
+
+            expect(request.clientIp()).toBe("203.0.113.9");
+            expect(request.clientIps()).toEqual(["203.0.113.9"]);
+        });
+
+        test("a spoofed X-Forwarded-For from an untrusted peer is ignored — clientIp is the socket peer (bypass canary)", () => {
+            // An attacker connecting directly (untrusted peer) must not be
+            // able to forge their client IP via X-Forwarded-For.
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://8.8.8.8/users", {
+                    headers: { "X-Forwarded-For": "1.2.3.4" },
+                }),
+                { remoteIp: "8.8.8.8", scheme: HttpScheme.Http, trustedProxyResolver: trustingResolver() }
+            );
+
+            expect(request.clientIp()).toBe("8.8.8.8");
+        });
+
+        test("scheme and secure honour a trusted X-Forwarded-Proto (TLS terminated at the proxy)", () => {
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "X-Forwarded-Proto": "https" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: trustingResolver() }
+            );
+
+            expect(request.scheme()).toBe("https");
+            expect(request.secure()).toBe(true);
+        });
+
+        test("host honours a trusted X-Forwarded-Host with the port stripped", () => {
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "X-Forwarded-Host": "api.example.com:8443" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: trustingResolver() }
+            );
+
+            expect(request.host()).toBe("api.example.com");
+        });
+
+        test("with no resolver supplied (direct test construction) clientIp equals the peer and scheme comes from the URL", () => {
+            const request = HttpRequest.fromBunRequest(
+                new Request("https://voltis.test/users"),
+                { remoteIp: "198.51.100.7" }
+            );
+
+            expect(request.clientIp()).toBe("198.51.100.7");
+            expect(request.scheme()).toBe("https");
+            expect(request.secure()).toBe(true);
         });
     });
 

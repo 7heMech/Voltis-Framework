@@ -1,0 +1,216 @@
+import { describe, expect, test } from "bun:test";
+
+import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
+import { RequestUrl } from "@voltis/modules/Http/RequestUrl";
+import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
+import { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedForwarding";
+
+// Direct-connection RequestUrl (no proxy): scheme/host/port come from the
+// request URL, which is what we want for the path / query / segment cases.
+function urlFor(rawUrl: string): RequestUrl
+{
+    return HttpRequest.fromBunRequest(new Request(rawUrl)).url;
+}
+
+describe("RequestUrl", () => {
+    describe("segments() — positional fidelity", () => {
+        test("splits the path, stripping only the single leading-slash artefact", () => {
+            expect(urlFor("https://voltis.test/").segments()).toEqual([]);
+            expect(urlFor("https://voltis.test/foo").segments()).toEqual(["foo"]);
+            expect(urlFor("https://voltis.test/foo/bar").segments()).toEqual(["foo", "bar"]);
+        });
+
+        test("preserves internal and trailing empty segments", () => {
+            expect(urlFor("https://voltis.test/foo//bar").segments()).toEqual(["foo", "", "bar"]);
+            expect(urlFor("https://voltis.test/foo/bar/").segments()).toEqual(["foo", "bar", ""]);
+            expect(urlFor("https://voltis.test//foo").segments()).toEqual(["", "foo"]);
+        });
+
+        test("is frozen and identity-stable across calls", () => {
+            const url = urlFor("https://voltis.test/foo/bar");
+
+            expect(Object.isFrozen(url.segments())).toBe(true);
+            expect(url.segments()).toBe(url.segments());
+        });
+    });
+
+    describe("segment(index, fallback?) — 0-indexed", () => {
+        test("returns the segment at a 0-based index", () => {
+            const url = urlFor("https://voltis.test/foo/bar");
+
+            expect(url.segment(0)).toBe("foo");
+            expect(url.segment(1)).toBe("bar");
+        });
+
+        test("out-of-range and negative indices return the fallback (default undefined)", () => {
+            const url = urlFor("https://voltis.test/foo/bar");
+
+            expect(url.segment(5)).toBeUndefined();
+            expect(url.segment(5, "x")).toBe("x");
+            expect(url.segment(-1)).toBeUndefined();
+            expect(urlFor("https://voltis.test/").segment(0)).toBeUndefined();
+        });
+
+        test("preserved empty segments are addressable by position", () => {
+            const url = urlFor("https://voltis.test/foo//bar");
+
+            expect(url.segment(1)).toBe("");
+            expect(url.segment(2)).toBe("bar");
+        });
+    });
+
+    describe("is(...patterns)", () => {
+        test("is segment-bounded and matches any of the patterns", () => {
+            const url = urlFor("https://voltis.test/admin/users");
+
+            expect(url.is("admin/*")).toBe(true);
+            expect(url.is("admin/users/*")).toBe(false);
+            expect(url.is("nope", "admin/**")).toBe(true);
+        });
+    });
+
+    describe("host / httpHost / port — default-port omission", () => {
+        test("https on the default 443 omits the port", () => {
+            const url = urlFor("https://voltis.test/x");
+
+            expect(url.host).toBe("voltis.test");
+            expect(url.port).toBe(443);
+            expect(url.httpHost).toBe("voltis.test");
+            expect(url.schemeAndHttpHost).toBe("https://voltis.test");
+            expect(url.root).toBe("https://voltis.test");
+        });
+
+        test("http on the default 80 omits the port", () => {
+            const url = urlFor("http://voltis.test/x");
+
+            expect(url.port).toBe(80);
+            expect(url.httpHost).toBe("voltis.test");
+        });
+
+        test("a non-default port is rendered", () => {
+            expect(urlFor("https://voltis.test:8443/x").httpHost).toBe("voltis.test:8443");
+            expect(urlFor("http://voltis.test:8080/x").root).toBe("http://voltis.test:8080");
+        });
+    });
+
+    describe("scheme / isSecure", () => {
+        test("reflect the request scheme in direct mode", () => {
+            expect(urlFor("https://voltis.test/x").isSecure()).toBe(true);
+            expect(urlFor("https://voltis.test/x").scheme).toBe("https");
+            expect(urlFor("http://voltis.test/x").isSecure()).toBe(false);
+        });
+    });
+
+    describe("proxy overlay beats the native parse", () => {
+        test("effective scheme/host/port come from ResolvedForwarding, not the locally-parsed URL", () => {
+            const overlaid = new RequestUrl(
+                new URL("http://0.0.0.0:3000/x?q=1"),
+                new ResolvedForwarding(null, [], HttpScheme.Https, "api.example.com", 443)
+            );
+
+            expect(overlaid.scheme).toBe("https");
+            expect(overlaid.host).toBe("api.example.com");
+            expect(overlaid.httpHost).toBe("api.example.com");
+            expect(overlaid.isSecure()).toBe(true);
+            expect(overlaid.full()).toBe("https://api.example.com/x?q=1");
+        });
+
+        test("href is the NATIVE href, deliberately distinct from full()", () => {
+            const overlaid = new RequestUrl(
+                new URL("http://0.0.0.0:3000/x"),
+                new ResolvedForwarding(null, [], HttpScheme.Https, "api.example.com", 443)
+            );
+
+            expect(overlaid.href).toBe(overlaid.native.href);
+            expect(overlaid.href).not.toBe(overlaid.full());
+        });
+    });
+
+    describe("full() / fullWithoutQuery() / fullWithQuery()", () => {
+        test("full() includes the query but not the fragment", () => {
+            expect(urlFor("https://voltis.test/users?q=1").full()).toBe("https://voltis.test/users?q=1");
+            expect(urlFor("https://voltis.test/users").full()).toBe("https://voltis.test/users");
+            expect(urlFor("https://voltis.test/p?q=1#frag").full()).toBe("https://voltis.test/p?q=1");
+        });
+
+        test("fullWithoutQuery() drops the query", () => {
+            expect(urlFor("https://voltis.test/users?q=1").fullWithoutQuery()).toBe("https://voltis.test/users");
+        });
+
+        test("fullWithQuery() merges (append), overrides on collision, and supports array values", () => {
+            expect(urlFor("https://voltis.test/users?q=1").fullWithQuery({ page: "2" }))
+                .toBe("https://voltis.test/users?q=1&page=2");
+            expect(urlFor("https://voltis.test/users?q=1").fullWithQuery({ q: "2" }))
+                .toBe("https://voltis.test/users?q=2");
+            expect(urlFor("https://voltis.test/users").fullWithQuery({ tag: ["a", "b"] }))
+                .toBe("https://voltis.test/users?tag=a&tag=b");
+        });
+
+        test("fullWithQuery() does not mutate the request's own query", () => {
+            const url = urlFor("https://voltis.test/users?q=1");
+            url.fullWithQuery({ page: "2" });
+
+            expect(url.searchParams.get("page")).toBeNull();
+            expect(url.searchParams.get("q")).toBe("1");
+        });
+
+        test("toString() equals full()", () => {
+            const url = urlFor("https://voltis.test/users?q=1");
+
+            expect(url.toString()).toBe(url.full());
+            expect(`${url}`).toBe("https://voltis.test/users?q=1");
+        });
+    });
+
+    describe("path / decodedPath", () => {
+        test("path is the raw (encoded) pathname; decodedPath decodes it", () => {
+            const url = urlFor("https://voltis.test/users/%C3%A9");
+
+            expect(url.path).toBe("/users/%C3%A9");
+            expect(url.decodedPath).toBe("/users/é");
+        });
+
+        test("decodedPath falls back to the raw path on a malformed escape (never throws)", () => {
+            // %C3 alone is an incomplete UTF-8 sequence — decodeURIComponent
+            // throws, and we return the raw path rather than propagating it.
+            const url = urlFor("https://voltis.test/%C3");
+
+            expect(() => url.decodedPath).not.toThrow();
+            expect(url.decodedPath).toBe(url.path);
+        });
+
+        test("an encoded slash %2F is a single segment, not a separator", () => {
+            const url = urlFor("https://voltis.test/a%2Fb");
+
+            expect(url.segments()).toEqual(["a%2Fb"]);
+        });
+    });
+
+    describe("native escape hatch + searchParams regression", () => {
+        test("searchParams is the live native URLSearchParams", () => {
+            const url = urlFor("https://voltis.test/users?q=hello&tag=a&tag=b");
+            const raw = url.searchParams;
+
+            expect(raw).toBeInstanceOf(URLSearchParams);
+            expect(raw.get("q")).toBe("hello");
+            expect(raw.getAll("tag")).toEqual(["a", "b"]);
+            expect(url.searchParams).toBe(url.native.searchParams);
+        });
+
+        test("native exposes the underlying URL; pathname/hash delegate to it", () => {
+            const url = urlFor("https://voltis.test/p?q=1#frag");
+
+            expect(url.native).toBeInstanceOf(URL);
+            expect(url.pathname).toBe("/p");
+            expect(url.hash).toBe("#frag");
+        });
+    });
+
+    describe("request.url is memoised", () => {
+        test("returns the same RequestUrl instance across calls", () => {
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/x"));
+
+            expect(request.url).toBe(request.url);
+        });
+    });
+});
