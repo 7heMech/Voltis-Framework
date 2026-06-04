@@ -20,7 +20,7 @@ import {
 
 function makeContext(path: string, remoteIp: string | null = null): Context
 {
-    return Context.create(new Request(`https://voltis.test${path}`), remoteIp);
+    return Context.create(new Request(`https://voltis.test${path}`), { remoteIp: remoteIp });
 }
 
 function emptyResponseFor(context: Context, status: HttpStatus): MiddlewareNext
@@ -259,7 +259,7 @@ describe("RequestLoggingMiddleware (integration)", () => {
             expect((record!.context as Record<string, unknown>).ip).toBe("203.0.113.42");
         });
 
-        test("omits the ip key when includeIp is true but the request.ip is null (e.g. test contexts)", async () => {
+        test("omits the ip key when includeIp is true but the client IP is null (e.g. test contexts)", async () => {
             // We want the field absent rather than null — log aggregator
             // schemas should not see a mix of "string" and "null" types.
             installLogger();
