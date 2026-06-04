@@ -30,6 +30,7 @@ export { InvalidCacheDirectiveError } from "@voltis/modules/Http/Headers/Errors/
 
 // Core classes
 export { HttpRequest } from "@voltis/modules/Http/HttpRequest";
+export { RequestUrl } from "@voltis/modules/Http/RequestUrl";
 export { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 export { Context } from "@voltis/modules/Http/Context";
 export type { RespondToMap, RespondToCallback } from "@voltis/modules/Http/Context";
@@ -56,8 +57,20 @@ export {
 
 // Enums
 export { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+export { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 export { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 export { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+
+// Trusted proxy / X-Forwarded-* support. ForwardedHeaderResolver is the
+// injectable trust-check service (its `isTrustedProxy(ip)` convenience is
+// the userland-facing entry point); the config types let userland type
+// `config/http.ts`, mirroring `CorsConfig`.
+export { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+export type {
+    HttpConfigShape,
+    TrustedProxySetting,
+    TrustedHeaderName,
+} from "@voltis/modules/Http/Config/HttpConfig";
 
 // Middleware
 export type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
