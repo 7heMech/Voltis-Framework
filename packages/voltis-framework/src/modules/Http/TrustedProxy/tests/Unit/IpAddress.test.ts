@@ -97,4 +97,43 @@ describe("IpAddress", () => {
             expect(IpAddress.parse("::ffff:10.0.0.5").equals(IpAddress.parse("10.0.0.5"))).toBe(true);
         });
     });
+
+    describe("adversarial parsing (type-domain hazards)", () => {
+        test("hex is case-insensitive — uppercase groups and the mapped marker both parse", () => {
+            expect(IpAddress.parse("2001:DB8::1").family).toBe("ipv6");
+            expect(IpAddress.parse("::FFFF:10.0.0.1").family).toBe("ipv4");
+            expect(IpAddress.parse("::FFFF:10.0.0.1").toString()).toBe("10.0.0.1");
+        });
+
+        test("a mapped address reports the IPv4 bit-length (32), not 128", () => {
+            expect(IpAddress.parse("::ffff:10.0.0.1").bitLength).toBe(32);
+        });
+
+        test("the maximal full IPv6 address parses", () => {
+            expect(IpAddress.parse("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff").family).toBe("ipv6");
+        });
+
+        test("a single leading or trailing colon (not '::') is rejected — it implies an empty group", () => {
+            expect(IpAddress.tryParse(":1:2:3:4:5:6:7")).toBeNull();
+            expect(IpAddress.tryParse("1:2:3:4:5:6:7:")).toBeNull();
+        });
+
+        test("IPv4 with a trailing dot, empty octet, or wrong arity is rejected", () => {
+            expect(IpAddress.tryParse("1.2.3.4.")).toBeNull();
+            expect(IpAddress.tryParse("1.2.3.")).toBeNull();
+            expect(IpAddress.tryParse("1.2..4")).toBeNull();
+        });
+
+        test("a multi-digit zero octet '00' is rejected (leading-zero rule); a single '0' is fine", () => {
+            expect(IpAddress.tryParse("1.2.3.00")).toBeNull();
+            expect(IpAddress.parse("1.2.3.0").toString()).toBe("1.2.3.0");
+        });
+
+        test("surrounding whitespace is NOT tolerated — callers must trim before parsing", () => {
+            // The forwarded-header path trims each hop before parsing; parse
+            // itself stays strict so a stray space can never slip through.
+            expect(IpAddress.tryParse(" 10.0.0.1")).toBeNull();
+            expect(IpAddress.tryParse("10.0.0.1 ")).toBeNull();
+        });
+    });
 });

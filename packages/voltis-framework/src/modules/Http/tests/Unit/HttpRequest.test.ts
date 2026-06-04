@@ -1651,4 +1651,24 @@ describe("HttpRequest", () => {
             });
         });
     });
+
+    describe("proxy-aware surfaces share one resolution", () => {
+        test("request.host()/scheme()/secure() agree with request.url.host/scheme/isSecure()", () => {
+            const resolver = new ForwardedHeaderResolver(
+                TrustedProxyConfiguration.fromConfig({ trustedProxies: "10.0.0.0/8" })
+            );
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/x", {
+                    headers: { "X-Forwarded-Proto": "https", "X-Forwarded-Host": "api.example.com" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: resolver }
+            );
+
+            expect(request.host()).toBe(request.url.host);
+            expect(request.scheme()).toBe(request.url.scheme);
+            expect(request.secure()).toBe(request.url.isSecure());
+            expect(request.host()).toBe("api.example.com");
+            expect(request.url.scheme).toBe("https");
+        });
+    });
 });

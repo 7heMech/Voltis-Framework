@@ -273,4 +273,114 @@ describe("ForwardedHeaderResolver", () => {
             expect(resolver.isTrustedProxy("not-an-ip")).toBe(false);
         });
     });
+
+    describe("dual-stack / IPv4-mapped handling (the §R1 trap)", () => {
+        test("an IPv4-mapped IPv6 peer opens the gate against an IPv4 CIDR", () => {
+            // A dual-stack Bun socket can report a connecting IPv4 proxy as
+            // ::ffff:10.0.0.1. It must still match the operator's IPv4 trust
+            // list, or the gate silently never opens behind a real LB.
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                "::ffff:10.0.0.1",
+                { "X-Forwarded-For": "203.0.113.5" }
+            );
+
+            expect(result.clientIp).toBe("203.0.113.5");
+        });
+
+        test("an IPv4-mapped hop in the chain is recognised as a trusted proxy and peeled", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                "10.0.0.2",
+                { "X-Forwarded-For": "203.0.113.5, ::ffff:10.0.0.1" }
+            );
+
+            expect(result.clientIp).toBe("203.0.113.5");
+        });
+
+        test("an IPv4 client behind an IPv6 proxy resolves correctly", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "2001:db8::/32" }),
+                "2001:db8::1",
+                { "X-Forwarded-For": "203.0.113.5" }
+            );
+
+            expect(result.clientIp).toBe("203.0.113.5");
+        });
+    });
+
+    describe("header folding and validation edges", () => {
+        test("multiple X-Forwarded-For header lines fold into one ordered chain", () => {
+            // RFC 7230 field-combining: repeated header lines arrive as one
+            // comma-joined value via Headers.get; the peeling must treat them
+            // as a single chain.
+            const result = resolverFor({ trustedProxies: "10.0.0.0/8" }).resolve({
+                rawPeerIp: "10.0.0.2",
+                headers: new Headers([
+                    ["X-Forwarded-For", "203.0.113.5"],
+                    ["X-Forwarded-For", "10.0.0.99"],
+                ]),
+                localScheme: HttpScheme.Http,
+                localHost: "internal.local",
+                localPort: 80,
+            });
+
+            expect(result.clientIp).toBe("203.0.113.5");
+        });
+
+        test("a chain of only junk hops falls back to the trusted socket peer", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                "10.0.0.1",
+                { "X-Forwarded-For": "unknown, garbage, _hidden" }
+            );
+
+            expect(result.clientIp).toBe("10.0.0.1");
+        });
+
+        test("X-Forwarded-Proto is matched case-insensitively", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                "10.0.0.1",
+                { "X-Forwarded-Proto": "HTTPS" }
+            );
+
+            expect(result.scheme).toBe("https");
+        });
+
+        test("an out-of-range, zero, or non-numeric X-Forwarded-Port is ignored (falls back to local)", () => {
+            for (const badPort of ["0", "70000", "-1", "abc", "8443abc"])
+            {
+                const result = resolve(
+                    resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                    "10.0.0.1",
+                    { "X-Forwarded-Port": badPort },
+                    { port: 8080 }
+                );
+
+                expect(result.port).toBe(8080);
+            }
+        });
+
+        test("an explicit X-Forwarded-Port wins over the scheme-derived default", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                "10.0.0.1",
+                { "X-Forwarded-Proto": "https", "X-Forwarded-Port": "8443" }
+            );
+
+            expect(result.scheme).toBe("https");
+            expect(result.port).toBe(8443);
+        });
+
+        test("a bracketed IPv6 X-Forwarded-Host is unwrapped and de-ported", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                "10.0.0.1",
+                { "X-Forwarded-Host": "[2001:db8::1]:8443" }
+            );
+
+            expect(result.host).toBe("2001:db8::1");
+        });
+    });
 });

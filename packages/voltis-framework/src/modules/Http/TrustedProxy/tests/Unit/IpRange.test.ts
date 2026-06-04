@@ -84,4 +84,23 @@ describe("IpRange", () => {
             expect(IpRange.tryParse("garbage")).toBeNull();
         });
     });
+
+    describe("more prefix-mask boundaries", () => {
+        test("a sub-byte IPv4 prefix (/1) masks within the first byte", () => {
+            expect(contains("128.0.0.0/1", "200.0.0.0")).toBe(true);
+            expect(contains("128.0.0.0/1", "127.255.255.255")).toBe(false);
+        });
+
+        test("a non-byte-aligned IPv6 prefix (/36) masks within the fifth byte", () => {
+            // /36 = 4 whole bytes + 4 bits, so only the high nibble of byte 5
+            // must match.
+            expect(contains("2001:db8:8000::/36", "2001:db8:8fff::1")).toBe(true);
+            expect(contains("2001:db8:8000::/36", "2001:db8:9000::1")).toBe(false);
+        });
+
+        test("a bare IPv6 address is an exact /128 match", () => {
+            expect(contains("2001:db8::1", "2001:db8::1")).toBe(true);
+            expect(contains("2001:db8::1", "2001:db8::2")).toBe(false);
+        });
+    });
 });

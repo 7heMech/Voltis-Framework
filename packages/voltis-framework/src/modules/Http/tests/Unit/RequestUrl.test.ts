@@ -213,4 +213,40 @@ describe("RequestUrl", () => {
             expect(request.url).toBe(request.url);
         });
     });
+
+    describe("IPv6 literal host (direct mode)", () => {
+        test("an IPv6 host keeps its brackets through host / httpHost / full", () => {
+            const url = urlFor("http://[2001:db8::1]:8080/x");
+
+            expect(url.host).toBe("[2001:db8::1]");
+            expect(url.httpHost).toBe("[2001:db8::1]:8080");
+            expect(url.full()).toBe("http://[2001:db8::1]:8080/x");
+        });
+    });
+
+    describe("fullWithQuery edge cases", () => {
+        test("empty params returns the URL with its existing query unchanged", () => {
+            expect(urlFor("https://voltis.test/users?q=1").fullWithQuery({}))
+                .toBe("https://voltis.test/users?q=1");
+        });
+
+        test("an empty-array value removes the key", () => {
+            expect(urlFor("https://voltis.test/users?q=1&tag=a").fullWithQuery({ tag: [] }))
+                .toBe("https://voltis.test/users?q=1");
+        });
+
+        test("adds a query to a URL that had none", () => {
+            expect(urlFor("https://voltis.test/users").fullWithQuery({ page: "2" }))
+                .toBe("https://voltis.test/users?page=2");
+        });
+    });
+
+    describe("decodedPath — multibyte", () => {
+        test("decodes a percent-encoded emoji", () => {
+            const url = urlFor("https://voltis.test/%F0%9F%98%80");
+
+            expect(url.path).toBe("/%F0%9F%98%80");
+            expect(url.decodedPath).toBe("/\u{1F600}");
+        });
+    });
 });

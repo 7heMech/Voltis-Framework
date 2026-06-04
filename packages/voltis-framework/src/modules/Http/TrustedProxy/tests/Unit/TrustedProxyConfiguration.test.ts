@@ -116,4 +116,34 @@ describe("TrustedProxyConfiguration", () => {
             expect(configuration.honoursRfc7239ForwardedHeader).toBe(false);
         });
     });
+
+    describe("parsing edge cases", () => {
+        test("'*' anywhere in a list trips trust-all", () => {
+            const configuration = TrustedProxyConfiguration.fromConfig({ trustedProxies: "10.0.0.0/8,*" });
+
+            expect(configuration.trustsAllProxies).toBe(true);
+            expect(trusts(configuration, "203.0.113.1")).toBe(true);
+        });
+
+        test("array proxy entries are trimmed and blank entries dropped", () => {
+            const configuration = TrustedProxyConfiguration.fromConfig({
+                trustedProxies: ["  10.0.0.0/8  ", "", "  "],
+            });
+
+            expect(configuration.hasTrustedProxies).toBe(true);
+            expect(trusts(configuration, "10.1.2.3")).toBe(true);
+        });
+
+        test("trustedHeaders is case-insensitive and silently ignores unknown names", () => {
+            const configuration = TrustedProxyConfiguration.fromConfig({
+                trustedProxies: "10.0.0.0/8",
+                trustedHeaders: "FOR, Proto, bogus",
+            });
+
+            expect(configuration.trustsForwardedFor()).toBe(true);
+            expect(configuration.trustsForwardedProto()).toBe(true);
+            expect(configuration.trustsForwardedHost()).toBe(false);
+            expect(configuration.trustsForwardedPort()).toBe(false);
+        });
+    });
 });
