@@ -101,6 +101,17 @@ describe("RequestUrl", () => {
             expect(urlFor("https://voltis.test/foo//bar").is("foo/*/bar")).toBe(true);
             expect(urlFor("https://voltis.test/foo//bar/").is("foo/*/bar")).toBe(true);
         });
+
+        test("a non-final '**' throws end-to-end through url.is(), not only via PathPattern.compile directly", () => {
+            // '**' is a greedy tail and is only valid as the FINAL pattern
+            // segment; anything else is a programmer error. The throw must
+            // surface through the public url.is() entry point — pin it here so a
+            // refactor that swallowed it (e.g. wrapping compile in a try) can't
+            // ship a silently-non-matching pattern.
+            const url = urlFor("https://voltis.test/a/x/b");
+
+            expect(() => url.is("a/**/b")).toThrow("'**' greedy wildcard may only appear as the final segment");
+        });
     });
 
     describe("host / httpHost / port — default-port omission", () => {

@@ -64,6 +64,13 @@ describe("IpRange", () => {
             expect(IpRange.parse("10.0.0.0/8").contains(IpAddress.parse("::ffff:10.0.0.5"))).toBe(true);
         });
 
+        test("an IPv4 CIDR contains the UNCOMPRESSED mapped form too (trust gate, §R1)", () => {
+            // Same dual-stack scenario, but the peer is reported in the fully-
+            // expanded 0:0:0:0:0:ffff:a.b.c.d spelling. The gate must open for
+            // the real proxy regardless of which mapped spelling the socket emits.
+            expect(IpRange.parse("10.0.0.0/8").contains(IpAddress.parse("0:0:0:0:0:ffff:10.0.0.5"))).toBe(true);
+        });
+
         test("candidate and range of different families never match", () => {
             expect(IpRange.parse("10.0.0.0/8").contains(IpAddress.parse("2001:db8::1"))).toBe(false);
             expect(IpRange.parse("2001:db8::/32").contains(IpAddress.parse("10.0.0.1"))).toBe(false);

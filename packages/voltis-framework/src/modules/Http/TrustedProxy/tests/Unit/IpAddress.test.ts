@@ -62,6 +62,19 @@ describe("IpAddress", () => {
             expect(mapped.toString()).toBe("10.0.0.1");
         });
 
+        test("collapses the fully-expanded (uncompressed) mapped form, not just the :: shorthand", () => {
+            // Some dual-stack stacks emit the mapped address WITHOUT '::'
+            // compression: 0:0:0:0:0:ffff:10.0.0.1 instead of ::ffff:10.0.0.1.
+            // That spelling walks the non-compressed branch of the IPv6 parser,
+            // so guard it explicitly — a refactor that broke it would silently
+            // shut the trust gate on a real dual-stack proxy (§R1).
+            const mapped = IpAddress.parse("0:0:0:0:0:ffff:10.0.0.1");
+
+            expect(mapped.family).toBe("ipv4");
+            expect(mapped.toString()).toBe("10.0.0.1");
+            expect(mapped.bitLength).toBe(32);
+        });
+
         test("does NOT collapse a non-mapped embedded-IPv4 address (no ffff marker)", () => {
             // 64:ff9b::/96 (NAT64) carries an embedded IPv4 tail but is a
             // genuine IPv6 address, not a mapped one.
