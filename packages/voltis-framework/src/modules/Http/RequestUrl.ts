@@ -218,12 +218,26 @@ export class RequestUrl
 
     /**
      * Whether the request path matches ANY of the given segment-bounded
-     * patterns (`*` = one segment, `**` = greedy tail). Full-path
-     * anchored and case-sensitive. See {@link PathPattern}.
+     * patterns (`*` = one segment, `**` = greedy tail). Full-path anchored
+     * and case-sensitive. See {@link PathPattern}.
+     *
+     * A trailing slash is insignificant: `is("foo")` matches both `/foo`
+     * and `/foo/`. This keeps `is(...)` consistent with the router, which
+     * matches against the trailing-slash-normalised path (it routes
+     * `/foo/` to the `/foo` route) — the pattern side is likewise
+     * normalised by `normaliseRoutePath`. A consequence of treating
+     * `/foo/` as equivalent to `/foo` is that `is("foo/*")` does NOT match
+     * `/foo/` (there is no segment after `foo`); use `is("foo/**")` to
+     * match `/foo` and everything beneath it.
+     *
+     * {@link segments} / {@link segment} are deliberately NOT affected —
+     * they keep full positional fidelity (trailing empty segment included)
+     * because positional access is a different concern from pattern
+     * matching.
      */
     public is(...patterns: string[]): boolean
     {
-        const segments = this.segments();
+        const segments = this.matchSegments();
 
         for (const pattern of patterns)
         {
@@ -234,6 +248,28 @@ export class RequestUrl
         }
 
         return false;
+    }
+
+    /**
+     * The path segments as the router compares them for matching:
+     * {@link segments} with any trailing empty segments trimmed, mirroring
+     * how `normaliseRoutePath` strips a trailing slash on the pattern
+     * side. Internal empty segments (from `//`) are preserved, exactly as
+     * the router preserves them. This is what makes {@link is}
+     * trailing-slash-insensitive without disturbing the positional-fidelity
+     * {@link segments} accessor.
+     */
+    private matchSegments(): readonly string[]
+    {
+        const segments = this.segments();
+        let end = segments.length;
+
+        while (end > 0 && segments[end - 1] === "")
+        {
+            end--;
+        }
+
+        return end === segments.length ? segments : segments.slice(0, end);
     }
 
     /**

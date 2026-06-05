@@ -67,6 +67,40 @@ describe("RequestUrl", () => {
             expect(url.is("admin/users/*")).toBe(false);
             expect(url.is("nope", "admin/**")).toBe(true);
         });
+
+        test("a trailing slash is insignificant — is('foo') matches both /foo and /foo/ (router-consistent)", () => {
+            // The router matches against the trailing-slash-normalised path
+            // (it routes /foo/ to the /foo route), and the pattern side is
+            // normalised by normaliseRoutePath. is() must agree, otherwise a
+            // middleware guard like is("admin/**") silently misbehaves on a
+            // trailing-slash request the router treats as /admin.
+            expect(urlFor("https://voltis.test/foo").is("foo")).toBe(true);
+            expect(urlFor("https://voltis.test/foo/").is("foo")).toBe(true);
+            expect(urlFor("https://voltis.test/admin/").is("admin/**")).toBe(true);
+            expect(urlFor("https://voltis.test/admin/users/").is("admin/**")).toBe(true);
+            // Multiple trailing slashes collapse the same way the router's
+            // normaliseRoutePath strips them.
+            expect(urlFor("https://voltis.test/foo//").is("foo")).toBe(true);
+        });
+
+        test("treating /foo/ as /foo means is('foo/*') does NOT match /foo/ — there is no segment after foo", () => {
+            // The flip side of trailing-slash insignificance: '/foo/' is
+            // equivalent to '/foo', which has nothing after 'foo', so the
+            // single-segment wildcard has nothing to bind. Use 'foo/**' to
+            // match '/foo' itself. (Contrast the pure PathPattern matcher,
+            // which is positional and is tested separately.)
+            expect(urlFor("https://voltis.test/foo/").is("foo/*")).toBe(false);
+            expect(urlFor("https://voltis.test/foo/bar").is("foo/*")).toBe(true);
+            expect(urlFor("https://voltis.test/foo/").is("foo/**")).toBe(true);
+        });
+
+        test("internal empty segments (from //) keep positional fidelity in matching, only trailing ones are trimmed", () => {
+            // normaliseRoutePath strips trailing slashes but does NOT collapse
+            // internal '//', so is() must match an internal empty segment with
+            // '*' while still ignoring a trailing one.
+            expect(urlFor("https://voltis.test/foo//bar").is("foo/*/bar")).toBe(true);
+            expect(urlFor("https://voltis.test/foo//bar/").is("foo/*/bar")).toBe(true);
+        });
     });
 
     describe("host / httpHost / port — default-port omission", () => {

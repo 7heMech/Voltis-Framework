@@ -64,10 +64,16 @@ describe("PathPattern", () => {
             expect(matches("admin/*", "/Admin/users")).toBe(false);
         });
 
-        test("a trailing-slash empty segment is matched by '*' (positional fidelity)", () => {
+        test("a trailing-slash empty segment is matched by '*' (positional fidelity of the pure matcher)", () => {
             // '/foo/' splits to ['foo', ''] — the trailing empty segment is a
             // real position, which '*' (any single segment, including empty)
-            // matches.
+            // matches. This is the PURE matcher's positional behaviour.
+            //
+            // RequestUrl.is() deliberately trims trailing empty segments
+            // before reaching the matcher (to stay consistent with the
+            // router, which routes /foo/ to /foo), so `url.is("foo/*")` does
+            // NOT match `/foo/` — that trailing-slash normalisation lives at
+            // the is() layer, not here. See RequestUrl.test.ts.
             expect(matches("foo/*", "/foo/")).toBe(true);
         });
     });

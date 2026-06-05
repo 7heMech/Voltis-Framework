@@ -148,11 +148,20 @@ context.request.url.is("dashboard", "admin/**"); // true — matches if ANY patt
 
 This is intentionally stricter than glob-style `*`: matching `admin/*` against `/admin/users/5` would be a substring-style surprise, so `*` is segment-bounded and `**` is the explicit "and everything under it" operator. Matching is **full-path anchored** (no substring matches) and **case-sensitive**, consistent with URL path semantics and how the router matches routes.
 
+A **trailing slash is insignificant**, so `is(...)` stays consistent with the router (which routes `/foo/` to the `/foo` route):
+
+```typescript
+context.request.url.is("foo");      // true for BOTH /foo and /foo/
+context.request.url.is("admin/**"); // true for /admin, /admin/, /admin/users, …
+```
+
+Because `/foo/` is treated as equivalent to `/foo`, a single-segment wildcard has nothing to bind to after it: `is("foo/*")` does **not** match `/foo/` — use `is("foo/**")` to match `/foo` itself. (Internal `//` empty segments are *not* collapsed — only a trailing slash is ignored — so `is("foo/*/bar")` still matches `/foo//bar`.)
+
 | Pattern | Matches | Does NOT match |
 | --- | --- | --- |
-| `users` | `/users` | `/users/5`, `/v1/users` |
-| `admin/*` | `/admin/users` | `/admin`, `/admin/users/5` |
-| `admin/**` | `/admin`, `/admin/users`, `/admin/x/y` | `/dashboard` |
+| `users` | `/users`, `/users/` | `/users/5`, `/v1/users` |
+| `admin/*` | `/admin/users` | `/admin`, `/admin/`, `/admin/users/5` |
+| `admin/**` | `/admin`, `/admin/`, `/admin/users`, `/admin/x/y` | `/dashboard` |
 | `*/edit` | `/posts/edit` | `/edit`, `/a/b/edit` |
 
 > **Tip:** to express "the path starts with `/admin`", use `is("admin/**")` rather than a substring check — it matches `/admin` and anything beneath it without also matching `/administrator`.
