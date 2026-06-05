@@ -239,6 +239,26 @@ describe("ForwardedHeaderResolver", () => {
             expect(result.port).toBe(443);
         });
 
+        test("a present-but-empty X-Forwarded-Proto keeps the LOCAL port, not the scheme default", () => {
+            // Regression: `Headers.get` returns "" (not null) for a header
+            // that is present but empty — e.g. a trusted proxy forwarding
+            // an unset nginx `$http_x_forwarded_proto`. The empty value
+            // leaves the scheme on the local fact (http), so the port must
+            // stay the local port (8080), NOT be forced to the http default
+            // (80). Pins the PORT path: the scheme already falls back
+            // correctly; the bug was the port being gated on raw header
+            // presence rather than a non-empty forwarded token.
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8" }),
+                "10.0.0.1",
+                { "X-Forwarded-Proto": "" },
+                { scheme: HttpScheme.Http, port: 8080 }
+            );
+
+            expect(result.scheme).toBe("http");
+            expect(result.port).toBe(8080);
+        });
+
         test("scheme, host, and port fall back to the local facts when nothing is forwarded", () => {
             const result = resolve(
                 resolverFor({ trustedProxies: "10.0.0.0/8" }),

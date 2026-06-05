@@ -326,9 +326,14 @@ export class ForwardedHeaderResolver
 
         // When the scheme came from a trusted X-Forwarded-Proto, the
         // public-facing port is that scheme's default unless an explicit
-        // X-Forwarded-Port said otherwise (handled above).
+        // X-Forwarded-Port said otherwise (handled above). Gate on the
+        // first forwarded TOKEN — exactly what resolveScheme uses — not
+        // raw header presence: a present-but-empty `X-Forwarded-Proto`
+        // (e.g. an unset nginx variable) leaves resolveScheme on the local
+        // scheme, so the local port must win too rather than the scheme
+        // default. `Headers.get` returns "" (not null) for such a header.
         const protoHonoured = this.configuration.trustsForwardedProto()
-            && input.headers.get("X-Forwarded-Proto") !== null;
+            && this.firstForwardedToken(input.headers.get("X-Forwarded-Proto")) !== null;
 
         if (protoHonoured)
         {
