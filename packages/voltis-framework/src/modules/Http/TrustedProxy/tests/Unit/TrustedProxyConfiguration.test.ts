@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { IpAddress } from "@voltis/modules/Http/TrustedProxy/Ip/IpAddress";
 import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
 import { InvalidCidrRangeError } from "@voltis/modules/Http/TrustedProxy/Errors/InvalidCidrRangeError";
+import { InvalidTrustedHeaderError } from "@voltis/modules/Http/TrustedProxy/Errors/InvalidTrustedHeaderError";
 
 function trusts(configuration: TrustedProxyConfiguration, ip: string): boolean
 {
@@ -134,16 +135,76 @@ describe("TrustedProxyConfiguration", () => {
             expect(trusts(configuration, "10.1.2.3")).toBe(true);
         });
 
-        test("trustedHeaders is case-insensitive and silently ignores unknown names", () => {
+        test("trustedHeaders is matched case-insensitively", () => {
             const configuration = TrustedProxyConfiguration.fromConfig({
                 trustedProxies: "10.0.0.0/8",
-                trustedHeaders: "FOR, Proto, bogus",
+                trustedHeaders: "FOR, Proto",
             });
 
             expect(configuration.trustsForwardedFor()).toBe(true);
             expect(configuration.trustsForwardedProto()).toBe(true);
             expect(configuration.trustsForwardedHost()).toBe(false);
             expect(configuration.trustsForwardedPort()).toBe(false);
+        });
+    });
+
+    describe("trustedHeaders fail-loud on unrecognised names", () => {
+        test("an unknown header name among valid ones throws InvalidTrustedHeaderError at boot", () => {
+            // A typo like 'frowarded' would otherwise be dropped silently —
+            // the proxy still opens the gate, but the mistyped header is
+            // never honoured. Fail loud instead, matching the CIDR posture.
+            expect(() =>
+                TrustedProxyConfiguration.fromConfig({
+                    trustedProxies: "10.0.0.0/8",
+                    trustedHeaders: "for, proto, frowarded",
+                })
+            ).toThrow(InvalidTrustedHeaderError);
+        });
+
+        test("the error names the offending token, not a valid sibling", () => {
+            // Pin that the throw comes from the unknown 'bogus' token —
+            // 'for' and 'proto' are valid and must not be what trips it.
+            try
+            {
+                TrustedProxyConfiguration.fromConfig({
+                    trustedProxies: "10.0.0.0/8",
+                    trustedHeaders: "for, bogus, proto",
+                });
+                throw new Error("expected fromConfig to throw");
+            }
+            catch (error)
+            {
+                expect(error).toBeInstanceOf(InvalidTrustedHeaderError);
+                expect((error as InvalidTrustedHeaderError).headerName).toBe("bogus");
+                expect((error as InvalidTrustedHeaderError).message).toContain("bogus");
+                expect((error as InvalidTrustedHeaderError).message).toContain("for, proto, host, port");
+            }
+        });
+
+        test("an all-unrecognised restriction throws rather than silently disabling every header", () => {
+            // The 'gate opens but no headers are read' case the throw exists
+            // to prevent — every token unknown, so the resolved set would be
+            // empty and forwarded headers silently ignored.
+            expect(() =>
+                TrustedProxyConfiguration.fromConfig({
+                    trustedProxies: "10.0.0.0/8",
+                    trustedHeaders: "forward",
+                })
+            ).toThrow(InvalidTrustedHeaderError);
+        });
+
+        test("a blank or whitespace-only restriction is still treated as 'all four', not an error", () => {
+            // Empty means 'no restriction' (the common single-LB case) and
+            // must NOT throw — only genuinely unrecognised names do.
+            const configuration = TrustedProxyConfiguration.fromConfig({
+                trustedProxies: "10.0.0.0/8",
+                trustedHeaders: "  ,  ",
+            });
+
+            expect(configuration.trustsForwardedFor()).toBe(true);
+            expect(configuration.trustsForwardedProto()).toBe(true);
+            expect(configuration.trustsForwardedHost()).toBe(true);
+            expect(configuration.trustsForwardedPort()).toBe(true);
         });
     });
 });

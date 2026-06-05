@@ -150,6 +150,8 @@ TRUSTED_PROXY_HEADERS=          # empty => all four (the common single-LB case)
 TRUSTED_PROXY_HEADERS=for,proto # honour client IP + scheme only; ignore forwarded host/port
 ```
 
+Only the four names above (case-insensitive) are valid. An empty value means "all four"; any **unrecognised** name (a typo such as `for,prto`) **fails the boot** with `InvalidTrustedHeaderError`, exactly like a malformed CIDR. This is deliberate: a silently-dropped header name would let a trusted proxy open the gate while the header you meant to honour is quietly ignored — the kind of misconfiguration you want surfaced immediately, not discovered in production.
+
 ### Trust-all (`'*'`) — handle with care
 
 `trustedProxies: '*'` trusts whatever peer connects, which is necessary for cloud load balancers whose IPs rotate and can't be enumerated (e.g. AWS ALB).

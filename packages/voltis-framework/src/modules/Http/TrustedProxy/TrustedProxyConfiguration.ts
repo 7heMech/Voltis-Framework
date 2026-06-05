@@ -1,5 +1,6 @@
 import { TRUSTED_HEADER_NAMES } from "@voltis/modules/Http/Config/HttpConfig";
 import type { HttpConfigShape, TrustedHeaderName, TrustedProxySetting } from "@voltis/modules/Http/Config/HttpConfig";
+import { InvalidTrustedHeaderError } from "@voltis/modules/Http/TrustedProxy/Errors/InvalidTrustedHeaderError";
 import { IpAddress } from "@voltis/modules/Http/TrustedProxy/Ip/IpAddress";
 import { IpRange } from "@voltis/modules/Http/TrustedProxy/Ip/IpRange";
 
@@ -49,8 +50,10 @@ export class TrustedProxyConfiguration
     /**
      * Build the policy from the (possibly undefined) `config('http')`
      * object. Throws {@link InvalidCidrRangeError} (via {@link IpRange.parse})
-     * on a malformed `trustedProxies` entry — a typo'd proxy must fail
-     * the boot, never silently downgrade the app to "trust nobody".
+     * on a malformed `trustedProxies` entry, and {@link InvalidTrustedHeaderError}
+     * on an unrecognised `trustedHeaders` name — a typo in either must
+     * fail the boot, never silently downgrade the app to "trust nobody"
+     * (bad proxy) or "honour none of the proxy's headers" (bad header).
      */
     public static fromConfig(httpConfig: HttpConfigShape | undefined): TrustedProxyConfiguration
     {
@@ -183,10 +186,16 @@ export class TrustedProxyConfiguration
 
         for (const token of tokens)
         {
-            if (TrustedProxyConfiguration.isTrustedHeaderName(token))
+            // Fail loud on any unrecognised name, exactly as IpRange.parse
+            // does for a malformed trustedProxies entry. A silently-dropped
+            // typo would let a configured proxy open the gate while its
+            // forwarded header is never honoured.
+            if (TrustedProxyConfiguration.isTrustedHeaderName(token) === false)
             {
-                resolved.add(token);
+                throw new InvalidTrustedHeaderError(token);
             }
+
+            resolved.add(token);
         }
 
         return resolved;
