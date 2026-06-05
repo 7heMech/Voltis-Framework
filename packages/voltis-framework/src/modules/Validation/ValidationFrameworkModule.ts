@@ -2,11 +2,22 @@ import type { ServiceConstructor } from "@voltis/modules/Container/Types/Service
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import { ValidationConfigMissingError } from "@voltis/modules/Validation/Config/ValidationConfigMissingError";
 import { setGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
 import { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
 import { RuleResolver } from "@voltis/modules/Validation/Registry/RuleResolver";
 import { setGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
 import { setGlobalMaxArrayItems } from "@voltis/modules/Validation/Internal/ValidationConfigAccessor";
+
+/**
+ * Config keys the Validation module reads at boot. `maxArrayItems` is
+ * the framework's array-iteration safety cap — a missing key means an
+ * absent or incomplete `config/validation.ts`. Validated eagerly so the
+ * cap in force is always the one the operator declared.
+ */
+const REQUIRED_VALIDATION_CONFIG_KEYS: readonly string[] = [
+    "validation.maxArrayItems",
+];
 
 /**
  * Wires the validation module's framework-owned services into the DI
@@ -67,20 +78,21 @@ export class ValidationFrameworkModule extends FrameworkModule
             return await resolver.resolve(name, parameters);
         });
 
+        // `config/validation.ts` is a required file like every other
+        // config file — fail loud if its `maxArrayItems` cap is absent
+        // rather than enforcing a default the operator never declared.
+        for (const requiredKey of REQUIRED_VALIDATION_CONFIG_KEYS)
+        {
+            if (config.has(requiredKey) === false)
+            {
+                throw new ValidationConfigMissingError(requiredKey);
+            }
+        }
+
         // Publish the framework-level array iteration cap from the
         // config tree once at boot so `ArrayField` doesn't pay a
-        // config lookup per request. When the userland app supplies
-        // no `validation.maxArrayItems` value (or has no
-        // `config/validation.ts` at all) we leave the accessor at
-        // its internal default — there is no second copy of the
-        // constant here, the accessor module is the single source
-        // of truth.
-        const configuredMaxArrayItems = config<number>("validation.maxArrayItems");
-
-        if (configuredMaxArrayItems !== undefined)
-        {
-            setGlobalMaxArrayItems(configuredMaxArrayItems);
-        }
+        // config lookup per request.
+        setGlobalMaxArrayItems(config.getOrFail<number>("validation.maxArrayItems"));
     }
 
     public override boot(_container: ServiceContainer): void

@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { resolve as resolvePath } from "node:path";
-import { rm } from "node:fs/promises";
+import { rename, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { CorsConfigMissingError } from "@voltis/modules/Http/Cors/CorsConfigMissingError";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { Router } from "@voltis/modules/Http/main";
+import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/LoggingConfigMissingError";
+import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
+import { ValidationConfigMissingError } from "@voltis/modules/Validation/Config/ValidationConfigMissingError";
 import { clearGlobalConfigState } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import { Application } from "@voltis/modules/System/Application";
@@ -293,6 +297,89 @@ describe("Application boot (config integration)", () => {
             {
                 consoleLogSpy.mockRestore();
             }
+        });
+    });
+
+    describe("required config files — boot fails loud with a file-specific *ConfigMissingError when one is missing", () => {
+        // Policy: every file in config/ is REQUIRED in every environment.
+        // Deleting one because a feature looks "unused" is a deployment error,
+        // never a supported lighter-weight mode — so the boot must fail loud,
+        // naming the missing file, rather than silently degrading (the old
+        // behaviour for app/cors/logging/validation).
+        //
+        // Each case temporarily moves one config file out of the base fixture,
+        // drives the real Application.boot() pipeline, and asserts the EXACT
+        // error class for that file — not merely that "boot threw". That
+        // instanceof assertion pins the failure path: removing config/app.ts
+        // must throw AppConfigMissingError specifically, so a regression that
+        // re-introduced a silent fallback for one file could not pass by
+        // tripping a different file's missing-config error. The file is always
+        // restored in `finally`, even when the boot does not throw.
+
+        const BOOT_DID_NOT_THROW = Symbol("boot-did-not-throw");
+
+        async function captureBootErrorWithoutConfigFile(configFileName: string): Promise<unknown>
+        {
+            const configFilePath = resolvePath(baseFixturePath, "config", configFileName);
+            const movedAsidePath = `${configFilePath}.removed-for-test`;
+
+            // Both the Phase 1 bootstrap logger (console.log) and the
+            // FatalBootErrorReporter banner (console.error) are silenced so
+            // the deliberate boot failure does not pollute test output.
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+            const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+
+            await rename(configFilePath, movedAsidePath);
+
+            let capturedError: unknown = BOOT_DID_NOT_THROW;
+
+            try
+            {
+                await new Application({ basePath: baseFixturePath }).boot();
+            }
+            catch (error)
+            {
+                capturedError = error;
+            }
+            finally
+            {
+                await rename(movedAsidePath, configFilePath);
+                await rm(resolvePath(baseFixturePath, "storage"), { recursive: true, force: true });
+                consoleErrorSpy.mockRestore();
+                consoleLogSpy.mockRestore();
+            }
+
+            return capturedError;
+        }
+
+        test("missing config/app.ts → AppConfigMissingError naming the absent app.hostname key (no silent 0.0.0.0:80 fallback)", async () => {
+            const error = await captureBootErrorWithoutConfigFile("app.ts");
+
+            expect(error).toBeInstanceOf(AppConfigMissingError);
+            expect((error as Error).message).toContain("config/app.ts");
+            expect((error as Error).message).toContain("app.hostname");
+        });
+
+        test("missing config/logging.ts → LoggingConfigMissingError naming the absent file (no silent fall-through to the bootstrap console logger)", async () => {
+            const error = await captureBootErrorWithoutConfigFile("logging.ts");
+
+            expect(error).toBeInstanceOf(LoggingConfigMissingError);
+            expect((error as Error).message).toContain("config/logging.ts");
+        });
+
+        test("missing config/cors.ts → CorsConfigMissingError naming the absent file (no silent skip of CORS configuration)", async () => {
+            const error = await captureBootErrorWithoutConfigFile("cors.ts");
+
+            expect(error).toBeInstanceOf(CorsConfigMissingError);
+            expect((error as Error).message).toContain("config/cors.ts");
+        });
+
+        test("missing config/validation.ts → ValidationConfigMissingError naming the absent maxArrayItems key (no silent internal-default cap)", async () => {
+            const error = await captureBootErrorWithoutConfigFile("validation.ts");
+
+            expect(error).toBeInstanceOf(ValidationConfigMissingError);
+            expect((error as Error).message).toContain("config/validation.ts");
+            expect((error as Error).message).toContain("validation.maxArrayItems");
         });
     });
 });

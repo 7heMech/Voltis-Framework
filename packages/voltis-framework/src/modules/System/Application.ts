@@ -1,6 +1,7 @@
 import { ConfigBootstrapper } from "@voltis/modules/Config/ConfigBootstrapper";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { ApplicationEnvironment } from "@voltis/modules/Config/Types/ApplicationEnvironment";
+import { CorsConfigMissingError } from "@voltis/modules/Http/Cors/CorsConfigMissingError";
 import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { Router } from "@voltis/modules/Http/main";
@@ -12,8 +13,10 @@ import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { LoggerBootstrapper } from "@voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
 import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigurator";
 import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/LoggingConfigMissingError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { Logger } from "@voltis/modules/Logging/Logger";
+import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
 import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
 import { setGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
@@ -24,8 +27,19 @@ import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOpti
 
 const DEFAULT_APPLICATION_NAME = "Voltis Application";
 const DEFAULT_APPLICATION_ENVIRONMENT: ApplicationEnvironment = ApplicationEnvironment.DEVELOPMENT;
-const DEFAULT_HOSTNAME = "0.0.0.0";
-const DEFAULT_PORT = 80;
+
+/**
+ * App config keys the framework reads to bind the server. Both come
+ * *only* from `config/app.ts` (via the validated `env()` tree), so a
+ * missing key means a missing or incomplete `config/app.ts`. They have
+ * no framework-side fallback by design — the boot-time check below fails
+ * loud with an {@link AppConfigMissingError} pointing at the missing file
+ * rather than binding an address the developer never chose.
+ */
+const REQUIRED_APP_CONFIG_KEYS: readonly string[] = [
+    "app.hostname",
+    "app.port",
+];
 
 export class Application
 {
@@ -281,6 +295,7 @@ export class Application
             this.configRepository = await this.configBootstrapper.bootstrap(this.basePath);
             log().channel("Application").info("Configuration loaded successfully.");
 
+            this.requireApplicationConfig();
             this.applyLoggerConfig();
             this.configureCorsFromConfig();
 
@@ -294,8 +309,10 @@ export class Application
                 await kernel.boot();
             }
 
-            const hostname = this.config<string>("app.hostname", DEFAULT_HOSTNAME);
-            const port = this.config<number>("app.port", DEFAULT_PORT);
+            // Guaranteed present by requireApplicationConfig() above, so a
+            // plain getOrFail read (no default) is correct here.
+            const hostname = this.requireConfigRepository().getOrFail<string>("app.hostname");
+            const port = this.requireConfigRepository().getOrFail<number>("app.port");
 
             log().channel("Application").info("Initialising system kernel...");
             this.kernel = new SystemKernel({
@@ -389,19 +406,44 @@ export class Application
         return this.configRepository;
     }
 
+    /**
+     * Fail loud at boot if `config/app.ts` is missing (or incomplete).
+     * The framework binds the server from `app.hostname` / `app.port`,
+     * and those keys come only from that file — its absence is a
+     * deployment error, not a supported "no app config" mode. Runs right
+     * after config loads so the most fundamental config file is validated
+     * before any other boot work depends on it.
+     */
+    private requireApplicationConfig(): void
+    {
+        const configRepository = this.requireConfigRepository();
+
+        for (const requiredKey of REQUIRED_APP_CONFIG_KEYS)
+        {
+            if (configRepository.has(requiredKey) === false)
+            {
+                throw new AppConfigMissingError(requiredKey);
+            }
+        }
+    }
+
     private configureCorsFromConfig(): void
     {
+        // `config/cors.ts` is a required file like every other config
+        // file — its absence is a deployment error, not a "CORS disabled"
+        // mode. Checked before the programmatic short-circuit so the file
+        // is required even when CORS was also configured via app.cors().
+        if (this.requireConfigRepository().has("cors") === false)
+        {
+            throw new CorsConfigMissingError();
+        }
+
         if (this.corsConfigured)
         {
             return;
         }
 
-        const corsConfig = this.requireConfigRepository().get<CorsConfig>("cors");
-
-        if (corsConfig === undefined)
-        {
-            return;
-        }
+        const corsConfig = this.requireConfigRepository().getOrFail<CorsConfig>("cors");
 
         this.corsRequestProcessor.configureGlobalPolicy(corsConfig);
         this.corsConfigured = true;
@@ -409,15 +451,15 @@ export class Application
 
     private applyLoggerConfig(): void
     {
-        const loggingConfigShape = this.requireConfigRepository().get<LoggingConfigShape>("logging");
-
-        if (loggingConfigShape === undefined)
+        // `config/logging.ts` is a required file like every other config
+        // file — fail loud if it is absent rather than booting on with the
+        // unconfigured Phase 1 bootstrap logger.
+        if (this.requireConfigRepository().has("logging") === false)
         {
-            // No logging config provided — keep the Phase 1 console-only logger
-            // running. This is the safe fallback for apps that have not yet
-            // added a config/logging.ts file.
-            return;
+            throw new LoggingConfigMissingError();
         }
+
+        const loggingConfigShape = this.requireConfigRepository().getOrFail<LoggingConfigShape>("logging");
 
         this.loggerConfigurator.apply(this.logger, loggingConfigShape);
     }
