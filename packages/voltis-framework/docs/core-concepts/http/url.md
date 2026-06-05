@@ -43,6 +43,8 @@ if (context.request.url.isSecure() === false)
 }
 ```
 
+> **Security caveat:** `url.httpHost` / `url.host` is **trusted-proxy-asserted, not allowlist-validated yet**. Behind a compromised or misconfigured proxy, a spoofed `X-Forwarded-Host` would turn a redirect like the one above into an **open redirect** to an attacker-controlled host. Until the trusted-hosts allowlist lands, don't build security-sensitive absolute URLs from the forwarded host — prefer a fixed canonical host from config. See [Known limitations → Trusted-hosts allowlist](./trusted-proxies.md#known-limitations-by-design-for-now).
+
 For convenience the two most common reads are also mirrored directly on the request: `request.scheme()` and `request.secure()` return the same values as `request.url.scheme` and `request.url.isSecure()`.
 
 ---
