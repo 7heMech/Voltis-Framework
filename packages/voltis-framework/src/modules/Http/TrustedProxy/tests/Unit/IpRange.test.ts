@@ -83,6 +83,24 @@ describe("IpRange", () => {
             expect(IpRange.tryParse("10.0.0.0/33")).toBeNull();
             expect(IpRange.tryParse("garbage")).toBeNull();
         });
+
+        test("a leading-zero prefix is rejected, mirroring the octet rule", () => {
+            // `/^[0-9]+$/` alone would accept "08"/"032" and silently parse
+            // 10.0.0.0/08 as /8. IpAddress rejects leading-zero octets to
+            // avoid octal ambiguity; the prefix parser must be equally
+            // strict so an octal-looking typo fails the boot rather than
+            // being quietly normalised.
+            expect(() => IpRange.parse("10.0.0.0/08")).toThrow(InvalidCidrRangeError);
+            expect(() => IpRange.parse("10.0.0.0/032")).toThrow(InvalidCidrRangeError);
+            expect(IpRange.tryParse("2001:db8::/064")).toBeNull();
+        });
+
+        test("a bare /0 (the default route) is still accepted — only multi-digit leading zeros are rejected", () => {
+            // Regression guard: the leading-zero rule must not over-reach
+            // and swallow the legitimate single-digit "0" prefix.
+            expect(IpRange.tryParse("0.0.0.0/0")).not.toBeNull();
+            expect(contains("0.0.0.0/0", "203.0.113.1")).toBe(true);
+        });
     });
 
     describe("more prefix-mask boundaries", () => {

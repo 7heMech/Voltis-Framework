@@ -76,6 +76,16 @@ export class IpRange
             return null;
         }
 
+        // Reject a leading zero on a multi-digit prefix (`08`, `032`),
+        // mirroring the leading-zero octet rule in IpAddress so the parser
+        // is uniformly strict and an octal-looking typo can never be
+        // silently accepted. A bare `0` (the /0 default route) is length 1,
+        // so it is still allowed.
+        if (prefixPart.length > 1 && prefixPart[0] === "0")
+        {
+            return null;
+        }
+
         const prefixLength = Number(prefixPart);
 
         if (prefixLength > baseAddress.bitLength)
