@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { resolve as resolvePath } from "node:path";
-import { rm } from "node:fs/promises";
+import { rename, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { CorsConfigMissingError } from "@voltis/modules/Http/Cors/CorsConfigMissingError";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { Router } from "@voltis/modules/Http/main";
+import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/LoggingConfigMissingError";
+import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
+import { ValidationConfigMissingError } from "@voltis/modules/Validation/Config/ValidationConfigMissingError";
 import { clearGlobalConfigState } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import { Application } from "@voltis/modules/System/Application";
@@ -22,6 +26,9 @@ const runtimeFixturePath = fileURLToPath(
 );
 const registerVisibilityFixturePath = fileURLToPath(
     new URL("../fixtures/application-boot-register-visibility", import.meta.url)
+);
+const appMissingPortFixturePath = fileURLToPath(
+    new URL("../fixtures/application-boot-app-missing-port", import.meta.url)
 );
 
 const SCOPED_ENV_VAR_NAMES = ["APP_NAME", "APP_ENV", "APP_HOSTNAME", "APP_PORT"] as const;
@@ -64,6 +71,10 @@ describe("Application boot (config integration)", () => {
         await rm(resolvePath(baseFixturePath, "storage"), { recursive: true, force: true });
         await rm(resolvePath(runtimeFixturePath, "storage"), { recursive: true, force: true });
         await rm(resolvePath(registerVisibilityFixturePath, "storage"), {
+            recursive: true,
+            force: true,
+        });
+        await rm(resolvePath(appMissingPortFixturePath, "storage"), {
             recursive: true,
             force: true,
         });
@@ -293,6 +304,152 @@ describe("Application boot (config integration)", () => {
             {
                 consoleLogSpy.mockRestore();
             }
+        });
+    });
+
+    describe("required config files — boot fails loud with a file-specific *ConfigMissingError when one is missing", () => {
+        // Policy: every file in config/ is REQUIRED in every environment.
+        // Deleting one because a feature looks "unused" is a deployment error,
+        // never a supported lighter-weight mode — so the boot must fail loud,
+        // naming the missing file, rather than silently degrading (the old
+        // behaviour for app/cors/logging/validation).
+        //
+        // Each case temporarily moves one config file out of the base fixture,
+        // drives the real Application.boot() pipeline, and asserts the EXACT
+        // error class for that file — not merely that "boot threw". That
+        // instanceof assertion pins the failure path: removing config/app.ts
+        // must throw AppConfigMissingError specifically, so a regression that
+        // re-introduced a silent fallback for one file could not pass by
+        // tripping a different file's missing-config error. The file is always
+        // restored in `finally`, even when the boot does not throw.
+
+        const BOOT_DID_NOT_THROW = Symbol("boot-did-not-throw");
+
+        // Removes one config file from the base fixture, drives the real
+        // Application.boot() pipeline, and returns whatever the boot threw
+        // (or the BOOT_DID_NOT_THROW sentinel). `configureBeforeBoot` lets a
+        // case wire the Application up first — e.g. configure CORS in code —
+        // to prove the file is still required regardless. The file is always
+        // restored in `finally`, even when the boot does not throw.
+        async function captureBootErrorWithoutConfigFile(
+            configFileName: string,
+            configureBeforeBoot?: (application: Application) => void
+        ): Promise<unknown>
+        {
+            const configFilePath = resolvePath(baseFixturePath, "config", configFileName);
+            const movedAsidePath = `${configFilePath}.removed-for-test`;
+
+            // Both the Phase 1 bootstrap logger (console.log) and the
+            // FatalBootErrorReporter banner (console.error) are silenced so
+            // the deliberate boot failure does not pollute test output.
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+            const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+
+            await rename(configFilePath, movedAsidePath);
+
+            let capturedError: unknown = BOOT_DID_NOT_THROW;
+
+            try
+            {
+                const application = new Application({ basePath: baseFixturePath });
+                configureBeforeBoot?.(application);
+                await application.boot();
+            }
+            catch (error)
+            {
+                capturedError = error;
+            }
+            finally
+            {
+                await rename(movedAsidePath, configFilePath);
+                await rm(resolvePath(baseFixturePath, "storage"), { recursive: true, force: true });
+                consoleErrorSpy.mockRestore();
+                consoleLogSpy.mockRestore();
+            }
+
+            return capturedError;
+        }
+
+        test("missing config/app.ts → AppConfigMissingError naming the absent app.hostname key (no silent 0.0.0.0:80 fallback)", async () => {
+            const error = await captureBootErrorWithoutConfigFile("app.ts");
+
+            expect(error).toBeInstanceOf(AppConfigMissingError);
+            expect((error as Error).message).toContain("config/app.ts");
+            expect((error as Error).message).toContain("app.hostname");
+        });
+
+        test("missing config/logging.ts → LoggingConfigMissingError naming the absent file (no silent fall-through to the bootstrap console logger)", async () => {
+            const error = await captureBootErrorWithoutConfigFile("logging.ts");
+
+            expect(error).toBeInstanceOf(LoggingConfigMissingError);
+            expect((error as Error).message).toContain("config/logging.ts");
+        });
+
+        test("missing config/cors.ts → CorsConfigMissingError naming the absent file (no silent skip of CORS configuration)", async () => {
+            const error = await captureBootErrorWithoutConfigFile("cors.ts");
+
+            expect(error).toBeInstanceOf(CorsConfigMissingError);
+            expect((error as Error).message).toContain("config/cors.ts");
+        });
+
+        test("missing config/validation.ts → ValidationConfigMissingError naming the absent maxArrayItems key (no silent internal-default cap)", async () => {
+            const error = await captureBootErrorWithoutConfigFile("validation.ts");
+
+            expect(error).toBeInstanceOf(ValidationConfigMissingError);
+            expect((error as Error).message).toContain("config/validation.ts");
+            expect((error as Error).message).toContain("validation.maxArrayItems");
+        });
+
+        test("config/cors.ts stays required even when CORS is configured programmatically via app.cors() — the has(\"cors\") guard runs before the corsConfigured short-circuit", async () => {
+            // Pins the documented invariant that config/cors.ts is part of
+            // the config contract regardless of how the policy is supplied.
+            // The application configures CORS in code first (corsConfigured
+            // becomes true), then boots with cors.ts removed. If the
+            // has("cors") check were ever reordered to run after the
+            // corsConfigured short-circuit, the programmatic path would skip
+            // it and boot would succeed — this test fails the moment that
+            // happens, rather than the contract eroding silently.
+            const error = await captureBootErrorWithoutConfigFile("cors.ts", (application) => {
+                application.cors({
+                    origins: ["http://127.0.0.1"],
+                    methods: "*",
+                    headers: "*",
+                });
+            });
+
+            expect(error).toBeInstanceOf(CorsConfigMissingError);
+            expect((error as Error).message).toContain("config/cors.ts");
+        });
+
+        test("config/app.ts present but missing the app.port key → AppConfigMissingError names app.port specifically (pins the per-key check, not just whole-file absence)", async () => {
+            // The application-boot-app-missing-port fixture ships a
+            // config/app.ts that defines app.hostname but omits app.port.
+            // Whole-file-absent coverage trips on app.hostname first, so this
+            // is the only case that guards the second entry in
+            // REQUIRED_APP_CONFIG_KEYS: drop the app.port check and this boot
+            // would no longer fail with AppConfigMissingError for app.port.
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+            const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+
+            let capturedError: unknown = BOOT_DID_NOT_THROW;
+
+            try
+            {
+                await new Application({ basePath: appMissingPortFixturePath }).boot();
+            }
+            catch (error)
+            {
+                capturedError = error;
+            }
+            finally
+            {
+                consoleErrorSpy.mockRestore();
+                consoleLogSpy.mockRestore();
+            }
+
+            expect(capturedError).toBeInstanceOf(AppConfigMissingError);
+            expect((capturedError as AppConfigMissingError).missingKey).toBe("app.port");
+            expect((capturedError as Error).message).toContain("app.port");
         });
     });
 });

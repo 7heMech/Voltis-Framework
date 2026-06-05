@@ -30,7 +30,7 @@ Here is what your production server needs:
   .env                    ← required (or set the vars via your environment)
 ```
 
-> **Every config file is required — none are optional.** Voltis treats the `config/` directory as part of your application's contract: deploy all of it, and never delete a file because you "aren't using that feature". A missing config file is a deployment error, not a supported lighter-weight mode. Several modules enforce this directly — a missing `config/http.ts`, `config/hashing.ts`, or `config/encryption.ts` (among others) **fails the boot** with a clear `*ConfigMissingError` rather than starting half-configured.
+> **Every config file is required — none are optional.** Voltis treats the `config/` directory as part of your application's contract: deploy all of it, and never delete a file because you "aren't using that feature". A missing config file is a deployment error, not a supported lighter-weight mode. The framework enforces this uniformly — a missing `config/app.ts`, `config/cors.ts`, `config/datetime.ts`, `config/encryption.ts`, `config/hashing.ts`, `config/http.ts`, `config/logging.ts`, or `config/validation.ts` **fails the boot** with a clear `*ConfigMissingError` rather than starting half-configured.
 
 **`dist/`** is the only thing `voltis build` produces. Everything else stays in your application root, exactly where it is in development.
 
@@ -102,14 +102,26 @@ If `env.schema.ts` is absent at the embedded `applicationBasePath`, the framewor
 
 ### Missing config files
 
-A missing config file is a **deployment error to fix**, never a supported mode. It surfaces in one of two ways, and you should recognise both:
+A missing config file is a **deployment error to fix**, never a supported mode — and the framework treats it as one. Every required config file is validated at boot, and an absent one **fails the boot loudly** with a specific `*ConfigMissingError` that names the missing file and how to restore it. The server never starts half-configured, and it never silently falls back to a default you did not choose.
 
-- **Module-owned configs fail the boot loudly.** `config/http.ts`, `config/hashing.ts`, `config/encryption.ts`, and other module-owned files are validated at boot; if one is absent the framework throws a `*ConfigMissingError` (e.g. `HttpConfigMissingError`) and refuses to start. Loud and immediate — the good case. (So an empty or absent `config/` directory does **not** quietly start on port 80; it fails the boot the moment a required module config is missing.)
-- **Core app config currently falls back to defaults — do not rely on it.** If `config/app.ts` is missing, `config('app.port')` / `config('app.hostname')` resolve to the hardcoded fallbacks (`0.0.0.0:80`), so the server *starts* but silently ignores your `APP_PORT` / `APP_HOSTNAME`. This is almost never what you want in production. Ship `config/app.ts` like every other file — do not treat the fallback as a feature.
+| Missing file | Error thrown at boot |
+|---|---|
+| `config/app.ts` | `AppConfigMissingError` |
+| `config/cors.ts` | `CorsConfigMissingError` |
+| `config/datetime.ts` | `DateTimeConfigMissingError` |
+| `config/encryption.ts` | `EncryptionConfigMissingError` |
+| `config/hashing.ts` | `HashingConfigMissingError` |
+| `config/http.ts` | `HttpConfigMissingError` |
+| `config/logging.ts` | `LoggingConfigMissingError` |
+| `config/validation.ts` | `ValidationConfigMissingError` |
+
+This is uniform: every required config file — `config/app.ts` included — fails the boot the moment it is missing, and none fall back to a built-in default. An empty or absent `config/` directory does not start a half-configured server; it stops at the first missing file with the matching error above. Ship all of `config/` and treat each file as mandatory.
+
+> `config/database.ts` is also part of the deploy contract above. Its boot-time enforcement arrives with the Database module (not yet built); until then it is required to deploy but not yet validated at boot like the files in the table.
 
 ### Clear sign something is wrong
 
-If your production server is ignoring `APP_PORT` and always starting on port 80, `config/app.ts` or `env.schema.ts` is almost certainly not being found at `applicationBasePath`. Check the embedded path against the actual server layout.
+If boot stops with a `*ConfigMissingError` — for example `AppConfigMissingError` naming `config/app.ts` — on a server that worked fine in development, the named `config/*.ts` file (or `env.schema.ts`) is almost certainly not being found at `applicationBasePath`. Either the file was not deployed, or the embedded path does not match the server's actual layout. Check the embedded path against where the files really live.
 
 ---
 
