@@ -30,9 +30,12 @@ import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
  *                   is active, since it is only safe behind a
  *                   network-isolated load balancer.
  *
- * Position in `FrameworkModules.ts`: registered right after
- * `LoggingFrameworkModule` so `boot()` can `log()` the trust-all warning.
- * No dependency on any other framework module.
+ * This module depends on no other framework module, so its position in
+ * `FrameworkModules.ts` is incidental, not load-bearing. Every framework
+ * `register()` runs before any `boot()`, and the global `log()` accessor is
+ * configured during `Application`'s logger bootstrapping (before any
+ * framework module runs), so `boot()` can emit the trust-all warning from
+ * anywhere in the array.
  */
 export class HttpFrameworkModule extends FrameworkModule
 {

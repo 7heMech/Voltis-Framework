@@ -10,7 +10,15 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
  *
  * ## Lifecycle
  *
- * Two hooks, in order:
+ * Across the whole module set the kernel runs TWO FULL PASSES, not an
+ * interleaved one: every module's {@link register} runs first, then — only
+ * once all of them have registered — every module's {@link boot}. It is never
+ * register-A → boot-A → register-B. So any `boot()` may assume every other
+ * framework module has already registered, regardless of its slot in
+ * `FrameworkModules.ts`; array position affects register-vs-register and
+ * boot-vs-boot sequencing only, never register-vs-boot.
+ *
+ * The two hooks, and what each may rely on:
  *
  *  1. {@link register} — wire injectable services on the container. Called **after**
  *     the validated env tree and userland `config/*.ts` files have been merged into
