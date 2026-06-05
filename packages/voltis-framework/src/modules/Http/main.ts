@@ -63,14 +63,10 @@ export { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 
 // Trusted proxy / X-Forwarded-* support. ForwardedHeaderResolver is the
 // injectable trust-check service (its `isTrustedProxy(ip)` convenience is
-// the userland-facing entry point); the config types let userland type
+// the userland-facing entry point); HttpConfigShape lets userland type
 // `config/http.ts`, mirroring `CorsConfig`.
 export { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
-export type {
-    HttpConfigShape,
-    TrustedProxySetting,
-    TrustedHeaderName,
-} from "@voltis/modules/Http/Config/HttpConfig";
+export type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 
 // Middleware
 export type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
