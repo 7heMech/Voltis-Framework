@@ -16,14 +16,21 @@ Here is what your production server needs:
 /your-app/
   dist/
     main.compiled.js      ← the bundle you run
-  config/
-    app.ts                ← must be present
-    cors.ts               ← must be present
-    database.ts           ← must be present (if you use it)
-    [any other config files]
-  env.schema.ts           ← must be present
-  .env                    ← must be present (or set vars via the environment)
+  config/                 ← deploy EVERY file, exactly as your app ships them
+    app.ts
+    cors.ts
+    database.ts
+    datetime.ts
+    encryption.ts
+    hashing.ts
+    http.ts
+    logging.ts
+    validation.ts
+  env.schema.ts           ← required
+  .env                    ← required (or set the vars via your environment)
 ```
+
+> **Every config file is required — none are optional.** Voltis treats the `config/` directory as part of your application's contract: deploy all of it, and never delete a file because you "aren't using that feature". A missing config file is a deployment error, not a supported lighter-weight mode. Several modules enforce this directly — a missing `config/http.ts`, `config/hashing.ts`, or `config/encryption.ts` (among others) **fails the boot** with a clear `*ConfigMissingError` rather than starting half-configured.
 
 **`dist/`** is the only thing `voltis build` produces. Everything else stays in your application root, exactly where it is in development.
 
@@ -93,17 +100,16 @@ If you do use a `.env` file on the server, it must be in the **working directory
 
 If `env.schema.ts` is absent at the embedded `applicationBasePath`, the framework treats validation as skipped — no schema means no validated env. Variables are still available via `Bun.env`, but the validated snapshot will be empty and any `config()` call that reads `env.*` will return `undefined`. Boot may fail if required config values cannot be resolved.
 
-### Missing `config/*.ts`
+### Missing config files
 
-If the `config/` directory does not exist or is empty at `applicationBasePath`, the framework loads no userland config. Calls like `config('app.port')` return `undefined`, falling back to hardcoded defaults. At minimum, the app will start on the default port (80) with default hostname (`0.0.0.0`) regardless of what you set in `.env`.
+A missing config file is a **deployment error to fix**, never a supported mode. It surfaces in one of two ways, and you should recognise both:
 
-### Missing a specific config file
-
-If `config/app.ts` is missing, `config('app.port')` and `config('app.hostname')` are undefined. The server starts on the default port (80) with the default hostname. This is almost certainly not what you want in production.
+- **Module-owned configs fail the boot loudly.** `config/http.ts`, `config/hashing.ts`, `config/encryption.ts`, and other module-owned files are validated at boot; if one is absent the framework throws a `*ConfigMissingError` (e.g. `HttpConfigMissingError`) and refuses to start. Loud and immediate — the good case. (So an empty or absent `config/` directory does **not** quietly start on port 80; it fails the boot the moment a required module config is missing.)
+- **Core app config currently falls back to defaults — do not rely on it.** If `config/app.ts` is missing, `config('app.port')` / `config('app.hostname')` resolve to the hardcoded fallbacks (`0.0.0.0:80`), so the server *starts* but silently ignores your `APP_PORT` / `APP_HOSTNAME`. This is almost never what you want in production. Ship `config/app.ts` like every other file — do not treat the fallback as a feature.
 
 ### Clear sign something is wrong
 
-If your production server is ignoring `APP_PORT` and always starting on port 80, it is almost certainly because `config/app.ts` or `env.schema.ts` is not being found at `applicationBasePath`. Check the embedded path versus the actual server layout.
+If your production server is ignoring `APP_PORT` and always starting on port 80, `config/app.ts` or `env.schema.ts` is almost certainly not being found at `applicationBasePath`. Check the embedded path against the actual server layout.
 
 ---
 
