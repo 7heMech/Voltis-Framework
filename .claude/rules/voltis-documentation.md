@@ -195,6 +195,8 @@ Voltis documentation includes two important navigation files:
 
 These files must stay in sync with the documentation structure.
 
+Note: the framework entry-point README — the docs-sync target — lives at the **repository root**, not under `packages/voltis-framework/`. A `packages/voltis-framework/README.md` does exist, but it is a **placeholder for the npm package page** to be written at publish time; do **not** treat it as the docs-sync target or mirror the documentation structure into it during development.
+
 ### Framework README updates
 
 The repository-root `README.md` file contains a documentation section that links to the docs directory and may include a high-level structure or table of contents.
