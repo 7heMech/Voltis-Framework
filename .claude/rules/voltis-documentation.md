@@ -190,14 +190,14 @@ For major work, documentation should be treated as part of completion, not an op
 
 Voltis documentation includes two important navigation files:
 
-1. `packages/voltis-framework/README.md` — framework entry point
+1. `README.md` (repository root) — framework entry point
 2. `packages/voltis-framework/docs/README.md` — documentation index (table of contents)
 
 These files must stay in sync with the documentation structure.
 
 ### Framework README updates
 
-The `packages/voltis-framework/README.md` file contains a documentation section that links to the docs directory and may include a high-level structure or table of contents.
+The repository-root `README.md` file contains a documentation section that links to the docs directory and may include a high-level structure or table of contents.
 
 When documentation structure changes:
 
