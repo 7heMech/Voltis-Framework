@@ -104,16 +104,16 @@ By default the IP address is not included in request log records. Enable it with
 requests: { enabled: true, includeIp: true }
 ```
 
-When enabled, the record gains an `ip` field with the remote socket address:
+When enabled, the record gains an `ip` field with the resolved client IP:
 
 ```
 2026-05-01T08:36:04.182Z [Voltis] [HTTP]  INFO   GET /users -> 200 (12ms)
   context={ method="GET", path="/users", status=200, durationMs=12, requestId="...", ip="203.0.113.42" }
 ```
 
-`ip` is `null` (and omitted from the record) when the socket address is unavailable — for example in tests that construct a request without a real TCP connection.
+`ip` is `null` (and omitted from the record) when the client IP is unavailable — for example in tests that construct a request without a real TCP connection.
 
-**Proxy / load-balancer note:** the value is the raw socket address as seen by the server. Behind nginx, a cloud load balancer, or any reverse proxy, this will be the proxy's IP rather than the originating client IP. Trusted-proxy / `X-Forwarded-For` support is planned for a future release; until then, if your app runs behind a proxy and you need accurate client IPs, read the forwarded header yourself in a custom subclass of `RequestLoggingMiddleware`.
+**Proxy / load-balancer note:** the logged `ip` is `request.clientIp()`, so it is **proxy-aware**. With no trusted proxies configured it is the raw socket address as seen by the server; behind a reverse proxy or load balancer you have trusted, it is the originating client extracted from `X-Forwarded-For`. See [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) to configure trust. (To log the immediate socket peer regardless of proxies, read `request.rawIp` in a custom subclass.)
 
 ---
 

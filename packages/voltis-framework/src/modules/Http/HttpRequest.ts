@@ -1,7 +1,11 @@
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import type { InvalidHttpDateError } from "@voltis/modules/DateTime/Errors/InvalidHttpDateError";
 import { HttpMethod, isHttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+import { RequestUrl } from "@voltis/modules/Http/RequestUrl";
+import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import type { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedForwarding";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
@@ -30,6 +34,24 @@ type MatchedRoute<RouteParams extends object> = {
     params: RouteParams;
 };
 
+/**
+ * The server-observed connection facts threaded into request
+ * construction, plus the trusted-proxy resolver used to interpret them.
+ *
+ * Every field is optional with a semantically-correct default — the
+ * production server (the one `HttpServer` call site) supplies all three,
+ * while unit tests building a `Request` directly omit them and get:
+ *  - `remoteIp` → `null` (no socket peer)
+ *  - `scheme`   → derived from the request URL's protocol
+ *  - `trustedProxyResolver` → a disabled resolver (direct-connection
+ *    mode: no proxies trusted)
+ */
+export type RequestConnectionOptions = {
+    readonly remoteIp?: string | null;
+    readonly scheme?: HttpScheme;
+    readonly trustedProxyResolver?: ForwardedHeaderResolver;
+};
+
 export class HttpRequest<RouteParams extends object = RouteParamValues>
 {
     private readonly requestMethod: HttpMethod;
@@ -40,11 +62,15 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     private readonly requestHeaders: Headers;
     private readonly bodyInstance: HttpRequestBody;
     private readonly remoteIpAddress: string | null;
+    private readonly serverScheme: HttpScheme;
+    private readonly trustedProxyResolver: ForwardedHeaderResolver;
     private parsedRequestUrl: URL | null;
     private matchedRoute: MatchedRoute<RouteParamValues> | null;
     private queryInputsInstance: QueryInputs | null;
     private bodyInputsInstance: BodyInputs | null;
     private acceptHeaderInstance: AcceptHeader | null;
+    private resolvedForwarding: ResolvedForwarding | null;
+    private requestUrlInstance: RequestUrl | null;
 
     private constructor(
         method: HttpMethod,
@@ -53,7 +79,9 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         queryString: string,
         headers: Headers,
         body: HttpRequestBody,
-        remoteIp: string | null
+        remoteIp: string | null,
+        serverScheme: HttpScheme,
+        trustedProxyResolver: ForwardedHeaderResolver
     )
     {
         this.requestMethod = method;
@@ -64,23 +92,31 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         this.requestHeaders = headers;
         this.bodyInstance = body;
         this.remoteIpAddress = remoteIp;
+        this.serverScheme = serverScheme;
+        this.trustedProxyResolver = trustedProxyResolver;
         this.parsedRequestUrl = null;
         this.matchedRoute = null;
         this.queryInputsInstance = null;
         this.bodyInputsInstance = null;
         this.acceptHeaderInstance = null;
+        this.resolvedForwarding = null;
+        this.requestUrlInstance = null;
     }
 
     /**
      * Create a Voltis HTTP request from a Bun Request.
      *
-     * Pass `remoteIp` when the socket address is known at the server level
-     * (via `server.requestIP(request).address`). It is intentionally separate
-     * from the `Request` object because Bun only exposes it on the `Server`
-     * instance, not on the request itself. Omit or pass `null` in tests and
-     * contexts where the socket address is unavailable.
+     * The `options` carry the server-observed connection facts and the
+     * trusted-proxy resolver (see {@link RequestConnectionOptions}). They
+     * are supplied by the server on real traffic and omitted in tests,
+     * where each field defaults to its correct value: `remoteIp` is
+     * `null`, the scheme is derived from the request URL's protocol, and
+     * the resolver is a disabled (direct-connection) one.
      */
-    public static fromBunRequest(bunRequest: Request, remoteIp: string | null = null): HttpRequest
+    public static fromBunRequest(
+        bunRequest: Request,
+        options: RequestConnectionOptions = {}
+    ): HttpRequest
     {
         const method = bunRequest.method.toUpperCase();
 
@@ -92,6 +128,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         const requestPathDetails = extractRequestPathDetails(bunRequest.url);
         const headers = bunRequest.headers;
         const body = new HttpRequestBody(bunRequest);
+        const serverScheme = options.scheme ?? HttpRequest.deriveSchemeFromUrl(bunRequest.url);
+        const trustedProxyResolver = options.trustedProxyResolver ?? ForwardedHeaderResolver.disabled();
 
         return new HttpRequest(
             method,
@@ -100,8 +138,15 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
             requestPathDetails.queryString,
             headers,
             body,
-            remoteIp
+            options.remoteIp ?? null,
+            serverScheme,
+            trustedProxyResolver
         );
+    }
+
+    private static deriveSchemeFromUrl(urlString: string): HttpScheme
+    {
+        return urlString.toLowerCase().startsWith("https:") ? HttpScheme.Https : HttpScheme.Http;
     }
 
     /**
@@ -113,11 +158,23 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
-     * Get the full URL object
+     * Get the request URL — a feature-rich, proxy-aware {@link RequestUrl}
+     * wrapper (the primary URL interface). Exposes `host` / `scheme` /
+     * `isSecure()` / `segments()` / `is(...)` / `full()` and more, all
+     * proxy-aware. The native `URL` remains reachable via
+     * `request.url.native` (and `request.url.searchParams`, etc.).
      */
-    public get url(): URL
+    public get url(): RequestUrl
     {
-        return this.ensureParsedRequestUrl();
+        if (this.requestUrlInstance === null)
+        {
+            this.requestUrlInstance = new RequestUrl(
+                this.ensureParsedRequestUrl(),
+                this.ensureResolvedForwarding()
+            );
+        }
+
+        return this.requestUrlInstance;
     }
 
     /**
@@ -249,18 +306,84 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
-     * Get the remote socket IP address for this request, or `null` when
-     * unavailable (e.g. in tests or behind a reverse proxy that does not
-     * forward the original address).
-     *
-     * This is the raw socket address as seen by the server. When the app
-     * runs behind a load balancer or reverse proxy, this will be the proxy's
-     * IP rather than the real client IP. Trusted-proxy / X-Forwarded-For
-     * support is deferred to a future release.
+     * The raw socket IP address as seen by the server, or `null` when
+     * unavailable (e.g. in tests). This is NOT proxy-aware: behind a load
+     * balancer or reverse proxy it is the proxy's IP. Use {@link clientIp}
+     * for the resolved originating client.
      */
-    public get ip(): string | null
+    public get rawIp(): string | null
     {
         return this.remoteIpAddress;
+    }
+
+    /**
+     * The resolved originating client IP — proxy-aware. When the request
+     * arrived through a trusted proxy (per `config('http').trustedProxies`)
+     * this is the real client extracted from `X-Forwarded-For`; otherwise
+     * it equals {@link rawIp}. `null` only when the socket peer was
+     * unavailable.
+     */
+    public clientIp(): string | null
+    {
+        return this.ensureResolvedForwarding().clientIp;
+    }
+
+    /**
+     * The resolved client chain, CLIENT-FIRST: index 0 is {@link clientIp},
+     * followed by any further-left, less-trustworthy, client-asserted hops
+     * from `X-Forwarded-For`. Equals `[rawIp]` with no trusted proxies.
+     */
+    public clientIps(): readonly string[]
+    {
+        return this.ensureResolvedForwarding().clientIps;
+    }
+
+    /**
+     * The effective request scheme — `"http"` or `"https"`. Proxy-aware
+     * (honours a trusted `X-Forwarded-Proto`); otherwise the server's own
+     * scheme. A convenience for `request.url.scheme`.
+     */
+    public scheme(): HttpScheme
+    {
+        return this.ensureResolvedForwarding().scheme;
+    }
+
+    /**
+     * Whether the effective scheme is HTTPS. A convenience for
+     * `request.url.isSecure()`.
+     */
+    public secure(): boolean
+    {
+        return this.ensureResolvedForwarding().isSecure;
+    }
+
+    /**
+     * The effective host without a port — proxy-aware (honours a trusted
+     * `X-Forwarded-Host`). Delegates to {@link RequestUrl.host}, so it
+     * carries the same non-null contract: when no host is resolved it
+     * falls back to the parsed URL's hostname rather than returning
+     * `null`. A caller switching between `request.host()` and
+     * `request.url.host` always gets the identical value and type.
+     *
+     * Trusted-proxy-asserted, NOT validated against an allowlist yet — do
+     * not build security-sensitive absolute URLs from this until the
+     * trusted-hosts allowlist lands.
+     */
+    public host(): string
+    {
+        return this.url.host;
+    }
+
+    /**
+     * The effective port — proxy-aware (honours a trusted
+     * `X-Forwarded-Port` / `-Proto`). Delegates to {@link RequestUrl.port},
+     * so it carries the same non-null contract: when no port is resolved
+     * it falls back to the parsed URL's port (then the scheme default)
+     * rather than returning `null`. A convenience for `request.url.port`.
+     */
+    public port(): number
+    {
+        return this.url.port;
     }
 
     /**
@@ -779,5 +902,40 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         }
 
         return this.parsedRequestUrl;
+    }
+
+    /**
+     * Resolve the proxy-aware forwarding facts (client IP / scheme / host
+     * / port) once per request, lazily and cached. Both `request.url` and
+     * the IP / scheme / host / port accessors flow through here, so the
+     * `X-Forwarded-*` headers are parsed at most once. Uses the injected
+     * resolver — never a global.
+     */
+    private ensureResolvedForwarding(): ResolvedForwarding
+    {
+        if (this.resolvedForwarding === null)
+        {
+            const parsedUrl = this.ensureParsedRequestUrl();
+
+            this.resolvedForwarding = this.trustedProxyResolver.resolve({
+                rawPeerIp: this.remoteIpAddress,
+                headers: this.requestHeaders,
+                localScheme: this.serverScheme,
+                localHost: parsedUrl.hostname.length > 0 ? parsedUrl.hostname : null,
+                localPort: this.derivePortFromUrl(parsedUrl),
+            });
+        }
+
+        return this.resolvedForwarding;
+    }
+
+    private derivePortFromUrl(parsedUrl: URL): number
+    {
+        if (parsedUrl.port !== "")
+        {
+            return Number(parsedUrl.port);
+        }
+
+        return this.serverScheme === HttpScheme.Https ? 443 : 80;
     }
 }

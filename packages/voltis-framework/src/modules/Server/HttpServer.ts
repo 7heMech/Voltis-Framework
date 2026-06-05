@@ -4,6 +4,8 @@ import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProce
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { Context } from "@voltis/modules/Http/Context";
+import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
+import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
@@ -12,16 +14,24 @@ export type HttpServerOptions = {
     readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     readonly corsRequestProcessor: CorsRequestProcessor | null;
     readonly serviceContainer: ServiceContainer;
+    readonly trustedProxyResolver: ForwardedHeaderResolver;
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
 };
 
 export class HttpServer
 {
     private readonly httpKernel: HttpKernel;
+    private readonly trustedProxyResolver: ForwardedHeaderResolver;
     private server: ReturnType<typeof Bun.serve> | null = null;
+
+    // The server's bound scheme is fixed for its lifetime — captured once
+    // from `server.url` after `Bun.serve(...)` returns, never recomputed
+    // per request. Defaults to http until `start()` reads the real value.
+    private boundScheme: HttpScheme = HttpScheme.Http;
 
     public constructor(options: HttpServerOptions)
     {
+        this.trustedProxyResolver = options.trustedProxyResolver;
         this.httpKernel = new HttpKernel({
             router: options.router,
             middlewareGlobalRegistry: options.middlewareGlobalRegistry,
@@ -44,10 +54,19 @@ export class HttpServer
             port: port,
             fetch: async (request, server) => {
                 const remoteIp = server.requestIP(request)?.address ?? null;
-                const context = Context.create(request, remoteIp);
+                const context = Context.create(request, {
+                    remoteIp: remoteIp,
+                    scheme: this.boundScheme,
+                    trustedProxyResolver: this.trustedProxyResolver,
+                });
                 return await this.httpKernel.handle(context);
             },
         });
+
+        // The bound scheme is constant for the server's lifetime; read it
+        // once here rather than on every request. (`server.url.protocol`
+        // reflects whether `Bun.serve` was configured with TLS.)
+        this.boundScheme = this.server.url.protocol === "https:" ? HttpScheme.Https : HttpScheme.Http;
 
         log().channel("Server").info(`HTTP server started on ${this.server.hostname}:${this.server.port}`);
     }

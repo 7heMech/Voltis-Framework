@@ -4,6 +4,7 @@ import type { CompiledDependencyMapArtefacts } from "@voltis/modules/Container/M
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
+import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
@@ -140,11 +141,25 @@ export class SystemKernel
         this.router.compile(this.middlewareGroupRegistry, this.middlewareAliasRegistry, this.serviceContainer);
         kernelLog.info(`Routing initialised with ${this.router.count()} compiled routes.`);
 
+        // Resolve the trusted-proxy resolver once here — registered by
+        // HttpFrameworkModule, which ran in the earlier register/boot
+        // passes — and thread it into the server like router/cors, so the
+        // per-request hot path never touches the container. A minimal kernel
+        // with no HttpFrameworkModule (e.g. a headless boot in tests) has
+        // none registered; fall back to the safe direct-connection resolver
+        // (trust no proxies) rather than auto-wiring an unconfigured instance
+        // from the dependency map.
+        const resolverConstructor = ForwardedHeaderResolver as unknown as ServiceConstructor<ForwardedHeaderResolver>;
+        const trustedProxyResolver = this.serviceContainer.has(resolverConstructor)
+            ? await this.serviceContainer.resolve(resolverConstructor)
+            : ForwardedHeaderResolver.disabled();
+
         this.serverManager = new ServerManager({
             router: this.router,
             middlewareGlobalRegistry: this.middlewareGlobalRegistry,
             corsRequestProcessor: this.corsRequestProcessor,
             serviceContainer: this.serviceContainer,
+            trustedProxyResolver: trustedProxyResolver,
             hostname: this.hostname,
             port: this.port,
             exceptionHandlers: this.exceptionHandlers,

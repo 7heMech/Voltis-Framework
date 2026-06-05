@@ -1,4 +1,5 @@
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
+import type { RequestConnectionOptions } from "@voltis/modules/Http/HttpRequest";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
@@ -45,12 +46,14 @@ export class Context
     /**
      * Create a new Context from a Bun Request.
      *
-     * Pass `remoteIp` when the socket address is available at the server level.
-     * Omit or pass `null` in tests and contexts where it is unavailable.
+     * The `options` carry the server-observed connection facts and the
+     * trusted-proxy resolver (see {@link RequestConnectionOptions}). The
+     * server supplies them on real traffic; tests omit them and each
+     * field defaults to its correct value.
      */
-    public static create(bunRequest: Request, remoteIp: string | null = null): Context
+    public static create(bunRequest: Request, options: RequestConnectionOptions = {}): Context
     {
-        const request = HttpRequest.fromBunRequest(bunRequest, remoteIp);
+        const request = HttpRequest.fromBunRequest(bunRequest, options);
         const response = new HttpResponse();
 
         return new Context(request, response);

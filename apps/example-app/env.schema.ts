@@ -35,6 +35,14 @@ export const envSchema = defineEnvSchema({
         default: 'en-GB',
     },
 
+    // HTTP — trusted reverse proxies / load balancers (X-Forwarded-*).
+    // Empty (the default) trusts none: clientIp is the raw socket peer and
+    // forwarded headers are ignored. A comma-separated list of IPs/CIDRs
+    // trusts those proxies; '*' trusts the direct peer (network-isolated
+    // load balancers only). Consumed by config/http.ts.
+    TRUSTED_PROXIES:       { type: 'string', default: '' },
+    TRUSTED_PROXY_HEADERS: { type: 'string', default: '' },
+
     // Logging — minimum level for log output (overrides config/logging.ts default)
     LOG_LEVEL: {
         type: 'enum',

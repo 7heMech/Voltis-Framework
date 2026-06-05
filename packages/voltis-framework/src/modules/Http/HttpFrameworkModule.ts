@@ -1,0 +1,84 @@
+import { config } from "@voltis/modules/Config/Helpers/config";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
+import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
+import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+
+/**
+ * Wires the HTTP module's trusted-proxy resolution into the framework.
+ *
+ *   - `register()`  requires `config/http.ts` to be present (fail-loud,
+ *                   the Hashing posture — `config/http.ts` is a required
+ *                   config file; trusted-proxy support is opt-in by
+ *                   VALUE, not by file presence). Builds the immutable
+ *                   {@link TrustedProxyConfiguration} and the
+ *                   {@link ForwardedHeaderResolver}, and registers the
+ *                   resolver on the container under `'ForwardedHeaderResolver'`.
+ *
+ *                   The resolver is consumed on the per-request hot path
+ *                   by `HttpServer` (which resolves it from the container
+ *                   and threads it into each request) — there is no
+ *                   global accessor. The container registration also
+ *                   makes it injectable for userland trust checks via its
+ *                   `isTrustedProxy(ip)` convenience.
+ *
+ *   - `boot()`      emits a warning when trust-all (`trustedProxies: '*'`)
+ *                   is active, since it is only safe behind a
+ *                   network-isolated load balancer.
+ *
+ * This module depends on no other framework module, so its position in
+ * `FrameworkModules.ts` is incidental, not load-bearing. Every framework
+ * `register()` runs before any `boot()`, and the global `log()` accessor is
+ * configured during `Application`'s logger bootstrapping (before any
+ * framework module runs), so `boot()` can emit the trust-all warning from
+ * anywhere in the array.
+ */
+export class HttpFrameworkModule extends FrameworkModule
+{
+    private configuration: TrustedProxyConfiguration | null = null;
+
+    public override register(container: ServiceContainer): void
+    {
+        if (config.has("http") === false)
+        {
+            throw new HttpConfigMissingError();
+        }
+
+        const httpConfig = config.getOrFail<HttpConfigShape>("http");
+
+        // `fromConfig` parses every `trustedProxies` entry into an
+        // IpRange and throws InvalidCidrRangeError on a malformed one, so
+        // a typo'd proxy fails the boot here rather than silently
+        // downgrading the app to "trust nobody".
+        this.configuration = TrustedProxyConfiguration.fromConfig(httpConfig);
+
+        const resolver = new ForwardedHeaderResolver(this.configuration);
+
+        // Already-built instance + explicit `typeName` for minification
+        // safety; the container uses ForwardedHeaderResolver only as a
+        // lookup token and never calls `new` on it. Mirrors the cast
+        // Hashing/Validation use for their pre-built singletons.
+        container.registerFrameworkSingleton(
+            ForwardedHeaderResolver as unknown as ServiceConstructor<ForwardedHeaderResolver>,
+            resolver,
+            "ForwardedHeaderResolver"
+        );
+    }
+
+    public override boot(_container: ServiceContainer): void
+    {
+        if (this.configuration !== null && this.configuration.trustsAllProxies)
+        {
+            log().channel("Server").warn(
+                "Trusted proxies is set to '*' — every direct peer is trusted to set X-Forwarded-* headers. " +
+                "This is only safe when the app is network-isolated so that nothing but your load balancer can " +
+                "open a socket to it (e.g. a private subnet + security group in front of an AWS ALB). If the app " +
+                "port is reachable directly, any client can spoof their IP, scheme, and host."
+            );
+        }
+    }
+}

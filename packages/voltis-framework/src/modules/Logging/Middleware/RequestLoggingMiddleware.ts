@@ -79,9 +79,9 @@ export class RequestLoggingMiddleware extends Middleware
                 error: error,
             };
 
-            if (this.shouldIncludeIp() && context.request.ip !== null)
+            if (this.shouldIncludeIp() && context.request.clientIp() !== null)
             {
-                errorContext.ip = context.request.ip;
+                errorContext.ip = context.request.clientIp();
             }
 
             log().channel("HTTP").error("Request handling threw before producing a response", errorContext);
@@ -106,9 +106,9 @@ export class RequestLoggingMiddleware extends Middleware
             requestId: requestId,
         };
 
-        if (this.shouldIncludeIp() && context.request.ip !== null)
+        if (this.shouldIncludeIp() && context.request.clientIp() !== null)
         {
-            logContext.ip = context.request.ip;
+            logContext.ip = context.request.clientIp();
         }
 
         if (statusCode >= 500)
