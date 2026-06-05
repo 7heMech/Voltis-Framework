@@ -27,6 +27,9 @@ const runtimeFixturePath = fileURLToPath(
 const registerVisibilityFixturePath = fileURLToPath(
     new URL("../fixtures/application-boot-register-visibility", import.meta.url)
 );
+const appMissingPortFixturePath = fileURLToPath(
+    new URL("../fixtures/application-boot-app-missing-port", import.meta.url)
+);
 
 const SCOPED_ENV_VAR_NAMES = ["APP_NAME", "APP_ENV", "APP_HOSTNAME", "APP_PORT"] as const;
 
@@ -68,6 +71,10 @@ describe("Application boot (config integration)", () => {
         await rm(resolvePath(baseFixturePath, "storage"), { recursive: true, force: true });
         await rm(resolvePath(runtimeFixturePath, "storage"), { recursive: true, force: true });
         await rm(resolvePath(registerVisibilityFixturePath, "storage"), {
+            recursive: true,
+            force: true,
+        });
+        await rm(resolvePath(appMissingPortFixturePath, "storage"), {
             recursive: true,
             force: true,
         });
@@ -318,7 +325,16 @@ describe("Application boot (config integration)", () => {
 
         const BOOT_DID_NOT_THROW = Symbol("boot-did-not-throw");
 
-        async function captureBootErrorWithoutConfigFile(configFileName: string): Promise<unknown>
+        // Removes one config file from the base fixture, drives the real
+        // Application.boot() pipeline, and returns whatever the boot threw
+        // (or the BOOT_DID_NOT_THROW sentinel). `configureBeforeBoot` lets a
+        // case wire the Application up first — e.g. configure CORS in code —
+        // to prove the file is still required regardless. The file is always
+        // restored in `finally`, even when the boot does not throw.
+        async function captureBootErrorWithoutConfigFile(
+            configFileName: string,
+            configureBeforeBoot?: (application: Application) => void
+        ): Promise<unknown>
         {
             const configFilePath = resolvePath(baseFixturePath, "config", configFileName);
             const movedAsidePath = `${configFilePath}.removed-for-test`;
@@ -335,7 +351,9 @@ describe("Application boot (config integration)", () => {
 
             try
             {
-                await new Application({ basePath: baseFixturePath }).boot();
+                const application = new Application({ basePath: baseFixturePath });
+                configureBeforeBoot?.(application);
+                await application.boot();
             }
             catch (error)
             {
@@ -380,6 +398,58 @@ describe("Application boot (config integration)", () => {
             expect(error).toBeInstanceOf(ValidationConfigMissingError);
             expect((error as Error).message).toContain("config/validation.ts");
             expect((error as Error).message).toContain("validation.maxArrayItems");
+        });
+
+        test("config/cors.ts stays required even when CORS is configured programmatically via app.cors() — the has(\"cors\") guard runs before the corsConfigured short-circuit", async () => {
+            // Pins the documented invariant that config/cors.ts is part of
+            // the config contract regardless of how the policy is supplied.
+            // The application configures CORS in code first (corsConfigured
+            // becomes true), then boots with cors.ts removed. If the
+            // has("cors") check were ever reordered to run after the
+            // corsConfigured short-circuit, the programmatic path would skip
+            // it and boot would succeed — this test fails the moment that
+            // happens, rather than the contract eroding silently.
+            const error = await captureBootErrorWithoutConfigFile("cors.ts", (application) => {
+                application.cors({
+                    origins: ["http://127.0.0.1"],
+                    methods: "*",
+                    headers: "*",
+                });
+            });
+
+            expect(error).toBeInstanceOf(CorsConfigMissingError);
+            expect((error as Error).message).toContain("config/cors.ts");
+        });
+
+        test("config/app.ts present but missing the app.port key → AppConfigMissingError names app.port specifically (pins the per-key check, not just whole-file absence)", async () => {
+            // The application-boot-app-missing-port fixture ships a
+            // config/app.ts that defines app.hostname but omits app.port.
+            // Whole-file-absent coverage trips on app.hostname first, so this
+            // is the only case that guards the second entry in
+            // REQUIRED_APP_CONFIG_KEYS: drop the app.port check and this boot
+            // would no longer fail with AppConfigMissingError for app.port.
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+            const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => undefined);
+
+            let capturedError: unknown = BOOT_DID_NOT_THROW;
+
+            try
+            {
+                await new Application({ basePath: appMissingPortFixturePath }).boot();
+            }
+            catch (error)
+            {
+                capturedError = error;
+            }
+            finally
+            {
+                consoleErrorSpy.mockRestore();
+                consoleLogSpy.mockRestore();
+            }
+
+            expect(capturedError).toBeInstanceOf(AppConfigMissingError);
+            expect((capturedError as AppConfigMissingError).missingKey).toBe("app.port");
+            expect((capturedError as Error).message).toContain("app.port");
         });
     });
 });
