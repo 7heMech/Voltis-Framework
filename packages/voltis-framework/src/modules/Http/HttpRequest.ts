@@ -359,24 +359,31 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
 
     /**
      * The effective host without a port — proxy-aware (honours a trusted
-     * `X-Forwarded-Host`). A convenience for `request.url.host`.
+     * `X-Forwarded-Host`). Delegates to {@link RequestUrl.host}, so it
+     * carries the same non-null contract: when no host is resolved it
+     * falls back to the parsed URL's hostname rather than returning
+     * `null`. A caller switching between `request.host()` and
+     * `request.url.host` always gets the identical value and type.
      *
      * Trusted-proxy-asserted, NOT validated against an allowlist yet — do
      * not build security-sensitive absolute URLs from this until the
      * trusted-hosts allowlist lands.
      */
-    public host(): string | null
+    public host(): string
     {
-        return this.ensureResolvedForwarding().host;
+        return this.url.host;
     }
 
     /**
      * The effective port — proxy-aware (honours a trusted
-     * `X-Forwarded-Port` / `-Proto`). A convenience for `request.url.port`.
+     * `X-Forwarded-Port` / `-Proto`). Delegates to {@link RequestUrl.port},
+     * so it carries the same non-null contract: when no port is resolved
+     * it falls back to the parsed URL's port (then the scheme default)
+     * rather than returning `null`. A convenience for `request.url.port`.
      */
-    public port(): number | null
+    public port(): number
     {
-        return this.ensureResolvedForwarding().port;
+        return this.url.port;
     }
 
     /**

@@ -69,7 +69,7 @@ context.request.url.httpHost;           // "localhost:8080"
 context.request.url.root;               // "http://localhost:8080"
 ```
 
-IPv6 hosts are kept bracketed so they compose into a URL authority unambiguously — `[2001:db8::1]:8443`, never `2001:db8::1:8443`. `request.host()` and `request.port()` mirror `url.host` / `url.port` on the request (note `request.host()` is `string | null`, while `url.host` always falls back to the parsed host).
+IPv6 hosts are kept bracketed so they compose into a URL authority unambiguously — `[2001:db8::1]:8443`, never `2001:db8::1:8443`. `request.host()` and `request.port()` delegate to `url.host` / `url.port`, so they return the identical value and the identical type: `string` and `number` respectively, never `null`. Like the URL view, they fall back to the parsed authority when no proxy-forwarded host/port is present.
 
 ---
 

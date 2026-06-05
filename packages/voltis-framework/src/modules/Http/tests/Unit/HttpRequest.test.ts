@@ -1653,22 +1653,48 @@ describe("HttpRequest", () => {
     });
 
     describe("proxy-aware surfaces share one resolution", () => {
-        test("request.host()/scheme()/secure() agree with request.url.host/scheme/isSecure()", () => {
+        test("request.host()/port()/scheme()/secure() agree with request.url.host/port/scheme/isSecure()", () => {
             const resolver = new ForwardedHeaderResolver(
                 TrustedProxyConfiguration.fromConfig({ trustedProxies: "10.0.0.0/8" })
             );
             const request = HttpRequest.fromBunRequest(
                 new Request("http://10.0.0.7/x", {
-                    headers: { "X-Forwarded-Proto": "https", "X-Forwarded-Host": "api.example.com" },
+                    headers: {
+                        "X-Forwarded-Proto": "https",
+                        "X-Forwarded-Host": "api.example.com",
+                        "X-Forwarded-Port": "8443",
+                    },
                 }),
                 { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: resolver }
             );
 
+            // host() and port() delegate to url.host / url.port, so they are
+            // identical by construction and carry the same non-null contract.
             expect(request.host()).toBe(request.url.host);
+            expect(request.port()).toBe(request.url.port);
             expect(request.scheme()).toBe(request.url.scheme);
             expect(request.secure()).toBe(request.url.isSecure());
             expect(request.host()).toBe("api.example.com");
+            expect(request.port()).toBe(8443);
             expect(request.url.scheme).toBe("https");
+        });
+
+        test("host() and port() return the parsed URL authority (non-null) in direct mode, matching url.host/url.port", () => {
+            // The alignment: request.host()/port() carry url.host/url.port's
+            // non-null contract rather than ResolvedForwarding's defensive
+            // `| null`. With no proxy trusted and nothing forwarded, both
+            // surface the parsed URL's authority — never null — so a caller
+            // switching between request.host() and request.url.host gets the
+            // same value and the same type.
+            const request = HttpRequest.fromBunRequest(
+                new Request("https://voltis.test:8443/users"),
+                { remoteIp: "198.51.100.7" }
+            );
+
+            expect(request.host()).toBe("voltis.test");
+            expect(request.host()).toBe(request.url.host);
+            expect(request.port()).toBe(8443);
+            expect(request.port()).toBe(request.url.port);
         });
     });
 });
