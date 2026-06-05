@@ -33,6 +33,8 @@ This documentation covers how to use the framework, understand its architecture,
 - [Controllers](./core-concepts/controllers.md)
 - HTTP
     - [Request](./core-concepts/http/request.md) — the typed `context.request`: query/body/route-parameter accessors, content-negotiation reads, plus raw access to the underlying values
+    - [The request URL](./core-concepts/http/url.md) — `request.url`: proxy-aware host / scheme / secure / port, positional path segments, `is(...)` pattern matching, and full-URL building
+    - [Trusted proxies and forwarded headers](./core-concepts/http/trusted-proxies.md) — running behind a reverse proxy / load balancer: `request.clientIp()`, `X-Forwarded-*` trust, `config/http.ts`, and the safe-by-default trust gate
     - [Response](./core-concepts/http/response.md) — the `context.response` builder: JSON / HTML / text / XML helpers, status, headers, redirects, and empty responses
     - [Content Negotiation](./core-concepts/http/content-negotiation.md) — serving JSON / HTML / XML from one endpoint: `accepts` / `prefers` / `wantsJson`, the declarative `respondTo` responder, `.produces(...)` route gating, and negotiated error responses
     - [XML requests and responses](./core-concepts/http/xml.md) — `request.xml()` and `response.xml()`, the attribute / text conventions, and the security-hardened parser for untrusted XML

@@ -157,7 +157,7 @@ export class ThrottleMiddleware extends Middleware
         window: string = '1m',
     ): Promise<HttpResponse>
     {
-        const key = `throttle:${context.request.ip()}`;
+        const key = `throttle:${context.request.clientIp()}`;
 
         if (await this.rateLimiter.isExceeded(key, limit, window))
         {
@@ -216,7 +216,7 @@ export class ThrottleMiddleware extends Middleware
     {
         // rateLimiter — injected at boot time
         // limit, window — supplied per-registration via with()
-        const key = `throttle:${context.request.ip()}`;
+        const key = `throttle:${context.request.clientIp()}`;
 
         if (await this.rateLimiter.isExceeded(key, limit, window))
         {

@@ -1,0 +1,191 @@
+# The request URL
+
+`request.url` is your feature-rich, proxy-aware view of the incoming request's URL. It is the primary URL interface — host, scheme, port, path segments, pattern matching, and full-URL building all live here — and it is a thin wrapper over the native Web `URL`, so the raw object is always one property away.
+
+```typescript
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+
+export class DiagnosticsControllerDefinition extends Controller
+{
+    public async show(context: Context): Promise<HttpResponse>
+    {
+        const url = context.request.url;
+
+        return context.response.json({
+            scheme:  url.scheme,        // "https"
+            host:    url.host,          // "api.example.com"
+            path:    url.path,          // "/v1/orders/42"
+            full:    url.full(),        // "https://api.example.com/v1/orders/42"
+            isOrder: url.is("v1/orders/*"),
+        });
+    }
+}
+
+export const DiagnosticsController = bindController(DiagnosticsControllerDefinition);
+```
+
+> **`request.url` is proxy-aware.** When your app runs behind a trusted reverse proxy or load balancer, the scheme, host, and port reflect the **effective public-facing** values (from `X-Forwarded-Proto` / `-Host` / `-Port`), not the internal address the proxy connected to. This only happens for proxies you explicitly trust — see [Trusted proxies and forwarded headers](./trusted-proxies.md). With no trusted proxies configured (the default), the values come straight from the request as received.
+
+---
+
+## Scheme and security
+
+| Member | Returns | Notes |
+| --- | --- | --- |
+| `url.scheme` | `string` | `"http"` or `"https"` — the effective scheme |
+| `url.isSecure()` | `boolean` | `true` when the effective scheme is `https` |
+
+```typescript
+// Redirect any plaintext request to its HTTPS equivalent.
+if (context.request.url.isSecure() === false)
+{
+    return context.response.redirect(`https://${context.request.url.httpHost}${context.request.url.path}`);
+}
+```
+
+For convenience the two most common reads are also mirrored directly on the request: `request.scheme()` and `request.secure()` return the same values as `request.url.scheme` and `request.url.isSecure()`.
+
+---
+
+## Host and port
+
+| Member | Returns | Notes |
+| --- | --- | --- |
+| `url.host` | `string` | The host **without** a port (e.g. `api.example.com`, or `[2001:db8::1]` for an IPv6 literal) |
+| `url.port` | `number` | The effective port (e.g. `443`, `8080`) |
+| `url.httpHost` | `string` | Host **with** `:port`, omitting the port when it is the scheme default (80 for http, 443 for https) |
+| `url.schemeAndHttpHost` | `string` | The effective origin: `scheme://httpHost` |
+| `url.root` | `string` | Alias of `schemeAndHttpHost` — the application root URL |
+
+```typescript
+// Request to https://api.example.com/orders        ->  default 443 omitted
+context.request.url.host;               // "api.example.com"
+context.request.url.port;               // 443
+context.request.url.httpHost;           // "api.example.com"
+context.request.url.schemeAndHttpHost;  // "https://api.example.com"
+
+// Request to http://localhost:8080/orders          ->  non-default port rendered
+context.request.url.httpHost;           // "localhost:8080"
+context.request.url.root;               // "http://localhost:8080"
+```
+
+IPv6 hosts are kept bracketed so they compose into a URL authority unambiguously — `[2001:db8::1]:8443`, never `2001:db8::1:8443`. `request.host()` and `request.port()` mirror `url.host` / `url.port` on the request (note `request.host()` is `string | null`, while `url.host` always falls back to the parsed host).
+
+---
+
+## Full URLs
+
+| Method | Returns | Includes |
+| --- | --- | --- |
+| `url.full()` | `string` | Origin + path + query string (no fragment) |
+| `url.fullWithoutQuery()` | `string` | Origin + path only |
+| `url.fullWithQuery(params)` | `string` | `full()` with `params` merged **over** the existing query |
+| `url.toString()` | `string` | Alias of `full()` — so `` `${request.url}` `` works |
+
+```typescript
+// Request to https://example.com/search?q=boots&page=2
+
+context.request.url.full();                       // "https://example.com/search?q=boots&page=2"
+context.request.url.fullWithoutQuery();           // "https://example.com/search"
+
+// Merge / override query parameters (the request's own query is never mutated):
+context.request.url.fullWithQuery({ page: "3" }); // "https://example.com/search?q=boots&page=3"  (override)
+context.request.url.fullWithQuery({ sort: "new" }); // "...?q=boots&page=2&sort=new"               (append)
+context.request.url.fullWithQuery({ tag: ["a", "b"] }); // "...&tag=a&tag=b"                        (array)
+```
+
+> **`href` vs `full()`.** `url.href` returns the **native** href as parsed from the socket — behind a proxy that's the internal origin. `url.full()` (and `toString()`) returns the **effective public-facing** URL. Use `full()` for anything user-facing (links, redirects, logs); reach for `href` / `native` only when you specifically want the locally-parsed address.
+
+---
+
+## Path and segments
+
+| Member | Returns | Notes |
+| --- | --- | --- |
+| `url.path` | `string` | The raw pathname, percent-encoded as received (e.g. `/users/%C3%A9`) |
+| `url.decodedPath` | `string` | The pathname with percent-encoding decoded for display; falls back to the raw path on a malformed escape (never throws) |
+| `url.segments()` | `readonly string[]` | The path split into segments, frozen and cached |
+| `url.segment(index, fallback?)` | `string \| undefined` | The **0-indexed** segment, or `fallback` (default `undefined`) when out of range |
+
+### Positional fidelity
+
+`segments()` keeps empty segments so positions stay stable — it strips only the single leading-slash artefact and preserves everything else. This is deliberately different from frameworks that silently collapse empties: a malformed `/posts//edit` must never impersonate a valid `/posts/edit`.
+
+| Pathname | `segments()` |
+| --- | --- |
+| `/` | `[]` |
+| `/foo` | `["foo"]` |
+| `/foo/bar` | `["foo", "bar"]` |
+| `/foo//bar` | `["foo", "", "bar"]` |
+| `/foo/bar/` | `["foo", "bar", ""]` |
+
+```typescript
+// Route: GET /teams/:teamId/members/:memberId  ->  /teams/7/members/12
+context.request.url.segment(0);   // "teams"
+context.request.url.segment(1);   // "7"
+context.request.url.segment(99);  // undefined
+context.request.url.segment(99, "?"); // "?"
+```
+
+`segment()` is 0-indexed (`segment(0)` is the first segment). Negative indices are treated as out of range, not from-the-end.
+
+---
+
+## Pattern matching with `is()`
+
+`url.is(...patterns)` answers "does this request path match any of these patterns?" using **segment-bounded** wildcards:
+
+- `*` matches exactly **one** path segment — it never spans a `/`.
+- `**` is a **greedy tail** matching the rest of the path (zero or more remaining segments); it must be the final segment.
+
+```typescript
+// Request path: /admin/users/5
+context.request.url.is("admin/*");        // false  — '*' is one segment; this path is deeper
+context.request.url.is("admin/**");       // true   — '**' matches admin and everything under it
+context.request.url.is("admin/users/*");  // true   — exactly one segment after admin/users
+context.request.url.is("dashboard", "admin/**"); // true — matches if ANY pattern matches
+```
+
+This is intentionally stricter than glob-style `*`: matching `admin/*` against `/admin/users/5` would be a substring-style surprise, so `*` is segment-bounded and `**` is the explicit "and everything under it" operator. Matching is **full-path anchored** (no substring matches) and **case-sensitive**, consistent with URL path semantics and how the router matches routes.
+
+| Pattern | Matches | Does NOT match |
+| --- | --- | --- |
+| `users` | `/users` | `/users/5`, `/v1/users` |
+| `admin/*` | `/admin/users` | `/admin`, `/admin/users/5` |
+| `admin/**` | `/admin`, `/admin/users`, `/admin/x/y` | `/dashboard` |
+| `*/edit` | `/posts/edit` | `/edit`, `/a/b/edit` |
+
+> **Tip:** to express "the path starts with `/admin`", use `is("admin/**")` rather than a substring check — it matches `/admin` and anything beneath it without also matching `/administrator`.
+
+---
+
+## The native escape hatch
+
+`request.url` is a wrapper, never a wall. The underlying Web `URL` and its members are always reachable:
+
+| Member | Returns | Notes |
+| --- | --- | --- |
+| `url.native` | `URL` | The underlying native `URL` — the full escape hatch (`origin`, `protocol`, `username`, …) |
+| `url.searchParams` | `URLSearchParams` | The native query params (the same instance `request.query` wraps) |
+| `url.pathname` | `string` | Native pathname |
+| `url.hash` | `string` | Native fragment |
+| `url.href` | `string` | Native (locally-parsed) absolute href — see the `href` vs `full()` note above |
+
+```typescript
+// Raw repeated-key query access via the native params:
+const tags = context.request.url.searchParams.getAll("tag");   // ["a", "b", "c"]
+
+// Anything not surfaced on the wrapper:
+const origin = context.request.url.native.origin;
+```
+
+`request.url` is memoised — `request.url === request.url` returns the same `RequestUrl` instance, and `segments()` returns the same frozen array on repeat calls, so caching a reference is safe.
+
+---
+
+## Related
+
+- [Trusted proxies and forwarded headers](./trusted-proxies.md) — how `scheme` / `host` / `port` become proxy-aware, plus `request.clientIp()` for the originating client IP behind a load balancer.
+- [Request](./request.md) — the typed query / body / route-parameter accessors, and `request.query` (the convenience layer over `url.searchParams`).
+- [Response](./response.md) — `response.redirect(...)` and the response builder used alongside the URL helpers above.
+- [Routing](../routing.md) — the `:param` / `*` / `**` route patterns that `is()` mirrors, and how route parameters are matched before they reach `request.params`.

@@ -119,6 +119,7 @@ Before going live, confirm the following:
 - [ ] **`APP_KEY` is set in the production environment** with a fresh production key, never the same value as dev. Boot fails with `EncryptionKeyMissingError` or `InvalidKeyFormatError` if it's missing or malformed. See [Encryption — Configuration](../encryption/configuration.md).
 - [ ] If rotating `APP_KEY`, the previous value is in `APP_PREVIOUS_KEYS` **before** the new key is rolled out. See [Encryption — Key rotation](../encryption/key-rotation.md).
 - [ ] **Secrets are not committed to source control.**
+- [ ] If the app runs behind a reverse proxy or load balancer, **`TRUSTED_PROXIES` is set** to the proxy's address(es) — otherwise client IP, scheme, and host reflect the proxy, not the client. See [Trusted proxies](../core-concepts/http/trusted-proxies.md).
 - [ ] Start the bundle with `bun dist/main.compiled.js` from the application root, or set `cwd` explicitly.
 
 ---
@@ -165,3 +166,4 @@ A future Voltis release will allow config files to be bundled directly into the 
 - [Production builds](./production-builds.md) — `voltis compile`, `voltis build`, and the full build pipeline.
 - [Environment variables](../config/env.md) — `env.schema.ts`, `.env` precedence, validation rules.
 - [Configuration overview](../config/index.md) — `env()`, `config()`, and the config tree.
+- [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) — the `TRUSTED_PROXIES` env var and `config/http.ts` for apps deployed behind a proxy or load balancer.
