@@ -38,9 +38,11 @@ export class RequestUrl
 
     /**
      * The effective scheme — `"http"` or `"https"` — proxy-aware
-     * (honours a trusted `X-Forwarded-Proto`).
+     * (honours a trusted `X-Forwarded-Proto`). Typed as {@link HttpScheme}
+     * to match `request.scheme()` and preserve the precision the value
+     * already carries.
      */
-    public get scheme(): string
+    public get scheme(): HttpScheme
     {
         return this.resolvedForwarding.scheme;
     }

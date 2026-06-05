@@ -32,7 +32,7 @@ export const DiagnosticsController = bindController(DiagnosticsControllerDefinit
 
 | Member | Returns | Notes |
 | --- | --- | --- |
-| `url.scheme` | `string` | `"http"` or `"https"` — the effective scheme |
+| `url.scheme` | `HttpScheme` | `"http"` or `"https"` — the effective scheme. Typed as the `HttpScheme` union (exported from `voltis/http`), the same type `request.scheme()` returns |
 | `url.isSecure()` | `boolean` | `true` when the effective scheme is `https` |
 
 ```typescript
