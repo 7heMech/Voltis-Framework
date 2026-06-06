@@ -66,6 +66,7 @@ export { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 // the userland-facing entry point); HttpConfigShape lets userland type
 // `config/http.ts`, mirroring `CorsConfig`.
 export { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+export { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
 export type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 
 // Middleware
