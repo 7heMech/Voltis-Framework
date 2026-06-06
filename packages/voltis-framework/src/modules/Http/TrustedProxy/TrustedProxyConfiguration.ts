@@ -3,6 +3,7 @@ import type { HttpConfigShape, TrustedHeaderName, TrustedProxySetting } from "@v
 import { InvalidTrustedHeaderError } from "@voltis/modules/Http/TrustedProxy/Errors/InvalidTrustedHeaderError";
 import { IpAddress } from "@voltis/modules/Http/TrustedProxy/Ip/IpAddress";
 import { IpRange } from "@voltis/modules/Http/TrustedProxy/Ip/IpRange";
+import { TrustedHostMatcher } from "@voltis/modules/Http/TrustedProxy/TrustedHostMatcher";
 
 const TRUST_ALL_SENTINEL = "*";
 
@@ -13,8 +14,8 @@ const TRUSTED_HEADER_NAME_SET = new Set<string>(TRUSTED_HEADER_NAMES);
 /**
  * The boot-built, immutable trusted-proxy policy. Owns ALL parsing of
  * the `config('http')` values — userland `config/http.ts` only declares
- * raw strings (or arrays); the comma-splitting, `'*'` recognition, and
- * CIDR parsing all happen here.
+ * raw strings (or arrays); the comma-splitting, `'*'` recognition, CIDR
+ * parsing, and host-pattern compilation all happen here.
  *
  * The linchpin of the whole feature is {@link isTrustedProxy}: no
  * forwarded header is ever read unless the direct socket peer matches
@@ -26,25 +27,31 @@ export class TrustedProxyConfiguration
     private readonly trustAllProxies: boolean;
     private readonly trustedRanges: readonly IpRange[];
     private readonly trustedHeaderNames: ReadonlySet<TrustedHeaderName>;
-
-    // Deferred-feature seams: parsed/stored now, consumed in a later
-    // release. See HttpConfigShape for the contract.
-    private readonly trustedHostPatterns: readonly string[];
-    private readonly trustForwardedHeaderFlag: boolean;
+    private readonly trustedHostMatcher: TrustedHostMatcher;
+    private readonly honoursForwardedHeaderFlag: boolean;
+    private readonly honoursForwardedPrefixFlag: boolean;
+    private readonly honoursRealIpHeaderFlag: boolean;
+    private readonly maxForwardedForHopsValue: number;
 
     private constructor(
         trustAllProxies: boolean,
         trustedRanges: readonly IpRange[],
         trustedHeaderNames: ReadonlySet<TrustedHeaderName>,
         trustedHostPatterns: readonly string[],
-        trustForwardedHeaderFlag: boolean
+        honoursForwardedHeaderFlag: boolean,
+        honoursForwardedPrefixFlag: boolean,
+        honoursRealIpHeaderFlag: boolean,
+        maxForwardedForHopsValue: number
     )
     {
         this.trustAllProxies = trustAllProxies;
         this.trustedRanges = trustedRanges;
         this.trustedHeaderNames = trustedHeaderNames;
-        this.trustedHostPatterns = trustedHostPatterns;
-        this.trustForwardedHeaderFlag = trustForwardedHeaderFlag;
+        this.trustedHostMatcher = new TrustedHostMatcher(trustedHostPatterns);
+        this.honoursForwardedHeaderFlag = honoursForwardedHeaderFlag;
+        this.honoursForwardedPrefixFlag = honoursForwardedPrefixFlag;
+        this.honoursRealIpHeaderFlag = honoursRealIpHeaderFlag;
+        this.maxForwardedForHopsValue = maxForwardedForHopsValue;
     }
 
     /**
@@ -73,19 +80,31 @@ export class TrustedProxyConfiguration
             trustAllProxies,
             trustedRanges,
             TrustedProxyConfiguration.resolveTrustedHeaderNames(httpConfig?.trustedHeaders),
-            httpConfig?.trustedHosts ?? [],
-            httpConfig?.trustForwardedHeader ?? false
+            TrustedProxyConfiguration.normaliseTokens(httpConfig?.trustedHosts),
+            httpConfig?.trustForwardedHeader ?? false,
+            httpConfig?.trustedPrefixHeader ?? false,
+            httpConfig?.trustRealIpHeader ?? false,
+            TrustedProxyConfiguration.normaliseMaxHops(httpConfig?.maxForwardedForHops)
         );
     }
 
     /**
-     * The safe default: no proxies, no forwarded headers honoured. Used
-     * as the direct-connection fallback when an `HttpRequest` is built
-     * without an injected resolver (unit tests).
+     * The safe default: no proxies, no forwarded headers honoured, no host
+     * allowlist. Used as the direct-connection fallback when an
+     * `HttpRequest` is built without an injected resolver (unit tests).
      */
     public static disabled(): TrustedProxyConfiguration
     {
-        return new TrustedProxyConfiguration(false, [], new Set(TRUSTED_HEADER_NAMES), [], false);
+        return new TrustedProxyConfiguration(
+            false,
+            [],
+            new Set(TRUSTED_HEADER_NAMES),
+            [],
+            false,
+            false,
+            false,
+            0
+        );
     }
 
     /**
@@ -141,14 +160,78 @@ export class TrustedProxyConfiguration
         return this.trustedHeaderNames.has("port");
     }
 
-    public get trustedHostAllowlist(): readonly string[]
+    /**
+     * Whether a trusted-hosts allowlist is configured. When `true`, the
+     * request pipeline runs the host firewall; when `false`, host
+     * validation is skipped entirely.
+     */
+    public get hasTrustedHostAllowlist(): boolean
     {
-        return this.trustedHostPatterns;
+        return this.trustedHostMatcher.isEmpty === false;
     }
 
+    /**
+     * Whether `host` is permitted by the trusted-hosts allowlist. Returns
+     * `true` when no allowlist is configured — the host firewall only runs
+     * when {@link hasTrustedHostAllowlist} is true, so an absent allowlist
+     * means "no host restriction".
+     */
+    public isAllowedHost(host: string): boolean
+    {
+        if (this.trustedHostMatcher.isEmpty)
+        {
+            return true;
+        }
+
+        return this.trustedHostMatcher.matches(host);
+    }
+
+    /**
+     * Whether the RFC 7239 `Forwarded` header is honoured in preference to
+     * the `X-Forwarded-*` family.
+     */
     public get honoursRfc7239ForwardedHeader(): boolean
     {
-        return this.trustForwardedHeaderFlag;
+        return this.honoursForwardedHeaderFlag;
+    }
+
+    /**
+     * Whether a trusted proxy's `X-Forwarded-Prefix` is honoured as the
+     * external base path.
+     */
+    public get honoursForwardedPrefix(): boolean
+    {
+        return this.honoursForwardedPrefixFlag;
+    }
+
+    /**
+     * Whether nginx's `X-Real-IP` is consulted as a client-IP fallback
+     * when `X-Forwarded-For` is absent.
+     */
+    public get honoursRealIpHeader(): boolean
+    {
+        return this.honoursRealIpHeaderFlag;
+    }
+
+    /**
+     * The maximum number of forwarded-for hops to consider, or `0` for
+     * unlimited.
+     */
+    public get maxForwardedForHops(): number
+    {
+        return this.maxForwardedForHopsValue;
+    }
+
+    /**
+     * Whether the request pipeline must eagerly validate forwarded inputs
+     * before dispatch — `true` when a trusted-hosts allowlist is
+     * configured (host firewall) or RFC 7239 mode is active (conflict
+     * rejection). `false` keeps resolution fully lazy, exactly as a
+     * default app, so an unconfigured app pays no per-request cost.
+     */
+    public requiresEagerValidation(): boolean
+    {
+        return this.hasTrustedHostAllowlist || this.honoursRfc7239ForwardedHeader;
     }
 
     private static normaliseTokens(setting: TrustedProxySetting | undefined): string[]
@@ -161,6 +244,16 @@ export class TrustedProxyConfiguration
         const rawTokens = typeof setting === "string" ? setting.split(",") : [...setting];
 
         return rawTokens.map((token) => token.trim()).filter((token) => token.length > 0);
+    }
+
+    private static normaliseMaxHops(value: number | undefined): number
+    {
+        if (value === undefined || Number.isFinite(value) === false || value <= 0)
+        {
+            return 0;
+        }
+
+        return Math.floor(value);
     }
 
     private static resolveTrustedHeaderNames(
