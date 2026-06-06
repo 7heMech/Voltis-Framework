@@ -365,9 +365,12 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      * `null`. A caller switching between `request.host()` and
      * `request.url.host` always gets the identical value and type.
      *
-     * Trusted-proxy-asserted, NOT validated against an allowlist yet — do
-     * not build security-sensitive absolute URLs from this until the
-     * trusted-hosts allowlist lands.
+     * When a `config('http').trustedHosts` allowlist is configured, the
+     * value has been allowlist-validated by the kernel's trusted-host
+     * firewall (a bad host is rejected with 400 before any handler runs).
+     * With NO allowlist configured it is merely proxy/client-asserted — do
+     * not build security-sensitive absolute URLs from it; reach for
+     * {@link trustedHost} when you need a guaranteed-validated host.
      */
     public host(): string
     {
