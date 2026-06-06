@@ -59,9 +59,13 @@ export class RequestUrl
      * The effective host WITHOUT a port (proxy-aware via a trusted
      * `X-Forwarded-Host`). Falls back to the native URL's hostname.
      *
-     * Trusted-proxy-asserted, NOT validated against an allowlist yet —
-     * do not build security-sensitive absolute URLs (e.g. password-reset
-     * links) from this until the trusted-hosts allowlist lands.
+     * When a `config('http').trustedHosts` allowlist is configured, this
+     * host has been validated by the kernel's trusted-host firewall (a
+     * non-matching host is rejected with 400 before any handler runs), so
+     * it is allowlist-safe inside a handler. With NO allowlist configured
+     * it is merely proxy/client-asserted — do not build security-sensitive
+     * absolute URLs (e.g. password-reset links) from it; use
+     * `request.trustedHost()` for a guaranteed-validated host.
      */
     public get host(): string
     {
@@ -115,11 +119,25 @@ export class RequestUrl
     }
 
     /**
-     * The full effective URL: origin + path + query string (no fragment).
+     * The external base path from a trusted `X-Forwarded-Prefix`, or `''`
+     * when the app is not mounted under a sub-path (or prefix support is
+     * off). Prepended to {@link full} / {@link fullWithoutQuery} so links
+     * reflect the public mount point. It does NOT affect {@link path},
+     * {@link segments}, {@link is}, or routing — the proxy strips the
+     * prefix before forwarding, so the routed path is correct as received.
+     */
+    public get basePath(): string
+    {
+        return this.resolvedForwarding.prefix;
+    }
+
+    /**
+     * The full effective URL: origin + base path + path + query string
+     * (no fragment).
      */
     public full(): string
     {
-        return `${this.schemeAndHttpHost}${this.nativeUrl.pathname}${this.nativeUrl.search}`;
+        return `${this.schemeAndHttpHost}${this.basePath}${this.nativeUrl.pathname}${this.nativeUrl.search}`;
     }
 
     /**
@@ -127,7 +145,7 @@ export class RequestUrl
      */
     public fullWithoutQuery(): string
     {
-        return `${this.schemeAndHttpHost}${this.nativeUrl.pathname}`;
+        return `${this.schemeAndHttpHost}${this.basePath}${this.nativeUrl.pathname}`;
     }
 
     /**
