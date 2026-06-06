@@ -388,6 +388,17 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     {
         return this.url.port;
     }
+
+    /**
+     * The external base path from a trusted `X-Forwarded-Prefix`, or `''`.
+     * A convenience for `request.url.basePath`. Affects generated URLs
+     * only — never routing or `request.path`.
+     */
+    public basePath(): string
+    {
+        return this.url.basePath;
+    }
+
     /**
      * The effective host, GUARANTEED to be allowlist-validated. Returns
      * the host when a `config('http').trustedHosts` allowlist is
