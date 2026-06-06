@@ -434,6 +434,17 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
+     * Whether this request presented conflicting forwarded headers (both
+     * the RFC 7239 `Forwarded` header and a legacy `X-Forwarded-*` header
+     * under RFC 7239 mode). Read by the kernel's forwarded-header firewall
+     * to reject the request with 400.
+     */
+    public hasConflictingForwardedHeaders(): boolean
+    {
+        return this.ensureResolvedForwarding().hasConflictingForwardedHeaders;
+    }
+
+    /**
      * Get a specific header value
      */
     public header(name: string): string | null
