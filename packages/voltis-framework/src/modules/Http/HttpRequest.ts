@@ -385,6 +385,39 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     {
         return this.url.port;
     }
+    /**
+     * The effective host, GUARANTEED to be allowlist-validated. Returns
+     * the host when a `config('http').trustedHosts` allowlist is
+     * configured (the firewall has already rejected any non-matching host
+     * with 400), and throws {@link TrustedHostNotConfiguredError} when no
+     * allowlist is configured — there is then no validation to rely on.
+     *
+     * Use this for security-sensitive absolute URLs (password-reset links,
+     * redirects) so a missing allowlist fails loud rather than silently
+     * trusting a client-controllable host. {@link tryTrustedHost} is the
+     * `Result` counterpart for callers that prefer to branch.
+     */
+    public trustedHost(): string
+    {
+        return this.tryTrustedHost().unwrap();
+    }
+
+    /**
+     * The `Result` counterpart to {@link trustedHost}: `Result.ok(host)`
+     * when a trusted-hosts allowlist is configured (so the host is
+     * firewall-validated), or `Result.error(TrustedHostNotConfiguredError)`
+     * when it is not — letting a caller fall back to a canonical host from
+     * config instead of throwing.
+     */
+    public tryTrustedHost(): Result<string, TrustedHostNotConfiguredError>
+    {
+        if (this.trustedProxyResolver.hasTrustedHostAllowlist === false)
+        {
+            return Result.error(new TrustedHostNotConfiguredError());
+        }
+
+        return Result.ok(this.host());
+    }
 
     /**
      * Get a specific header value
