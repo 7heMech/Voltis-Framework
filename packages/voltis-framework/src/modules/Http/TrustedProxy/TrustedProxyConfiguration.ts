@@ -171,18 +171,20 @@ export class TrustedProxyConfiguration
     }
 
     /**
-     * Whether `host` is permitted by the trusted-hosts allowlist. Returns
-     * `true` when no allowlist is configured — the host firewall only runs
-     * when {@link hasTrustedHostAllowlist} is true, so an absent allowlist
-     * means "no host restriction".
+     * Whether `host` is a member of the configured trusted-hosts allowlist
+     * — a faithful membership predicate, symmetric with
+     * {@link isTrustedProxy}. Returns `false` when the host is not listed
+     * AND when no allowlist is configured (an empty allowlist has no
+     * members).
+     *
+     * It deliberately does NOT fail open. The "no allowlist means no host
+     * restriction" decision belongs to the caller, which must gate on
+     * {@link hasTrustedHostAllowlist} first (as the kernel firewall does).
+     * That way a caller who uses this predicate as a bare security gate
+     * fails CLOSED (denies) rather than silently permitting every host.
      */
-    public isAllowedHost(host: string): boolean
+    public isTrustedHost(host: string): boolean
     {
-        if (this.trustedHostMatcher.isEmpty)
-        {
-            return true;
-        }
-
         return this.trustedHostMatcher.matches(host);
     }
 
