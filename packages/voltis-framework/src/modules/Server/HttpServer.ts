@@ -37,6 +37,7 @@ export class HttpServer
             middlewareGlobalRegistry: options.middlewareGlobalRegistry,
             corsRequestProcessor: options.corsRequestProcessor,
             serviceContainer: options.serviceContainer,
+            trustedProxyResolver: options.trustedProxyResolver,
             exceptionHandlers: options.exceptionHandlers ?? [],
         });
     }
