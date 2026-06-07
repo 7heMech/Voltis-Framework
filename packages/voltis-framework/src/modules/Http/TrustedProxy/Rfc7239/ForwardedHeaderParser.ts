@@ -3,7 +3,7 @@ import { ParsedForwarded } from "@voltis/modules/Http/TrustedProxy/Rfc7239/Parse
 /**
  * Parser for the RFC 7239 `Forwarded` header — the IETF standard that
  * supersedes the de-facto `X-Forwarded-*` family. Honoured only when
- * `config('http').trustForwardedHeader` is enabled AND the direct peer is
+ * `config('http').useForwardedHeader` is enabled AND the direct peer is
  * a trusted proxy; the resolver enforces that gate, this class only
  * parses.
  *

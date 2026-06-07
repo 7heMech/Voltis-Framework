@@ -99,7 +99,7 @@ export type HttpConfigShape = {
      * ambiguous, potentially contradictory sources. Default `false` (use
      * the `X-Forwarded-*` family).
      */
-    readonly trustForwardedHeader?: boolean;
+    readonly useForwardedHeader?: boolean;
 
     /**
      * When `true`, honour a trusted proxy's `X-Forwarded-Prefix` as the
@@ -112,7 +112,7 @@ export type HttpConfigShape = {
      * — the proxy has already stripped the prefix before forwarding, so
      * the path the app routes on is correct as received. Default `false`.
      */
-    readonly trustedPrefixHeader?: boolean;
+    readonly useForwardedPrefix?: boolean;
 
     /**
      * When `true`, fall back to nginx's non-standard `X-Real-IP` header
@@ -125,7 +125,7 @@ export type HttpConfigShape = {
      * `proxy_set_header X-Real-IP $remote_addr;` that do not also set
      * `X-Forwarded-For`. Default `false`.
      */
-    readonly trustRealIpHeader?: boolean;
+    readonly useRealIpFallback?: boolean;
 
     /**
      * Cap on the number of `X-Forwarded-For` (or RFC 7239 `for`) hops

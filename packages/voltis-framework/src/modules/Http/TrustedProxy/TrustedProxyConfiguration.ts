@@ -81,9 +81,9 @@ export class TrustedProxyConfiguration
             trustedRanges,
             TrustedProxyConfiguration.resolveTrustedHeaderNames(httpConfig?.trustedHeaders),
             TrustedProxyConfiguration.normaliseTokens(httpConfig?.trustedHosts),
-            httpConfig?.trustForwardedHeader ?? false,
-            httpConfig?.trustedPrefixHeader ?? false,
-            httpConfig?.trustRealIpHeader ?? false,
+            httpConfig?.useForwardedHeader ?? false,
+            httpConfig?.useForwardedPrefix ?? false,
+            httpConfig?.useRealIpFallback ?? false,
             TrustedProxyConfiguration.normaliseMaxHops(httpConfig?.maxForwardedForHops)
         );
     }

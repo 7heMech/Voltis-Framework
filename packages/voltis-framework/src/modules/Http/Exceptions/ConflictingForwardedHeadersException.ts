@@ -3,7 +3,7 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 
 /**
  * Thrown by the HTTP kernel's forwarded-header firewall when RFC 7239
- * mode (`config('http').trustForwardedHeader`) is active and a request
+ * mode (`config('http').useForwardedHeader`) is active and a request
  * from a trusted peer carries BOTH the RFC 7239 `Forwarded` header and
  * one or more legacy `X-Forwarded-*` headers.
  *
