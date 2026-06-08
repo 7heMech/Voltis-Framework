@@ -347,10 +347,24 @@ jobs:
         run: |
           set +e  # never let an individual command failure kill the step
 
-          # 1. Try to compute the metrics summary line via jq.
+          # 1. Compute the metrics line via jq. The four figures are token counts
+          #    summed from each assistant message's `usage` block; `humanize` renders
+          #    each one compactly (29270510 -> 29.3M). It uses integer-only arithmetic
+          #    on purpose — float division prints artifacts like "29.30001M" on jq 1.6,
+          #    and the runner's jq version is not pinned (runs-on: ubuntu-latest). When
+          #    every figure is zero (missing file, no usage blocks, or genuinely
+          #    all-zero) jq emits nothing, so the "failed" branch below takes over.
           metrics_line=""
           if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then
             metrics_line=$(jq -r '
+              def humanize:
+                def fmt(div): (. / (div / 10) | round) as $tenths
+                  | ($tenths / 10 | floor) as $whole | ($tenths % 10) as $frac
+                  | if $frac == 0 then "\($whole)" else "\($whole).\($frac)" end;
+                if   . >= 1000000000 then "\(fmt(1000000000))B"
+                elif . >= 1000000    then "\(fmt(1000000))M"
+                elif . >= 1000       then "\(fmt(1000))k"
+                else "\(.)" end;
               [.. | objects | select(has("usage") and (.usage | type == "object")) | .usage]
               | reduce .[] as $u (
                   {input: 0, output: 0, cache_read: 0, cache_create: 0};
@@ -359,13 +373,11 @@ jobs:
                   | .cache_read += ($u.cache_read_input_tokens       // 0)
                   | .cache_create += ($u.cache_creation_input_tokens // 0)
                 )
-              | "\(.input) input · \(.output) output (cache: \(.cache_read) read / \(.cache_create) created)"
+              | if (.input + .output + .cache_read + .cache_create) == 0
+                then empty
+                else "\(.input | humanize) input · \(.output | humanize) output tokens (cache: \(.cache_read | humanize) read / \(.cache_create | humanize) created)"
+                end
             ' "$EXECUTION_FILE" 2>/dev/null)
-
-            # Treat all-zero as "no usable usage data" (most likely the SDK shape changed).
-            if [ "$metrics_line" = "0 input · 0 output (cache: 0 read / 0 created)" ]; then
-              metrics_line=""
-            fi
           fi
 
           # 2. Compose the section to append.
