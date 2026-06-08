@@ -6,6 +6,7 @@ import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { RequestUrl } from "@voltis/modules/Http/RequestUrl";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import type { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedForwarding";
+import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
@@ -365,9 +366,12 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      * `null`. A caller switching between `request.host()` and
      * `request.url.host` always gets the identical value and type.
      *
-     * Trusted-proxy-asserted, NOT validated against an allowlist yet — do
-     * not build security-sensitive absolute URLs from this until the
-     * trusted-hosts allowlist lands.
+     * When a `config('http').trustedHosts` allowlist is configured, the
+     * value has been allowlist-validated by the kernel's trusted-host
+     * firewall (a bad host is rejected with 400 before any handler runs).
+     * With NO allowlist configured it is merely proxy/client-asserted — do
+     * not build security-sensitive absolute URLs from it; reach for
+     * {@link trustedHost} when you need a guaranteed-validated host.
      */
     public host(): string
     {
@@ -384,6 +388,61 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     public port(): number
     {
         return this.url.port;
+    }
+
+    /**
+     * The external base path from a trusted `X-Forwarded-Prefix`, or `''`.
+     * A convenience for `request.url.basePath`. Affects generated URLs
+     * only — never routing or `request.path`.
+     */
+    public basePath(): string
+    {
+        return this.url.basePath;
+    }
+
+    /**
+     * The effective host, GUARANTEED to be allowlist-validated. Returns
+     * the host when a `config('http').trustedHosts` allowlist is
+     * configured (the firewall has already rejected any non-matching host
+     * with 400), and throws {@link TrustedHostNotConfiguredError} when no
+     * allowlist is configured — there is then no validation to rely on.
+     *
+     * Use this for security-sensitive absolute URLs (password-reset links,
+     * redirects) so a missing allowlist fails loud rather than silently
+     * trusting a client-controllable host. {@link tryTrustedHost} is the
+     * `Result` counterpart for callers that prefer to branch.
+     */
+    public trustedHost(): string
+    {
+        return this.tryTrustedHost().unwrap();
+    }
+
+    /**
+     * The `Result` counterpart to {@link trustedHost}: `Result.ok(host)`
+     * when a trusted-hosts allowlist is configured (so the host is
+     * firewall-validated), or `Result.error(TrustedHostNotConfiguredError)`
+     * when it is not — letting a caller fall back to a canonical host from
+     * config instead of throwing.
+     */
+    public tryTrustedHost(): Result<string, TrustedHostNotConfiguredError>
+    {
+        if (this.trustedProxyResolver.hasTrustedHostAllowlist === false)
+        {
+            return Result.error(new TrustedHostNotConfiguredError());
+        }
+
+        return Result.ok(this.host());
+    }
+
+    /**
+     * Whether this request presented conflicting forwarded headers (both
+     * the RFC 7239 `Forwarded` header and a legacy `X-Forwarded-*` header
+     * under RFC 7239 mode). Read by the kernel's forwarded-header firewall
+     * to reject the request with 400.
+     */
+    public hasConflictingForwardedHeaders(): boolean
+    {
+        return this.ensureResolvedForwarding().hasConflictingForwardedHeaders;
     }
 
     /**

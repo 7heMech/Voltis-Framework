@@ -1,8 +1,8 @@
 # Trusted proxies and forwarded headers
 
-Voltis runs correctly **both** as a direct-to-internet server **and** behind a reverse proxy or load balancer (nginx, AWS ALB/ELB, Cloudflare, GCP, …). When you run behind a proxy, the socket the server sees belongs to the *proxy*, not the client — so the real client IP, the original scheme (the proxy usually terminates TLS), and the public host all arrive in `X-Forwarded-*` headers instead.
+Voltis runs correctly **both** as a direct-to-internet server **and** behind a reverse proxy or load balancer (nginx, AWS ALB/ELB, Cloudflare, GCP, …). Behind a proxy the socket the server sees belongs to the *proxy*, not the client — so the real client IP, the original scheme (the proxy usually terminates TLS), the public host, and the public mount path all arrive in forwarded headers instead.
 
-This page covers how Voltis turns those headers into trustworthy values — and, just as importantly, when it refuses to.
+This page covers how Voltis turns those headers into trustworthy values — and, just as importantly, when it refuses to. For the **host firewall** that validates the resulting host against an allowlist (Host-injection / open-redirect hardening, and `request.trustedHost()`), see [Trusted hosts](./trusted-hosts.md).
 
 ```typescript
 import { Context, Controller, HttpResponse, bindController } from "voltis/http";
@@ -27,11 +27,11 @@ export const WhoamiController = bindController(WhoamiControllerDefinition);
 
 ## The trust gate (read this first)
 
-`X-Forwarded-*` headers are just request headers — **any client can send them**. If Voltis trusted them blindly, anyone could forge their IP (bypassing rate limits, IP allowlists, audit logs) or their scheme/host. So the entire feature is built on one rule:
+Forwarded headers — the `X-Forwarded-*` family, the RFC 7239 `Forwarded` header, nginx's `X-Real-IP`, and `X-Forwarded-Prefix` — are just request headers, and **any client can send them**. If Voltis trusted them blindly, anyone could forge their IP (bypassing rate limits, IP allowlists, audit logs), their scheme, or their host. So the entire feature is built on one rule:
 
-> **No `X-Forwarded-*` header is ever read unless the direct socket peer is a proxy you have explicitly configured as trusted.**
+> **No forwarded header is ever read unless the direct socket peer is a proxy you have explicitly configured as trusted.**
 
-- **No trusted proxies configured (the default):** forwarded headers are ignored entirely. `request.clientIp()` is the socket peer, `request.scheme()` is the server's own scheme. A forged `X-Forwarded-For` does nothing.
+- **No trusted proxies configured (the default):** every forwarded header is ignored entirely. `request.clientIp()` is the socket peer, `request.scheme()` is the server's own scheme. A forged `X-Forwarded-For` (or `Forwarded`, or `X-Real-IP`) does nothing.
 - **Behind a trusted proxy:** because the request genuinely arrived *from* your proxy (its IP matches your trust list), the headers it set are honoured.
 
 This is **safe by default** — you cannot accidentally inherit a spoofable configuration. You opt in by naming your proxies.
@@ -71,7 +71,7 @@ TRUSTED_PROXIES=10.0.0.0/8
 TRUSTED_PROXIES=172.16.0.5,192.168.0.0/16,2001:db8::/32
 ```
 
-That's it — `request.clientIp()`, `request.scheme()`, and `request.host()` are now proxy-aware.
+That's it — `request.clientIp()`, `request.scheme()`, and `request.host()` are now proxy-aware. The remaining opt-in features (host firewall, RFC 7239, base path, X-Real-IP, chain cap) ship in the template as additional `config/http.ts` keys, all defaulting off — see the [Configuration reference](#configuration-reference).
 
 ---
 
@@ -97,7 +97,31 @@ Use `clientIp()` for rate-limit keys, audit logs, geo-fencing, and anything clie
 
 ### How the client IP is resolved
 
-When the peer is trusted and `X-Forwarded-For` is honoured, Voltis walks the chain from the proxy inward, discarding each hop that is itself a trusted proxy; the first address that is **not** a trusted proxy is the real client. Malformed hops, IPv6 brackets, and `:port` suffixes are normalised away. An IPv4-mapped IPv6 socket (`::ffff:10.0.0.4`, which dual-stack servers report) correctly matches an IPv4 trust list like `10.0.0.0/8`.
+When the peer is trusted and `X-Forwarded-For` is honoured, Voltis walks the chain from the proxy inward, discarding each hop that is itself a trusted proxy; the first address that is **not** a trusted proxy is the real client. Malformed hops, IPv6 brackets, and `:port` suffixes are normalised away; any hop Voltis cannot parse as a routable address is dropped from the chain rather than guessed at. An IPv4-mapped IPv6 socket (`::ffff:10.0.0.4`, which dual-stack servers report) correctly matches an IPv4 trust list like `10.0.0.0/8`.
+
+> **Zone-scoped IPv6 is rejected, not stripped.** A hop like `fe80::1%eth0` carries a `%zone` scope identifier that is only meaningful on the local host — it is never a routable proxy or a real client across a network hop. Voltis drops the entire hop rather than stripping the `%zone` and keeping the address (some IP libraries strip-and-keep). The same rule applies at boot: a zone-scoped address in `trustedProxies` fails with `InvalidCidrRangeError`, so write trusted proxies as plain addresses or CIDRs.
+
+### Capping the chain length (DoS hardening)
+
+`maxForwardedForHops` (default `0` = unlimited) bounds how many `X-Forwarded-For` (or RFC 7239 `for`) hops are parsed when resolving the client. When set and a chain is longer, the excess **client-side** (leftmost, least-trustworthy) hops are ignored — the hops closest to the server are retained, so the resolution stays correct for real topologies (a real chain is short).
+
+```typescript
+// config/http.ts
+maxForwardedForHops: env<number>('TRUSTED_PROXY_MAX_HOPS', 0),  // 0 = unlimited
+```
+
+The request is **not** rejected — this purely bounds parsing work against a forged multi-kilobyte chain. Leave it `0` unless you have a specific reason to cap; the cap should comfortably exceed your real proxy hop count.
+
+### nginx `X-Real-IP` fallback
+
+nginx commonly sets `X-Real-IP` (via `proxy_set_header X-Real-IP $remote_addr;`), sometimes *instead* of `X-Forwarded-For`. `X-Real-IP` is non-standard and carries a single IP rather than a chain, so Voltis does not read it by default. Opt in when your edge relies on it:
+
+```typescript
+// config/http.ts
+useRealIpFallback: env<boolean>('TRUSTED_PROXY_REAL_IP', false),
+```
+
+When enabled, `X-Real-IP` is consulted **only** when `X-Forwarded-For` is absent and the `for` header is trusted — `X-Forwarded-For` always wins when both are present. Like every forwarded header, it is gated by the trust check, so it is never read from an untrusted peer.
 
 ---
 
@@ -117,9 +141,64 @@ Without this, `request.url.full()` would report the internal `http://10.0.0.20:3
 
 > **No TLS setup required.** `secure()` / `scheme()` work purely from `X-Forwarded-Proto` (the standard "TLS terminated at the load balancer" topology). You do not need Voltis itself to serve TLS.
 
+> **Hardening the host.** `request.host()` / `url.host` reflect a trusted proxy's `X-Forwarded-Host`. When you configure a `trustedHosts` allowlist, that effective host is **validated by a firewall** (a non-matching host is rejected with `400` before any handler runs), and `request.trustedHost()` gives you a guaranteed-validated host. See [Trusted hosts](./trusted-hosts.md) — important before you build absolute URLs (password-reset links, redirects) from the request host.
+
+---
+
+## The public base path (`X-Forwarded-Prefix`)
+
+When your proxy serves the app under a sub-path — e.g. it routes `https://example.com/api/...` to the app, stripping `/api` so the app receives `/...` — set `useForwardedPrefix: true` and Voltis reads the trusted `X-Forwarded-Prefix`, prepending it to generated URLs so links reflect the public mount point:
+
+```typescript
+// config/http.ts
+useForwardedPrefix: env<boolean>('TRUSTED_PROXY_PREFIX', false),
+```
+
+```typescript
+// Request reaches the app as GET /orders, with X-Forwarded-Prefix: /api
+context.request.url.basePath;  // "/api"
+context.request.url.full();    // "https://example.com/api/orders"  — public URL
+context.request.path;          // "/orders"  — UNCHANGED
+```
+
+The prefix feeds **URL generation only** (`url.full()`, `url.fullWithoutQuery()`, `url.basePath`). It never affects `request.path`, `url.segments()`, `url.is(...)`, or routing — the proxy already stripped it before forwarding, so the path the app routes on is correct as received. A forwarded prefix is **fail-closed sanitised**: a value containing `?`, `#`, `//`, a backslash, or whitespace is ignored (resolves to `''`) so it can never inject a query, fragment, or protocol-relative authority into a generated URL. See [The request URL → The base path](./url.md#the-base-path-x-forwarded-prefix).
+
+---
+
+## RFC 7239 `Forwarded` mode
+
+`X-Forwarded-*` is the older de-facto convention; **RFC 7239** is the official IETF standard that consolidates it into one header:
+
+```
+Forwarded: for=192.0.2.60;proto=https;host=shop.example.com
+```
+
+In practice almost every proxy and CDN still emits `X-Forwarded-*` by default, so that is what Voltis reads by default — you are not missing anything by relying on it. If your edge emits `Forwarded` instead, opt in:
+
+```typescript
+// config/http.ts
+useForwardedHeader: env<boolean>('TRUSTED_PROXY_FORWARDED', false),
+```
+
+When enabled (and the peer is trusted), Voltis resolves the client IP, scheme, host, and port from `Forwarded` instead of the `X-Forwarded-*` family. The `for` list is peeled exactly like `X-Forwarded-For` (the first element is the client-most), and quoted IPv6 nodes such as `for="[2001:db8::1]:443"` are handled. RFC 7239 has no separate port parameter, so the public-facing port is taken from the `host=` authority — `host=shop.example.com:8443` resolves `request.port()` to `8443`, gated by the same `port` trusted-header as `X-Forwarded-Port`.
+
+> **Operator contract — strip the legacy headers.** Enabling RFC 7239 mode is a contract with your edge proxy: it MUST send `Forwarded` and **strip** the legacy `X-Forwarded-*` family. A request that arrives — from a trusted peer — carrying **both** is **rejected with `400`** (`ConflictingForwardedHeadersException`) rather than resolved from two potentially-contradictory sources, which is a known spoofing vector. If you enable `useForwardedHeader`, make sure your proxy removes `X-Forwarded-*` whenever it sets `Forwarded`.
+
 ---
 
 ## Configuration reference
+
+Every key lives in `config/http.ts` and is read once at boot. All are opt-in by value; the create-voltis template ships every key wired to an env var and defaulting off.
+
+| Config key | Env var | Default | Purpose |
+| --- | --- | --- | --- |
+| `trustedProxies` | `TRUSTED_PROXIES` | `''` | IPs / CIDRs (or `'*'`) whose forwarded headers are trusted |
+| `trustedHeaders` | `TRUSTED_PROXY_HEADERS` | `''` (all four) | which `X-Forwarded-*` headers to honour |
+| `trustedHosts` | `TRUSTED_HOSTS` | `''` | host-allowlist firewall — see [Trusted hosts](./trusted-hosts.md) |
+| `useForwardedHeader` | `TRUSTED_PROXY_FORWARDED` | `false` | honour RFC 7239 `Forwarded` instead of `X-Forwarded-*` |
+| `useForwardedPrefix` | `TRUSTED_PROXY_PREFIX` | `false` | honour `X-Forwarded-Prefix` as the public base path |
+| `useRealIpFallback` | `TRUSTED_PROXY_REAL_IP` | `false` | fall back to `X-Real-IP` when `X-Forwarded-For` is absent |
+| `maxForwardedForHops` | `TRUSTED_PROXY_MAX_HOPS` | `0` (unlimited) | cap the forwarded-for / `for` chain length |
 
 ### `trustedProxies`
 
@@ -132,7 +211,7 @@ The proxies whose forwarded headers you trust. Accepts a comma-separated string 
 | `'172.16.0.5,192.168.0.0/16,2001:db8::/32'` | Trust several. |
 | `'*'` | **Trust whatever peer connects** — see the warning below. |
 
-A malformed entry (a typo'd CIDR) **fails the boot** with `HttpConfigMissingError`/`InvalidCidrRangeError` rather than silently downgrading you to "trust nobody" — a misconfigured trust list is a security problem you want to see immediately.
+A malformed entry (a typo'd CIDR) **fails the boot** with `InvalidCidrRangeError` rather than silently downgrading you to "trust nobody" — a misconfigured trust list is a security problem you want to see immediately.
 
 ### `trustedHeaders`
 
@@ -158,6 +237,8 @@ Only the four names above (case-insensitive) are valid. An empty value means "al
 
 > **`'*'` is only safe when the app is network-isolated** so that nothing but your load balancer can open a socket to it — for example, the app in a private subnet with a security group that only admits the ALB. If the app's port is reachable directly, `'*'` lets any client spoof their IP, scheme, and host. Voltis logs a warning at boot whenever `'*'` is active.
 
+The remaining keys — `trustedHosts`, `useForwardedHeader`, `useForwardedPrefix`, `useRealIpFallback`, `maxForwardedForHops` — are covered in their own sections above (and, for `trustedHosts`, on the [Trusted hosts](./trusted-hosts.md) page).
+
 ---
 
 ## Deployment recipes
@@ -174,6 +255,8 @@ Ensure nginx forwards the headers:
 proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;
 proxy_set_header X-Forwarded-Host  $host;
+# Optional — only if you set useRealIpFallback and rely on X-Real-IP:
+proxy_set_header X-Real-IP         $remote_addr;
 ```
 
 **AWS ALB / ELB (unknowable IPs, network-isolated)** — trust-all, relying on the security group as the real boundary:
@@ -217,15 +300,15 @@ export class AuditService
 
 These are deliberately deferred; the configuration leaves room for them:
 
-- **Trusted-hosts allowlist.** `request.host()` reflects a trusted proxy's `X-Forwarded-Host` but is **not yet validated against an allowlist**. Until that lands, avoid building security-sensitive absolute URLs (password-reset links, etc.) from `request.host()` if a compromised or misconfigured proxy could inject a poisoned host.
-- **RFC 7239 `Forwarded` header.** Only the `X-Forwarded-*` family is read today. A `trustForwardedHeader` config seam is reserved.
-- **`X-Forwarded-Prefix` / base-path** and **`X-Real-IP`** are not consumed.
+- **`X-Forwarded-Proto` values beyond `https`.** Only `https` is read as secure. Some legacy proxies signal TLS with `on` / `ssl` / `1` (often via a *different* header); those are not yet recognised, so `secure()` would be `false` for them — over-conservative, never a security weakening. Every modern proxy (nginx, ALB, Cloudflare, GCP) sends `X-Forwarded-Proto: https`.
+- **Native TLS serving.** `secure()` / `scheme()` reflect `X-Forwarded-Proto`. Voltis serving TLS itself is a separate planned feature; when it lands, `secure()` / `scheme()` reflect the bound scheme automatically.
 
 ---
 
 ## Related
 
-- [The request URL](./url.md) — `request.url`'s host / scheme / port / `full()` surface, all proxy-aware through the mechanism on this page.
+- [Trusted hosts](./trusted-hosts.md) — the host-allowlist firewall, `request.trustedHost()` / `tryTrustedHost()`, and Host-injection / open-redirect hardening.
+- [The request URL](./url.md) — `request.url`'s host / scheme / port / `full()` / `basePath` surface, all proxy-aware through the mechanism on this page.
 - [Request](./request.md) — the rest of the request object: typed query / body / route-parameter accessors and content negotiation.
 - [Request logging](../../logging/request-logging.md) — the `RequestLoggingMiddleware` logs `clientIp()`; enable it with `includeIp`.
 - [Configuration](../../config/index.md) — `config/*.ts` files, `env.schema.ts`, and the `env()` / `config()` helpers used to wire `config/http.ts`.

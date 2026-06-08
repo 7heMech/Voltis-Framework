@@ -12,6 +12,19 @@ function urlFor(rawUrl: string): RequestUrl
     return HttpRequest.fromBunRequest(new Request(rawUrl)).url;
 }
 
+// A proxy-overlaid RequestUrl with an explicit external base path
+// (X-Forwarded-Prefix). The native URL carries the path/query exactly as
+// received by the app AFTER the proxy stripped the prefix; the overlay
+// supplies the effective scheme/host/port and the prefix that URL
+// generation must prepend.
+function urlWithPrefix(rawUrl: string, prefix: string): RequestUrl
+{
+    return new RequestUrl(
+        new URL(rawUrl),
+        new ResolvedForwarding(null, [], HttpScheme.Https, "api.example.com", 443, prefix, false)
+    );
+}
+
 describe("RequestUrl", () => {
     describe("segments() — positional fidelity", () => {
         test("splits the path, stripping only the single leading-slash artefact", () => {
@@ -150,7 +163,7 @@ describe("RequestUrl", () => {
         test("effective scheme/host/port come from ResolvedForwarding, not the locally-parsed URL", () => {
             const overlaid = new RequestUrl(
                 new URL("http://0.0.0.0:3000/x?q=1"),
-                new ResolvedForwarding(null, [], HttpScheme.Https, "api.example.com", 443)
+                new ResolvedForwarding(null, [], HttpScheme.Https, "api.example.com", 443, "", false)
             );
 
             expect(overlaid.scheme).toBe("https");
@@ -163,11 +176,38 @@ describe("RequestUrl", () => {
         test("href is the NATIVE href, deliberately distinct from full()", () => {
             const overlaid = new RequestUrl(
                 new URL("http://0.0.0.0:3000/x"),
-                new ResolvedForwarding(null, [], HttpScheme.Https, "api.example.com", 443)
+                new ResolvedForwarding(null, [], HttpScheme.Https, "api.example.com", 443, "", false)
             );
 
             expect(overlaid.href).toBe(overlaid.native.href);
             expect(overlaid.href).not.toBe(overlaid.full());
+        });
+
+        test("a null overlay host falls back to the native hostname — the `?? nativeUrl.hostname` arm", () => {
+            // A legitimate ResolvedForwarding shape: no trusted
+            // X-Forwarded-Host was present, so the overlay host is null and the
+            // accessor must fall back to the locally-parsed hostname rather than
+            // surfacing a null/empty authority. If the `?? nativeUrl.hostname`
+            // arm were deleted this would yield null and the assertion fails.
+            const overlaid = new RequestUrl(
+                new URL("http://internal.local:3000/x"),
+                new ResolvedForwarding(null, [], HttpScheme.Http, null, null, "", false)
+            );
+
+            expect(overlaid.host).toBe("internal.local");
+        });
+
+        test("a null overlay port falls back to the native URL's port — the derivePortFromNativeUrl arm", () => {
+            // With overlay port null, port resolution drops into
+            // derivePortFromNativeUrl, which reads the native ':3000' rather
+            // than defaulting to the scheme port. Deleting that arm would make
+            // this return 80 (the http default), so the exact 3000 pins it.
+            const overlaid = new RequestUrl(
+                new URL("http://internal.local:3000/x"),
+                new ResolvedForwarding(null, [], HttpScheme.Http, null, null, "", false)
+            );
+
+            expect(overlaid.port).toBe(3000);
         });
     });
 
@@ -273,7 +313,7 @@ describe("RequestUrl", () => {
             // bracketed form, so the authority composes unambiguously here.
             const overlaid = new RequestUrl(
                 new URL("http://0.0.0.0:3000/x"),
-                new ResolvedForwarding(null, [], HttpScheme.Https, "[2001:db8::1]", 8443)
+                new ResolvedForwarding(null, [], HttpScheme.Https, "[2001:db8::1]", 8443, "", false)
             );
 
             expect(overlaid.host).toBe("[2001:db8::1]");
@@ -305,6 +345,207 @@ describe("RequestUrl", () => {
 
             expect(url.path).toBe("/%F0%9F%98%80");
             expect(url.decodedPath).toBe("/\u{1F600}");
+        });
+    });
+
+    describe("basePath — the external X-Forwarded-Prefix mount point", () => {
+        test("is '' when the overlay carries no prefix", () => {
+            // The common case: the app is mounted at the origin root, so the
+            // resolver hands back an empty prefix and basePath is the empty
+            // string (NOT '/').
+            const url = new RequestUrl(
+                new URL("https://api.example.com/users"),
+                new ResolvedForwarding(null, [], HttpScheme.Https, "api.example.com", 443, "", false)
+            );
+
+            expect(url.basePath).toBe("");
+        });
+
+        test("returns the resolved prefix verbatim when one is set", () => {
+            // The resolver normalises the forwarded prefix to a single leading
+            // slash with no trailing slash, so basePath surfaces '/api' exactly.
+            expect(urlWithPrefix("https://0.0.0.0:3000/users", "/api").basePath).toBe("/api");
+        });
+
+        test("returns a multi-segment prefix verbatim", () => {
+            expect(urlWithPrefix("https://0.0.0.0:3000/users", "/api/v2").basePath).toBe("/api/v2");
+        });
+
+        test("surfaces a non-canonical prefix verbatim — RequestUrl never re-normalises, normalisation lives upstream in the resolver", () => {
+            // basePath is a straight pass-through of the resolver's already-
+            // normalised prefix. To prove RequestUrl does no defensive
+            // re-normalisation of its own, feed it a deliberately non-canonical
+            // trailing-slash prefix '/api/' over a routed '/users': the prefix
+            // surfaces byte-for-byte and full() concatenates it raw, producing
+            // the tell-tale double slash. If RequestUrl ever started trimming
+            // the trailing slash this would collapse to a single slash and the
+            // assertion fails — guarding against duplicated normalisation logic
+            // drifting out of sync with the resolver.
+            const url = urlWithPrefix("https://0.0.0.0:3000/users", "/api/");
+
+            expect(url.basePath).toBe("/api/");
+            expect(url.full()).toBe("https://api.example.com/api//users");
+        });
+    });
+
+    describe("full() / fullWithoutQuery() — prepend the base path", () => {
+        test("full() composes origin + basePath + path + query", () => {
+            // A request the app sees as /users (the proxy stripped /api before
+            // forwarding) must generate a public URL under /api so links point
+            // back at the real mount point.
+            const url = urlWithPrefix("https://0.0.0.0:3000/users?q=1", "/api");
+
+            expect(url.full()).toBe("https://api.example.com/api/users?q=1");
+        });
+
+        test("fullWithoutQuery() composes origin + basePath + path, dropping the query", () => {
+            const url = urlWithPrefix("https://0.0.0.0:3000/users?q=1", "/api");
+
+            expect(url.fullWithoutQuery()).toBe("https://api.example.com/api/users");
+        });
+
+        test("a multi-segment prefix is prepended whole", () => {
+            const url = urlWithPrefix("https://0.0.0.0:3000/users", "/api/v2");
+
+            expect(url.full()).toBe("https://api.example.com/api/v2/users");
+            expect(url.fullWithoutQuery()).toBe("https://api.example.com/api/v2/users");
+        });
+
+        test("an empty prefix leaves origin + path untouched (no stray slash)", () => {
+            // Regression: the empty-prefix path must not introduce a double
+            // slash or otherwise differ from the no-proxy origin composition.
+            const url = new RequestUrl(
+                new URL("https://api.example.com/users?q=1"),
+                new ResolvedForwarding(null, [], HttpScheme.Https, "api.example.com", 443, "", false)
+            );
+
+            expect(url.full()).toBe("https://api.example.com/users?q=1");
+            expect(url.fullWithoutQuery()).toBe("https://api.example.com/users");
+        });
+
+        test("the prefix sits between authority and the root path '/'", () => {
+            // Edge: the routed path is exactly '/', so the public URL is the
+            // origin plus the prefix with the single trailing slash from path.
+            const url = urlWithPrefix("https://0.0.0.0:3000/", "/api");
+
+            expect(url.full()).toBe("https://api.example.com/api/");
+            expect(url.fullWithoutQuery()).toBe("https://api.example.com/api/");
+        });
+
+        test("toString() and template interpolation inherit the prefixed full()", () => {
+            const url = urlWithPrefix("https://0.0.0.0:3000/users?q=1", "/api");
+
+            expect(url.toString()).toBe("https://api.example.com/api/users?q=1");
+            expect(`${url}`).toBe("https://api.example.com/api/users?q=1");
+        });
+    });
+
+    describe("fullWithQuery() — inherits the prefix", () => {
+        test("merges new query params onto the prefixed base", () => {
+            const url = urlWithPrefix("https://0.0.0.0:3000/users?q=1", "/api");
+
+            expect(url.fullWithQuery({ page: "2" }))
+                .toBe("https://api.example.com/api/users?q=1&page=2");
+        });
+
+        test("overrides on collision while keeping the prefix", () => {
+            const url = urlWithPrefix("https://0.0.0.0:3000/users?q=1", "/api");
+
+            expect(url.fullWithQuery({ q: "2" }))
+                .toBe("https://api.example.com/api/users?q=2");
+        });
+
+        test("array values and the prefix compose together", () => {
+            const url = urlWithPrefix("https://0.0.0.0:3000/users", "/api");
+
+            expect(url.fullWithQuery({ tag: ["a", "b"] }))
+                .toBe("https://api.example.com/api/users?tag=a&tag=b");
+        });
+
+        test("empty params yields the prefixed URL with its existing query unchanged", () => {
+            const url = urlWithPrefix("https://0.0.0.0:3000/users?q=1", "/api");
+
+            expect(url.fullWithQuery({})).toBe("https://api.example.com/api/users?q=1");
+        });
+
+        test("emptying the only query param with an empty array drops the '?' entirely, keeping the prefixed base — no stray '?'", () => {
+            // The request has a single query param 'q'; an empty-array override
+            // removes it, leaving zero params. The prefixed base must be
+            // returned with NO trailing '?' — the queryString.length > 0 guard
+            // in fullWithQuery is what suppresses it. If that guard were removed
+            // this would emit a dangling 'https://.../api/users?' and the
+            // assertion fails.
+            const url = urlWithPrefix("https://internal/users?q=1", "/api");
+
+            expect(url.fullWithQuery({ q: [] })).toBe("https://api.example.com/api/users");
+        });
+
+        test("with no existing query and no prefix-affecting params, the prefix still appears", () => {
+            const url = urlWithPrefix("https://0.0.0.0:3000/users", "/api");
+
+            expect(url.fullWithQuery({ page: "2" }))
+                .toBe("https://api.example.com/api/users?page=2");
+        });
+    });
+
+    describe("the prefix does NOT affect path / segments() / is() / pathname", () => {
+        test("path and pathname remain the routed (prefix-stripped) path", () => {
+            // The proxy strips /api before forwarding, so routing sees /users.
+            // basePath is a URL-generation concern only — it must never leak
+            // into the routed path, or middleware/route matching would break.
+            const url = urlWithPrefix("https://0.0.0.0:3000/users", "/api");
+
+            expect(url.path).toBe("/users");
+            expect(url.pathname).toBe("/users");
+        });
+
+        test("segments() reflect the routed path, with no prefix segment prepended", () => {
+            const url = urlWithPrefix("https://0.0.0.0:3000/users", "/api");
+
+            expect(url.segments()).toEqual(["users"]);
+            expect(url.segment(0)).toBe("users");
+        });
+
+        test("a deeper routed path keeps its own segments unaffected by a multi-segment prefix", () => {
+            const url = urlWithPrefix("https://0.0.0.0:3000/users/42", "/api/v2");
+
+            expect(url.path).toBe("/users/42");
+            expect(url.segments()).toEqual(["users", "42"]);
+        });
+
+        test("is() matches against the routed path, ignoring the prefix entirely", () => {
+            // A guard like is('users/**') must fire on the forwarded /users
+            // path — the /api mount point is invisible to pattern matching.
+            const url = urlWithPrefix("https://0.0.0.0:3000/users/42", "/api");
+
+            expect(url.is("users/*")).toBe(true);
+            expect(url.is("users/**")).toBe(true);
+            // The prefix is not part of the routed path, so a pattern built
+            // around it must NOT match.
+            expect(url.is("api/**")).toBe(false);
+            expect(url.is("api/users/*")).toBe(false);
+        });
+    });
+
+    describe("schemeAndHttpHost / root remain origin-only (no prefix)", () => {
+        test("schemeAndHttpHost is scheme://httpHost with no base path appended", () => {
+            const url = urlWithPrefix("https://0.0.0.0:3000/users", "/api");
+
+            expect(url.schemeAndHttpHost).toBe("https://api.example.com");
+        });
+
+        test("root mirrors schemeAndHttpHost and excludes the prefix", () => {
+            const url = urlWithPrefix("https://0.0.0.0:3000/users", "/api");
+
+            expect(url.root).toBe("https://api.example.com");
+            expect(url.root).toBe(url.schemeAndHttpHost);
+        });
+
+        test("a multi-segment prefix still leaves the origin accessors prefix-free", () => {
+            const url = urlWithPrefix("https://0.0.0.0:3000/users", "/api/v2");
+
+            expect(url.schemeAndHttpHost).toBe("https://api.example.com");
+            expect(url.root).toBe("https://api.example.com");
         });
     });
 });

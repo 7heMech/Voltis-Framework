@@ -30,14 +30,14 @@ export const TRUSTED_HEADER_NAMES = ["for", "proto", "host", "port"] as const;
 export type TrustedHeaderName = typeof TRUSTED_HEADER_NAMES[number];
 
 /**
- * The `trustedProxies` config value.
+ * A comma-separated list value as it arrives from `config/http.ts`.
  *
- * A plain string is treated as a comma-separated list of IPs / CIDR
- * ranges (e.g. `'10.0.0.0/8,192.168.1.1'`); the framework owns the
- * parsing, so userland config never needs its own split helpers. The
- * sentinel `'*'` trusts whatever peer connects — see the JSDoc on
- * {@link HttpConfigShape.trustedProxies}. An array form is also accepted
- * for programmatic configuration.
+ * A plain string is treated as comma-separated (e.g. `'10.0.0.0/8,192.168.1.1'`
+ * for `trustedProxies`, or `'shop.example.com,*.cdn.example.com'` for
+ * `trustedHosts`); the framework owns the parsing, so userland config
+ * never needs its own split helpers. An array form is also accepted for
+ * programmatic configuration. For `trustedProxies` the sentinel `'*'`
+ * trusts whatever peer connects — see {@link HttpConfigShape.trustedProxies}.
  */
 export type TrustedProxySetting = string | readonly string[];
 
@@ -70,23 +70,70 @@ export type HttpConfigShape = {
     readonly trustedHeaders?: string | readonly TrustedHeaderName[];
 
     /**
-     * RESERVED — not yet implemented. Allowlist of acceptable host
-     * values for Host-header-injection hardening. When populated (in a
-     * future release), a forwarded/absolute host outside the list will
-     * be rejected and the local host used instead. Leave unset.
+     * Allowlist of acceptable host values — Host-header-injection and
+     * open-redirect hardening. When non-empty, the trusted-host firewall
+     * validates EVERY request's effective host (the direct `Host` header,
+     * or a trusted proxy's `X-Forwarded-Host`) and rejects a host that is
+     * not in the list with `400` before the request is dispatched.
+     *
+     * Patterns are exact hosts (`shop.example.com`) or a leading-label
+     * wildcard (`*.example.com`, which matches any subdomain such as
+     * `api.example.com` but NOT the apex `example.com`), case-insensitive,
+     * with no regex. Accepts a comma-separated string or an array.
+     *
+     * Empty (the default) disables the firewall — `request.host()` is then
+     * proxy/client-asserted and unvalidated. Configure
+     * this before building security-sensitive absolute URLs from the
+     * request host; `request.trustedHost()` requires it.
      */
-    readonly trustedHosts?: readonly string[];
+    readonly trustedHosts?: TrustedProxySetting;
 
     /**
-     * RESERVED — not yet implemented. When `true` (in a future release),
-     * the RFC 7239 `Forwarded` header will be honoured in preference to
-     * the `X-Forwarded-*` family. Leave unset.
+     * When `true`, honour the RFC 7239 `Forwarded` header in preference to
+     * the `X-Forwarded-*` family (once the direct peer is trusted).
+     *
+     * Enabling this is a contract with your edge proxy: it MUST send
+     * `Forwarded` and STRIP the legacy `X-Forwarded-*` headers. A request
+     * that carries both is rejected with `400`
+     * (`ConflictingForwardedHeadersException`) rather than resolved from
+     * ambiguous, potentially contradictory sources. Default `false` (use
+     * the `X-Forwarded-*` family).
      */
-    readonly trustForwardedHeader?: boolean;
+    readonly useForwardedHeader?: boolean;
 
     /**
-     * RESERVED — not yet implemented. `X-Forwarded-Prefix` / base-path
-     * support. Leave unset.
+     * When `true`, honour a trusted proxy's `X-Forwarded-Prefix` as the
+     * external base path. The prefix is prepended to generated URLs
+     * (`request.url.full()` / `fullWithoutQuery()`, and exposed via
+     * `request.url.basePath`) so links reflect the public mount point when
+     * the proxy serves the app under a sub-path.
+     *
+     * It NEVER affects routing, `request.path`, `segments()`, or `is(...)`
+     * — the proxy has already stripped the prefix before forwarding, so
+     * the path the app routes on is correct as received. Default `false`.
      */
-    readonly trustedPrefixHeader?: boolean;
+    readonly useForwardedPrefix?: boolean;
+
+    /**
+     * When `true`, fall back to nginx's non-standard `X-Real-IP` header
+     * for the client IP — but ONLY when `X-Forwarded-For` is absent and
+     * `for` is trusted. `X-Forwarded-For` always takes precedence when
+     * present. Like every forwarded header it is gated by the
+     * trusted-proxy check, so it is never read from an untrusted peer.
+     *
+     * Useful for nginx deployments configured with
+     * `proxy_set_header X-Real-IP $remote_addr;` that do not also set
+     * `X-Forwarded-For`. Default `false`.
+     */
+    readonly useRealIpFallback?: boolean;
+
+    /**
+     * Cap on the number of `X-Forwarded-For` (or RFC 7239 `for`) hops
+     * considered when resolving the client IP. When `> 0` and a chain is
+     * longer, the excess client-side (leftmost, least-trustworthy) hops
+     * are ignored — bounding parsing work against a forged multi-kilobyte
+     * chain. The request is NOT rejected; the hops closest to the server
+     * are retained. `0` / omitted means unlimited (the default).
+     */
+    readonly maxForwardedForHops?: number;
 };

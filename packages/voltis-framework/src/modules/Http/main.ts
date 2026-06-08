@@ -20,6 +20,8 @@ export { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooMan
 export { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 export { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
 export { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
+export { UntrustedHostException } from "@voltis/modules/Http/Exceptions/UntrustedHostException";
+export { ConflictingForwardedHeadersException } from "@voltis/modules/Http/Exceptions/ConflictingForwardedHeadersException";
 
 // HTTP header value-object errors — library/mechanism failures (a value could
 // not be expressed in a header's grammar), not HTTP-status responses. They
@@ -66,6 +68,7 @@ export { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 // the userland-facing entry point); HttpConfigShape lets userland type
 // `config/http.ts`, mirroring `CorsConfig`.
 export { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+export { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
 export type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 
 // Middleware

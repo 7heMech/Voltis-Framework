@@ -69,6 +69,31 @@ export function registerCalendarRoutes(router: Router): void
         });
     }).produces(MediaType.Json);
 
+    // Trusted-proxy diagnostics — echoes the request's resolved facts so the
+    // e2e build smoke (scripts/e2e-build-smoke-test.ts) can assert proxy-aware
+    // resolution end-to-end through the MINIFIED bundle: that the
+    // ForwardedHeaderResolver is DI-registered + threaded, the trust gate holds,
+    // and the host firewall fires. Harmless on the default direct path — it just
+    // reports the socket peer and the request's own scheme / host.
+    router.get('/_diagnostics/request', (context) =>
+    {
+        const { request } = context;
+
+        return context.response.json({
+            rawIp: request.rawIp,
+            clientIp: request.clientIp(),
+            clientIps: request.clientIps(),
+            scheme: request.scheme(),
+            secure: request.secure(),
+            host: request.host(),
+            port: request.port(),
+            path: request.path,
+            full: request.url.full(),
+            basePath: request.url.basePath,
+            segments: request.url.segments(),
+        });
+    });
+
     // Demonstrates consuming HttpGroup.Web (shared stack) and the CalendarAuth alias together
     // via the group options object. Both keys are expanded to flat middleware at compile time.
     router.group({

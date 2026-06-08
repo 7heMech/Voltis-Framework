@@ -35,6 +35,21 @@
  *      engine. The `MediaType` string literals the negotiator and the produces
  *      gate match on are exactly the kind of identity that must not be
  *      `.name`-derived.
+ *  10. Trusted-proxy resolution survives minification + the full boot wiring.
+ *      The ForwardedHeaderResolver (DI-registered in HttpFrameworkModule and
+ *      threaded SystemKernel -> ServerManager -> HttpServer -> HttpRequest) is
+ *      exercised end-to-end against the minified bundle in THREE connection
+ *      modes, each a separate spawned process configured purely via env vars —
+ *      the example-app's own config/.env are never modified, so `voltis dev`
+ *      and manual runs always stay on the direct path:
+ *        - direct (the default): a spoofed `X-Forwarded-*` is IGNORED — safe by
+ *          default through a real, minified server;
+ *        - behind a trusted proxy (`X-Forwarded-*`): client IP / scheme / host
+ *          are resolved, and a non-allowlisted `Host` is rejected 400 by the
+ *          host firewall (proving `UntrustedHostException` survives mangling);
+ *        - behind a trusted proxy (RFC 7239): a `Forwarded` header presented
+ *          together with a legacy `X-Forwarded-*` is rejected 400
+ *          (`ConflictingForwardedHeadersException`).
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
@@ -49,6 +64,9 @@
  *   - Content-negotiation selection or XML serialisation breaking once bundled /
  *     minified (the XML engine failing to bundle, or `MediaType` matching
  *     collapsing under identifier mangling so the wrong branch is selected).
+ *   - The trusted-proxy resolver failing to register or thread through the
+ *     minified bundle (forwarded headers silently ignored, or the host-firewall
+ *     / conflicting-headers exceptions not rendering once class names mangle).
  */
 
 import { resolve as resolvePath, dirname as dirnamePath } from "node:path";
@@ -65,7 +83,13 @@ const voltisCliPath = resolvePath(
     "../../packages/voltis-framework/bin/voltis.ts"
 );
 
-const testPort = 4812;
+const bundlePath = resolvePath(exampleAppBasePath, "dist/main.compiled.js");
+
+// Each connection mode gets its own port so a process can be booted, exercised,
+// and killed without racing the next boot on a not-yet-released socket.
+const directPort = 4812;
+const proxyXForwardedPort = 4813;
+const proxyForwardedPort = 4814;
 
 // ---------------------------------------------------------------------------
 // Utilities
@@ -106,6 +130,7 @@ async function sleep(milliseconds: number): Promise<void>
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 async function httpRequest(
+    port: number,
     method: HttpMethod,
     path: string,
     jsonBody?: unknown,
@@ -130,7 +155,7 @@ async function httpRequest(
         requestInit.headers = headers;
     }
 
-    const response = await fetch(`http://127.0.0.1:${testPort}${path}`, requestInit);
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, requestInit);
 
     // Read the body exactly once. `response.json()` then `response.text()` on failure
     // can throw "Body already used" because the fetch body stream is single-use.
@@ -151,6 +176,142 @@ async function httpRequest(
     }
 
     return { status: response.status, body: body, headers: response.headers };
+}
+
+type SmokeTest = {
+    readonly description: string;
+    readonly method: HttpMethod;
+    readonly path: string;
+    readonly jsonBody?: unknown;
+    readonly headers?: Record<string, string>;
+    readonly expectedStatus: number;
+    readonly bodyCheck: (body: unknown) => boolean;
+    readonly headerCheck?: (headers: Headers) => boolean;
+};
+
+/**
+ * Boot the compiled bundle as a separate process on `port`, with `extraEnv`
+ * layered over the inherited environment. `extraEnv` is how the trusted-proxy
+ * phases flip the SAME bundle into proxy mode (TRUSTED_PROXIES / TRUSTED_HOSTS
+ * / TRUSTED_PROXY_FORWARDED) for the lifetime of one test process — the
+ * example-app's committed config and `.env` are never touched, so `voltis dev`
+ * and manual runs always stay on the direct path. Polls until HTTP-ready;
+ * fails loud (with the captured stdout/stderr) if the bundle never listens.
+ */
+async function bootBundle(
+    stepLabel: string,
+    port: number,
+    extraEnv: Record<string, string>
+): Promise<ReturnType<typeof Bun.spawn>>
+{
+    log(stepLabel);
+
+    const serverProcess = Bun.spawn(
+        ["bun", bundlePath],
+        {
+            cwd: exampleAppBasePath,
+            env: {
+                ...process.env,
+                APP_PORT: String(port),
+                APP_HOSTNAME: "127.0.0.1",
+                APP_URL: `http://127.0.0.1:${port}`,
+                ...extraEnv,
+            },
+            stdout: "pipe",
+            stderr: "pipe",
+        }
+    );
+
+    for (let attempt = 0; attempt < 20; attempt += 1)
+    {
+        await sleep(300);
+        try
+        {
+            const response = await fetch(`http://127.0.0.1:${port}/`, {
+                signal: AbortSignal.timeout(500),
+                redirect: "manual",
+            });
+
+            if (response.status > 0)
+            {
+                return serverProcess;
+            }
+        }
+        catch
+        {
+            // Server not ready yet.
+        }
+    }
+
+    serverProcess.kill();
+    const stderr = await new Response(serverProcess.stderr).text();
+    const stdout = await new Response(serverProcess.stdout).text();
+    const stdoutPreview = stdout.trim().length > 0 ? stdout.trim().slice(-4000) : "(empty)";
+    const stderrPreview = stderr.trim().length > 0 ? stderr.trim().slice(-4000) : "(empty)";
+    fail(
+        `Bundle did not become HTTP-ready within 6 seconds on port ${port}. ` +
+            "Common causes: the process bound a different port (e.g. config not loaded and defaulting to 80), " +
+            "or boot failed before listen().\n\n" +
+            "Last stdout (tail):\n" +
+            stdoutPreview +
+            "\n\nLast stderr (tail):\n" +
+            stderrPreview
+    );
+}
+
+/**
+ * Run a batch of smoke tests against an already-booted bundle on `port`,
+ * logging each result in the standard `[e2e]   PASS — …` / `  FAIL [...]`
+ * format. Returns whether every test in the batch passed.
+ */
+async function runSmokeBatch(
+    stepLabel: string,
+    tests: readonly SmokeTest[],
+    port: number
+): Promise<boolean>
+{
+    log(stepLabel);
+
+    let allPassed = true;
+
+    for (const smokeTest of tests)
+    {
+        try
+        {
+            const { status, body, headers } = await httpRequest(port, smokeTest.method, smokeTest.path, smokeTest.jsonBody, smokeTest.headers);
+
+            if (status !== smokeTest.expectedStatus)
+            {
+                console.error(`  FAIL [${smokeTest.description}]: expected status ${smokeTest.expectedStatus}, got ${status}. Body: ${JSON.stringify(body)}`);
+                allPassed = false;
+                continue;
+            }
+
+            if (!smokeTest.bodyCheck(body))
+            {
+                console.error(`  FAIL [${smokeTest.description}]: body check failed. Body: ${JSON.stringify(body)}`);
+                allPassed = false;
+                continue;
+            }
+
+            if (smokeTest.headerCheck !== undefined && !smokeTest.headerCheck(headers))
+            {
+                const headerSnapshot = Object.fromEntries(headers.entries());
+                console.error(`  FAIL [${smokeTest.description}]: header check failed. Headers: ${JSON.stringify(headerSnapshot)}`);
+                allPassed = false;
+                continue;
+            }
+
+            log(`  PASS — ${smokeTest.description}`);
+        }
+        catch (error)
+        {
+            console.error(`  FAIL [${smokeTest.description}]: ${error instanceof Error ? error.message : String(error)}`);
+            allPassed = false;
+        }
+    }
+
+    return allPassed;
 }
 
 // ---------------------------------------------------------------------------
@@ -177,89 +338,7 @@ if (buildExitCode !== 0)
 
 log("Step 1 PASSED — build succeeded");
 
-// ---------------------------------------------------------------------------
-// Step 2: boot the bundle
-// ---------------------------------------------------------------------------
-
-log(`Step 2 — booting compiled bundle on port ${testPort}`);
-
-const bundlePath = resolvePath(exampleAppBasePath, "dist/main.compiled.js");
-const serverProcess = Bun.spawn(
-    ["bun", bundlePath],
-    {
-        cwd: exampleAppBasePath,
-        env: {
-            ...process.env,
-            APP_PORT: String(testPort),
-            APP_HOSTNAME: "127.0.0.1",
-            APP_URL: `http://127.0.0.1:${testPort}`,
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-    }
-);
-
-// Wait for the server to start (poll for readiness).
-let booted = false;
-
-for (let attempt = 0; attempt < 20; attempt += 1)
-{
-    await sleep(300);
-    try
-    {
-        const response = await fetch(`http://127.0.0.1:${testPort}/`, {
-            signal: AbortSignal.timeout(500),
-            redirect: "manual",
-        });
-
-        if (response.status > 0)
-        {
-            booted = true;
-            break;
-        }
-    }
-    catch
-    {
-        // Server not ready yet.
-    }
-}
-
-if (!booted)
-{
-    serverProcess.kill();
-    const stderr = await new Response(serverProcess.stderr).text();
-    const stdout = await new Response(serverProcess.stdout).text();
-    const stdoutPreview = stdout.trim().length > 0 ? stdout.trim().slice(-4000) : "(empty)";
-    const stderrPreview = stderr.trim().length > 0 ? stderr.trim().slice(-4000) : "(empty)";
-    fail(
-        "Bundle did not become HTTP-ready within 6 seconds. " +
-            "Common causes: the process bound a different port (e.g. config not loaded and defaulting to 80), " +
-            "or boot failed before listen().\n\n" +
-            "Last stdout (tail):\n" +
-            stdoutPreview +
-            "\n\nLast stderr (tail):\n" +
-            stderrPreview
-    );
-}
-
-log("Step 2 PASSED — bundle booted");
-
-// ---------------------------------------------------------------------------
-// Step 3: HTTP smoke tests
-// ---------------------------------------------------------------------------
-
-log("Step 3 — running HTTP smoke tests");
-
-const smokeTests: Array<{
-    readonly description: string;
-    readonly method: HttpMethod;
-    readonly path: string;
-    readonly jsonBody?: unknown;
-    readonly headers?: Record<string, string>;
-    readonly expectedStatus: number;
-    readonly bodyCheck: (body: unknown) => boolean;
-    readonly headerCheck?: (headers: Headers) => boolean;
-}> = [
+const directSmokeTests: readonly SmokeTest[] = [
     {
         description: "GET /api/calendar/ returns 200 with route and message fields",
         method: "GET",
@@ -567,60 +646,195 @@ const smokeTests: Array<{
             return contentType !== null && contentType.startsWith("application/xml");
         },
     },
+
+    // Trusted-proxy SAFE-BY-DEFAULT — in direct-connection mode (the example-app's
+    // default, no TRUSTED_PROXIES) a spoofed `X-Forwarded-*` MUST be ignored: the
+    // ForwardedHeaderResolver is wired through the minified bundle, but the trust
+    // gate stays shut, so the client IP is the socket peer and the scheme / host
+    // are the request's own. This is the headline guarantee — that the feature
+    // ships SAFE by default through a real, minified server.
+    {
+        description: "GET /_diagnostics/request (direct mode) ignores a spoofed X-Forwarded-* — clientIp is the socket peer, scheme stays http",
+        method: "GET",
+        path: "/_diagnostics/request",
+        headers: { "X-Forwarded-For": "1.2.3.4", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "evil.example.com" },
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            return record["clientIp"] === record["rawIp"]   // direct mode: client == socket peer
+                && record["clientIp"] !== "1.2.3.4"          // spoofed X-Forwarded-For ignored
+                && record["scheme"] === "http"               // spoofed X-Forwarded-Proto ignored
+                && record["host"] !== "evil.example.com";    // spoofed X-Forwarded-Host ignored
+        },
+    },
 ];
 
-let allPassed = true;
+// Trusted-proxy smoke tests run against a SEPARATE bundle process booted with
+// TRUSTED_PROXIES / TRUSTED_HOSTS env vars (Steps 4–7). Those env vars exist
+// only inside the spawned test process — the example-app's own config/.env are
+// never modified — so `voltis dev` and manual runs always stay on the direct
+// path. `127.0.0.1` is in the host allowlist so the readiness probe and the
+// resolve case pass; `evil.com` is not, so the firewall case is meaningful.
+const proxyXForwardedTests: readonly SmokeTest[] = [
+    {
+        description: "GET /_diagnostics/request behind a trusted proxy resolves X-Forwarded-For / -Proto / -Host",
+        method: "GET",
+        path: "/_diagnostics/request",
+        headers: {
+            Accept: "application/json",
+            "X-Forwarded-For": "203.0.113.9",
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-Host": "shop.example.com",
+        },
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            return record["clientIp"] === "203.0.113.9"
+                && record["scheme"] === "https"
+                && record["secure"] === true
+                && record["host"] === "shop.example.com"
+                && typeof record["full"] === "string"
+                && (record["full"] as string).startsWith("https://shop.example.com");
+        },
+    },
+    {
+        description: "GET /_diagnostics/request with a non-allowlisted X-Forwarded-Host -> 400 untrusted_host (host firewall)",
+        method: "GET",
+        path: "/_diagnostics/request",
+        headers: { Accept: "application/json", "X-Forwarded-Host": "evil.com" },
+        expectedStatus: 400,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            return (body as Record<string, unknown>)["code"] === "untrusted_host";
+        },
+    },
+];
 
-for (const smokeTest of smokeTests)
+const proxyForwardedTests: readonly SmokeTest[] = [
+    {
+        description: "GET /_diagnostics/request with both RFC 7239 Forwarded and legacy X-Forwarded-For -> 400 conflicting_forwarded_headers",
+        method: "GET",
+        path: "/_diagnostics/request",
+        headers: {
+            Accept: "application/json",
+            Forwarded: "for=203.0.113.9;proto=https;host=shop.example.com",
+            "X-Forwarded-For": "203.0.113.9",
+        },
+        expectedStatus: 400,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            return (body as Record<string, unknown>)["code"] === "conflicting_forwarded_headers";
+        },
+    },
+];
+
+// ---------------------------------------------------------------------------
+// Steps 2–3: direct connection (the example-app's default mode)
+// ---------------------------------------------------------------------------
+
+const directServer = await bootBundle(
+    `Step 2 — booting compiled bundle (direct connection) on port ${directPort}`,
+    directPort,
+    {}
+);
+
+log("Step 2 PASSED — bundle booted");
+
+const directPassed = await runSmokeBatch(
+    "Step 3 — running HTTP smoke tests (direct connection)",
+    directSmokeTests,
+    directPort
+);
+
+directServer.kill();
+
+if (directPassed)
 {
-    try
+    log("Step 3 PASSED — all direct-connection smoke tests passed");
+}
+
+// ---------------------------------------------------------------------------
+// Steps 4–5: behind a trusted proxy, X-Forwarded-* (the dominant topology)
+// ---------------------------------------------------------------------------
+
+const proxyXForwardedServer = await bootBundle(
+    `Step 4 — booting compiled bundle (behind a trusted proxy, X-Forwarded-*) on port ${proxyXForwardedPort}`,
+    proxyXForwardedPort,
+    { TRUSTED_PROXIES: "127.0.0.1", TRUSTED_HOSTS: "127.0.0.1,shop.example.com,*.example.com" }
+);
+
+log("Step 4 PASSED — proxy-mode bundle booted");
+
+const proxyXForwardedPassed = await runSmokeBatch(
+    "Step 5 — running trusted-proxy smoke tests (X-Forwarded-*)",
+    proxyXForwardedTests,
+    proxyXForwardedPort
+);
+
+proxyXForwardedServer.kill();
+
+if (proxyXForwardedPassed)
+{
+    log("Step 5 PASSED — all X-Forwarded-* smoke tests passed");
+}
+
+// ---------------------------------------------------------------------------
+// Steps 6–7: behind a trusted proxy, RFC 7239 Forwarded (conflict rejection)
+// ---------------------------------------------------------------------------
+
+const proxyForwardedServer = await bootBundle(
+    `Step 6 — booting compiled bundle (behind a trusted proxy, RFC 7239) on port ${proxyForwardedPort}`,
+    proxyForwardedPort,
     {
-        const { status, body, headers } = await httpRequest(smokeTest.method, smokeTest.path, smokeTest.jsonBody, smokeTest.headers);
-
-        if (status !== smokeTest.expectedStatus)
-        {
-            console.error(`  FAIL [${smokeTest.description}]: expected status ${smokeTest.expectedStatus}, got ${status}. Body: ${JSON.stringify(body)}`);
-            allPassed = false;
-            continue;
-        }
-
-        if (!smokeTest.bodyCheck(body))
-        {
-            console.error(`  FAIL [${smokeTest.description}]: body check failed. Body: ${JSON.stringify(body)}`);
-            allPassed = false;
-            continue;
-        }
-
-        if (smokeTest.headerCheck !== undefined && !smokeTest.headerCheck(headers))
-        {
-            const headerSnapshot = Object.fromEntries(headers.entries());
-            console.error(`  FAIL [${smokeTest.description}]: header check failed. Headers: ${JSON.stringify(headerSnapshot)}`);
-            allPassed = false;
-            continue;
-        }
-
-        log(`  PASS — ${smokeTest.description}`);
+        TRUSTED_PROXIES: "127.0.0.1",
+        TRUSTED_HOSTS: "127.0.0.1,shop.example.com,*.example.com",
+        TRUSTED_PROXY_FORWARDED: "true",
     }
-    catch (error)
-    {
-        console.error(`  FAIL [${smokeTest.description}]: ${error instanceof Error ? error.message : String(error)}`);
-        allPassed = false;
-    }
+);
+
+log("Step 6 PASSED — proxy-mode bundle booted");
+
+const proxyForwardedPassed = await runSmokeBatch(
+    "Step 7 — running trusted-proxy smoke tests (RFC 7239 Forwarded)",
+    proxyForwardedTests,
+    proxyForwardedPort
+);
+
+proxyForwardedServer.kill();
+
+if (proxyForwardedPassed)
+{
+    log("Step 7 PASSED — all RFC 7239 smoke tests passed");
 }
 
 // ---------------------------------------------------------------------------
 // Teardown
 // ---------------------------------------------------------------------------
 
-serverProcess.kill();
-
 // Clean up generated build artefacts so the next dev run starts clean.
 await rm(resolvePath(exampleAppBasePath, "storage/framework/cache"), { recursive: true, force: true });
 
-if (!allPassed)
+if (!directPassed || !proxyXForwardedPassed || !proxyForwardedPassed)
 {
     fail("One or more smoke tests failed — see above for details.");
 }
 
-log("Step 3 PASSED — all HTTP smoke tests passed");
 logSuccessComplete("E2E build smoke test COMPLETE ✓");

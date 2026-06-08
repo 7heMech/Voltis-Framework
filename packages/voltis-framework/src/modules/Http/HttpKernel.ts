@@ -10,6 +10,9 @@ import { FallbackExceptionHandler } from "@voltis/modules/Http/ExceptionHandling
 import { GlobalExceptionResolver } from "@voltis/modules/Http/ExceptionHandling/GlobalExceptionResolver";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
+import { ConflictingForwardedHeadersException } from "@voltis/modules/Http/Exceptions/ConflictingForwardedHeadersException";
+import { UntrustedHostException } from "@voltis/modules/Http/Exceptions/UntrustedHostException";
+import type { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
@@ -29,6 +32,7 @@ export type HttpKernelOptions = {
     readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     readonly corsRequestProcessor: CorsRequestProcessor | null;
     readonly serviceContainer: ServiceContainer;
+    readonly trustedProxyResolver: ForwardedHeaderResolver;
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
 };
 
@@ -68,6 +72,7 @@ export class HttpKernel
     private readonly middlewareStackBuilder: MiddlewareStackBuilder;
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
     private readonly serviceContainer: ServiceContainer;
+    private readonly trustedProxyResolver: ForwardedHeaderResolver;
     private readonly controllerActionInvoker: ControllerActionInvoker;
     private readonly plainHandlerInvoker: PlainHandlerInvoker;
     private readonly exceptionHandler: FallbackExceptionHandler;
@@ -81,6 +86,7 @@ export class HttpKernel
         this.middlewareStackBuilder = new MiddlewareStackBuilder();
         this.corsRequestProcessor = options.corsRequestProcessor;
         this.serviceContainer = options.serviceContainer;
+        this.trustedProxyResolver = options.trustedProxyResolver;
         this.controllerActionInvoker = new ControllerActionInvoker(this.serviceContainer);
         this.plainHandlerInvoker = new PlainHandlerInvoker();
         this.exceptionHandler = new DefaultExceptionHandler();
@@ -96,6 +102,8 @@ export class HttpKernel
 
         try
         {
+            this.enforceForwardedRequestPolicy(context);
+
             const routeResolveResult = this.router.resolve(context);
 
             if (this.corsRequestProcessor !== null)
@@ -202,6 +210,53 @@ export class HttpKernel
         finally
         {
             requestScopedInstanceStore.dispose();
+        }
+    }
+
+    /**
+     * The forwarded-request firewall. Runs before routing, but only when
+     * the trusted-proxy policy requires eager validation (a trusted-hosts
+     * allowlist is configured, or RFC 7239 mode is active); otherwise it
+     * is a no-op and forwarded resolution stays lazy with zero overhead.
+     *
+     * Two rejections, both 400, both unwinding through the kernel's
+     * exception pipeline:
+     *  - conflicting forwarded headers (the RFC 7239 `Forwarded` header
+     *    plus a legacy `X-Forwarded-*` header from a trusted peer), and
+     *  - a request host outside the configured trusted-hosts allowlist —
+     *    the check is on the EFFECTIVE host, so it covers both the direct
+     *    `Host` header and a proxied `X-Forwarded-Host`.
+     */
+    private enforceForwardedRequestPolicy(context: Context): void
+    {
+        if (this.trustedProxyResolver.requiresEagerValidation() === false)
+        {
+            return;
+        }
+
+        if (context.request.hasConflictingForwardedHeaders())
+        {
+            throw new ConflictingForwardedHeadersException(
+                "The request carried both the RFC 7239 Forwarded header and one or more legacy "
+                + "X-Forwarded-* headers. With RFC 7239 mode enabled, the edge proxy must send only "
+                + "Forwarded and strip the legacy headers."
+            );
+        }
+
+        // Host firewall — explicitly gated on a configured allowlist. The
+        // membership predicate fails closed, so the "no allowlist means no
+        // restriction" opt-in lives here, visibly, rather than as a fail-open
+        // default buried in the predicate.
+        if (this.trustedProxyResolver.hasTrustedHostAllowlist)
+        {
+            const host = context.request.host();
+
+            if (this.trustedProxyResolver.isTrustedHost(host) === false)
+            {
+                throw new UntrustedHostException(
+                    `The request Host "${host}" is not in the configured trusted-hosts allowlist.`
+                );
+            }
         }
     }
 
