@@ -496,9 +496,11 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
             return null;
         }
 
-        const token = trimmedHeader.slice(separatorIndex + 1).trim();
-
-        return token.length > 0 ? token : null;
+        // The leading `.trim()` guarantees a non-whitespace final character, so
+        // the remainder after the first space is always a non-empty token. A
+        // bare `Bearer` with no token has no space and already returned `null`
+        // at the separator guard above — so this never yields an empty string.
+        return trimmedHeader.slice(separatorIndex + 1).trim();
     }
 
     /**

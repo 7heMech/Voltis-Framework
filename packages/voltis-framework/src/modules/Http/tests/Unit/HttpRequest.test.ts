@@ -2336,15 +2336,21 @@ describe("HttpRequest", () => {
             expect(requestWithAuthorization(null).bearerToken()).toBeNull();
         });
 
-        test("returns null for a non-Bearer scheme — the rejection is the scheme check, not an empty token", () => {
-            // A Basic credential carries a value, so a null result here can only
-            // come from the scheme mismatch, never from the empty-token guard.
+        test("returns null for a non-Bearer scheme — rejected by the scheme check, not the no-space path", () => {
+            // A Basic credential has a space and a value, so it reaches and is
+            // rejected by the scheme check — a different branch from the no-space
+            // path a bare `Bearer` takes. Deleting the scheme check would let the
+            // base64 credential through, so this pins that branch specifically.
             expect(requestWithAuthorization("Basic dXNlcjpwYXNz").bearerToken()).toBeNull();
         });
 
-        test("returns null for a Bearer scheme with no token", () => {
+        test("returns null for a bare Bearer scheme with no token, with or without trailing whitespace", () => {
+            // No space after the scheme means no token. The leading trim strips
+            // any trailing whitespace first, so it can never masquerade as an
+            // empty-string token — the function returns null, never "".
             expect(requestWithAuthorization("Bearer").bearerToken()).toBeNull();
             expect(requestWithAuthorization("Bearer ").bearerToken()).toBeNull();
+            expect(requestWithAuthorization("Bearer   ").bearerToken()).toBeNull();
         });
     });
 });
