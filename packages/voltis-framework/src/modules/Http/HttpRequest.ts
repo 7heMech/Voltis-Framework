@@ -630,6 +630,29 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
+     * Whether the request *body* is declared as a JSON-family `Content-Type`
+     * — `application/json` or any RFC 6839 `+json` structured suffix
+     * (`application/ld+json`, `application/vnd.api+json`). An absent or empty
+     * `Content-Type` returns `false`; charset and other parameters are
+     * ignored; matching is case-insensitive.
+     *
+     * Contrast {@link wantsJson} / {@link acceptsJson}, which read the
+     * `Accept` header to decide the *response* representation. `isJson()`
+     * reports what came in; `wantsJson()` decides what should go out.
+     */
+    public isJson(): boolean
+    {
+        const rawContentType = this.header("Content-Type");
+
+        if (rawContentType === null || rawContentType.length === 0)
+        {
+            return false;
+        }
+
+        return ContentTypeHeader.parse(rawContentType).isJson();
+    }
+
+    /**
      * Get the request body as JSON
      */
     public async json<JsonType = unknown>(): Promise<JsonType>
@@ -654,15 +677,12 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
 
         if (rawContentType !== null && rawContentType.length > 0)
         {
-            const mediaType = ContentTypeHeader.parse(rawContentType).mediaType;
-            const isXmlMediaType = mediaType === MediaType.Xml
-                || mediaType === MediaType.XmlText
-                || mediaType.endsWith("+xml");
+            const contentType = ContentTypeHeader.parse(rawContentType);
 
-            if (!isXmlMediaType)
+            if (!contentType.isXml())
             {
                 throw new MalformedBodyException(
-                    `Expected request body to be XML, but Content-Type was "${mediaType}".`
+                    `Expected request body to be XML, but Content-Type was "${contentType.mediaType}".`
                 );
             }
         }
@@ -758,6 +778,30 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     public isOptions(): boolean
     {
         return this.requestMethod === HttpMethod.OPTIONS;
+    }
+
+    /**
+     * Check if this is a PUT request
+     */
+    public isPut(): boolean
+    {
+        return this.requestMethod === HttpMethod.PUT;
+    }
+
+    /**
+     * Check if this is a PATCH request
+     */
+    public isPatch(): boolean
+    {
+        return this.requestMethod === HttpMethod.PATCH;
+    }
+
+    /**
+     * Check if this is a DELETE request
+     */
+    public isDelete(): boolean
+    {
+        return this.requestMethod === HttpMethod.DELETE;
     }
 
     /**
@@ -905,13 +949,11 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         if (rawContentType !== null && rawContentType.length > 0)
         {
             const contentType = ContentTypeHeader.parse(rawContentType);
-            const mediaType = contentType.mediaType;
-            const isJsonMediaType = mediaType === "application/json" || mediaType.endsWith("+json");
 
-            if (!isJsonMediaType)
+            if (!contentType.isJson())
             {
                 throw new MalformedBodyException(
-                    `Expected request body to be JSON, but Content-Type was "${mediaType}".`
+                    `Expected request body to be JSON, but Content-Type was "${contentType.mediaType}".`
                 );
             }
         }

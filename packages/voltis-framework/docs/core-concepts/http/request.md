@@ -254,6 +254,8 @@ There is no exception to signal this — the empty view is silent — so if your
 
 Defensive `if (await request.body.has(...))` checks never blow up on a `text/plain` body or a body-less `GET` — they simply see an empty view. JSON-API, HAL, and vendor media types just work, as does the ubiquitous `charset` suffix.
 
+Need a quick boolean rather than the parsed view? `request.isJson()` returns `true` for `application/json` and any `+json` suffix — see [Content negotiation](#content-negotiation) for how it contrasts with `wantsJson()`.
+
 ### Multipart files pass through as `File`
 
 In a `multipart/form-data` body, string parts flatten into the view (and coerce identically to form fields), while file parts appear as standard Web `File` instances:
@@ -474,6 +476,32 @@ The memoised accessor instances are stable too — `request.query === request.qu
 
 ---
 
+## The request method
+
+Predicates for branching on the HTTP verb, plus `isMethod()` for an explicit comparison against the `HttpMethod` enum:
+
+| Method | Returns | Answers |
+| --- | --- | --- |
+| `request.method` | `HttpMethod` | The raw verb (`"GET"`, `"POST"`, …) |
+| `request.isGet()` / `isHead()` / `isPost()` | `boolean` | Is this a GET / HEAD / POST request? |
+| `request.isPut()` / `isPatch()` / `isDelete()` | `boolean` | Is this a PUT / PATCH / DELETE request? |
+| `request.isOptions()` | `boolean` | Is this an OPTIONS request? |
+| `request.isMethod(method)` | `boolean` | Does the verb equal this `HttpMethod`? |
+
+```typescript
+if (context.request.isDelete())
+{
+    return context.response.noContent();
+}
+
+// Or compare explicitly against the HttpMethod enum:
+context.request.isMethod(HttpMethod.PATCH);
+```
+
+`TRACE` and `CONNECT` have no dedicated predicate — they are transport-level verbs an application handler never branches on. Use `request.isMethod(HttpMethod.TRACE)` in the rare case you need one.
+
+---
+
 ## Content negotiation
 
 The request also reads the client's `Accept` header, so a handler can decide which representation to return. The headline accessors:
@@ -486,6 +514,7 @@ The request also reads the client's `Accept` header, so a handler can decide whi
 | `request.acceptsJson()` / `acceptsHtml()` / `acceptsXml()` | `boolean` | Family predicates for the common types |
 | `request.isXmlHttpRequest()` | `boolean` | Whether this is a scripted `XMLHttpRequest` / `fetch` call |
 | `request.acceptHeader()` | `AcceptHeader` | The parsed `Accept` engine (quality factors, ordering) |
+| `request.isJson()` | `boolean` | Is the request **body** a JSON `Content-Type`? (reads `Content-Type`, **not** `Accept`) |
 
 ```typescript
 if (context.request.wantsJson())
@@ -495,6 +524,8 @@ if (context.request.wantsJson())
 
 return context.response.html(renderPage(payload));
 ```
+
+> **`isJson()` vs `wantsJson()`** — `request.isJson()` inspects the request's own `Content-Type` (what the client *sent*); `wantsJson()` / `acceptsJson()` read `Accept` (what the client wants *back*). Branch on `isJson()` for the body you received, and `wantsJson()` for the representation you return.
 
 This is the quick tour — the full toolkit, including the declarative `context.respondTo({...})` responder and route-level `.produces(...)` gating, lives in [Content Negotiation](./content-negotiation.md).
 

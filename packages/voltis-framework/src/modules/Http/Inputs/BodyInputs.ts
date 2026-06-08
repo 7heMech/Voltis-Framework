@@ -331,7 +331,7 @@ export class BodyInputs
         const parsed = ContentTypeHeader.parse(this.contentTypeHeader);
         const mediaType = parsed.mediaType;
 
-        if (mediaType === "application/json" || mediaType.endsWith("+json"))
+        if (parsed.isJson())
         {
             return "json";
         }
