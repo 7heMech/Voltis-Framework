@@ -75,7 +75,7 @@ TRUSTED_HOSTS=example.com,*.example.com   # the apex AND every subdomain
 
 The host is compared **without a port** — the firewall strips a `:port` from a forwarded host before matching, so `shop.example.com:8443` matches an allowlist entry of `shop.example.com`.
 
-> **Fail-closed:** the matcher denies on anything it does not explicitly allow — an empty/whitespace host, a malformed value, a `*` written without the `.` (which is treated as the literal host `*`, matching nothing). A typo that empties the allowlist (e.g. `TRUSTED_HOSTS=" , "`) disarms the firewall rather than failing the boot, so keep the value meaningful.
+> **Fail-closed:** the matcher denies on anything it does not explicitly allow — an empty/whitespace host, a malformed value, or a `*` written without the `.`. A bare `*` is treated as the literal host `*` and matches nothing, so it arms a **deny-all** firewall (every request → `400`); because that is almost always a mistake — unlike `trustedProxies: '*'`, a bare `*` here is **not** allow-all — Voltis logs a boot warning when it sees one. A typo that empties the allowlist (e.g. `TRUSTED_HOSTS=" , "`) disarms the firewall rather than failing the boot, so keep the value meaningful.
 
 ---
 

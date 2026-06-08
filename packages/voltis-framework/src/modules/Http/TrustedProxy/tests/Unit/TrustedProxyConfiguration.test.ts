@@ -140,6 +140,61 @@ describe("TrustedProxyConfiguration", () => {
             expect(configuration.isTrustedHost("anything.example")).toBe(false);
             expect(configuration.honoursRfc7239ForwardedHeader).toBe(false);
         });
+
+        test("a bare '*' in trustedHosts is flagged AND arms a deny-all firewall (non-empty allowlist, nothing matches)", () => {
+            // Unlike trustedProxies — where '*' means trust-all — a bare '*' in
+            // trustedHosts does not start with '*.', so it is stored as the
+            // literal exact host '*' that matches no real Host header. The
+            // allowlist is non-empty (so the firewall runs) yet nothing
+            // matches, so every request is rejected with 400. The
+            // hostAllowlistHasBareWildcard flag drives the boot warning that
+            // surfaces this fail-closed surprise.
+            const configuration = TrustedProxyConfiguration.fromConfig({
+                trustedProxies: "10.0.0.0/8",
+                trustedHosts: "*",
+            });
+
+            expect(configuration.hostAllowlistHasBareWildcard).toBe(true);
+            expect(configuration.hasTrustedHostAllowlist).toBe(true);
+            expect(configuration.isTrustedHost("shop.example.com")).toBe(false);
+        });
+
+        test("a '*.example.com' wildcard is NOT a bare-'*' misconfiguration — it matches subdomains and is not flagged", () => {
+            const configuration = TrustedProxyConfiguration.fromConfig({
+                trustedProxies: "10.0.0.0/8",
+                trustedHosts: "*.example.com",
+            });
+
+            expect(configuration.hostAllowlistHasBareWildcard).toBe(false);
+            expect(configuration.isTrustedHost("api.example.com")).toBe(true);
+        });
+
+        test("a bare '*' is still flagged when mixed with valid exact hosts — the '*' entry is inert dead weight", () => {
+            const configuration = TrustedProxyConfiguration.fromConfig({
+                trustedProxies: "10.0.0.0/8",
+                trustedHosts: ["*", "shop.example.com"],
+            });
+
+            expect(configuration.hostAllowlistHasBareWildcard).toBe(true);
+            // The real host still resolves; only the '*' entry matches nothing.
+            expect(configuration.isTrustedHost("shop.example.com")).toBe(true);
+            expect(configuration.isTrustedHost("evil.example")).toBe(false);
+        });
+
+        test("an exact-host allowlist with no '*' is not flagged", () => {
+            const configuration = TrustedProxyConfiguration.fromConfig({
+                trustedProxies: "10.0.0.0/8",
+                trustedHosts: "shop.example.com",
+            });
+
+            expect(configuration.hostAllowlistHasBareWildcard).toBe(false);
+        });
+
+        test("an empty allowlist is not flagged — no firewall runs, so there is nothing to warn about", () => {
+            const configuration = TrustedProxyConfiguration.fromConfig({ trustedProxies: "10.0.0.0/8" });
+
+            expect(configuration.hostAllowlistHasBareWildcard).toBe(false);
+        });
     });
 
     describe("parsing edge cases", () => {

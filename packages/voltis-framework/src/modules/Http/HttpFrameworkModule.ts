@@ -71,13 +71,28 @@ export class HttpFrameworkModule extends FrameworkModule
 
     public override boot(_container: ServiceContainer): void
     {
-        if (this.configuration !== null && this.configuration.trustsAllProxies)
+        if (this.configuration === null)
+        {
+            return;
+        }
+
+        if (this.configuration.trustsAllProxies)
         {
             log().channel("Server").warn(
                 "Trusted proxies is set to '*' — every direct peer is trusted to set X-Forwarded-* headers. " +
                 "This is only safe when the app is network-isolated so that nothing but your load balancer can " +
                 "open a socket to it (e.g. a private subnet + security group in front of an AWS ALB). If the app " +
                 "port is reachable directly, any client can spoof their IP, scheme, and host."
+            );
+        }
+
+        if (this.configuration.hostAllowlistHasBareWildcard)
+        {
+            log().channel("Server").warn(
+                "Trusted hosts contains a bare '*' — unlike trusted proxies, '*' is NOT allow-all here. It is " +
+                "treated as the literal host '*', which matches no real Host header, so the host firewall rejects " +
+                "EVERY request with 400 untrusted_host. Use '*.example.com' to allow subdomains, or list your exact " +
+                "public hosts (e.g. 'shop.example.com')."
             );
         }
     }

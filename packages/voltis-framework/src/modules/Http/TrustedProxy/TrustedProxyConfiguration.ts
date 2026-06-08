@@ -28,6 +28,7 @@ export class TrustedProxyConfiguration
     private readonly trustedRanges: readonly IpRange[];
     private readonly trustedHeaderNames: ReadonlySet<TrustedHeaderName>;
     private readonly trustedHostMatcher: TrustedHostMatcher;
+    private readonly hostAllowlistHasBareWildcardFlag: boolean;
     private readonly honoursForwardedHeaderFlag: boolean;
     private readonly honoursForwardedPrefixFlag: boolean;
     private readonly honoursRealIpHeaderFlag: boolean;
@@ -48,6 +49,7 @@ export class TrustedProxyConfiguration
         this.trustedRanges = trustedRanges;
         this.trustedHeaderNames = trustedHeaderNames;
         this.trustedHostMatcher = new TrustedHostMatcher(trustedHostPatterns);
+        this.hostAllowlistHasBareWildcardFlag = trustedHostPatterns.includes(TRUST_ALL_SENTINEL);
         this.honoursForwardedHeaderFlag = honoursForwardedHeaderFlag;
         this.honoursForwardedPrefixFlag = honoursForwardedPrefixFlag;
         this.honoursRealIpHeaderFlag = honoursRealIpHeaderFlag;
@@ -186,6 +188,22 @@ export class TrustedProxyConfiguration
     public isTrustedHost(host: string): boolean
     {
         return this.trustedHostMatcher.matches(host);
+    }
+
+    /**
+     * Whether the trusted-hosts allowlist contains a bare `*` token.
+     *
+     * Unlike `trustedProxies: '*'` (which genuinely means "trust every
+     * peer"), a bare `*` in `trustedHosts` is almost always a mistake: it
+     * does not start with `*.`, so it is stored as the literal exact host
+     * `*` and matches no real `Host` header — arming a deny-all firewall
+     * that rejects EVERY request with `400 untrusted_host`. That is the
+     * fail-closed (safe) direction, but silent, so the boot surfaces it as
+     * a warning. Use `*.example.com` for subdomains, or list exact hosts.
+     */
+    public get hostAllowlistHasBareWildcard(): boolean
+    {
+        return this.hostAllowlistHasBareWildcardFlag;
     }
 
     /**
