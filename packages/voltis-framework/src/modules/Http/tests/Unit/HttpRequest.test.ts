@@ -9,6 +9,7 @@ import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
+import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
@@ -1695,6 +1696,501 @@ describe("HttpRequest", () => {
             expect(request.host()).toBe(request.url.host);
             expect(request.port()).toBe(8443);
             expect(request.port()).toBe(request.url.port);
+        });
+    });
+
+    describe("trustedHost() / tryTrustedHost() — allowlist-validated host accessor", () => {
+        // The security contract: `host()` returns the effective host whether
+        // or not an allowlist is configured (proxy/client-asserted when not).
+        // `trustedHost()` is the GUARANTEE variant — it only hands back a host
+        // when a `config('http').trustedHosts` allowlist exists (so the
+        // kernel firewall has already rejected any non-matching host with 400
+        // before a handler runs). With no allowlist there is nothing to rely
+        // on, so it fails loud rather than silently trusting a client-
+        // controllable host in URL-building code. `tryTrustedHost()` is the
+        // Result counterpart for callers that prefer to branch on the
+        // misconfiguration instead of throwing.
+        //
+        // Both accessors gate purely on `hasTrustedHostAllowlist` — whether
+        // an allowlist STRING was configured — NOT on whether the current
+        // request's host happens to match it (the firewall owns matching).
+        // These tests therefore pin the configured-vs-unconfigured split, the
+        // exact error class on the failure path, and that the returned host is
+        // the same value `host()` resolves.
+
+        // A resolver whose trusted-proxy range opens the gate AND whose
+        // trustedHosts allowlist makes `hasTrustedHostAllowlist` true. The
+        // request peer (10.0.0.7) sits inside the trusted range so the
+        // X-Forwarded-Host below is honoured.
+        function resolverWithHostAllowlist(): ForwardedHeaderResolver
+        {
+            return new ForwardedHeaderResolver(
+                TrustedProxyConfiguration.fromConfig({
+                    trustedProxies: "10.0.0.0/8",
+                    trustedHosts:   "api.example.com",
+                })
+            );
+        }
+
+        // The same trusted-proxy gate but with NO trustedHosts key, so
+        // `hasTrustedHostAllowlist` is false. The forwarded host is still
+        // resolved (the proxy is trusted) — it is just not allowlist-backed.
+        function resolverWithoutHostAllowlist(): ForwardedHeaderResolver
+        {
+            return new ForwardedHeaderResolver(
+                TrustedProxyConfiguration.fromConfig({ trustedProxies: "10.0.0.0/8" })
+            );
+        }
+
+        test("trustedHost() returns the effective host when a trustedHosts allowlist is configured", () => {
+            // Happy path: an allowlist exists, so the firewall has vouched for
+            // the host and the accessor returns it. The value must equal the
+            // proxy-resolved `host()` — trustedHost() adds the guarantee, not
+            // a different value.
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "X-Forwarded-Host": "api.example.com" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: resolverWithHostAllowlist() }
+            );
+
+            expect(request.trustedHost()).toBe("api.example.com");
+            expect(request.trustedHost()).toBe(request.host());
+        });
+
+        test("trustedHost() returns the direct-connection host when an allowlist is configured but nothing is forwarded", () => {
+            // The allowlist gate is about CONFIGURATION presence, not about a
+            // forwarded header being present. With an allowlist configured but
+            // a direct request (no X-Forwarded-Host), the accessor still
+            // returns — yielding the parsed URL authority — because the
+            // firewall validates whatever host is effective, forwarded or not.
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://api.example.com/users"),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: resolverWithHostAllowlist() }
+            );
+
+            expect(request.trustedHost()).toBe("api.example.com");
+        });
+
+        test("trustedHost() throws TrustedHostNotConfiguredError when NO allowlist is configured", () => {
+            // The fail-loud contract. Without an allowlist there is no
+            // firewall validation to rely on, so the accessor refuses to hand
+            // back a merely-asserted host. Pinned by the SPECIFIC error class
+            // (instanceof) rather than a bare `toThrow()`: a regression that
+            // threw some other error (or stopped throwing) must surface here.
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "X-Forwarded-Host": "api.example.com" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: resolverWithoutHostAllowlist() }
+            );
+
+            expect(() => request.trustedHost()).toThrow(TrustedHostNotConfiguredError);
+        });
+
+        test("trustedHost() throws even in the default direct-connection scenario (no resolver supplied)", () => {
+            // The most common test/dev construction: no resolver at all, so
+            // the disabled resolver is used and `hasTrustedHostAllowlist` is
+            // false. A developer reaching for trustedHost() in that state must
+            // get the loud misconfiguration error, not a silently-unvalidated
+            // host. The thrown error's message names the trustedHosts config
+            // key so the developer knows exactly what to configure.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users"));
+
+            let caught: unknown = null;
+            try
+            {
+                request.trustedHost();
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(TrustedHostNotConfiguredError);
+            if (caught instanceof TrustedHostNotConfiguredError)
+            {
+                expect(caught.code).toBe("trusted-host-not-configured");
+                expect(caught.message).toContain("trustedHosts");
+            }
+        });
+
+        test("tryTrustedHost() returns Result.ok(host) when a trustedHosts allowlist is configured", () => {
+            // The Result-flavoured happy path: an allowlist exists, so the
+            // host is firewall-validated and arrives in the Ok slot, equal to
+            // `host()`.
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "X-Forwarded-Host": "api.example.com" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: resolverWithHostAllowlist() }
+            );
+
+            const result = request.tryTrustedHost();
+
+            expect(result.isOk()).toBe(true);
+            if (result.isOk())
+            {
+                expect(result.value).toBe("api.example.com");
+                expect(result.value).toBe(request.host());
+            }
+        });
+
+        test("tryTrustedHost() returns Result.error(TrustedHostNotConfiguredError) when NO allowlist is configured", () => {
+            // The Result-flavoured failure path. The error must be the SAME
+            // class trustedHost() throws — one taxonomy — so a caller can
+            // branch on the misconfiguration (e.g. fall back to a canonical
+            // host from config) instead of throwing. Pinned by instanceof on
+            // the held error, not a bare `.isError()`, so a regression that
+            // returned a different error class would be caught.
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "X-Forwarded-Host": "api.example.com" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: resolverWithoutHostAllowlist() }
+            );
+
+            const result = request.tryTrustedHost();
+
+            expect(result.isError()).toBe(true);
+            if (result.isError())
+            {
+                expect(result.error).toBeInstanceOf(TrustedHostNotConfiguredError);
+                expect(result.error.code).toBe("trusted-host-not-configured");
+            }
+        });
+
+        test("tryTrustedHost().unwrap() re-throws the held TrustedHostNotConfiguredError — the bridge back to trustedHost()", () => {
+            // The Result/throw equivalence: `trustedHost()` is literally
+            // `tryTrustedHost().unwrap()`, so unwrapping the error result must
+            // throw the very same class. Pins the bridge so the two accessors
+            // can never diverge in their failure transport.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users"));
+
+            const result = request.tryTrustedHost();
+
+            expect(result.isError()).toBe(true);
+            if (result.isError())
+            {
+                expect(() => result.unwrap()).toThrow(TrustedHostNotConfiguredError);
+            }
+        });
+
+        test("a wildcard host allowlist still counts as configured — tryTrustedHost() returns Result.ok", () => {
+            // Edge: a pattern allowlist (`*.example.com`) is still a configured
+            // allowlist, so `hasTrustedHostAllowlist` is true and the accessor
+            // returns rather than throwing. The host resolves through the
+            // trusted proxy and matches the wildcard, so the firewall would
+            // have admitted it — the accessor reflects "an allowlist exists",
+            // which is the gate it is documented to honour.
+            const resolver = new ForwardedHeaderResolver(
+                TrustedProxyConfiguration.fromConfig({
+                    trustedProxies: "10.0.0.0/8",
+                    trustedHosts:   "*.example.com",
+                })
+            );
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "X-Forwarded-Host": "api.example.com" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: resolver }
+            );
+
+            const result = request.tryTrustedHost();
+
+            expect(result.isOk()).toBe(true);
+            if (result.isOk())
+            {
+                expect(result.value).toBe("api.example.com");
+            }
+        });
+
+        test("the accessor gates on allowlist PRESENCE, not per-request membership — a host OUTSIDE the configured allowlist is still returned (firewall owns matching)", () => {
+            // The division of responsibility that defines these accessors.
+            // `trustedHost()` / `tryTrustedHost()` ask one question only: "is
+            // a trustedHosts allowlist configured at all?" — NOT "does THIS
+            // request's host belong to it?". Membership enforcement lives in
+            // the kernel's trusted-host firewall, which rejects a non-matching
+            // host with 400 BEFORE any handler (and therefore before any
+            // accessor call) runs. By the time userland reaches this accessor,
+            // a configured allowlist means the host has already been vouched
+            // for; the accessor exists to make a MISSING allowlist fail loud,
+            // not to re-run the membership check.
+            //
+            // Fixture proves the gate is presence, not membership: an allowlist
+            // of `api.example.com` is configured, but a trusted proxy forwards
+            // `evil.attacker.com` — a host the allowlist does NOT contain
+            // (`isTrustedHost(host) === false`). Because the accessor gates on
+            // PRESENCE, it still returns that host. This is only safe in
+            // production because the firewall would already have 400'd this
+            // request; in this unit the firewall is out of the picture, so we
+            // observe the raw accessor contract directly.
+            //
+            // Regression guard: a change that pushed membership filtering INSIDE
+            // the accessor (so it threw / returned an error for an
+            // out-of-allowlist host) would be a CONTRACT CHANGE — it would make
+            // these assertions fail and must be a deliberate, reviewed decision,
+            // not an incidental edit. Pinning the exact returned host (not a
+            // bare `.isOk()`) locks that contract: the presence gate passed and
+            // the un-filtered effective host came back verbatim.
+            const resolver = resolverWithHostAllowlist();
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "X-Forwarded-Host": "evil.attacker.com" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: resolver }
+            );
+
+            // Premise: the effective host is the forwarded one, and it is
+            // genuinely NOT a member of the configured allowlist — so this case
+            // really exercises the presence-vs-membership split rather than a
+            // host that happens to match.
+            expect(request.host()).toBe("evil.attacker.com");
+            expect(resolver.hasTrustedHostAllowlist).toBe(true);
+            expect(resolver.isTrustedHost(request.host())).toBe(false);
+
+            // tryTrustedHost(): presence gate passes -> Result.ok(host), even
+            // though the host is outside the allowlist.
+            const result = request.tryTrustedHost();
+            expect(result.isOk()).toBe(true);
+            if (result.isOk())
+            {
+                expect(result.value).toBe("evil.attacker.com");
+                expect(result.value).toBe(request.host());
+            }
+
+            // trustedHost(): same presence gate -> returns the host verbatim,
+            // does NOT throw despite the membership miss.
+            expect(request.trustedHost()).toBe("evil.attacker.com");
+        });
+
+        test("a blank/whitespace-only trustedHosts string is treated as NO allowlist — trustedHost() throws", () => {
+            // Edge: userland config that sets `trustedHosts: '   '` (or an
+            // empty string) must NOT be mistaken for a configured allowlist.
+            // TrustedProxyConfiguration trims and drops blank tokens, so the
+            // matcher is empty and `hasTrustedHostAllowlist` is false — the
+            // accessor must fail loud exactly as if the key were omitted,
+            // never silently treating a typo'd-empty allowlist as "all hosts
+            // trusted".
+            const resolver = new ForwardedHeaderResolver(
+                TrustedProxyConfiguration.fromConfig({
+                    trustedProxies: "10.0.0.0/8",
+                    trustedHosts:   "   ",
+                })
+            );
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "X-Forwarded-Host": "api.example.com" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: resolver }
+            );
+
+            expect(() => request.trustedHost()).toThrow(TrustedHostNotConfiguredError);
+        });
+    });
+
+    describe("hasConflictingForwardedHeaders() — RFC 7239 ambiguity flag for the kernel firewall", () => {
+        // Read by the kernel's forwarded-header firewall to reject (400) a
+        // request that a trusted edge sent ambiguously: under RFC 7239 mode
+        // (`useForwardedHeader: true`) the edge is expected to send the
+        // standard `Forwarded` header and STRIP the legacy `X-Forwarded-*`
+        // family. A trusted peer presenting BOTH families is contradictory —
+        // the flag goes true and the resolver declines to resolve anything
+        // from the conflicting headers. The flag is true ONLY in that precise
+        // intersection: trusted peer AND RFC 7239 mode AND both header
+        // families present. Every other arrangement reads false.
+
+        // RFC 7239 mode, trusting the 10.0.0.0/8 range.
+        function rfc7239Resolver(): ForwardedHeaderResolver
+        {
+            return new ForwardedHeaderResolver(
+                TrustedProxyConfiguration.fromConfig({
+                    trustedProxies:     "10.0.0.0/8",
+                    useForwardedHeader: true,
+                })
+            );
+        }
+
+        test("true when a trusted peer sends BOTH a Forwarded header and an X-Forwarded-* header under RFC 7239 mode", () => {
+            // The exact conflict the firewall rejects. The peer is trusted, RFC
+            // 7239 mode is on, and the request carries both the standard
+            // `Forwarded` header and a legacy `X-Forwarded-For` — an ambiguous
+            // state that must be flagged.
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: {
+                        "Forwarded":       "for=203.0.113.9;proto=https",
+                        "X-Forwarded-For": "203.0.113.9",
+                    },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: rfc7239Resolver() }
+            );
+
+            expect(request.hasConflictingForwardedHeaders()).toBe(true);
+        });
+
+        test("false when a trusted peer sends ONLY the standard Forwarded header under RFC 7239 mode (the well-behaved edge)", () => {
+            // The correct RFC 7239 edge behaviour: `Forwarded` alone, no legacy
+            // family. No ambiguity, so the flag stays false and resolution
+            // proceeds normally.
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "Forwarded": "for=203.0.113.9;proto=https" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: rfc7239Resolver() }
+            );
+
+            expect(request.hasConflictingForwardedHeaders()).toBe(false);
+        });
+
+        test("false when a trusted peer sends ONLY X-Forwarded-* headers under RFC 7239 mode (Forwarded absent)", () => {
+            // The conflict requires the `Forwarded` header to be present; the
+            // legacy family alone is not a conflict. With `Forwarded` absent
+            // the flag is false even though X-Forwarded-For is present.
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "X-Forwarded-For": "203.0.113.9" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: rfc7239Resolver() }
+            );
+
+            expect(request.hasConflictingForwardedHeaders()).toBe(false);
+        });
+
+        test("false when BOTH header families are present but the peer is UNTRUSTED (the gate forecloses any conflict)", () => {
+            // The security gate runs first: an untrusted peer's forwarded
+            // headers are never read at all, so there is nothing to conflict.
+            // A direct attacker sending both families to an RFC-7239-mode app
+            // must NOT be able to trip the firewall's conflict path — the flag
+            // is false because the peer (8.8.8.8) is outside the trusted range.
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://8.8.8.8/users", {
+                    headers: {
+                        "Forwarded":       "for=203.0.113.9;proto=https",
+                        "X-Forwarded-For": "203.0.113.9",
+                    },
+                }),
+                { remoteIp: "8.8.8.8", scheme: HttpScheme.Http, trustedProxyResolver: rfc7239Resolver() }
+            );
+
+            expect(request.hasConflictingForwardedHeaders()).toBe(false);
+        });
+
+        test("false when both header families are present from a trusted peer but RFC 7239 mode is OFF", () => {
+            // The conflict check only runs under RFC 7239 mode. With
+            // `useForwardedHeader` off (the X-Forwarded-* default), a trusted
+            // peer sending both families is the normal legacy arrangement —
+            // the `Forwarded` header is simply ignored and there is no
+            // conflict to flag.
+            const legacyResolver = new ForwardedHeaderResolver(
+                TrustedProxyConfiguration.fromConfig({ trustedProxies: "10.0.0.0/8" })
+            );
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: {
+                        "Forwarded":       "for=203.0.113.9;proto=https",
+                        "X-Forwarded-For": "203.0.113.9",
+                    },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: legacyResolver }
+            );
+
+            expect(request.hasConflictingForwardedHeaders()).toBe(false);
+        });
+
+        test("false on a plain request with no forwarded headers and no resolver (the default test scenario)", () => {
+            // The zero-config baseline: no resolver, no headers. Resolution is
+            // the disabled direct-connection path, so there is no conflict.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users"));
+
+            expect(request.hasConflictingForwardedHeaders()).toBe(false);
+        });
+
+        test("false when a trusted peer sends a present-but-blank Forwarded header alongside X-Forwarded-* under RFC 7239 mode", () => {
+            // Edge: a `Forwarded` header that is present but whitespace-only is
+            // treated as absent by the conflict check (it trims to empty), so
+            // pairing it with X-Forwarded-For is NOT a conflict. Pins that the
+            // check keys off a meaningful `Forwarded` value, not the bare
+            // presence of the header name.
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: {
+                        "Forwarded":       "   ",
+                        "X-Forwarded-For": "203.0.113.9",
+                    },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: rfc7239Resolver() }
+            );
+
+            expect(request.hasConflictingForwardedHeaders()).toBe(false);
+        });
+    });
+
+    describe("basePath() — delegation to url.basePath (external mount point)", () => {
+        // `basePath()` is a thin convenience for `request.url.basePath`: the
+        // external base path from a trusted `X-Forwarded-Prefix`, or '' when
+        // prefix support is off or no prefix is forwarded. It affects
+        // generated URLs only — never routing or `request.path`. These tests
+        // pin the delegation and the on/off gating; the prefix-normalisation
+        // and fail-closed rules are covered exhaustively in the resolver's own
+        // suite.
+
+        // Trusts 10.0.0.0/8 AND honours X-Forwarded-Prefix.
+        function prefixHonouringResolver(): ForwardedHeaderResolver
+        {
+            return new ForwardedHeaderResolver(
+                TrustedProxyConfiguration.fromConfig({
+                    trustedProxies:     "10.0.0.0/8",
+                    useForwardedPrefix: true,
+                })
+            );
+        }
+
+        test("returns the trusted X-Forwarded-Prefix and equals request.url.basePath", () => {
+            // The happy path: a trusted proxy forwards `/api/v1` as the mount
+            // point, prefix support is on, so basePath() surfaces it — and
+            // returns the identical value as the underlying url.basePath, since
+            // it delegates straight through.
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "X-Forwarded-Prefix": "/api/v1" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: prefixHonouringResolver() }
+            );
+
+            expect(request.basePath()).toBe("/api/v1");
+            expect(request.basePath()).toBe(request.url.basePath);
+        });
+
+        test("returns '' when prefix support is off even though a trusted peer forwards X-Forwarded-Prefix", () => {
+            // Off-switch pin: without `useForwardedPrefix`, the forwarded
+            // prefix is ignored entirely (basePath is empty) even from a
+            // trusted peer. A regression that honoured the header by default
+            // would surface here.
+            const resolverWithoutPrefix = new ForwardedHeaderResolver(
+                TrustedProxyConfiguration.fromConfig({ trustedProxies: "10.0.0.0/8" })
+            );
+            const request = HttpRequest.fromBunRequest(
+                new Request("http://10.0.0.7/users", {
+                    headers: { "X-Forwarded-Prefix": "/api/v1" },
+                }),
+                { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: resolverWithoutPrefix }
+            );
+
+            expect(request.basePath()).toBe("");
+            expect(request.basePath()).toBe(request.url.basePath);
+        });
+
+        test("returns '' for a plain request with no resolver and no prefix (the default test scenario)", () => {
+            // The zero-config baseline: no proxy, no prefix header — basePath
+            // is empty and never affects request.path.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users/profile"));
+
+            expect(request.basePath()).toBe("");
+            expect(request.basePath()).toBe(request.url.basePath);
+            // The base path is purely cosmetic for generated URLs — it must
+            // never leak into the routed path.
+            expect(request.path).toBe("/users/profile");
         });
     });
 });
