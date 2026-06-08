@@ -97,7 +97,9 @@ Use `clientIp()` for rate-limit keys, audit logs, geo-fencing, and anything clie
 
 ### How the client IP is resolved
 
-When the peer is trusted and `X-Forwarded-For` is honoured, Voltis walks the chain from the proxy inward, discarding each hop that is itself a trusted proxy; the first address that is **not** a trusted proxy is the real client. Malformed hops, IPv6 brackets, and `:port` suffixes are normalised away. An IPv4-mapped IPv6 socket (`::ffff:10.0.0.4`, which dual-stack servers report) correctly matches an IPv4 trust list like `10.0.0.0/8`.
+When the peer is trusted and `X-Forwarded-For` is honoured, Voltis walks the chain from the proxy inward, discarding each hop that is itself a trusted proxy; the first address that is **not** a trusted proxy is the real client. Malformed hops, IPv6 brackets, and `:port` suffixes are normalised away; any hop Voltis cannot parse as a routable address is dropped from the chain rather than guessed at. An IPv4-mapped IPv6 socket (`::ffff:10.0.0.4`, which dual-stack servers report) correctly matches an IPv4 trust list like `10.0.0.0/8`.
+
+> **Zone-scoped IPv6 is rejected, not stripped.** A hop like `fe80::1%eth0` carries a `%zone` scope identifier that is only meaningful on the local host — it is never a routable proxy or a real client across a network hop. Voltis drops the entire hop rather than stripping the `%zone` and keeping the address (some IP libraries strip-and-keep). The same rule applies at boot: a zone-scoped address in `trustedProxies` fails with `InvalidCidrRangeError`, so write trusted proxies as plain addresses or CIDRs.
 
 ### Capping the chain length (DoS hardening)
 
