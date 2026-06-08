@@ -118,7 +118,7 @@ const result = context.request.tryTrustedHost();
 
 const host = result.ok
     ? result.value                       // allowlist configured → the validated host
-    : config<string>("app.canonicalHost"); // not configured → a fixed fallback you control
+    : config<string>("app.canonicalHost", "shop.example.com"); // not configured → a fixed host you control (replace with your own)
 
 const url = `https://${host}/reset?token=${token}`;
 ```
