@@ -42,6 +42,12 @@ export const envSchema = defineEnvSchema({
     // load balancers only). Consumed by config/http.ts.
     TRUSTED_PROXIES:       { type: 'string', default: '' },
     TRUSTED_PROXY_HEADERS: { type: 'string', default: '' },
+    // Trusted-hosts allowlist + advanced forwarded-header features (all opt-in).
+    TRUSTED_HOSTS:           { type: 'string',  default: '' },
+    TRUSTED_PROXY_FORWARDED: { type: 'boolean', default: false },
+    TRUSTED_PROXY_PREFIX:    { type: 'boolean', default: false },
+    TRUSTED_PROXY_REAL_IP:   { type: 'boolean', default: false },
+    TRUSTED_PROXY_MAX_HOPS:  { type: 'number',  default: 0 },
 
     // Logging — minimum level for log output (overrides config/logging.ts default)
     LOG_LEVEL: {
