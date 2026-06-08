@@ -164,4 +164,76 @@ describe("ContentTypeHeader", () =>
             expect(header.boundary).toBe("unterminated");
         });
     });
+
+    describe("isJson() - JSON-family detection", () =>
+    {
+        test("is true for application/json", () =>
+        {
+            expect(ContentTypeHeader.parse("application/json").isJson()).toBe(true);
+        });
+
+        test("is true for an application/ld+json structured suffix (RFC 6839)", () =>
+        {
+            expect(ContentTypeHeader.parse("application/ld+json").isJson()).toBe(true);
+        });
+
+        test("is true for a vendor +json suffix such as application/vnd.api+json", () =>
+        {
+            expect(ContentTypeHeader.parse("application/vnd.api+json").isJson()).toBe(true);
+        });
+
+        test("ignores a charset parameter", () =>
+        {
+            expect(ContentTypeHeader.parse("application/json; charset=utf-8").isJson()).toBe(true);
+        });
+
+        test("is case-insensitive because the parser normalises the media type", () =>
+        {
+            expect(ContentTypeHeader.parse("APPLICATION/JSON").isJson()).toBe(true);
+            expect(ContentTypeHeader.parse("Application/LD+JSON").isJson()).toBe(true);
+        });
+
+        test("is false for non-JSON media types", () =>
+        {
+            expect(ContentTypeHeader.parse("text/html").isJson()).toBe(false);
+            expect(ContentTypeHeader.parse("application/xml").isJson()).toBe(false);
+        });
+
+        test("is false for a media type that only contains 'json' as a substring", () =>
+        {
+            // The contract is an exact base match or a `+json` suffix — a lazy
+            // `.includes("json")` would wrongly accept both of these.
+            expect(ContentTypeHeader.parse("application/jsonish").isJson()).toBe(false);
+            expect(ContentTypeHeader.parse("application/x-json").isJson()).toBe(false);
+        });
+    });
+
+    describe("isXml() - XML-family detection", () =>
+    {
+        test("is true for application/xml", () =>
+        {
+            expect(ContentTypeHeader.parse("application/xml").isXml()).toBe(true);
+        });
+
+        test("is true for text/xml", () =>
+        {
+            expect(ContentTypeHeader.parse("text/xml").isXml()).toBe(true);
+        });
+
+        test("is true for an application/atom+xml structured suffix", () =>
+        {
+            expect(ContentTypeHeader.parse("application/atom+xml").isXml()).toBe(true);
+        });
+
+        test("is false for non-XML media types", () =>
+        {
+            expect(ContentTypeHeader.parse("application/json").isXml()).toBe(false);
+            expect(ContentTypeHeader.parse("text/html").isXml()).toBe(false);
+        });
+
+        test("is false for a media type that only contains 'xml' as a substring", () =>
+        {
+            expect(ContentTypeHeader.parse("text/xmlish").isXml()).toBe(false);
+        });
+    });
 });

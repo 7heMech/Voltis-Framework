@@ -2193,4 +2193,107 @@ describe("HttpRequest", () => {
             expect(request.path).toBe("/users/profile");
         });
     });
+
+    describe("HTTP method predicates", () => {
+        function requestWithMethod(method: string): HttpRequest
+        {
+            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", { method: method }));
+        }
+
+        test("isGet() is true only for GET", () => {
+            expect(requestWithMethod("GET").isGet()).toBe(true);
+            expect(requestWithMethod("POST").isGet()).toBe(false);
+            expect(requestWithMethod("HEAD").isGet()).toBe(false);
+        });
+
+        test("isHead() is true only for HEAD", () => {
+            expect(requestWithMethod("HEAD").isHead()).toBe(true);
+            expect(requestWithMethod("GET").isHead()).toBe(false);
+        });
+
+        test("isPost() is true only for POST", () => {
+            expect(requestWithMethod("POST").isPost()).toBe(true);
+            expect(requestWithMethod("GET").isPost()).toBe(false);
+            expect(requestWithMethod("PUT").isPost()).toBe(false);
+        });
+
+        test("isPut() is true only for PUT", () => {
+            expect(requestWithMethod("PUT").isPut()).toBe(true);
+            // Negatives guard the mirror-method hazard: a wrong enum constant
+            // (checking POST or PATCH) would still pass its own positive case.
+            expect(requestWithMethod("POST").isPut()).toBe(false);
+            expect(requestWithMethod("PATCH").isPut()).toBe(false);
+        });
+
+        test("isPatch() is true only for PATCH", () => {
+            expect(requestWithMethod("PATCH").isPatch()).toBe(true);
+            expect(requestWithMethod("PUT").isPatch()).toBe(false);
+            expect(requestWithMethod("POST").isPatch()).toBe(false);
+        });
+
+        test("isDelete() is true only for DELETE", () => {
+            expect(requestWithMethod("DELETE").isDelete()).toBe(true);
+            expect(requestWithMethod("GET").isDelete()).toBe(false);
+            expect(requestWithMethod("PUT").isDelete()).toBe(false);
+        });
+
+        test("isOptions() is true only for OPTIONS", () => {
+            expect(requestWithMethod("OPTIONS").isOptions()).toBe(true);
+            expect(requestWithMethod("GET").isOptions()).toBe(false);
+        });
+
+        test("isMethod() compares the verb against a given HttpMethod", () => {
+            const request = requestWithMethod("PATCH");
+
+            expect(request.isMethod(HttpMethod.PATCH)).toBe(true);
+            expect(request.isMethod(HttpMethod.PUT)).toBe(false);
+        });
+    });
+
+    describe("isJson() — request body Content-Type family predicate", () => {
+        test("is true for application/json", () => {
+            expect(jsonRequest("{}", "application/json").isJson()).toBe(true);
+        });
+
+        test("is true for a +json structured suffix (RFC 6839)", () => {
+            expect(jsonRequest("{}", "application/ld+json").isJson()).toBe(true);
+            expect(jsonRequest("{}", "application/vnd.api+json").isJson()).toBe(true);
+        });
+
+        test("ignores the charset parameter", () => {
+            expect(jsonRequest("{}", "application/json; charset=utf-8").isJson()).toBe(true);
+        });
+
+        test("is case-insensitive because the media type is normalised", () => {
+            expect(jsonRequest("{}", "Application/JSON").isJson()).toBe(true);
+        });
+
+        test("is false for non-JSON media types", () => {
+            expect(jsonRequest("{}", "text/html").isJson()).toBe(false);
+            expect(jsonRequest("{}", "application/xml").isJson()).toBe(false);
+            expect(jsonRequest("{}", "text/plain").isJson()).toBe(false);
+        });
+
+        test("is false for a media type that merely contains 'json' as a substring", () => {
+            // Pins the exact-base/suffix contract — application/jsonish is not JSON.
+            expect(jsonRequest("{}", "application/jsonish").isJson()).toBe(false);
+        });
+
+        test("is false when no Content-Type header is present", () => {
+            // Deliberate asymmetry with validate() / parseJsonBody(), which treat a
+            // missing Content-Type as JSON for curl-friendliness. isJson() reports
+            // only what the client declared, and an absent header is no declaration.
+            expect(jsonRequest("{}", null).isJson()).toBe(false);
+        });
+
+        test("is false for an empty Content-Type header", () => {
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+                method:  "POST",
+                headers: { "Content-Type": "" },
+                body:    "{}",
+            }));
+
+            expect(request.isJson()).toBe(false);
+        });
+    });
 });
