@@ -1,6 +1,6 @@
 # HTTP headers
 
-Voltis exposes request and response headers through the standard `Headers` interface, with one specialised accessor on top: `request.tryDateHeader(name)` for any header whose wire format is the RFC 7231 §7.1.1.1 HTTP-date. The framework also auto-stamps the `Date` response header on every outbound response per RFC 7231 §7.1.1.2.
+Voltis exposes request and response headers through the standard `Headers` interface, with two specialised request accessors on top: `request.tryDateHeader(name)` for any header whose wire format is the RFC 7231 §7.1.1.1 HTTP-date, and `request.bearerToken()` for the `Authorization: Bearer` credential. The framework also auto-stamps the `Date` response header on every outbound response per RFC 7231 §7.1.1.2.
 
 This page covers the date-header accessor, the auto-stamp, and how to set the other date-bearing headers (`Last-Modified`, `Expires`) from a controller. For the underlying parser and emitter see [HTTP-date headers](../../datetime/http-dates.md).
 
@@ -10,6 +10,7 @@ This page covers the date-header accessor, the auto-stamp, and how to set the ot
 
 - `request.header(name)` and `request.hasHeader(name)` return raw header values — same shape as `Headers.get(name)`.
 - `request.tryDateHeader(name)` parses any RFC 7231 date header (`Date`, `Last-Modified`, `If-Modified-Since`, `If-Unmodified-Since`, `Expires`) into a typed `Instant`. Returns `Result<Instant | null, InvalidHttpDateError>` — three distinct outcomes for absent / parsed / malformed.
+- `request.bearerToken()` extracts the token from an `Authorization: Bearer <token>` header, or `null` when the header is absent, uses a non-`Bearer` scheme, or carries no token.
 - The `Date` response header is auto-stamped on every outbound response — userland never has to remember it. A handler that sets `Date` explicitly keeps its value.
 - Typed response setters cover the date-bearing response headers: `response.lastModified(instant)`, `response.expires(instant)`, `response.date(instant)`. Each takes an `Instant` and emits the RFC 7231 IMF-fixdate form. Fluent — returns `this`.
 
@@ -95,6 +96,31 @@ The accessor delegates to [`Instant.tryFromHttpDate`](../../datetime/http-dates.
 ```
 
 This is why the framework provides its own parser rather than reaching for `new Date(...)`. See [HTTP-date headers](../../datetime/http-dates.md#why-a-dedicated-parser-rather-than-new-datestring).
+
+---
+
+## Reading the bearer token — `request.bearerToken()`
+
+`request.bearerToken()` pulls the credential out of an `Authorization: Bearer <token>` header, returning the token string or `null`:
+
+```typescript
+const token = context.request.bearerToken();
+// → "abc123" for `Authorization: Bearer abc123`, or null when the header
+//   is absent, carries a non-Bearer scheme, or has no token.
+```
+
+It is strict about what counts as a usable token and lenient about the formatting RFC 7235 permits:
+
+| `Authorization` header | `bearerToken()` |
+|---|---|
+| `Bearer abc123` | `"abc123"` |
+| `bearer abc123` / `BEARER abc123` | `"abc123"` — the scheme is case-insensitive (RFC 7235 §2.1) |
+| `Bearer    abc123` | `"abc123"` — repeated `1*SP` whitespace is tolerated |
+| *(absent)* | `null` |
+| `Basic dXNlcjpwYXNz` | `null` — a non-`Bearer` scheme is not a bearer token |
+| `Bearer` *(no token)* | `null` — never an empty string |
+
+`null` is the single "no usable token" signal: absent header, wrong scheme, and empty token all collapse to it, so a caller only checks for `null` before using the value. This is the HTTP-layer primitive the authentication layer builds on — it extracts the token but carries no notion of validity or identity; verifying the token is the auth module's job.
 
 ---
 

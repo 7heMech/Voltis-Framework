@@ -2296,4 +2296,55 @@ describe("HttpRequest", () => {
             expect(request.isJson()).toBe(false);
         });
     });
+
+    describe("bearerToken()", () => {
+        function requestWithAuthorization(value: string | null): HttpRequest
+        {
+            const headers: Record<string, string> = {};
+            if (value !== null)
+            {
+                headers["Authorization"] = value;
+            }
+            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", { headers: headers }));
+        }
+
+        test("extracts the token from a well-formed Bearer credential", () => {
+            expect(requestWithAuthorization("Bearer abc123").bearerToken()).toBe("abc123");
+        });
+
+        test("returns a realistic JWT intact", () => {
+            const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+
+            expect(requestWithAuthorization(`Bearer ${jwt}`).bearerToken()).toBe(jwt);
+        });
+
+        test("matches the Bearer scheme case-insensitively (RFC 7235)", () => {
+            expect(requestWithAuthorization("bearer abc").bearerToken()).toBe("abc");
+            expect(requestWithAuthorization("BEARER abc").bearerToken()).toBe("abc");
+            expect(requestWithAuthorization("BeArEr abc").bearerToken()).toBe("abc");
+        });
+
+        test("tolerates multiple spaces between the scheme and the token", () => {
+            expect(requestWithAuthorization("Bearer    abc").bearerToken()).toBe("abc");
+        });
+
+        test("tolerates surrounding whitespace on the header value", () => {
+            expect(requestWithAuthorization("   Bearer abc   ").bearerToken()).toBe("abc");
+        });
+
+        test("returns null when the Authorization header is absent", () => {
+            expect(requestWithAuthorization(null).bearerToken()).toBeNull();
+        });
+
+        test("returns null for a non-Bearer scheme — the rejection is the scheme check, not an empty token", () => {
+            // A Basic credential carries a value, so a null result here can only
+            // come from the scheme mismatch, never from the empty-token guard.
+            expect(requestWithAuthorization("Basic dXNlcjpwYXNz").bearerToken()).toBeNull();
+        });
+
+        test("returns null for a Bearer scheme with no token", () => {
+            expect(requestWithAuthorization("Bearer").bearerToken()).toBeNull();
+            expect(requestWithAuthorization("Bearer ").bearerToken()).toBeNull();
+        });
+    });
 });

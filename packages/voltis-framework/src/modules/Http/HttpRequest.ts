@@ -462,6 +462,46 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
+     * Extract the token from an `Authorization: Bearer <token>` header, or
+     * `null` when the header is absent or does not carry a `Bearer`
+     * credential.
+     *
+     * The scheme is matched case-insensitively (RFC 7235 §2.1 — `auth-scheme`
+     * is case-insensitive) and surrounding / repeated whitespace is tolerated
+     * (RFC 7235 `1*SP`). An empty token (`Authorization: Bearer`) yields
+     * `null`, never an empty string, so `null` is the single "no usable token"
+     * signal a caller has to handle.
+     */
+    public bearerToken(): string | null
+    {
+        const authorisationHeader = this.header("Authorization");
+
+        if (authorisationHeader === null)
+        {
+            return null;
+        }
+
+        const trimmedHeader = authorisationHeader.trim();
+        const separatorIndex = trimmedHeader.indexOf(" ");
+
+        if (separatorIndex === -1)
+        {
+            return null;
+        }
+
+        const scheme = trimmedHeader.slice(0, separatorIndex);
+
+        if (scheme.toLowerCase() !== "bearer")
+        {
+            return null;
+        }
+
+        const token = trimmedHeader.slice(separatorIndex + 1).trim();
+
+        return token.length > 0 ? token : null;
+    }
+
+    /**
      * Reads an HTTP-date header (e.g. `Date`, `Last-Modified`,
      * `If-Modified-Since`, `If-Unmodified-Since`) and returns the
      * parsed {@link Instant}.
