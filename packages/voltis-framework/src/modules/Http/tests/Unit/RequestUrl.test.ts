@@ -150,7 +150,7 @@ describe("RequestUrl", () => {
         test("effective scheme/host/port come from ResolvedForwarding, not the locally-parsed URL", () => {
             const overlaid = new RequestUrl(
                 new URL("http://0.0.0.0:3000/x?q=1"),
-                new ResolvedForwarding(null, [], HttpScheme.Https, "api.example.com", 443)
+                new ResolvedForwarding(null, [], HttpScheme.Https, "api.example.com", 443, "", false)
             );
 
             expect(overlaid.scheme).toBe("https");
@@ -163,7 +163,7 @@ describe("RequestUrl", () => {
         test("href is the NATIVE href, deliberately distinct from full()", () => {
             const overlaid = new RequestUrl(
                 new URL("http://0.0.0.0:3000/x"),
-                new ResolvedForwarding(null, [], HttpScheme.Https, "api.example.com", 443)
+                new ResolvedForwarding(null, [], HttpScheme.Https, "api.example.com", 443, "", false)
             );
 
             expect(overlaid.href).toBe(overlaid.native.href);
@@ -273,7 +273,7 @@ describe("RequestUrl", () => {
             // bracketed form, so the authority composes unambiguously here.
             const overlaid = new RequestUrl(
                 new URL("http://0.0.0.0:3000/x"),
-                new ResolvedForwarding(null, [], HttpScheme.Https, "[2001:db8::1]", 8443)
+                new ResolvedForwarding(null, [], HttpScheme.Https, "[2001:db8::1]", 8443, "", false)
             );
 
             expect(overlaid.host).toBe("[2001:db8::1]");

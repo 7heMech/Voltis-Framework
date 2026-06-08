@@ -98,22 +98,30 @@ describe("TrustedProxyConfiguration", () => {
         });
     });
 
-    describe("deferred-feature seams round-trip (parsed now, consumed later)", () => {
-        test("trustedHosts and trustForwardedHeader are exposed read-only", () => {
+    describe("host allowlist and RFC 7239 mode are consumed from config", () => {
+        test("a configured trustedHosts allowlist reports membership and presence", () => {
             const configuration = TrustedProxyConfiguration.fromConfig({
                 trustedProxies: "10.0.0.0/8",
                 trustedHosts: ["example.com"],
-                trustForwardedHeader: true,
+                useForwardedHeader: true,
             });
 
-            expect(configuration.trustedHostAllowlist).toEqual(["example.com"]);
+            expect(configuration.hasTrustedHostAllowlist).toBe(true);
+            expect(configuration.isTrustedHost("example.com")).toBe(true);
+            expect(configuration.isTrustedHost("evil.com")).toBe(false);
             expect(configuration.honoursRfc7239ForwardedHeader).toBe(true);
         });
 
-        test("they default to empty / false when unset", () => {
+        test("no allowlist configured — isTrustedHost fails CLOSED (false), and hasTrustedHostAllowlist is false so the firewall never runs", () => {
+            // The membership predicate must NOT fail open: an empty allowlist
+            // has no members, so isTrustedHost is false for every host. The
+            // "no allowlist means no host restriction" opt-in lives in the
+            // kernel, which gates on hasTrustedHostAllowlist — so a bare
+            // misuse of isTrustedHost denies rather than silently permitting.
             const configuration = TrustedProxyConfiguration.fromConfig({ trustedProxies: "10.0.0.0/8" });
 
-            expect(configuration.trustedHostAllowlist).toEqual([]);
+            expect(configuration.hasTrustedHostAllowlist).toBe(false);
+            expect(configuration.isTrustedHost("anything.example")).toBe(false);
             expect(configuration.honoursRfc7239ForwardedHeader).toBe(false);
         });
     });

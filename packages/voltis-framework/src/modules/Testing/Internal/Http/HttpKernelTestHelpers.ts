@@ -2,6 +2,7 @@ import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Con
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
+import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import type { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import type { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { Router } from "@voltis/modules/Http/Routing/Router";
@@ -30,6 +31,7 @@ export function createTestHttpKernel(
         middlewareGlobalRegistry: middlewareGlobalRegistry,
         corsRequestProcessor: corsRequestProcessor,
         serviceContainer: overrides.serviceContainer ?? createTestServiceContainer(),
+        trustedProxyResolver: ForwardedHeaderResolver.disabled(),
         exceptionHandlers: overrides.exceptionHandlers ?? [],
     });
 }
