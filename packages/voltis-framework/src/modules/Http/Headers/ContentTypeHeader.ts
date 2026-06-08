@@ -1,4 +1,5 @@
 import { ContentTypeHeaderParser } from "@voltis/modules/Http/Headers/ContentTypeHeaderParser";
+import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 
 /**
  * Immutable value object representing a parsed HTTP Content-Type header.
@@ -38,6 +39,28 @@ export class ContentTypeHeader
     public get charset(): string | undefined
     {
         return this.parameter("charset");
+    }
+
+    /**
+     * Whether this is a JSON-family media type: `application/json` or any
+     * RFC 6839 `+json` structured suffix (`application/ld+json`,
+     * `application/vnd.api+json`). The match is exact on the base type or the
+     * suffix — `application/jsonish` is not JSON.
+     */
+    public isJson(): boolean
+    {
+        return this.mediaType === MediaType.Json || this.mediaType.endsWith("+json");
+    }
+
+    /**
+     * Whether this is an XML-family media type: `application/xml`, `text/xml`,
+     * or any RFC 6839 `+xml` structured suffix (`application/atom+xml`).
+     */
+    public isXml(): boolean
+    {
+        return this.mediaType === MediaType.Xml
+            || this.mediaType === MediaType.XmlText
+            || this.mediaType.endsWith("+xml");
     }
 
     public parameter(name: string): string | undefined
