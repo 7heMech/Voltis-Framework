@@ -224,7 +224,7 @@ export class ForwardedHeaderResolver
                 this.capForwardedForChain(parsed.forNodes),
                 parsed.proto,
                 parsed.host,
-                null
+                parsed.host === null ? null : this.extractHostPort(parsed.host)
             );
         }
 
@@ -577,6 +577,64 @@ export class ForwardedHeaderResolver
         }
 
         return host.slice(0, firstColonIndex);
+    }
+
+    /**
+     * The port embedded in a host authority (`example.com:8443` →
+     * `"8443"`, `[2001:db8::1]:8443` → `"8443"`), or `null` when none is
+     * present. The exact complement of {@link stripHostPort}: the two use
+     * identical bracket / single-colon rules to split a `host:port`
+     * authority into its parts, so a bracketless IPv6 literal (all colons,
+     * no port) yields `null` rather than a corrupt port.
+     *
+     * RFC 7239 carries the public-facing port inside the `host=` parameter
+     * (§5.3) — there is no separate port parameter as there is with
+     * `X-Forwarded-Port` — so this is how an RFC 7239 forwarded port
+     * reaches `resolvePort`. The extracted token is still range-validated
+     * by `parsePort`, so a non-numeric or out-of-range value fails safe to
+     * the scheme default.
+     */
+    private extractHostPort(host: string): string | null
+    {
+        if (host.startsWith("["))
+        {
+            const closingIndex = host.indexOf("]");
+
+            if (closingIndex === -1)
+            {
+                return null;
+            }
+
+            const afterBracket = host.slice(closingIndex + 1);
+
+            if (afterBracket.startsWith(":") === false)
+            {
+                return null;
+            }
+
+            const port = afterBracket.slice(1);
+
+            return port.length > 0 ? port : null;
+        }
+
+        const firstColonIndex = host.indexOf(":");
+
+        if (firstColonIndex === -1)
+        {
+            return null;
+        }
+
+        // Multiple colons with no brackets are a bracketless IPv6 host, not
+        // a `host:port` — there is no port to extract, matching
+        // stripHostPort, which leaves such a host intact.
+        if (firstColonIndex !== host.lastIndexOf(":"))
+        {
+            return null;
+        }
+
+        const port = host.slice(firstColonIndex + 1);
+
+        return port.length > 0 ? port : null;
     }
 
     /**

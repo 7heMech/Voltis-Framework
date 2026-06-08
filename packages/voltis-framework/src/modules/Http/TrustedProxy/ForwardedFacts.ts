@@ -10,9 +10,13 @@
  * `X-Forwarded-For`, and already has any chain-length cap applied. The
  * raw hop strings (which may carry brackets or a `:port`) are normalised
  * downstream by the resolver. `proto` / `host` / `port` are the single
- * effective tokens (leftmost for the `X-Forwarded-*` source); `port` is
- * `null` for the RFC 7239 source, where the port is embedded in the host
- * or `for` node and derived later.
+ * effective tokens (leftmost for the `X-Forwarded-*` source). `host` may
+ * still carry a `:port` authority — the resolver strips it downstream.
+ * `port` is the public-facing port as its own token: the dedicated
+ * `X-Forwarded-Port` value for the legacy source, or the port extracted
+ * from the `host=` authority for the RFC 7239 source (§5.3 carries the
+ * port inside `host=`, with no separate port parameter). `port` is `null`
+ * when none was forwarded.
  */
 export class ForwardedFacts
 {

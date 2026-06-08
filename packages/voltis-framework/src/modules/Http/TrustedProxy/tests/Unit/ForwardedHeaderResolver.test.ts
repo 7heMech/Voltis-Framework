@@ -778,6 +778,84 @@ describe("ForwardedHeaderResolver", () => {
         });
     });
 
+    describe("RFC 7239 host port derivation (§5.3 — the port lives inside host=)", () => {
+        // RFC 7239 has no dedicated port parameter: the public-facing port is
+        // carried inside the `host=` authority. The port is derived from that
+        // authority and routed through the same `resolvePort` gate as the
+        // legacy `X-Forwarded-Port`. Regression guard: a `host=example.com:8443`
+        // must resolve the port to 8443 — earlier the `:8443` was stripped off
+        // the host with nothing reading it, so the port silently fell back to
+        // the scheme default and RFC 7239 mode could not reflect a non-default
+        // public port at all (a parity gap with the X-Forwarded-Port path).
+        test("a port in the Forwarded host= authority is honoured — host=example.com:8443 → port 8443, host example.com", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8", useForwardedHeader: true }),
+                "10.0.0.1",
+                { "Forwarded": "proto=https;host=example.com:8443" }
+            );
+
+            expect(result.port).toBe(8443);
+            expect(result.host).toBe("example.com");
+            expect(result.scheme).toBe("https");
+        });
+
+        test("an IPv6 Forwarded host carries its port in the authority — host=\"[2001:db8::1]:8443\" → port 8443, host [2001:db8::1]", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8", useForwardedHeader: true }),
+                "10.0.0.1",
+                { "Forwarded": "proto=https;host=\"[2001:db8::1]:8443\"" }
+            );
+
+            expect(result.port).toBe(8443);
+            expect(result.host).toBe("[2001:db8::1]");
+        });
+
+        test("a Forwarded host with no port falls back to the scheme default — host=example.com + proto=https → port 443", () => {
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8", useForwardedHeader: true }),
+                "10.0.0.1",
+                { "Forwarded": "proto=https;host=example.com" }
+            );
+
+            expect(result.port).toBe(443);
+            expect(result.host).toBe("example.com");
+        });
+
+        test("the derived host port honours trustsForwardedPort() — dropping 'port' from trustedHeaders drops it, uniform with the X-Forwarded-Port gate", () => {
+            // The embedded RFC 7239 port flows through the same resolvePort gate
+            // as X-Forwarded-Port. An operator who removes `port` from the
+            // trusted-header set is saying "do not trust forwarded ports" —
+            // honoured uniformly across both modes, so the :8443 is dropped and
+            // the scheme default wins while the host (still trusted) resolves.
+            const result = resolve(
+                resolverFor({
+                    trustedProxies: "10.0.0.0/8",
+                    useForwardedHeader: true,
+                    trustedHeaders: "for,proto,host",
+                }),
+                "10.0.0.1",
+                { "Forwarded": "proto=https;host=example.com:8443" }
+            );
+
+            expect(result.port).toBe(443);
+            expect(result.host).toBe("example.com");
+        });
+
+        test("an out-of-range host port fails safe to the scheme default — host=example.com:99999 → port 443, never a corrupt port", () => {
+            // parsePort range-validates [1, 65535]; a numeric-but-invalid port is
+            // rejected and resolution falls back to the scheme default rather
+            // than honouring a corrupt value.
+            const result = resolve(
+                resolverFor({ trustedProxies: "10.0.0.0/8", useForwardedHeader: true }),
+                "10.0.0.1",
+                { "Forwarded": "proto=https;host=example.com:99999" }
+            );
+
+            expect(result.port).toBe(443);
+            expect(result.host).toBe("example.com");
+        });
+    });
+
     describe("conflicting forwarded headers (RFC 7239 mode)", () => {
         test("hasConflictingForwardedHeaders is true when a trusted peer sends BOTH Forwarded and a legacy header", () => {
             // The ambiguity flag is the kernel firewall's trigger to reject the

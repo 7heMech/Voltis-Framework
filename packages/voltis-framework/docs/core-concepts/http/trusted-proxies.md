@@ -180,7 +180,7 @@ In practice almost every proxy and CDN still emits `X-Forwarded-*` by default, s
 useForwardedHeader: env<boolean>('TRUSTED_PROXY_FORWARDED', false),
 ```
 
-When enabled (and the peer is trusted), Voltis resolves the client IP, scheme, and host from `Forwarded` instead of the `X-Forwarded-*` family. The `for` list is peeled exactly like `X-Forwarded-For` (the first element is the client-most), and quoted IPv6 nodes such as `for="[2001:db8::1]:443"` are handled.
+When enabled (and the peer is trusted), Voltis resolves the client IP, scheme, host, and port from `Forwarded` instead of the `X-Forwarded-*` family. The `for` list is peeled exactly like `X-Forwarded-For` (the first element is the client-most), and quoted IPv6 nodes such as `for="[2001:db8::1]:443"` are handled. RFC 7239 has no separate port parameter, so the public-facing port is taken from the `host=` authority — `host=shop.example.com:8443` resolves `request.port()` to `8443`, gated by the same `port` trusted-header as `X-Forwarded-Port`.
 
 > **Operator contract — strip the legacy headers.** Enabling RFC 7239 mode is a contract with your edge proxy: it MUST send `Forwarded` and **strip** the legacy `X-Forwarded-*` family. A request that arrives — from a trusted peer — carrying **both** is **rejected with `400`** (`ConflictingForwardedHeadersException`) rather than resolved from two potentially-contradictory sources, which is a known spoofing vector. If you enable `useForwardedHeader`, make sure your proxy removes `X-Forwarded-*` whenever it sets `Forwarded`.
 
