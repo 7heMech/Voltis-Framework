@@ -514,12 +514,14 @@ context.request.url.is("v1/orders/*"); // true
 The originating client IP and the effective scheme / host are resolved with awareness of trusted reverse proxies and load balancers:
 
 ```typescript
-context.request.clientIp();   // the real client, even behind a proxy
-context.request.rawIp;        // the raw socket peer
-context.request.scheme();     // "https" when TLS was terminated upstream
+context.request.clientIp();     // the real client, even behind a proxy
+context.request.rawIp;          // the raw socket peer
+context.request.scheme();       // "https" when TLS was terminated upstream
+context.request.host();         // the effective public host
+context.request.trustedHost();  // the host, GUARANTEED allowlist-validated (for absolute URLs)
 ```
 
-Each has its own page: [The request URL](./url.md) for the full URL surface, and [Trusted proxies and forwarded headers](./trusted-proxies.md) for `clientIp()` and the `X-Forwarded-*` trust model.
+Each has its own page: [The request URL](./url.md) for the full URL surface, [Trusted proxies and forwarded headers](./trusted-proxies.md) for `clientIp()` and the `X-Forwarded-*` trust model, and [Trusted hosts](./trusted-hosts.md) for the host firewall and `trustedHost()`.
 
 ---
 
@@ -527,6 +529,7 @@ Each has its own page: [The request URL](./url.md) for the full URL surface, and
 
 - [The request URL](./url.md) — `request.url`'s proxy-aware host / scheme / port / segments / `is(...)` / full-URL surface, and the native escape hatch.
 - [Trusted proxies and forwarded headers](./trusted-proxies.md) — `request.clientIp()` and the `X-Forwarded-*` trust model for apps behind a proxy or load balancer.
+- [Trusted hosts](./trusted-hosts.md) — the host-allowlist firewall and `request.trustedHost()` for building safe absolute URLs.
 - [Context](./context.md) — how `request` reaches your handler, plus the per-request state map for sharing data across middleware.
 - [Content Negotiation](./content-negotiation.md) — `accepts` / `prefers` / `wantsJson`, the `respondTo` responder, and `.produces(...)` route gating.
 - [XML requests and responses](./xml.md) — `request.xml()` and `response.xml()`, and the hardened XML engine's security posture.

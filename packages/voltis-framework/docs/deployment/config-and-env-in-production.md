@@ -138,6 +138,7 @@ Before going live, confirm the following:
 - [ ] If rotating `APP_KEY`, the previous value is in `APP_PREVIOUS_KEYS` **before** the new key is rolled out. See [Encryption — Key rotation](../encryption/key-rotation.md).
 - [ ] **Secrets are not committed to source control.**
 - [ ] If the app runs behind a reverse proxy or load balancer, **`TRUSTED_PROXIES` is set** to the proxy's address(es) — otherwise client IP, scheme, and host reflect the proxy, not the client. See [Trusted proxies](../core-concepts/http/trusted-proxies.md).
+- [ ] If the app builds absolute URLs from the request host (password-reset / confirmation links, redirects), **`TRUSTED_HOSTS` is set** to your public host(s) — the host firewall then rejects a spoofed `Host` with `400`. See [Trusted hosts](../core-concepts/http/trusted-hosts.md).
 - [ ] Start the bundle with `bun dist/main.compiled.js` from the application root, or set `cwd` explicitly.
 
 ---
@@ -184,4 +185,5 @@ A future Voltis release will allow config files to be bundled directly into the 
 - [Production builds](./production-builds.md) — `voltis compile`, `voltis build`, and the full build pipeline.
 - [Environment variables](../config/env.md) — `env.schema.ts`, `.env` precedence, validation rules.
 - [Configuration overview](../config/index.md) — `env()`, `config()`, and the config tree.
-- [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) — the `TRUSTED_PROXIES` env var and `config/http.ts` for apps deployed behind a proxy or load balancer.
+- [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) — the `TRUSTED_PROXIES` / `TRUSTED_PROXY_*` env vars and `config/http.ts` for apps deployed behind a proxy or load balancer.
+- [Trusted hosts](../core-concepts/http/trusted-hosts.md) — the `TRUSTED_HOSTS` allowlist firewall for safe absolute-URL building.

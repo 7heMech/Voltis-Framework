@@ -43,7 +43,7 @@ if (context.request.url.isSecure() === false)
 }
 ```
 
-> **Security caveat:** `url.httpHost` / `url.host` is **trusted-proxy-asserted, not allowlist-validated yet**. Behind a compromised or misconfigured proxy, a spoofed `X-Forwarded-Host` would turn a redirect like the one above into an **open redirect** to an attacker-controlled host. Until the trusted-hosts allowlist lands, don't build security-sensitive absolute URLs from the forwarded host — prefer a fixed canonical host from config. See [Known limitations → Trusted-hosts allowlist](./trusted-proxies.md#known-limitations-by-design-for-now).
+> **Security caveat:** `url.host` / `url.httpHost` reflect the client-controlled `Host` (or a trusted proxy's `X-Forwarded-Host`). With **no** host allowlist configured, a spoofed host turns a redirect like the one above into an **open redirect** to an attacker-controlled host. Configure a [`trustedHosts` allowlist](./trusted-hosts.md): the firewall then rejects a non-matching host with `400` before any handler runs, and `request.trustedHost()` returns a host that is *guaranteed* validated. Build security-sensitive absolute URLs (redirects, password-reset links) from `request.trustedHost()`, not the raw host.
 
 For convenience the two most common reads are also mirrored directly on the request: `request.scheme()` and `request.secure()` return the same values as `request.url.scheme` and `request.url.isSecure()`.
 
@@ -97,6 +97,29 @@ context.request.url.fullWithQuery({ tag: ["a", "b"] }); // "...&tag=a&tag=b"    
 ```
 
 > **`href` vs `full()`.** `url.href` returns the **native** href as parsed from the socket — behind a proxy that's the internal origin. `url.full()` (and `toString()`) returns the **effective public-facing** URL. Use `full()` for anything user-facing (links, redirects, logs); reach for `href` / `native` only when you specifically want the locally-parsed address.
+
+---
+
+## The base path (`X-Forwarded-Prefix`)
+
+When the app is mounted under a sub-path by a trusted proxy — served at `https://example.com/api/...` where the proxy strips `/api` and forwards `/...` — Voltis can prepend that public prefix to generated URLs so links reflect the mount point. This is opt-in via `useForwardedPrefix`; see [Trusted proxies → The public base path](./trusted-proxies.md#the-public-base-path-x-forwarded-prefix).
+
+| Member | Returns | Notes |
+| --- | --- | --- |
+| `url.basePath` | `string` | The external base path from a trusted `X-Forwarded-Prefix` (e.g. `/api`), or `''` when none |
+
+```typescript
+// App receives GET /orders; the trusted proxy sent X-Forwarded-Prefix: /api
+context.request.url.basePath;            // "/api"
+context.request.url.full();              // "https://example.com/api/orders"
+context.request.url.fullWithoutQuery();  // "https://example.com/api/orders"
+
+context.request.path;                    // "/orders"   — UNCHANGED
+context.request.url.segments();          // ["orders"]  — UNCHANGED
+context.request.url.is("orders");        // true        — routing-side, prefix-free
+```
+
+The base path is **URL-generation only**: `full()`, `fullWithoutQuery()`, and `fullWithQuery()` prepend it, but it never touches `path`, `segments()`, `is(...)`, `pathname`, or routing — the proxy already stripped the prefix before forwarding, so the app routes on the correct path as received. `request.basePath()` is a convenience mirror of `url.basePath`. The value is `''` whenever prefix support is off or no trusted `X-Forwarded-Prefix` is present, so `full()` is unaffected in the common case.
 
 ---
 
@@ -196,7 +219,8 @@ const origin = context.request.url.native.origin;
 
 ## Related
 
-- [Trusted proxies and forwarded headers](./trusted-proxies.md) — how `scheme` / `host` / `port` become proxy-aware, plus `request.clientIp()` for the originating client IP behind a load balancer.
+- [Trusted proxies and forwarded headers](./trusted-proxies.md) — how `scheme` / `host` / `port` / `basePath` become proxy-aware, plus `request.clientIp()` for the originating client IP behind a load balancer.
+- [Trusted hosts](./trusted-hosts.md) — the host-allowlist firewall behind the security caveat above, and `request.trustedHost()` for a guaranteed-validated host.
 - [Request](./request.md) — the typed query / body / route-parameter accessors, and `request.query` (the convenience layer over `url.searchParams`).
 - [Response](./response.md) — `response.redirect(...)` and the response builder used alongside the URL helpers above.
 - [Routing](../routing.md) — the `:param` / `*` / `**` route patterns that `is()` mirrors, and how route parameters are matched before they reach `request.params`.
