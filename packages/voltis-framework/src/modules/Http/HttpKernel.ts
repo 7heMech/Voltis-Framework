@@ -284,6 +284,10 @@ export class HttpKernel
                 `This resource cannot produce a representation acceptable to the request. Available: ${producedMediaTypes.join(", ")}.`
             );
         }
+
+        // The route negotiates its representation on the Accept header, so
+        // signal caches that a passing response varies on it.
+        context.response.vary("Accept");
     }
 
     private applyNonMatchedRouteResult(context: Context, routeResolveResult: RouteResolveResult): void
