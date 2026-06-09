@@ -901,4 +901,127 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             expect(body.errors).toEqual(fieldErrors);
         });
     });
+
+    describe("negotiated responses carry Vary: Accept so shared caches key on the representation", () =>
+    {
+        test("a respondTo() JSON success response sets Vary: Accept", async () =>
+        {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/article", async (context) => {
+                return await context.respondTo({
+                    json: () => context.response.json({ title: "Hi" }),
+                    html: () => context.response.html("<h1>Hi</h1>"),
+                });
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createContextWithAccept("/article", MediaType.Json));
+
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(response.headers.get("Vary")).toBe("Accept");
+        });
+
+        test("a respondTo() HTML success response also sets Vary: Accept", async () =>
+        {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/article", async (context) => {
+                return await context.respondTo({
+                    json: () => context.response.json({ title: "Hi" }),
+                    html: () => context.response.html("<h1>Hi</h1>"),
+                });
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createContextWithAccept("/article", MediaType.Html));
+
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(response.headers.get("Vary")).toBe("Accept");
+        });
+
+        test("a produces-gated route that passes sets Vary: Accept on the success response", async () =>
+        {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/users", (context) => {
+                return context.response.json({ users: [] });
+            }).produces(MediaType.Json);
+            router.compile();
+
+            const response = await httpKernel.handle(createContextWithAccept("/users", MediaType.Json));
+
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(response.headers.get("Vary")).toBe("Accept");
+        });
+
+        test("a produces-gate 406 carries Vary: Accept — the rejection itself depends on Accept", async () =>
+        {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/users", (context) => {
+                return context.response.json({ users: [] });
+            }).produces(MediaType.Json);
+            router.compile();
+
+            const response = await httpKernel.handle(createContextWithAccept("/users", MediaType.Html));
+
+            expect(response.status).toBe(HttpStatus.NOT_ACCEPTABLE);
+            expect(response.headers.get("Vary")).toBe("Accept");
+        });
+
+        test("a respondTo() 406 carries Vary: Accept", async () =>
+        {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            // Offers only JSON; the client accepts only XML → 406.
+            router.get("/article", async (context) => {
+                return await context.respondTo({
+                    json: () => context.response.json({ title: "Hi" }),
+                });
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createContextWithAccept("/article", MediaType.Xml));
+
+            expect(response.status).toBe(HttpStatus.NOT_ACCEPTABLE);
+            expect(response.headers.get("Vary")).toBe("Accept");
+        });
+
+        test("a negotiated 404 carries Vary: Accept", async () =>
+        {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/exists", (context) => context.response.json({ ok: true }));
+            router.compile();
+
+            const response = await httpKernel.handle(createContextWithAccept("/missing", MediaType.Json));
+
+            expect(response.status).toBe(HttpStatus.NOT_FOUND);
+            expect(response.headers.get("Vary")).toBe("Accept");
+        });
+
+        test("a plain, non-negotiated response carries no Vary header — the framework does not over-vary", async () =>
+        {
+            // Guards against blanket-stamping Vary: a route that neither uses
+            // respondTo / produces nor errors does not vary on Accept, so emitting
+            // Vary would needlessly fragment shared-cache keyspace.
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/static", (context) => context.response.json({ ok: true }));
+            router.compile();
+
+            const response = await httpKernel.handle(createContextWithAccept("/static", MediaType.Json));
+
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(response.headers.get("Vary")).toBeNull();
+        });
+    });
 });
