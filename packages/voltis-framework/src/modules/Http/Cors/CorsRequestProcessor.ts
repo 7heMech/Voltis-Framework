@@ -301,7 +301,7 @@ export class CorsRequestProcessor
 
         if (allowedOrigin !== "*")
         {
-            this.appendVaryHeader(context.response, "Origin");
+            context.response.vary("Origin");
         }
     }
 
@@ -456,51 +456,7 @@ export class CorsRequestProcessor
             varyHeaders.push("Access-Control-Request-Headers");
         }
 
-        this.appendVaryHeader(response, ...varyHeaders);
-    }
-
-    private appendVaryHeader(response: HttpResponse, ...varyHeaderValues: string[]): void
-    {
-        const existingVaryHeader = response.headers.get("Vary");
-
-        // Start with existing Vary header values, build a clean list of unique values first
-        const mergedVaryHeaderValues = existingVaryHeader === null
-            ? []
-            : existingVaryHeader.split(",").map((value) => {
-                return value.trim();
-            }).filter((value) => {
-                return value.length > 0;
-            });
-
-        // Build a set of unique lower-case values for quick lookup
-        const mergedVaryHeaderLookup = new Set(mergedVaryHeaderValues.map((value) => {
-            return value.toLowerCase();
-        }));
-
-        for (const varyHeaderValue of varyHeaderValues)
-        {
-            const trimmedVaryHeaderValue = varyHeaderValue.trim();
-
-            if (trimmedVaryHeaderValue.length === 0)
-            {
-                continue;
-            }
-
-            const lowerCaseVaryHeaderValue = trimmedVaryHeaderValue.toLowerCase();
-
-            if (mergedVaryHeaderLookup.has(lowerCaseVaryHeaderValue))
-            {
-                continue;
-            }
-
-            mergedVaryHeaderLookup.add(lowerCaseVaryHeaderValue);
-            mergedVaryHeaderValues.push(trimmedVaryHeaderValue);
-        }
-
-        if (mergedVaryHeaderValues.length > 0)
-        {
-            response.setHeader("Vary", mergedVaryHeaderValues.join(", "));
-        }
+        response.vary(...varyHeaders);
     }
 
     private parseAllowHeader(allowHeader: string): HttpMethod[]
