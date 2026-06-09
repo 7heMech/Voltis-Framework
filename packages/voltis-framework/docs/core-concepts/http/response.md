@@ -180,5 +180,6 @@ The builder never hides the underlying primitives:
 - [XML requests and responses](./xml.md) — `response.xml()` serialisation conventions and the hardened `request.xml()` parser.
 - [Headers](./headers.md) — the date-header helpers (`lastModified` / `expires` / `date`) and the auto-stamped `Date` response header.
 - [Caching and conditional requests](./caching.md) — `etag()`, `cacheControl()` / `noStore()`, and the `isNotModified()` / `notModified()` 304 primitives.
+- [The Vary header](./vary.md) — the accumulating `response.vary()` / `getVary()`, and the `Accept` / `Origin` values content negotiation and CORS set on the response automatically.
 - [Routing — Route Handler Contract](../routing.md#route-handler-contract) — why every handler must return `context.response`.
 - [Controllers](../controllers.md) — actions return an `HttpResponse`, with `context.response` shown throughout.
