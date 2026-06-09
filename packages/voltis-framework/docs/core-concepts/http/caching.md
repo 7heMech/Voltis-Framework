@@ -186,6 +186,7 @@ These are programmer errors — they signal a bad value passed at the call site 
 
 - [Headers](./headers.md) — `response.lastModified()` / `expires()` / `date()`, the auto-stamped `Date` header, and `request.tryDateHeader()` for reading conditional request headers.
 - [Response](./response.md) — the full `context.response` builder these methods live on.
+- [The Vary header](./vary.md) — why a `304` must carry `Vary`, the accumulating `response.vary()` API, and the `Accept` / `Origin` values content negotiation and CORS set automatically.
 - [HTTP-date headers](../../datetime/http-dates.md) — the RFC 7231 parser/emitter on `Instant` that backs `Last-Modified` and `If-Modified-Since`, with the strict-validation rationale.
 - [CORS](./cors.md) — sets `Vary`, which `notModified()` deliberately preserves on a `304`.
 - [Production builds](../../deployment/production-builds.md) — the minification rules; `CacheControl` and `EntityTag` are minification-safe value types.
