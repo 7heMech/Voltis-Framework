@@ -252,7 +252,11 @@ describe("CorsMiddleware integration", () => {
                 const corsErrorBody = JSON.parse(await response.text());
                 expect(corsErrorBody.code).toBe("internal_server_error");
                 expect(response.headers.get("Access-Control-Allow-Origin")).toBe("http://frontend.voltis.test");
-                expect(response.headers.get("Vary")).toBe("Origin");
+                // The 500 body is content-negotiated (JSON vs HTML by Accept), so the
+                // response varies on Accept; CORS additionally varies on Origin. Both
+                // axes accumulate into one canonical header — the negotiated renderer
+                // adds Accept, then the post-error CORS re-apply adds Origin.
+                expect(response.headers.get("Vary")).toBe("Accept, Origin");
             }
             finally
             {

@@ -158,6 +158,10 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         errors?: Readonly<Record<string, string[]>>
     ): void
     {
+        // Negotiated errors render as JSON or HTML depending on the request's
+        // Accept header, so they vary on it — signal caches accordingly.
+        context.response.vary("Accept");
+
         if (context.request.wantsJson())
         {
             context.response.json(

@@ -43,6 +43,7 @@ This documentation covers how to use the framework, understand its architecture,
     - [Headers](./core-concepts/http/headers.md) — reading date headers via `request.tryDateHeader`, the auto-stamped `Date` response header, and setting `Last-Modified` / `Expires`
     - [Caching and conditional requests](./core-concepts/http/caching.md) — `ETag`, `If-None-Match` / `If-Modified-Since` → `304` via `isNotModified()` / `notModified()`, and the `CacheControl` directive builder
     - [CORS](./core-concepts/http/cors.md) — first-party Cross-Origin Resource Sharing: preflight handling, response headers, and per-route policy overrides
+    - [The Vary header](./core-concepts/http/vary.md) — response-cache correctness: the accumulating `response.vary()` / `getVary()`, the `Accept` / `Origin` values content negotiation and CORS set automatically, the `*` wildcard, and the manual-`wantsJson()` gotcha
 - [Exceptions](./core-concepts/exceptions.md)
     - [Domain and Application Exceptions](./core-concepts/domain-exceptions.md)
     - [Exception Handling](./core-concepts/exception-handling.md)

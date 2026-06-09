@@ -449,6 +449,94 @@ describe("HttpResponse", () => {
         });
     });
 
+    describe("vary() / getVary()", () => {
+        test("sets the Vary header and reads it back via getVary()", () => {
+            const response = new HttpResponse();
+
+            response.vary("Accept");
+
+            expect(response.headers.get("Vary")).toBe("Accept");
+            expect(response.getVary()).toEqual(["Accept"]);
+        });
+
+        test("accumulates across calls instead of overwriting — the core invariant", () => {
+            // The whole point of vary(): independent contributors (CORS, content
+            // negotiation, future compression) must merge, never clobber.
+            const response = new HttpResponse();
+
+            response.vary("Origin").vary("Accept");
+
+            expect(response.headers.get("Vary")).toBe("Origin, Accept");
+            expect(response.getVary()).toEqual(["Origin", "Accept"]);
+        });
+
+        test("merges multiple names given in a single call", () => {
+            const response = new HttpResponse();
+
+            response.vary("Origin", "Accept");
+
+            expect(response.headers.get("Vary")).toBe("Origin, Accept");
+        });
+
+        test("de-duplicates case-insensitively, keeping the first-seen casing", () => {
+            const response = new HttpResponse();
+
+            response.vary("Accept").vary("accept");
+
+            expect(response.headers.get("Vary")).toBe("Accept");
+            expect(response.getVary()).toEqual(["Accept"]);
+        });
+
+        test("a `*` overrides every named header", () => {
+            const response = new HttpResponse();
+
+            response.vary("Accept").vary("*");
+
+            expect(response.headers.get("Vary")).toBe("*");
+            expect(response.getVary()).toEqual(["*"]);
+        });
+
+        test("once `*` is set it is sticky — later names cannot clear it", () => {
+            const response = new HttpResponse();
+
+            response.vary("*").vary("Accept");
+
+            expect(response.headers.get("Vary")).toBe("*");
+        });
+
+        test("omits the header entirely when nothing accumulates", () => {
+            // An empty set must not emit a blank `Vary:` — caches treat that very
+            // differently from an absent header.
+            const response = new HttpResponse();
+
+            response.vary();
+
+            expect(response.headers.get("Vary")).toBeNull();
+            expect(response.getVary()).toEqual([]);
+        });
+
+        test("getVary() is an empty array when no Vary header is present", () => {
+            expect(new HttpResponse().getVary()).toEqual([]);
+        });
+
+        test("returns `this` for fluent chaining", () => {
+            const response = new HttpResponse();
+
+            expect(response.vary("Accept")).toBe(response);
+        });
+
+        test("a Vary set via vary() survives a 304 rewrite", () => {
+            // Eager-merge keeps Vary a real header, so notModified()'s existing
+            // preserve logic carries it onto the 304 unchanged.
+            const response = new HttpResponse();
+            response.json({ id: 1 }).etag("v1").vary("Origin", "Accept");
+
+            response.notModified();
+
+            expect(response.headers.get("Vary")).toBe("Origin, Accept");
+        });
+    });
+
     describe("isNotModified", () => {
         const matchingRequest = () =>
             HttpRequest.fromBunRequest(

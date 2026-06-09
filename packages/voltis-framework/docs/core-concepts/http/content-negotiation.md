@@ -250,6 +250,7 @@ The instance is cached per request, so repeated calls are free. Most handlers ne
 ## Related
 
 - [Response](./response.md) — `response.json` / `html` / `text` / `xml`, the building blocks every `respondTo` branch returns.
+- [The Vary header](./vary.md) — negotiating on `Accept` sets `Vary: Accept` automatically; this is also where the manual `response.vary("Accept")` for hand-rolled `wantsJson()` branching is documented.
 - [XML requests and responses](./xml.md) — `request.xml()` and `response.xml()`, the hardened XML engine behind the `xml` negotiation branch.
 - [Routing — Producible media types](../routing.md#producible-media-types-and-the-406-gate) — `.produces(...)` on routes and groups, and the kernel `406` gate in full.
 - [Exception Handling — Negotiated rendering](../exception-handling.md#negotiated-rendering-json-vs-html) — how error responses pick JSON vs HTML, and the built-in HTML error page.

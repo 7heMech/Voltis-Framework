@@ -4,6 +4,7 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
 import { EntityTag } from "@voltis/modules/Http/Headers/EntityTag";
+import { VaryHeader } from "@voltis/modules/Http/Headers/VaryHeader";
 import { XmlSerialiser } from "@voltis/modules/Http/Xml/XmlSerialiser";
 import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 
@@ -324,6 +325,42 @@ export class HttpResponse
     public noStore(): this
     {
         return this.cacheControl(CacheControl.noStore());
+    }
+
+    /**
+     * Accumulate one or more header names into the `Vary` response header,
+     * merging with any already present rather than overwriting them — so
+     * contributions from CORS, content negotiation, and (later) compression
+     * coexist. Names are de-duplicated case-insensitively; a `*` collapses the
+     * header to `Vary: *` and sticks. This is the only sanctioned way to set
+     * `Vary`; prefer it over `setHeader("Vary", ...)`, which overwrites.
+     *
+     *     context.response.json(payload).vary("Accept");
+     */
+    public vary(...headerNames: string[]): this
+    {
+        const merged = VaryHeader.parse(this.responseHeaders.get("Vary")).add(...headerNames);
+        const headerValue = merged.toHeaderValue();
+
+        if (headerValue === null)
+        {
+            this.responseHeaders.delete("Vary");
+        }
+        else
+        {
+            this.responseHeaders.set("Vary", headerValue);
+        }
+
+        return this;
+    }
+
+    /**
+     * The header names currently in the `Vary` header, in order: `["*"]` when
+     * the header is `*`, the names otherwise, or `[]` when absent.
+     */
+    public getVary(): readonly string[]
+    {
+        return VaryHeader.parse(this.responseHeaders.get("Vary")).toArray();
     }
 
     /**

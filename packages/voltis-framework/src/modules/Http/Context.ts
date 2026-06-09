@@ -154,7 +154,13 @@ export class Context
 
         const selected = entries.find((entry) => entry.mediaType === chosen)!;
 
-        return await selected.callback();
+        const response = await selected.callback();
+
+        // The chosen representation depends on the Accept header, so signal
+        // caches that this response varies on it.
+        this.responseInstance.vary("Accept");
+
+        return response;
     }
 
     // Each representation key maps to one or more concrete media types. XML has

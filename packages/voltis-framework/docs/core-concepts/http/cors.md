@@ -20,6 +20,7 @@ When CORS is enabled for a request, Voltis will:
 - short-circuit those preflights before auth, validation, controllers, or deeper middleware
 - add CORS headers to normal matched responses
 - add CORS headers to framework-generated responses such as `404`, `405`, and matched-route `500` responses when the policy allows the origin
+- add `Vary: Origin` to those responses (and the preflight `Vary` variants) so a shared cache cannot serve one origin's CORS response to another — see [The Vary header](./vary.md)
 
 If a request does not match an enabled CORS policy, Voltis does not send permissive CORS headers.
 
@@ -239,4 +240,5 @@ The admin group receives a tighter, role-specific policy while the global defaul
 ## Related
 
 - [Middleware](../middleware.md) — CORS is registered internally as global before-middleware; this is where the stack placement is explained.
+- [The Vary header](./vary.md) — CORS sets `Vary: Origin` (and the preflight variants); this explains why, and how it accumulates with other `Vary` contributions instead of overwriting them.
 - [Request](./request.md) — the typed query/body/route-param accessors and the full request input surface.
