@@ -43,6 +43,25 @@ export type TrustedProxySetting = string | readonly string[];
 
 export type HttpConfigShape = {
     /**
+     * Maximum request body size in bytes — the framework's request-body
+     * cap, and the only REQUIRED value in `config/http.ts` (the
+     * trusted-proxy keys are opt-in by value). Must be a positive whole
+     * number of bytes; `ByteSize.mebibytes(16)` reads better than
+     * `16777216`. Boot fails with `InvalidBodySizeLimitError` when it
+     * is missing or malformed.
+     *
+     * Routes may override it with `.maxBodySize(...)` — stricter or
+     * larger. The transport ceiling passed to `Bun.serve`
+     * (`maxRequestBodySize`) is computed at boot as the LARGEST of this
+     * value and every route override, so a generous upload route never
+     * loosens the limit the kernel enforces on other routes: each
+     * request is checked against its own route's effective limit
+     * (route override, or this value) and rejected with
+     * `413 Payload Too Large` before handlers or validation run.
+     */
+    readonly maxBodySize: number;
+
+    /**
      * Trusted proxy IPs / CIDR ranges. The default (`''` / empty) means
      * NO forwarded headers are ever honoured — `request.clientIp()`
      * equals the raw socket peer, and the scheme/host/port come from the
