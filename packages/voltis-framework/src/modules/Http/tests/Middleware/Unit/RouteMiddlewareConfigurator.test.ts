@@ -8,6 +8,7 @@ import {
     type RouteMutationGuard,
 } from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
 import { RouteCorsMode, createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import { createInheritedRouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import { defineMiddlewareGroups } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
 import { defineMiddlewareAliases } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
@@ -40,6 +41,7 @@ class TestRouteMiddlewareConfigurator extends RouteMiddlewareConfigurator
             createEmptyRouteMiddlewareDefinition(),
             createInheritedRouteCorsDefinition(),
             [],
+            createInheritedRouteBodyLimit(),
             routeMutationGuard
         );
     }

@@ -3,7 +3,7 @@ import { Context } from "@voltis/modules/Http/Context";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
-import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
+import type { TrustedProxyConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
@@ -27,7 +27,7 @@ const TRUSTED_PROXY_PEER = "127.0.0.1";
 const ALLOWLISTED_HOST = "shop.example.com";
 const UNTRUSTED_HOST = "evil.example.com";
 
-function buildResolver(httpConfig: HttpConfigShape): ForwardedHeaderResolver
+function buildResolver(httpConfig: TrustedProxyConfigShape): ForwardedHeaderResolver
 {
     return new ForwardedHeaderResolver(TrustedProxyConfiguration.fromConfig(httpConfig));
 }
