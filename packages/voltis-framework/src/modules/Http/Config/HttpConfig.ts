@@ -137,3 +137,21 @@ export type HttpConfigShape = {
      */
     readonly maxForwardedForHops?: number;
 };
+
+/**
+ * The trusted-proxy slice of {@link HttpConfigShape} — exactly the keys
+ * `TrustedProxyConfiguration.fromConfig` consumes. Proxy-policy
+ * consumers accept this narrower shape so they (and their tests) never
+ * depend on unrelated required keys like `maxBodySize`; the full
+ * config-file object remains assignable to it.
+ */
+export type TrustedProxyConfigShape = Pick<
+    HttpConfigShape,
+    | "trustedProxies"
+    | "trustedHeaders"
+    | "trustedHosts"
+    | "useForwardedHeader"
+    | "useForwardedPrefix"
+    | "useRealIpFallback"
+    | "maxForwardedForHops"
+>;
