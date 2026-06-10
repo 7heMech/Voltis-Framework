@@ -9,6 +9,13 @@ import {
     cloneRouteCorsDefinition,
     createInheritedRouteCorsDefinition,
 } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
+import { ByteSize } from "@voltis/modules/Http/Support/ByteSize";
+import {
+    cloneRouteBodyLimit,
+    createInheritedRouteBodyLimit,
+    type RouteBodyLimit,
+} from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteGroupOptions } from "@voltis/modules/Http/Routing/Types/RouteGroupOptions";
 import {
@@ -49,7 +56,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         metadata: RouteGroupMetadata
     )
     {
-        super(metadata.middleware, metadata.cors, metadata.produces, routeMutationGuard);
+        super(metadata.middleware, metadata.cors, metadata.produces, metadata.bodyLimit, routeMutationGuard);
         this.routeDefinitionRegistrar = routeDefinitionRegistrar;
         this.metadata = metadata;
     }
@@ -67,6 +74,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             middleware: createEmptyRouteMiddlewareDefinition(),
             cors: createInheritedRouteCorsDefinition(),
             produces: [],
+            bodyLimit: createInheritedRouteBodyLimit(),
         });
     }
 
@@ -175,6 +183,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             routeDefinitionMetadata.middleware,
             routeDefinitionMetadata.cors,
             produces,
+            routeDefinitionMetadata.bodyLimit,
             this.routeMutationGuard
         );
     }
@@ -188,6 +197,9 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             middleware: cloneRouteMiddlewareDefinition(this.metadata.middleware),
             cors: cloneRouteCorsDefinition(this.metadata.cors),
             produces: produces,
+            // Cloned so a route's own `.maxBodySize(...)` cannot leak into
+            // its siblings — the produces/cors isolation rule.
+            bodyLimit: cloneRouteBodyLimit(this.metadata.bodyLimit),
         };
     }
 
@@ -213,7 +225,34 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             // Child groups accumulate produced types from the parent, mirroring
             // middleware inheritance.
             produces: [...this.metadata.produces, ...(groupOptions.produces ?? [])],
+            bodyLimit: this.createChildRouteBodyLimit(groupOptions),
         };
+    }
+
+    /**
+     * A body limit is a single scalar, so child-group inheritance is
+     * closest-wins (like `domain`/`subdomain`), not accumulation: the
+     * group option overrides the parent's value when present, and routes
+     * inside can still override again via `.maxBodySize(...)`.
+     */
+    private createChildRouteBodyLimit(groupOptions: RouteGroupOptions): RouteBodyLimit
+    {
+        const childRouteBodyLimit = cloneRouteBodyLimit(this.metadata.bodyLimit);
+
+        if (groupOptions.maxBodySize !== undefined)
+        {
+            if (ByteSize.isPositiveByteCount(groupOptions.maxBodySize) === false)
+            {
+                throw new InvalidBodySizeLimitError(
+                    "The group maxBodySize option",
+                    groupOptions.maxBodySize
+                );
+            }
+
+            childRouteBodyLimit.maxBytes = groupOptions.maxBodySize;
+        }
+
+        return childRouteBodyLimit;
     }
 
     private resolveRouteGroupOptions<Prefix extends string>(

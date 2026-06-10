@@ -15,6 +15,7 @@ import { materialiseMatchedRouteParameters } from "@voltis/modules/Http/Routing/
 import { resolveCompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteBucket";
 import type { CompiledRouteRecord } from "@voltis/modules/Http/Routing/Internal/CompiledRouteRecord";
 import { MatchedRouteHandle } from "@voltis/modules/Http/Routing/Internal/MatchedRouteHandle";
+import { createInheritedRouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
 import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
 import { RouteCompiler } from "@voltis/modules/Http/Routing/RouteCompiler";
@@ -136,6 +137,7 @@ function createRootRouteDefinitionMetadata(produces: string[]): RouteDefinitionM
         middleware: createEmptyRouteMiddlewareDefinition(),
         cors: createInheritedRouteCorsDefinition(),
         produces: produces,
+        bodyLimit: createInheritedRouteBodyLimit(),
     };
 }
 
@@ -408,6 +410,31 @@ export class Router
         return routeMatchedResult;
     }
 
+    /**
+     * The largest per-route `.maxBodySize(...)` override across every
+     * registered route, or `null` when no route declares one. The HTTP
+     * server reads this once at start to raise the `Bun.serve`
+     * transport ceiling (`maxRequestBodySize`) above the global
+     * `http.maxBodySize` when a route legitimately accepts more — the
+     * kernel still enforces each route's own effective limit.
+     */
+    public maxConfiguredRouteBodySize(): number | null
+    {
+        let largestMaxBytes: number | null = null;
+
+        for (const routeDefinition of this.routeDefinitions)
+        {
+            const routeMaxBytes = routeDefinition.metadata.bodyLimit.maxBytes;
+
+            if (routeMaxBytes !== null && (largestMaxBytes === null || routeMaxBytes > largestMaxBytes))
+            {
+                largestMaxBytes = routeMaxBytes;
+            }
+        }
+
+        return largestMaxBytes;
+    }
+
     private registerRootRoute(
         method: HttpMethod,
         path: string,
@@ -426,6 +453,7 @@ export class Router
             routeDefinitionMetadata.middleware,
             routeDefinitionMetadata.cors,
             produces,
+            routeDefinitionMetadata.bodyLimit,
             this.ensureRoutesAreMutable.bind(this)
         );
     }
@@ -638,6 +666,7 @@ export class Router
             Object.freeze(routeDefinition.metadata.middleware);
             Object.freeze(routeDefinition.metadata.cors);
             Object.freeze(routeDefinition.metadata.produces);
+            Object.freeze(routeDefinition.metadata.bodyLimit);
             Object.freeze(routeDefinition.metadata);
         }
     }
