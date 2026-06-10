@@ -1,5 +1,5 @@
 import { TRUSTED_HEADER_NAMES } from "@voltis/modules/Http/Config/HttpConfig";
-import type { HttpConfigShape, TrustedHeaderName, TrustedProxySetting } from "@voltis/modules/Http/Config/HttpConfig";
+import type { TrustedHeaderName, TrustedProxyConfigShape, TrustedProxySetting } from "@voltis/modules/Http/Config/HttpConfig";
 import { InvalidTrustedHeaderError } from "@voltis/modules/Http/TrustedProxy/Errors/InvalidTrustedHeaderError";
 import { IpAddress } from "@voltis/modules/Http/TrustedProxy/Ip/IpAddress";
 import { IpRange } from "@voltis/modules/Http/TrustedProxy/Ip/IpRange";
@@ -64,7 +64,7 @@ export class TrustedProxyConfiguration
      * fail the boot, never silently downgrade the app to "trust nobody"
      * (bad proxy) or "honour none of the proxy's headers" (bad header).
      */
-    public static fromConfig(httpConfig: HttpConfigShape | undefined): TrustedProxyConfiguration
+    public static fromConfig(httpConfig: TrustedProxyConfigShape | undefined): TrustedProxyConfiguration
     {
         const proxyTokens = TrustedProxyConfiguration.normaliseTokens(httpConfig?.trustedProxies);
         const trustAllProxies = proxyTokens.includes(TRUST_ALL_SENTINEL);
