@@ -1,4 +1,5 @@
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
+import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 import { XmlBodyParser } from "@voltis/modules/Http/Xml/XmlBodyParser";
 
 interface RequestWithBytes extends Request
@@ -12,6 +13,7 @@ export class HttpRequestBody
 {
     private readonly originalRequest: Request;
     private readonly textDecoder: TextDecoder;
+    private maxBytes: number | null;
     private bytesPromise: Promise<Uint8Array> | null;
     private textPromise: Promise<string> | null;
     private jsonPromise: Promise<unknown> | null;
@@ -22,11 +24,24 @@ export class HttpRequestBody
     {
         this.originalRequest = originalRequest;
         this.textDecoder = new TextDecoder();
+        this.maxBytes = null;
         this.bytesPromise = null;
         this.textPromise = null;
         this.jsonPromise = null;
         this.xmlPromise = null;
         this.formDataPromise = null;
+    }
+
+    /**
+     * Arm the request-body size cap for this request. The kernel calls
+     * this once the matched route's effective limit is known — before
+     * middleware or handlers can read the body — so every body accessor
+     * is bounded. Unarmed (the default, e.g. requests constructed
+     * directly in tests), no framework-layer cap applies.
+     */
+    public applyMaxBytes(maxBytes: number): void
+    {
+        this.maxBytes = maxBytes;
     }
 
     /**
@@ -145,14 +160,36 @@ export class HttpRequestBody
             return emptyBodyBytes;
         }
 
-        if (this.hasBytesReader(this.originalRequest))
+        const bodyBytes = this.hasBytesReader(this.originalRequest)
+            ? await this.originalRequest.bytes()
+            : new Uint8Array(await this.originalRequest.arrayBuffer());
+
+        this.assertWithinBodyLimit(bodyBytes.byteLength);
+
+        return bodyBytes;
+    }
+
+    /**
+     * The body-read layer of the request-body size enforcement. Every
+     * accessor funnels through `loadBytes`, so this fires before any
+     * `JSON.parse`, XML parse, form-data decode, or schema validation —
+     * and unlike the kernel's `Content-Length` pre-check it sees the
+     * ACTUAL byte count, catching bodies whose declared length was
+     * absent (chunked) or untruthful. The rejection memoises with the
+     * bytes promise, so every later read of the same body rethrows
+     * consistently.
+     */
+    private assertWithinBodyLimit(actualByteCount: number): void
+    {
+        if (this.maxBytes === null || actualByteCount <= this.maxBytes)
         {
-            return await this.originalRequest.bytes();
+            return;
         }
 
-        const arrayBuffer = await this.originalRequest.arrayBuffer();
-
-        return new Uint8Array(arrayBuffer);
+        throw new PayloadTooLargeException(
+            `The request body of ${actualByteCount} bytes exceeds the ` +
+            `${this.maxBytes}-byte limit for this route.`
+        );
     }
 
     private async decodeText(): Promise<string>

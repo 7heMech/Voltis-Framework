@@ -783,6 +783,20 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
+     * Arm the request-body size cap (in bytes) for this request. The
+     * kernel calls this once the matched route's effective limit is
+     * known — the route's `.maxBodySize(...)` override, or the global
+     * `http.maxBodySize` — so every body read (`json()`, `text()`,
+     * `validate()`, form data, …) throws `PayloadTooLargeException`
+     * for an oversized body before any parsing or validation runs.
+     * Framework wiring; handlers never need to call it.
+     */
+    public applyBodyLimit(maxBodyBytes: number): void
+    {
+        this.bodyInstance.applyMaxBytes(maxBodyBytes);
+    }
+
+    /**
      * Check if the request method matches
      */
     public isMethod(method: HttpMethod): boolean
