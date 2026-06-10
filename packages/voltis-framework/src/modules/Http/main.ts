@@ -11,6 +11,7 @@ export { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionRepo
 export { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 export { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
 export { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
+export { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 export { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
 export { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
 export { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
@@ -62,6 +63,10 @@ export { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 export { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 export { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 export { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+
+// Support — expressive byte-count factory for `http.maxBodySize` and
+// route-level `.maxBodySize(...)` values.
+export { ByteSize } from "@voltis/modules/Http/Support/ByteSize";
 
 // Trusted proxy / X-Forwarded-* support. ForwardedHeaderResolver is the
 // injectable trust-check service (its `isTrustedProxy(ip)` convenience is
