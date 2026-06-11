@@ -295,6 +295,41 @@ describe("Body size limit enforcement through the kernel", () => {
     });
 
     describe("requests outside the gate's interest", () => {
+        test("an oversized chunked body that no code reads is served, not rejected — enforcement needs a declared size or an actual read", async () => {
+            // The pre-check is blind without a Content-Length, and the
+            // body-read layer is lazy by design — armed, but only firing
+            // when a read materialises the bytes. A handler that never
+            // touches the body therefore gives the framework nothing to
+            // measure; the wire bytes are bounded by Bun's transport
+            // ceiling, not the route's limit. This pins the documented
+            // contract ("the limit is method-blind, but enforcement
+            // needs something to measure") so the docs cannot drift
+            // into over-promising rejection here.
+            const router = new Router();
+            router.post("/never-reads", (context) => context.response.json({ ok: true })).maxBodySize(512);
+            router.compile();
+
+            const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
+                globalMaxBodySize: GLOBAL_LIMIT,
+            });
+
+            const oversizedUnreadBody = new ReadableStream({
+                start: function(controller)
+                {
+                    controller.enqueue(new TextEncoder().encode("a".repeat(5000)));
+                    controller.close();
+                },
+            });
+
+            const response = await kernel.handle(createJsonRequestContext("/never-reads", {
+                method: "POST",
+                body: oversizedUnreadBody,
+            }));
+
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(await response.json()).toEqual({ ok: true });
+        });
+
         test("a GET with no body to a capped route dispatches normally", async () => {
             const router = new Router();
             router.get("/capped", (context) => context.response.json({ ok: true })).maxBodySize(512);
