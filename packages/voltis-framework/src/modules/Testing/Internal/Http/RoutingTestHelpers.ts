@@ -19,7 +19,11 @@ import {
 import type { RouteDefinition, RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 
-export const defaultRouteDefinitionMetadata = Object.freeze({
+// Annotated rather than as-cast so TypeScript enforces structural
+// completeness: the next required field added to RouteDefinitionMetadata
+// fails compilation here instead of becoming a latent undefined in every
+// helper-built route.
+export const defaultRouteDefinitionMetadata: RouteDefinitionMetadata = Object.freeze({
     namePrefix: null,
     domain: null,
     subdomain: null,
@@ -27,7 +31,7 @@ export const defaultRouteDefinitionMetadata = Object.freeze({
     cors: createInheritedRouteCorsDefinition(),
     produces: [],
     bodyLimit: createInheritedRouteBodyLimit(),
-}) as RouteDefinitionMetadata;
+});
 
 const noopRouteHandler: RoutePlainHandler = (context) => context.response.empty();
 
