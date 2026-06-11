@@ -230,14 +230,21 @@ jobs:
         id: claude
         uses: anthropics/claude-code-action@v1
         env:
-          # Subagents spawned via the Agent tool default to Sonnet 4.6 instead of inheriting
-          # the orchestrator's Opus 4.8. The orchestrator stays on Opus for the high-reasoning
-          # synthesis pass (dependency map, cross-cluster verification, final summary); each
-          # cluster reviewer runs on Sonnet — fast enough for per-cluster review work while
-          # still applying the project rules and REVIEW CRITERIA properly. Per-subagent
-          # reasoning effort is not yet a configurable knob; subagents inherit the orchestrator's
-          # effort level, gracefully clamping to whatever Sonnet supports.
-          CLAUDE_CODE_SUBAGENT_MODEL: claude-sonnet-4-6
+          # Pin every Agent-tool subagent to Opus 4.8. When this var is unset, subagents
+          # follow normal model resolution (for these generic spawns, inheriting the
+          # orchestrator's model); the explicit pin is kept deliberately — it is robust
+          # against action/CLI resolution-default changes and makes the fleet model visible
+          # here rather than implied. Cluster reviewers get the frontier model because the
+          # finder layer is the pipeline's recall ceiling: Phase 2 verification can kill a
+          # false positive, but it cannot recover a finding a finder never surfaced — and
+          # finders carry the heaviest instruction load (project rules + REVIEW CRITERIA +
+          # dependency map + cluster diff slice). Plain model ID on purpose: cluster slices
+          # do not need the 1M window and this env var is not a documented [1m] surface.
+          # Per-subagent reasoning effort is not a configurable knob; subagents inherit the
+          # orchestrator's --effort max, which Opus 4.8 fully supports. Cost scope: only PRs
+          # with 30+ changed files spawn subagents (small-PR fast path reviews directly), so
+          # Opus subagent rates apply to large-PR runs only.
+          CLAUDE_CODE_SUBAGENT_MODEL: claude-opus-4-8
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           trigger_phrase: "/claude-review"
@@ -264,7 +271,6 @@ jobs:
           # here (a YAML comment, invisible to the AI) rather than in the prompt itself, so the
           # model never reads "this rule is a soft control" — that phrasing would marginally weaken
           # the framing of the rule it documents.
-          #
           claude_args: |
             --model claude-opus-4-8[1m]
             --effort max
