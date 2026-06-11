@@ -58,9 +58,15 @@ describe("HttpFrameworkModule.register() — http.maxBodySize validation", () =>
             ["a fractional byte count", 1.5],
             ["NaN", Number.NaN],
             ["Infinity", Number.POSITIVE_INFINITY],
-        ])("rejects %s with InvalidBodySizeLimitError at boot, never deferring to request time", (_label, invalidMaxBodySize) => {
+        ])("rejects %s with InvalidBodySizeLimitError at boot, never deferring to request time — and the rejection comes from the maxBodySize config validator", (_label, invalidMaxBodySize) => {
             expect(() => registerWithHttpConfig({ maxBodySize: invalidMaxBodySize }))
                 .toThrow(InvalidBodySizeLimitError);
+            // Pins WHICH validator fired: the 'http.maxBodySize' config
+            // check, not the route-override variant (whose message names
+            // ".maxBodySize(...)") nor some unrelated path that happens to
+            // throw the same error class.
+            expect(() => registerWithHttpConfig({ maxBodySize: invalidMaxBodySize }))
+                .toThrow("The 'http.maxBodySize' config value must be a positive whole number of bytes");
         });
 
         test("rejects a numeric STRING — env coercion owns string-to-number conversion, config must arrive typed", () => {
