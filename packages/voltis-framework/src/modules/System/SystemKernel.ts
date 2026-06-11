@@ -154,6 +154,16 @@ export class SystemKernel
             ? await this.serviceContainer.resolve(resolverConstructor)
             : ForwardedHeaderResolver.disabled();
 
+        // The global request-body cap, threaded into the server like
+        // hostname/port. Read from the kernel's own repository (never the
+        // global accessor — headless boots may not have it bootstrapped).
+        // HttpFrameworkModule already failed the boot on a missing or
+        // malformed value, so absence here only means a minimal kernel
+        // with no `config/http.ts` at all: no framework cap.
+        const globalMaxBodySize = this.configRepository.has("http.maxBodySize")
+            ? this.configRepository.getOrFail<number>("http.maxBodySize")
+            : null;
+
         this.serverManager = new ServerManager({
             router: this.router,
             middlewareGlobalRegistry: this.middlewareGlobalRegistry,
@@ -163,6 +173,7 @@ export class SystemKernel
             hostname: this.hostname,
             port: this.port,
             exceptionHandlers: this.exceptionHandlers,
+            globalMaxBodySize: globalMaxBodySize,
         });
         this.serverManager.boot();
     }

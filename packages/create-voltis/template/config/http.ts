@@ -1,7 +1,16 @@
 import { env } from 'voltis/config';
+import { ByteSize } from 'voltis/utilities';
 import type { HttpConfigShape } from 'voltis/http';
 
 export const httpConfig: HttpConfigShape = {
+    // Maximum request body size in bytes (default 16 MiB) — the framework's
+    // request-body cap and the only required value in this file. Oversized
+    // bodies are rejected with 413 Payload Too Large before handlers or
+    // validation run. Routes may override with .maxBodySize(...) (stricter
+    // or larger); the Bun transport ceiling is raised to the largest route
+    // override at boot.
+    maxBodySize: env<number>('HTTP_MAX_BODY_SIZE', ByteSize.mebibytes(16)),
+
     // '' (default) => direct-connection mode: no proxies trusted, forwarded
     // headers ignored, clientIp == the raw socket peer. A comma-separated
     // list of IPs/CIDRs (e.g. '10.0.0.0/8,192.168.1.1') trusts those

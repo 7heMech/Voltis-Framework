@@ -26,6 +26,7 @@ import type { RouteHandlerInvoker, RouteResolveResult } from "@voltis/modules/Ht
 import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerInvoker";
 import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
+import { RequestBodyLimitGuard } from "@voltis/modules/Http/RequestBodyLimitGuard";
 
 export type HttpKernelOptions = {
     readonly router: Router;
@@ -34,6 +35,10 @@ export type HttpKernelOptions = {
     readonly serviceContainer: ServiceContainer;
     readonly trustedProxyResolver: ForwardedHeaderResolver;
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
+    // The global `http.maxBodySize` in bytes. `null` / omitted disables
+    // the framework-layer cap (headless/test kernels); the real server
+    // always supplies the validated config value.
+    readonly globalMaxBodySize?: number | null;
 };
 
 /**
@@ -77,6 +82,8 @@ export class HttpKernel
     private readonly plainHandlerInvoker: PlainHandlerInvoker;
     private readonly exceptionHandler: FallbackExceptionHandler;
     private readonly globalExceptionResolver: GlobalExceptionResolver;
+    private readonly requestBodyLimitGuard: RequestBodyLimitGuard;
+    private readonly globalMaxBodySize: number | null;
 
     public constructor(options: HttpKernelOptions)
     {
@@ -94,6 +101,8 @@ export class HttpKernel
             this.serviceContainer,
             options.exceptionHandlers ?? []
         );
+        this.requestBodyLimitGuard = new RequestBodyLimitGuard();
+        this.globalMaxBodySize = options.globalMaxBodySize ?? null;
     }
 
     public async handle(context: Context): Promise<Response>
@@ -109,6 +118,14 @@ export class HttpKernel
             if (this.corsRequestProcessor !== null)
             {
                 this.corsRequestProcessor.prepareRequestState(context, this.router, routeResolveResult);
+            }
+
+            if (routeResolveResult.status === "matched")
+            {
+                this.enforceBodySizeLimit(
+                    context,
+                    routeResolveResult.handle.definition.metadata.bodyLimit.maxBytes
+                );
             }
 
             const routeExclusions = routeResolveResult.status === "matched"
@@ -288,6 +305,38 @@ export class HttpKernel
         // The route negotiates its representation on the Accept header, so
         // signal caches that a passing response varies on it.
         context.response.vary("Accept");
+    }
+
+    /**
+     * The request-body size gate. Runs for matched routes only, before
+     * the middleware stack is built, because middleware can read the
+     * body too — both layers must be armed first.
+     *
+     * The effective limit is the route's `.maxBodySize(...)` override
+     * when declared, otherwise the global `http.maxBodySize`. Two
+     * enforcement layers share it: the `Content-Length` pre-check
+     * rejects an honestly-declared oversized body here, without
+     * buffering a byte, and arming `request.applyBodyLimit` makes the
+     * later (lazy) body read reject bodies whose declared length was
+     * absent or untruthful — before any parsing or validation. Both
+     * throw `PayloadTooLargeException`, which unwinds through the
+     * kernel's exception pipeline to a negotiated 413.
+     *
+     * `null` (no global configured and no route override — headless
+     * kernels without `config/http.ts`) means no framework-layer cap;
+     * Bun's transport ceiling still applies on a real server.
+     */
+    private enforceBodySizeLimit(context: Context, routeMaxBytes: number | null): void
+    {
+        const effectiveLimitBytes = routeMaxBytes ?? this.globalMaxBodySize;
+
+        if (effectiveLimitBytes === null)
+        {
+            return;
+        }
+
+        this.requestBodyLimitGuard.enforce(context, effectiveLimitBytes);
+        context.request.applyBodyLimit(effectiveLimitBytes);
     }
 
     private applyNonMatchedRouteResult(context: Context, routeResolveResult: RouteResolveResult): void

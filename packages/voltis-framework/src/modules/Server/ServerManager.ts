@@ -16,6 +16,9 @@ export type ServerManagerOptions = {
     readonly hostname: string;
     readonly port: number;
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
+    // The global `http.maxBodySize` in bytes (null when the boot has no
+    // `config/http.ts` — headless kernels). Threaded like hostname/port.
+    readonly globalMaxBodySize?: number | null;
 };
 
 export class ServerManager
@@ -29,6 +32,7 @@ export class ServerManager
     private readonly hostname: string;
     private readonly port: number;
     private readonly exceptionHandlers: readonly ExceptionHandlerMapping[];
+    private readonly globalMaxBodySize: number | null;
 
     public constructor(options: ServerManagerOptions)
     {
@@ -40,6 +44,7 @@ export class ServerManager
         this.hostname = options.hostname;
         this.port = options.port;
         this.exceptionHandlers = options.exceptionHandlers ?? [];
+        this.globalMaxBodySize = options.globalMaxBodySize ?? null;
     }
 
     public boot(): void
@@ -52,6 +57,7 @@ export class ServerManager
             serviceContainer: this.serviceContainer,
             trustedProxyResolver: this.trustedProxyResolver,
             exceptionHandlers: this.exceptionHandlers,
+            globalMaxBodySize: this.globalMaxBodySize,
         });
     }
 

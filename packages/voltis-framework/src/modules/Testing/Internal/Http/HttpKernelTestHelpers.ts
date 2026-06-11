@@ -11,6 +11,9 @@ import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/L
 export type TestHttpKernelOverrides = {
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
     readonly serviceContainer?: ServiceContainer;
+    // The global `http.maxBodySize` for body-limit tests. Omitted/null
+    // (the default) disables the framework cap, matching a headless boot.
+    readonly globalMaxBodySize?: number | null;
 };
 
 export function createTestHttpKernel(
@@ -33,5 +36,6 @@ export function createTestHttpKernel(
         serviceContainer: overrides.serviceContainer ?? createTestServiceContainer(),
         trustedProxyResolver: ForwardedHeaderResolver.disabled(),
         exceptionHandlers: overrides.exceptionHandlers ?? [],
+        globalMaxBodySize: overrides.globalMaxBodySize ?? null,
     });
 }

@@ -16,12 +16,19 @@ export type HttpServerOptions = {
     readonly serviceContainer: ServiceContainer;
     readonly trustedProxyResolver: ForwardedHeaderResolver;
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
+    // The global `http.maxBodySize` in bytes, threaded from the merged
+    // config by SystemKernel (like hostname/port). `null` / omitted —
+    // headless boots without `config/http.ts` — disables the framework
+    // cap and leaves Bun's own transport default in charge.
+    readonly globalMaxBodySize?: number | null;
 };
 
 export class HttpServer
 {
     private readonly httpKernel: HttpKernel;
+    private readonly router: Router;
     private readonly trustedProxyResolver: ForwardedHeaderResolver;
+    private readonly globalMaxBodySize: number | null;
     private server: ReturnType<typeof Bun.serve> | null = null;
 
     // The server's bound scheme is fixed for its lifetime — captured once
@@ -31,7 +38,10 @@ export class HttpServer
 
     public constructor(options: HttpServerOptions)
     {
+        this.router = options.router;
         this.trustedProxyResolver = options.trustedProxyResolver;
+        this.globalMaxBodySize = options.globalMaxBodySize ?? null;
+
         this.httpKernel = new HttpKernel({
             router: options.router,
             middlewareGlobalRegistry: options.middlewareGlobalRegistry,
@@ -39,20 +49,18 @@ export class HttpServer
             serviceContainer: options.serviceContainer,
             trustedProxyResolver: options.trustedProxyResolver,
             exceptionHandlers: options.exceptionHandlers ?? [],
+            globalMaxBodySize: this.globalMaxBodySize,
         });
     }
 
     public start(hostname: string = "0.0.0.0", port: number = 80): void
     {
-        // TODO(VOLT-266): forward `config('http.maxBodySize')` to
-        // `maxRequestBodySize` on this `Bun.serve(...)` options
-        // object (and consider a sensible default e.g. 1 MiB for
-        // JSON APIs). Today, Bun's 128 MiB default applies
-        // silently — a large valid-JSON payload is fully buffered
-        // and parsed before any schema rule can reject it.
+        const maxRequestBodySize = this.resolveBunBodySizeCeiling();
+
         this.server = Bun.serve({
             hostname: hostname,
             port: port,
+            ...(maxRequestBodySize !== null ? { maxRequestBodySize: maxRequestBodySize } : {}),
             fetch: async (request, server) => {
                 const remoteIp = server.requestIP(request)?.address ?? null;
                 const context = Context.create(request, {
@@ -70,5 +78,35 @@ export class HttpServer
         this.boundScheme = this.server.url.protocol === "https:" ? HttpScheme.Https : HttpScheme.Http;
 
         log().channel("Server").info(`HTTP server started on ${this.server.hostname}:${this.server.port}`);
+    }
+
+    /**
+     * The transport HARD CEILING for `Bun.serve`'s `maxRequestBodySize`:
+     * the global `http.maxBodySize` raised to the largest per-route
+     * `.maxBodySize(...)` override, so a generous upload route is
+     * admissible at the transport while every route still gets its own
+     * effective limit from the kernel. Bun enforces the ceiling on both
+     * declared Content-Length and streamed (chunked) bodies, rejecting
+     * with a terse 413 before the fetch handler runs.
+     *
+     * `null` (no `http.maxBodySize` configured — headless boots only)
+     * omits the option, leaving Bun's built-in default in charge.
+     *
+     * Public because it IS the server's queryable contract for what
+     * `start()` forwards to Bun — tests assert the derivation here
+     * without binding a real listener.
+     */
+    public resolveBunBodySizeCeiling(): number | null
+    {
+        if (this.globalMaxBodySize === null)
+        {
+            return null;
+        }
+
+        const largestRouteOverride = this.router.maxConfiguredRouteBodySize();
+
+        return largestRouteOverride === null
+            ? this.globalMaxBodySize
+            : Math.max(this.globalMaxBodySize, largestRouteOverride);
     }
 }

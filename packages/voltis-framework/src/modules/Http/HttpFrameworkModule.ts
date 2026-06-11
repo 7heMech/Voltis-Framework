@@ -3,6 +3,8 @@ import type { ServiceConstructor } from "@voltis/modules/Container/Types/Service
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
+import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
+import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -14,7 +16,10 @@ import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
  *   - `register()`  requires `config/http.ts` to be present (fail-loud,
  *                   the Hashing posture — `config/http.ts` is a required
  *                   config file; trusted-proxy support is opt-in by
- *                   VALUE, not by file presence). Builds the immutable
+ *                   VALUE, not by file presence) and validates the
+ *                   required `maxBodySize` value (a positive integer
+ *                   byte count, enforced as the request-body cap).
+ *                   Builds the immutable
  *                   {@link TrustedProxyConfiguration} and the
  *                   {@link ForwardedHeaderResolver}, and registers the
  *                   resolver on the container under `'ForwardedHeaderResolver'`.
@@ -49,6 +54,20 @@ export class HttpFrameworkModule extends FrameworkModule
         }
 
         const httpConfig = config.getOrFail<HttpConfigShape>("http");
+
+        // `maxBodySize` is the one required VALUE in `config/http.ts`
+        // (the trusted-proxy keys are opt-in by value). It is forwarded
+        // to `Bun.serve`'s `maxRequestBodySize` transport ceiling and
+        // enforced per-request by the kernel, so an absent or malformed
+        // value must fail the boot here rather than silently leave the
+        // server on Bun's permissive default.
+        if (ByteSize.isPositiveByteCount(httpConfig.maxBodySize) === false)
+        {
+            throw new InvalidBodySizeLimitError(
+                "The 'http.maxBodySize' config value",
+                httpConfig.maxBodySize
+            );
+        }
 
         // `fromConfig` parses every `trustedProxies` entry into an
         // IpRange and throws InvalidCidrRangeError on a malformed one, so

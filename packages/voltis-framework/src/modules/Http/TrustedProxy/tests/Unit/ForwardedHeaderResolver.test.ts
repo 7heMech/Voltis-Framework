@@ -4,9 +4,9 @@ import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import type { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedForwarding";
 import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
-import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
+import type { TrustedProxyConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 
-function resolverFor(httpConfig: HttpConfigShape | undefined): ForwardedHeaderResolver
+function resolverFor(httpConfig: TrustedProxyConfigShape | undefined): ForwardedHeaderResolver
 {
     return new ForwardedHeaderResolver(TrustedProxyConfiguration.fromConfig(httpConfig));
 }

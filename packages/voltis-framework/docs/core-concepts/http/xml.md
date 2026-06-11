@@ -142,6 +142,8 @@ await context.request.xml();
 
 > **Strictness matches `request.json()`.** Just as `request.json()` rejects malformed JSON with a `400`, `request.xml()` rejects malformed or unsafe XML with a `400`. You never receive a half-parsed or attacker-shaped object from a body that wasn't valid, safe XML.
 
+> **An oversized body is a `413`, not a `400`.** A body over the route's [size limit](./request-size-limits.md) is rejected by the body-size cap **before the XML parser runs**, surfacing as `PayloadTooLargeException` (`413`) — never re-labelled as a malformed-XML `400`.
+
 ---
 
 ## XML in a negotiated handler
@@ -164,4 +166,5 @@ A client sending `Accept: application/xml`, `Accept: text/xml`, or any `+xml` su
 - [Content Negotiation](./content-negotiation.md) — serving XML or JSON from one endpoint, the `acceptsXml()` predicate, and `respondTo`.
 - [Response](./response.md) — `response.xml()` alongside `json` / `html` / `text` and the rest of the response builder.
 - [Request](./request.md) — `request.xml()` alongside `request.json()` and the typed input accessors; values come back as strings to validate.
+- [Request size limits](./request-size-limits.md) — the body-size cap that rejects an oversized XML body with `413` before the parser runs.
 - [Validation](../../validation/index.md) — the `v.*` vocabulary for turning the raw string values from `request.xml()` into typed, checked data.

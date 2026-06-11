@@ -1,0 +1,192 @@
+# Request size limits
+
+Every Voltis app caps the size of incoming request bodies. The cap puts the **worst-case memory cost of a single request** under your control: without one, a single oversized-but-valid JSON payload is buffered and parsed in full before any schema rule, controller, or middleware can reject it. With one, an oversized body is rejected with **`413 Payload Too Large`** before it reaches your code — and before the framework parses a single byte of it.
+
+The limit is **secure by default and configurable at two levels**:
+
+- **Globally** — `http.maxBodySize` in `config/http.ts` (the create-voltis template ships 16 MiB).
+- **Per route** — `.maxBodySize(...)` on any route or route group, which may be **stricter or larger** than the global. A generous upload endpoint never loosens the cap for the rest of the app.
+
+## Quick start
+
+`config/http.ts` is a required config file, and `maxBodySize` is its one required value — boot fails loudly without it.
+
+```typescript
+// config/http.ts
+import { env } from 'voltis/config';
+import { ByteSize } from 'voltis/utilities';
+import type { HttpConfigShape } from 'voltis/http';
+
+export const httpConfig: HttpConfigShape = {
+    // The app-wide request-body cap, in bytes. 16 MiB by default.
+    maxBodySize: env<number>('HTTP_MAX_BODY_SIZE', ByteSize.mebibytes(16)),
+};
+```
+
+```typescript
+// env.schema.ts
+HTTP_MAX_BODY_SIZE: { type: 'number', default: 16777216 },
+```
+
+Override per environment through the env var — the value is always a plain number of bytes:
+
+```bash
+# .env — tighten a JSON-only API to 1 MiB
+HTTP_MAX_BODY_SIZE=1048576
+```
+
+Routes that legitimately need a different cap declare their own:
+
+```typescript
+// A strict webhook endpoint — far below the global cap:
+router.post('/webhooks/github', WebhookController.receive)
+    .maxBodySize(ByteSize.kibibytes(64));
+
+// A generous import endpoint — above the global cap:
+router.post('/imports', ImportController.store)
+    .maxBodySize(ByteSize.mebibytes(64));
+```
+
+That is the whole API. Oversized requests now receive a `413` and your handlers never see them.
+
+---
+
+## The `ByteSize` helper
+
+Byte counts read better as intent than as arithmetic. `ByteSize` (a general-purpose utility exported from `voltis/utilities`) turns IEC binary units into plain numbers:
+
+| Method | Returns |
+| --- | --- |
+| `ByteSize.bytes(512)` | `512` |
+| `ByteSize.kibibytes(64)` | `65536` |
+| `ByteSize.mebibytes(16)` | `16777216` |
+| `ByteSize.gibibytes(1)` | `1073741824` |
+
+Every method returns a plain `number`, so raw byte counts are accepted anywhere a `ByteSize` value is — `maxBodySize: 16777216` and `maxBodySize: ByteSize.mebibytes(16)` are identical. See [ByteSize](../../utilities/byte-size.md) for the full reference (fractional values, validation, `isPositiveByteCount()`).
+
+---
+
+## How a limit is chosen for a request
+
+Each request is checked against its route's **effective limit**:
+
+> effective limit = the route's `.maxBodySize(...)` override, or `http.maxBodySize` when the route declares none.
+
+Overrides nest predictably:
+
+- **Route groups** accept a `maxBodySize` option that applies to every route inside.
+- **Inheritance is closest-wins** (like a group's `domain`): a nested group's option overrides its parent's, and a route-level `.maxBodySize(...)` overrides any group.
+- **Sibling isolation:** one route's override never leaks to other routes, inside or outside its group.
+
+```typescript
+router.group({ prefix: '/api', maxBodySize: ByteSize.mebibytes(2) }, (group) =>
+{
+    group.post('/notes', NotesController.store);          // 2 MiB (group)
+    group.post('/avatar', AvatarController.store)
+        .maxBodySize(ByteSize.mebibytes(8));              // 8 MiB (route override)
+
+    group.group({ prefix: '/bulk', maxBodySize: ByteSize.mebibytes(32) }, (bulk) =>
+    {
+        bulk.post('/import', ImportController.store);     // 32 MiB (nested group)
+    });
+});
+
+router.post('/feedback', FeedbackController.store);      // 16 MiB (global default)
+```
+
+An invalid limit — zero, negative, fractional, `NaN`, or beyond the safe-integer range — is rejected **at registration time** with `InvalidBodySizeLimitError`, so a typo surfaces at boot rather than as a misbehaving route in production.
+
+---
+
+## How enforcement works
+
+Three layers share the work. You configure one number; the layers exist so the limit holds whatever shape the request arrives in:
+
+| Layer | When it fires | What it catches |
+| --- | --- | --- |
+| **Declared-size check** | After routing, before middleware — without buffering a byte | A body whose `Content-Length` honestly declares more than the effective limit |
+| **Body-read check** | The moment any body read materialises the bytes — before any parsing or validation | A body whose `Content-Length` was absent (chunked transfer) or untruthful |
+| **Bun transport ceiling** | At the transport, before the framework runs | Anything beyond `max(http.maxBodySize, largest route override)` — see [the server ceiling](#the-transport-ceiling) |
+
+Two properties are worth internalising:
+
+- **Nothing oversized is ever parsed or validated.** The body-read check sits beneath every body accessor — `request.json()`, `request.text()`, `request.xml()`, `request.formData()`, `request.bytes()`, the typed `request.body.*` accessors, and `request.validate(...)` — and fires on the **actual** byte count before `JSON.parse`, the XML parser, the multipart decoder, or a single schema rule runs. An oversized body produces a `413` — never a `422` validation failure, and never a `400` malformed-body wrap.
+- **Middleware is protected too.** The declared-size check runs and the body-read layer is armed **before** the middleware stack, so middleware that reads the body gets the same guarantees as handlers.
+
+The boundary is inclusive: a body of exactly the effective limit is allowed.
+
+```bash
+# Declared oversized (Content-Length) — rejected before any buffering:
+curl -X POST --data @big.json -H 'Accept: application/json' https://app.test/api/notes
+# -> 413 {"code":"payload_too_large","message":"413 The declared request body size of
+#         5242880 bytes exceeds the 2097152-byte limit for this route."}
+
+# Chunked, no Content-Length — rejected at the body read, on actual bytes:
+curl -X POST -H 'Transfer-Encoding: chunked' --data @big.json https://app.test/api/notes
+# -> 413 {"code":"payload_too_large","message":"413 The request body of 5242880 bytes
+#         exceeds the 2097152-byte limit for this route."}
+```
+
+---
+
+## The 413 response
+
+Both framework layers throw `PayloadTooLargeException` (exported from `voltis/http`), which renders through the standard negotiated error pipeline:
+
+- **JSON clients** (`Accept: application/json`, AJAX) receive the stable error envelope:
+
+  ```json
+  { "code": "payload_too_large", "message": "413 The declared request body size of 2000 bytes exceeds the 1024-byte limit for this route." }
+  ```
+
+- **Browsers / HTML clients** receive the framework's built-in error page with the same message.
+
+Like every 4xx, the rejection is **not logged** by the default exception handler — an attacker posting oversized bodies cannot flood your logs. If you want custom rendering or reporting (an abuse signal, say), map it like any other HTTP exception:
+
+```typescript
+// bootstrap/HttpKernel.ts (excerpt) — Illustrative: assumes your own handler class.
+{ exceptions: [PayloadTooLargeException], handler: PayloadAuditHandler }
+```
+
+## The transport ceiling
+
+At server start, Voltis forwards a single hard ceiling to Bun's HTTP runtime (`maxRequestBodySize`):
+
+> ceiling = max(`http.maxBodySize`, the largest route `.maxBodySize(...)` override)
+
+The ceiling makes a generous upload route *admissible at the transport* while the kernel still enforces each route's own effective limit. A request beyond the ceiling is rejected by Bun itself with a terse `413` — the framework (and therefore the negotiated JSON envelope) never runs for those. In practice clients only see Bun's terse form for bodies beyond your largest configured limit; everything between an effective limit and the ceiling gets the framework's response.
+
+---
+
+## Caveats and current limits
+
+- **Bodies are buffered in memory before your handler reads them.** The body accessors materialise the full body once and memoise it. The cap bounds how large that buffer can be — it does not stream. A dedicated streaming path for large uploads is planned; the per-route limit API will not change when it lands.
+- **For chunked or untruthfully-declared bodies, buffering is bounded by the ceiling, not the route's limit.** The body-read check fires on actual bytes *after* they arrive, so a chunked body can transiently occupy up to the transport ceiling in memory before its `413` — parsing and validation are still fully protected by the route's effective limit. Mid-stream rejection (cancelling the read the moment the effective limit is crossed) arrives with the streaming work.
+- **One generous route raises the transport ceiling for transient buffering everywhere.** Declaring `.maxBodySize(ByteSize.gibibytes(1))` on an upload route lifts the ceiling to 1 GiB server-wide — every other route still rejects at its own effective limit before parsing, but a chunked body aimed at any route can buffer up to the ceiling first. Keep the largest override as small as the feature genuinely needs.
+- **The limit is method-blind, but enforcement needs something to measure.** A request declaring a `Content-Length` over the effective limit is rejected regardless of method — `GET` included — and so is any body actually read by middleware or a handler. A chunked body that **no code ever reads** is never measured by the framework: the request is served normally, with Bun's transport ceiling bounding what arrives on the wire and nothing ever parsed. A bodyless request can never trip the limit.
+- **`validation.maxArrayItems` is a different guard, and both matter.** The body cap bounds *bytes buffered and parsed*; the validation cap bounds *iteration* over already-parsed arrays. A 50 MiB JSON object with a three-element array is the body cap's problem; a 100 KiB body with a million-element array is the validation cap's.
+
+---
+
+## Boot validation
+
+`maxBodySize` is validated at boot, before the server accepts traffic:
+
+| Problem | Error at boot |
+| --- | --- |
+| `config/http.ts` missing entirely | `HttpConfigMissingError` |
+| `maxBodySize` missing, zero, negative, fractional, `NaN`, or a numeric string | `InvalidBodySizeLimitError` |
+
+There is no framework-side fallback value: a missing or malformed cap stops the boot with a message naming the key and the fix, rather than silently starting the server on a number you did not choose.
+
+---
+
+## Related
+
+- [Request](./request.md) — the body accessors (`request.json()`, `request.body.*`, `request.validate(...)`) that the body-read layer protects.
+- [Trusted proxies and forwarded headers](./trusted-proxies.md) — the other settings living in the same `config/http.ts`, and the same fail-loud boot posture.
+- [Form Requests](../../validation/form-requests.md) — whole-payload validation via `request.validate()`; oversized bodies are rejected `413` before any rule runs.
+- [HTTP server](../../servers/http.md) — the Bun runtime the transport ceiling is applied to at `app.run()`.
+- [Exception handling](../exception-handling.md) — mapping `PayloadTooLargeException` to a custom handler for bespoke rendering or abuse reporting.
+- [ByteSize](../../utilities/byte-size.md) — the full reference for the byte-count helper used throughout this page.
+- [Config and env in production](../../deployment/config-and-env-in-production.md) — how `HTTP_MAX_BODY_SIZE` and `config/http.ts` reach a deployed, compiled app.

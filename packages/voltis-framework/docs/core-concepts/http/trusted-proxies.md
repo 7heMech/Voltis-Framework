@@ -45,9 +45,14 @@ This is **safe by default** — you cannot accidentally inherit a spoofable conf
 ```typescript
 // config/http.ts
 import { env } from 'voltis/config';
+import { ByteSize } from 'voltis/utilities';
 import type { HttpConfigShape } from 'voltis/http';
 
 export const httpConfig: HttpConfigShape = {
+    // The file's one REQUIRED value — the request-body cap. Unrelated to
+    // proxying; see Request size limits.
+    maxBodySize: env<number>('HTTP_MAX_BODY_SIZE', ByteSize.mebibytes(16)),
+
     // '' (default) => trust no proxies. A comma-separated list of IPs / CIDR
     // ranges trusts those proxies.
     trustedProxies: env<string>('TRUSTED_PROXIES', ''),
@@ -188,7 +193,7 @@ When enabled (and the peer is trusted), Voltis resolves the client IP, scheme, h
 
 ## Configuration reference
 
-Every key lives in `config/http.ts` and is read once at boot. All are opt-in by value; the create-voltis template ships every key wired to an env var and defaulting off.
+Every trusted-proxy key lives in `config/http.ts` and is read once at boot. All are opt-in by value; the create-voltis template ships every key wired to an env var and defaulting off. (`config/http.ts` also holds the one key that is NOT opt-in — the required `maxBodySize` request-body cap; see [Request size limits](./request-size-limits.md).)
 
 | Config key | Env var | Default | Purpose |
 | --- | --- | --- | --- |
@@ -310,6 +315,7 @@ These are deliberately deferred; the configuration leaves room for them:
 - [Trusted hosts](./trusted-hosts.md) — the host-allowlist firewall, `request.trustedHost()` / `tryTrustedHost()`, and Host-injection / open-redirect hardening.
 - [The request URL](./url.md) — `request.url`'s host / scheme / port / `full()` / `basePath` surface, all proxy-aware through the mechanism on this page.
 - [Request](./request.md) — the rest of the request object: typed query / body / route-parameter accessors and content negotiation.
+- [Request size limits](./request-size-limits.md) — `maxBodySize`, the required request-body cap that shares `config/http.ts` with the keys on this page.
 - [Request logging](../../logging/request-logging.md) — the `RequestLoggingMiddleware` logs `clientIp()`; enable it with `includeIp`.
 - [Configuration](../../config/index.md) — `config/*.ts` files, `env.schema.ts`, and the `env()` / `config()` helpers used to wire `config/http.ts`.
 - [HTTP server](../../servers/http.md) — `app.hostname` / `app.port` and the Bun runtime your proxy sits in front of.

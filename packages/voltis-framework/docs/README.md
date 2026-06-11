@@ -36,6 +36,7 @@ This documentation covers how to use the framework, understand its architecture,
     - [The request URL](./core-concepts/http/url.md) — `request.url`: proxy-aware host / scheme / secure / port, positional path segments, `is(...)` pattern matching, and full-URL building
     - [Trusted proxies and forwarded headers](./core-concepts/http/trusted-proxies.md) — running behind a reverse proxy / load balancer: `request.clientIp()`, the `X-Forwarded-*` / RFC 7239 `Forwarded` trust gate, `X-Forwarded-Prefix` base path, `X-Real-IP`, the chain-length cap, and `config/http.ts`
     - [Trusted hosts](./core-concepts/http/trusted-hosts.md) — the host-allowlist firewall (Host-injection / open-redirect hardening): `trustedHosts`, the `400` rejection, and `request.trustedHost()` for guaranteed-validated absolute URLs
+    - [Request size limits](./core-concepts/http/request-size-limits.md) — the request-body cap: `http.maxBodySize`, per-route / per-group `.maxBodySize(...)` overrides, the `ByteSize` helper, the `413` contract, and the Bun transport ceiling
     - [Response](./core-concepts/http/response.md) — the `context.response` builder: JSON / HTML / text / XML helpers, status, headers, redirects, and empty responses
     - [Content Negotiation](./core-concepts/http/content-negotiation.md) — serving JSON / HTML / XML from one endpoint: `accepts` / `prefers` / `wantsJson`, the declarative `respondTo` responder, `.produces(...)` route gating, and negotiated error responses
     - [XML requests and responses](./core-concepts/http/xml.md) — `request.xml()` and `response.xml()`, the attribute / text conventions, and the security-hardened parser for untrusted XML
@@ -127,6 +128,7 @@ This documentation covers how to use the framework, understand its architecture,
 ## Utilities
 
 - [Result](./utilities/result.md) — Rust-inspired `Result<OkType, ErrorType>` for functions where failure is part of the API surface (opt-in, complements the exception system)
+- [ByteSize](./utilities/byte-size.md) — IEC binary units to plain byte counts (`ByteSize.mebibytes(16)` → `16777216`) for size settings like `http.maxBodySize`, plus the `isPositiveByteCount()` predicate
 
 ---
 

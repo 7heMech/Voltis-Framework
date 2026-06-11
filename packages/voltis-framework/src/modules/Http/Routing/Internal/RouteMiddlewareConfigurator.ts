@@ -5,6 +5,9 @@ import {
 import { CorsConfigurationNormaliser } from "@voltis/modules/Http/Cors/CorsConfigurationNormaliser";
 import { RouteCorsMode, type RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
+import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
+import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
+import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import { isRouteMiddlewareKey } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import type { MiddlewareRouteReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
@@ -19,18 +22,21 @@ export abstract class RouteMiddlewareConfigurator
     protected readonly routeMiddlewareDefinition: RouteMiddlewareDefinition;
     protected readonly routeCorsDefinition: RouteCorsDefinition;
     protected readonly routeProduces: string[];
+    protected readonly routeBodyLimit: RouteBodyLimit;
     protected readonly routeMutationGuard: RouteMutationGuard;
 
     protected constructor(
         routeMiddlewareDefinition: RouteMiddlewareDefinition,
         routeCorsDefinition: RouteCorsDefinition,
         routeProduces: string[],
+        routeBodyLimit: RouteBodyLimit,
         routeMutationGuard: RouteMutationGuard
     )
     {
         this.routeMiddlewareDefinition = routeMiddlewareDefinition;
         this.routeCorsDefinition = routeCorsDefinition;
         this.routeProduces = routeProduces;
+        this.routeBodyLimit = routeBodyLimit;
         this.routeMutationGuard = routeMutationGuard;
     }
 
@@ -53,6 +59,30 @@ export abstract class RouteMiddlewareConfigurator
     {
         this.routeMutationGuard();
         this.routeProduces.push(...mediaTypes);
+        return this;
+    }
+
+    /**
+     * Override the request-body size limit for this route (or group),
+     * in bytes. Without an override the global `http.maxBodySize`
+     * applies. The override may be stricter or larger than the global —
+     * a larger one raises the `Bun.serve` transport ceiling at boot, so
+     * generous upload routes work without loosening any other route's
+     * limit. Oversized bodies are rejected with 413 Payload Too Large
+     * before middleware, handlers, or validation run.
+     *
+     *     router.post("/import", ImportController.store).maxBodySize(ByteSize.mebibytes(64));
+     */
+    public maxBodySize(maxBytes: number): this
+    {
+        this.routeMutationGuard();
+
+        if (ByteSize.isPositiveByteCount(maxBytes) === false)
+        {
+            throw new InvalidBodySizeLimitError("The .maxBodySize(...) route override", maxBytes);
+        }
+
+        this.routeBodyLimit.maxBytes = maxBytes;
         return this;
     }
 

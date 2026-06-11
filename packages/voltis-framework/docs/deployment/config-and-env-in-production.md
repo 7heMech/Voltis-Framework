@@ -117,6 +117,8 @@ A missing config file is a **deployment error to fix**, never a supported mode �
 
 This is uniform: every required config file — `config/app.ts` included — fails the boot the moment it is missing, and none fall back to a built-in default. An empty or absent `config/` directory does not start a half-configured server; it stops at the first missing file with the matching error above. Ship all of `config/` and treat each file as mandatory.
 
+The same posture applies at the **value** level where a key is load-bearing: a `config/http.ts` that is present but whose required `maxBodySize` is missing or malformed fails the boot with `InvalidBodySizeLimitError` — the server never starts on a request-body cap you did not choose. See [Request size limits](../core-concepts/http/request-size-limits.md).
+
 > `config/database.ts` is also part of the deploy contract above. Its boot-time enforcement arrives with the Database module (not yet built); until then it is required to deploy but not yet validated at boot like the files in the table.
 
 ### Clear sign something is wrong
@@ -139,6 +141,7 @@ Before going live, confirm the following:
 - [ ] **Secrets are not committed to source control.**
 - [ ] If the app runs behind a reverse proxy or load balancer, **`TRUSTED_PROXIES` is set** to the proxy's address(es) — otherwise client IP, scheme, and host reflect the proxy, not the client. See [Trusted proxies](../core-concepts/http/trusted-proxies.md).
 - [ ] If the app builds absolute URLs from the request host (password-reset / confirmation links, redirects), **`TRUSTED_HOSTS` is set** to your public host(s) — the host firewall then rejects a spoofed `Host` with `400`. See [Trusted hosts](../core-concepts/http/trusted-hosts.md).
+- [ ] **`HTTP_MAX_BODY_SIZE` is sized for your real payloads** (16 MiB default) — oversized requests are rejected with `413` before handlers or validation run, and routes that genuinely accept more declare their own `.maxBodySize(...)`. See [Request size limits](../core-concepts/http/request-size-limits.md).
 - [ ] Start the bundle with `bun dist/main.compiled.js` from the application root, or set `cwd` explicitly.
 
 ---
@@ -187,3 +190,4 @@ A future Voltis release will allow config files to be bundled directly into the 
 - [Configuration overview](../config/index.md) — `env()`, `config()`, and the config tree.
 - [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) — the `TRUSTED_PROXIES` / `TRUSTED_PROXY_*` env vars and `config/http.ts` for apps deployed behind a proxy or load balancer.
 - [Trusted hosts](../core-concepts/http/trusted-hosts.md) — the `TRUSTED_HOSTS` allowlist firewall for safe absolute-URL building.
+- [Request size limits](../core-concepts/http/request-size-limits.md) — the `HTTP_MAX_BODY_SIZE` request-body cap and its `InvalidBodySizeLimitError` boot validation.

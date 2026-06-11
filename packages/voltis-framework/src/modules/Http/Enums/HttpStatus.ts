@@ -22,6 +22,10 @@ export const HttpStatus = {
     NOT_ACCEPTABLE: 406,
     CONFLICT: 409,
     GONE: 410,
+    // RFC 9110 renames 413 to "Content Too Large"; the constant keeps the
+    // widely-used legacy name, as UNPROCESSABLE_ENTITY (422, now
+    // "Unprocessable Content") does.
+    PAYLOAD_TOO_LARGE: 413,
     UNPROCESSABLE_ENTITY: 422,
     TOO_MANY_REQUESTS: 429,
 

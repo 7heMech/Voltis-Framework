@@ -6,6 +6,7 @@ import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenExc
 import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundException";
 import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
 import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
+import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
@@ -226,6 +227,47 @@ describe("GoneException (410)", () => {
     });
 });
 
+describe("PayloadTooLargeException (413)", () => {
+    test("has 413 status code — and HttpStatus.PAYLOAD_TOO_LARGE is the RFC's 413", () => {
+        expect(HttpStatus.PAYLOAD_TOO_LARGE).toBe(413);
+        expect(new PayloadTooLargeException().statusCode).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+    });
+
+    test("has machine-readable code 'payload_too_large'", () => {
+        expect(new PayloadTooLargeException().code).toBe("payload_too_large");
+    });
+
+    test("uses default message 'Payload Too Large.'", () => {
+        expect(new PayloadTooLargeException().message).toBe("Payload Too Large.");
+    });
+
+    test("uses custom message when provided — the enforcement layers embed actual and allowed byte counts", () => {
+        const exception = new PayloadTooLargeException(
+            "The request body of 600 bytes exceeds the 512-byte limit for this route."
+        );
+
+        expect(exception.message).toContain("600 bytes");
+        expect(exception.message).toContain("512-byte limit");
+    });
+
+    test("sets name to PayloadTooLargeException", () => {
+        expect(new PayloadTooLargeException().name).toBe("PayloadTooLargeException");
+    });
+
+    test("carries the minification-safe displayName", () => {
+        expect(PayloadTooLargeException.displayName).toBe("PayloadTooLargeException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new PayloadTooLargeException()).toBeInstanceOf(HttpException);
+    });
+
+    test("stores a cause", () => {
+        const root = new Error("body stream error");
+        expect(new PayloadTooLargeException(undefined, { cause: root }).cause).toBe(root);
+    });
+});
+
 describe("NotAcceptableException (406)", () => {
     test("has 406 status code", () => {
         expect(new NotAcceptableException().statusCode).toBe(HttpStatus.NOT_ACCEPTABLE);
@@ -404,6 +446,7 @@ describe("instanceof hierarchy", () => {
             new NotFoundException(),
             new ConflictException(),
             new GoneException(),
+            new PayloadTooLargeException(),
             new NotAcceptableException(),
             new TooManyRequestsException(),
             new InternalServerErrorException(),
@@ -453,5 +496,12 @@ describe("Http public export surface (main.ts)", () => {
         const { AcceptHeader } = await import("@voltis/modules/Http/Headers/AcceptHeader");
 
         expect(httpPublicApi.AcceptHeader).toBe(AcceptHeader);
+    });
+
+    test("re-exports the PayloadTooLargeException class so userland can catch and map body-limit rejections", async () => {
+        const httpPublicApi = await import("@voltis/modules/Http/main");
+
+        expect(httpPublicApi.PayloadTooLargeException).toBe(PayloadTooLargeException);
+        expect(new httpPublicApi.PayloadTooLargeException().statusCode).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
     });
 });
