@@ -135,7 +135,7 @@ describe("Malformed-body handling through the kernel", () => {
         });
 
         test("Regression: malformed JSON renders as the negotiated 400 malformed_body JSON, not a 500", async () => {
-            // The headline end-to-end case for the typed-wrap contract: a
+            // The core end-to-end case for the typed-wrap contract: a
             // bare JSON.parse SyntaxError escaping the handler would land
             // in DefaultExceptionHandler as an unclaimed exception → 500.
             // The typed MalformedBodyException renders as a client error.
