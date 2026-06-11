@@ -1,5 +1,5 @@
 import { env } from 'voltis/config';
-import { ByteSize } from 'voltis/http';
+import { ByteSize } from 'voltis/utilities';
 import type { HttpConfigShape } from 'voltis/http';
 
 export const httpConfig: HttpConfigShape = {

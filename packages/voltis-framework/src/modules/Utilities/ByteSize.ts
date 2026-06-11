@@ -1,9 +1,10 @@
 /**
- * Expressive factory for byte counts, so size limits read as intent
- * rather than arithmetic:
+ * Expressive factory for byte counts, so any size setting reads as
+ * intent rather than arithmetic:
  *
  *     maxBodySize: ByteSize.mebibytes(16)   // instead of 16777216
  *     router.post("/import", handler).maxBodySize(ByteSize.kibibytes(64));
+ *     maxBytes: ByteSize.mebibytes(10)      // e.g. log-rotation thresholds
  *
  * Units are IEC binary (1 KiB = 1024 bytes). Every factory returns a
  * plain integer byte count — raw numbers remain accepted everywhere a
@@ -38,7 +39,7 @@ export class ByteSize
     }
 
     /**
-     * Whether a value is usable as a body-size limit: a positive whole
+     * Whether a value is usable as a byte-count limit: a positive whole
      * number of bytes within safe-integer range. The shared predicate
      * behind the `http.maxBodySize` boot validation and the route-level
      * `.maxBodySize(...)` argument check.

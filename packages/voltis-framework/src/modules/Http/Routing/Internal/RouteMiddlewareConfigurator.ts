@@ -6,7 +6,7 @@ import { CorsConfigurationNormaliser } from "@voltis/modules/Http/Cors/CorsConfi
 import { RouteCorsMode, type RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
-import { ByteSize } from "@voltis/modules/Http/Support/ByteSize";
+import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
 import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import { isRouteMiddlewareKey } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";

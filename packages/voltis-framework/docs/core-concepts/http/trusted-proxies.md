@@ -45,7 +45,7 @@ This is **safe by default** — you cannot accidentally inherit a spoofable conf
 ```typescript
 // config/http.ts
 import { env } from 'voltis/config';
-import { ByteSize } from 'voltis/http';
+import { ByteSize } from 'voltis/utilities';
 import type { HttpConfigShape } from 'voltis/http';
 
 export const httpConfig: HttpConfigShape = {

@@ -3,7 +3,7 @@ import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/Forwa
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { ByteSize } from "@voltis/modules/Http/Support/ByteSize";
+import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
 import { HttpServer } from "@voltis/modules/Server/HttpServer";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 

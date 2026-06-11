@@ -1,5 +1,6 @@
 import type { Router } from 'voltis/http';
-import { ByteSize, HttpGroup, MediaType, NotFoundException } from 'voltis/http';
+import { HttpGroup, MediaType, NotFoundException } from 'voltis/http';
+import { ByteSize } from 'voltis/utilities';
 import { RequestLoggingMiddleware } from 'voltis/logging';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
 import { CalendarMiddlewareAlias } from '@modules/Calendar/Interface/Middleware/CalendarMiddlewareAliases';

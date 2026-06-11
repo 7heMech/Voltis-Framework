@@ -4,7 +4,7 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
 import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
-import { ByteSize } from "@voltis/modules/Http/Support/ByteSize";
+import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
 import { log } from "@voltis/modules/Logging/Helpers/log";

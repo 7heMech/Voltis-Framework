@@ -14,7 +14,7 @@ The limit is **secure by default and configurable at two levels**:
 ```typescript
 // config/http.ts
 import { env } from 'voltis/config';
-import { ByteSize } from 'voltis/http';
+import { ByteSize } from 'voltis/utilities';
 import type { HttpConfigShape } from 'voltis/http';
 
 export const httpConfig: HttpConfigShape = {
@@ -53,7 +53,7 @@ That is the whole API. Oversized requests now receive a `413` and your handlers 
 
 ## The `ByteSize` helper
 
-Byte counts read better as intent than as arithmetic. `ByteSize` (exported from `voltis/http`) turns IEC binary units into plain numbers:
+Byte counts read better as intent than as arithmetic. `ByteSize` (a general-purpose utility exported from `voltis/utilities`) turns IEC binary units into plain numbers:
 
 | Method | Returns |
 | --- | --- |
@@ -62,7 +62,7 @@ Byte counts read better as intent than as arithmetic. `ByteSize` (exported from 
 | `ByteSize.mebibytes(16)` | `16777216` |
 | `ByteSize.gibibytes(1)` | `1073741824` |
 
-Every method returns a plain `number`, so raw byte counts are accepted anywhere a `ByteSize` value is — `maxBodySize: 16777216` and `maxBodySize: ByteSize.mebibytes(16)` are identical. Fractional unit values are supported (`ByteSize.mebibytes(1.5)`); results are floored to whole bytes. Non-finite or negative input throws a `RangeError`.
+Every method returns a plain `number`, so raw byte counts are accepted anywhere a `ByteSize` value is — `maxBodySize: 16777216` and `maxBodySize: ByteSize.mebibytes(16)` are identical. See [ByteSize](../../utilities/byte-size.md) for the full reference (fractional values, validation, `isPositiveByteCount()`).
 
 ---
 
@@ -188,4 +188,5 @@ There is no framework-side fallback value: a missing or malformed cap stops the 
 - [Form Requests](../../validation/form-requests.md) — whole-payload validation via `request.validate()`; oversized bodies are rejected `413` before any rule runs.
 - [HTTP server](../../servers/http.md) — the Bun runtime the transport ceiling is applied to at `app.run()`.
 - [Exception handling](../exception-handling.md) — mapping `PayloadTooLargeException` to a custom handler for bespoke rendering or abuse reporting.
+- [ByteSize](../../utilities/byte-size.md) — the full reference for the byte-count helper used throughout this page.
 - [Config and env in production](../../deployment/config-and-env-in-production.md) — how `HTTP_MAX_BODY_SIZE` and `config/http.ts` reach a deployed, compiled app.

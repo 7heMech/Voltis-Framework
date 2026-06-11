@@ -504,12 +504,4 @@ describe("Http public export surface (main.ts)", () => {
         expect(httpPublicApi.PayloadTooLargeException).toBe(PayloadTooLargeException);
         expect(new httpPublicApi.PayloadTooLargeException().statusCode).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
     });
-
-    test("re-exports the ByteSize helper for config and route body-size values", async () => {
-        const httpPublicApi = await import("@voltis/modules/Http/main");
-        const { ByteSize } = await import("@voltis/modules/Http/Support/ByteSize");
-
-        expect(httpPublicApi.ByteSize).toBe(ByteSize);
-        expect(httpPublicApi.ByteSize.mebibytes(16)).toBe(16777216);
-    });
 });

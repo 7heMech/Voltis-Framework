@@ -313,3 +313,4 @@ const result = inner.mapError((cause) => new BookingPreconditionException("Event
 
 - [Exceptions](../core-concepts/exceptions.md) — the framework's primary error handling mechanism, which `Result` complements.
 - [Domain and Application Exceptions](../core-concepts/domain-exceptions.md) — the Exception base classes that `Result.error` should hold.
+- [ByteSize](./byte-size.md) — the other `voltis/utilities` primitive: IEC binary units to plain byte counts for size settings.

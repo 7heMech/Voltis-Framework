@@ -64,10 +64,6 @@ export { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 export { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 export { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 
-// Support — expressive byte-count factory for `http.maxBodySize` and
-// route-level `.maxBodySize(...)` values.
-export { ByteSize } from "@voltis/modules/Http/Support/ByteSize";
-
 // Trusted proxy / X-Forwarded-* support. ForwardedHeaderResolver is the
 // injectable trust-check service (its `isTrustedProxy(ip)` convenience is
 // the userland-facing entry point); HttpConfigShape lets userland type

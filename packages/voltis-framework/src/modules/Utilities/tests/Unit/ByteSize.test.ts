@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { ByteSize } from "@voltis/modules/Http/Support/ByteSize";
+import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
 
 describe("ByteSize", () => {
+    describe("public export surface (voltis/utilities)", () => {
+        test("the Utilities barrel re-exports the canonical ByteSize class", async () => {
+            const utilitiesPublicApi = await import("@voltis/modules/Utilities/main");
+
+            expect(utilitiesPublicApi.ByteSize).toBe(ByteSize);
+            expect(utilitiesPublicApi.ByteSize.mebibytes(16)).toBe(16777216);
+        });
+    });
+
     describe("unit factories produce IEC binary byte counts", () => {
         test("bytes() returns the value unchanged for whole numbers", () => {
             expect(ByteSize.bytes(0)).toBe(0);
