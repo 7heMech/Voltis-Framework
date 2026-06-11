@@ -12,6 +12,10 @@ import {
     cloneRouteCorsDefinition,
     createInheritedRouteCorsDefinition,
 } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import {
+    cloneRouteBodyLimit,
+    createInheritedRouteBodyLimit,
+} from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import type { RouteDefinition, RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 
@@ -21,6 +25,8 @@ export const defaultRouteDefinitionMetadata = Object.freeze({
     subdomain: null,
     middleware: createEmptyRouteMiddlewareDefinition(),
     cors: createInheritedRouteCorsDefinition(),
+    produces: [],
+    bodyLimit: createInheritedRouteBodyLimit(),
 }) as RouteDefinitionMetadata;
 
 const noopRouteHandler: RoutePlainHandler = (context) => context.response.empty();
@@ -39,6 +45,9 @@ export function createRouteDefinition(
         ),
         cors: cloneRouteCorsDefinition(
             metadata.cors ?? defaultRouteDefinitionMetadata.cors
+        ),
+        bodyLimit: cloneRouteBodyLimit(
+            metadata.bodyLimit ?? defaultRouteDefinitionMetadata.bodyLimit
         ),
     });
 

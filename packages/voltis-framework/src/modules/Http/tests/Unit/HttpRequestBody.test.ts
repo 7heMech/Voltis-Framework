@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
+import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 
 /**
  * A Request-like wrapper that counts how many times the underlying body
@@ -251,6 +252,147 @@ describe("HttpRequestBody", () =>
 
             expect(message).toContain("Malformed XML:");
             expect(message).not.toContain("the body is empty");
+        });
+    });
+
+    describe("body size limit (applyMaxBytes)", () =>
+    {
+        function postRequest(body: string, contentType: string = "application/json"): Request
+        {
+            return new Request("https://voltis.test/items", {
+                method: "POST",
+                body: body,
+                headers: { "Content-Type": contentType },
+            });
+        }
+
+        // A stream-backed body carries no Content-Length at all — the
+        // chunked-transfer shape the kernel's declared-size pre-check can
+        // never see, which this layer exists to catch.
+        function streamPostRequest(body: string): Request
+        {
+            return new Request("https://voltis.test/items", {
+                method: "POST",
+                body: new ReadableStream({
+                    start: function(controller)
+                    {
+                        controller.enqueue(new TextEncoder().encode(body));
+                        controller.close();
+                    },
+                }),
+            });
+        }
+
+        test("unarmed (the default), even a large body reads without any framework cap", async () =>
+        {
+            const body = new HttpRequestBody(postRequest("a".repeat(100000)));
+
+            expect((await body.text()).length).toBe(100000);
+        });
+
+        test("armed, an oversized body throws PayloadTooLargeException from text()", async () =>
+        {
+            const body = new HttpRequestBody(postRequest("a".repeat(600)));
+            body.applyMaxBytes(512);
+
+            await expect(body.text()).rejects.toThrow(PayloadTooLargeException);
+        });
+
+        test("the rejection message carries the ACTUAL byte count — pinning this as the body-read path, not the declared pre-check", async () =>
+        {
+            const body = new HttpRequestBody(postRequest("a".repeat(600)));
+            body.applyMaxBytes(512);
+
+            await expect(body.text()).rejects.toThrow(
+                "The request body of 600 bytes exceeds the 512-byte limit for this route."
+            );
+        });
+
+        test("an oversized INVALID JSON body throws PayloadTooLargeException from json() — the limit fires before JSON.parse ever runs", async () =>
+        {
+            // "aaaa…" is not parseable JSON. If the size check ran after
+            // parsing, this would surface as a SyntaxError — the
+            // PayloadTooLargeException proves the oversized payload is
+            // rejected before the parser (and any schema validation
+            // downstream of it) touches a byte.
+            const body = new HttpRequestBody(postRequest("a".repeat(600)));
+            body.applyMaxBytes(512);
+
+            await expect(body.json()).rejects.toThrow(PayloadTooLargeException);
+        });
+
+        test("an oversized body throws from bytes() and arrayBuffer() too — every accessor funnels through the same chokepoint", async () =>
+        {
+            const oversizedBytes = new HttpRequestBody(postRequest("a".repeat(600)));
+            oversizedBytes.applyMaxBytes(512);
+            await expect(oversizedBytes.bytes()).rejects.toThrow(PayloadTooLargeException);
+
+            const oversizedBuffer = new HttpRequestBody(postRequest("a".repeat(600)));
+            oversizedBuffer.applyMaxBytes(512);
+            await expect(oversizedBuffer.arrayBuffer()).rejects.toThrow(PayloadTooLargeException);
+        });
+
+        test("an oversized form payload throws from formData() before the multipart decoder runs", async () =>
+        {
+            const body = new HttpRequestBody(postRequest(
+                "field=" + "a".repeat(600),
+                "application/x-www-form-urlencoded"
+            ));
+            body.applyMaxBytes(512);
+
+            await expect(body.formData()).rejects.toThrow(PayloadTooLargeException);
+        });
+
+        test("a body exactly at the limit is allowed — the limit is inclusive (off-by-one boundary guard)", async () =>
+        {
+            const body = new HttpRequestBody(postRequest("a".repeat(512)));
+            body.applyMaxBytes(512);
+
+            expect((await body.text()).length).toBe(512);
+        });
+
+        test("a body under the limit is allowed", async () =>
+        {
+            const body = new HttpRequestBody(postRequest("a".repeat(100)));
+            body.applyMaxBytes(512);
+
+            expect((await body.text()).length).toBe(100);
+        });
+
+        test("an empty-body request never trips the limit — there are no bytes to measure", async () =>
+        {
+            const body = new HttpRequestBody(new Request("https://voltis.test/items", { method: "POST" }));
+            body.applyMaxBytes(512);
+
+            expect(await body.text()).toBe("");
+        });
+
+        test("a stream body with no Content-Length is still capped on its actual bytes", async () =>
+        {
+            const body = new HttpRequestBody(streamPostRequest("a".repeat(600)));
+            body.applyMaxBytes(512);
+
+            await expect(body.text()).rejects.toThrow(PayloadTooLargeException);
+        });
+
+        test("a stream body exactly at the limit is allowed", async () =>
+        {
+            const body = new HttpRequestBody(streamPostRequest("a".repeat(512)));
+            body.applyMaxBytes(512);
+
+            expect((await body.text()).length).toBe(512);
+        });
+
+        test("the rejection memoises with the bytes promise — every later read of the same body rethrows consistently", async () =>
+        {
+            const body = new HttpRequestBody(postRequest("a".repeat(600)));
+            body.applyMaxBytes(512);
+
+            await expect(body.text()).rejects.toThrow(PayloadTooLargeException);
+            // A different accessor on the same instance must surface the same
+            // rejection, not a confusing "Body already used" stream error.
+            await expect(body.json()).rejects.toThrow(PayloadTooLargeException);
+            await expect(body.bytes()).rejects.toThrow(PayloadTooLargeException);
         });
     });
 });
