@@ -10,7 +10,6 @@ import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
-import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
@@ -696,7 +695,18 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
-     * Get the request body as JSON
+     * Get the request body as JSON. This is the raw whole-body
+     * accessor: no Content-Type contract is enforced — calling it is
+     * the caller's assertion that the body is JSON (useful for clients
+     * that send JSON under `text/plain` and friends), while
+     * {@link validate} and {@link body} are the type-aware layers.
+     *
+     * An empty or unparseable body throws
+     * {@link MalformedBodyException} (400) with the underlying parse
+     * error preserved on `cause`; an oversized body throws
+     * `PayloadTooLargeException` (413) from the body-size cap. Use
+     * {@link tryJson} to branch on malformed input inline instead of
+     * unwinding.
      */
     public async json<JsonType = unknown>(): Promise<JsonType>
     {
@@ -704,17 +714,49 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
+     * `Result`-returning counterpart to {@link json}. Returns
+     * `Result.ok(parsed)` for a parseable body and
+     * `Result.error(MalformedBodyException)` when the body is empty or
+     * not valid JSON — for handlers that treat malformed input as a
+     * normal branch (e.g. falling back to another body format) rather
+     * than an unwound 400.
+     *
+     * Only the malformed-body failure is captured. Anything else —
+     * notably the body-size cap's `PayloadTooLargeException` (413) —
+     * keeps unwinding to the exception pipeline, because a Result
+     * branch must never swallow the framework's security limits.
+     */
+    public async tryJson<JsonType = unknown>(): Promise<Result<JsonType, MalformedBodyException>>
+    {
+        try
+        {
+            return Result.ok(await this.json<JsonType>());
+        }
+        catch (error)
+        {
+            if (error instanceof MalformedBodyException)
+            {
+                return Result.error(error);
+            }
+
+            throw error;
+        }
+    }
+
+    /**
      * Get the request body parsed as XML, through the security-hardened
      * parser. The whole-body XML counterpart to {@link json}.
      *
      * Guards the `Content-Type` is XML-family (`application/xml`, `text/xml`,
-     * or any `+xml` suffix); a non-XML type, or a body the hardened parser
-     * rejects (malformed, too deeply nested, entity-expansion limit), surfaces
-     * as `MalformedBodyException` (400) so bad input is a client error rather
-     * than an unhandled 500. An oversized body surfaces as
-     * `PayloadTooLargeException` (413) from the body-size cap, never as a
-     * malformed wrap. A missing `Content-Type` is permitted and treated
-     * as XML, mirroring the JSON body contract.
+     * or any `+xml` suffix) — a non-XML type fails here with
+     * `MalformedBodyException` (400) naming the offending type. A body the
+     * hardened parser rejects (malformed, too deeply nested,
+     * entity-expansion limit) or an empty body surfaces as
+     * `MalformedBodyException` (400) from the body layer, so bad input is
+     * a client error rather than an unhandled 500. An oversized body
+     * surfaces as `PayloadTooLargeException` (413) from the body-size cap,
+     * never as a malformed wrap. A missing `Content-Type` is permitted and
+     * treated as XML, mirroring the JSON body contract.
      */
     public async xml<XmlType = unknown>(): Promise<XmlType>
     {
@@ -732,27 +774,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
             }
         }
 
-        try
-        {
-            return await this.bodyInstance.xml<XmlType>();
-        }
-        catch (error)
-        {
-            // A typed HttpException from the body read is already the
-            // framework's deliberate response — e.g. the body-size cap's
-            // PayloadTooLargeException (413) — and must never be
-            // downgraded to a 400 "malformed" wrap. Only genuine
-            // structural failures are wrapped (the parseJsonBody rule).
-            if (error instanceof HttpException)
-            {
-                throw error;
-            }
-
-            throw new MalformedBodyException(
-                "The request body is not valid XML.",
-                { cause: error }
-            );
-        }
+        return await this.bodyInstance.xml<XmlType>();
     }
 
     /**
@@ -998,18 +1020,19 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
-     * Parse the request body as JSON, translating any structural
-     * failure into a {@link MalformedBodyException} so the framework's
-     * exception pipeline renders a clean 400 response instead of an
-     * unhandled `SyntaxError` escaping to the default 500 path.
-     *
-     * The Content-Type pre-check is the cheap door: if the client
-     * declared a non-JSON media type (`multipart/form-data`,
+     * Whole-body JSON parse for the {@link validate} path, with the
+     * Content-Type contract enforced up front: if the client declared a
+     * non-JSON media type (`multipart/form-data`,
      * `application/x-www-form-urlencoded`, `text/plain`, ...) we fail
-     * loud with an actionable message rather than letting `JSON.parse`
+     * loud with an actionable message rather than letting the parse
      * choke on the first byte. JSON-suffixed media types
      * (`application/vnd.api+json`, `application/ld+json`, etc.) are
-     * accepted per RFC 6839.
+     * accepted per RFC 6839, and a missing Content-Type is treated as
+     * JSON.
+     *
+     * The parse itself is {@link json}: the body layer surfaces an
+     * empty or unparseable body as {@link MalformedBodyException} (400)
+     * and an oversized one as `PayloadTooLargeException` (413).
      */
     private async parseJsonBody(): Promise<unknown>
     {
@@ -1027,27 +1050,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
             }
         }
 
-        try
-        {
-            return await this.json<unknown>();
-        }
-        catch (error)
-        {
-            // A typed HttpException from the body read is already the
-            // framework's deliberate response — e.g. the body-size cap's
-            // PayloadTooLargeException (413) — and must never be
-            // downgraded to a 400 "malformed" wrap. Only genuine
-            // structural failures (SyntaxError and friends) are wrapped.
-            if (error instanceof HttpException)
-            {
-                throw error;
-            }
-
-            throw new MalformedBodyException(
-                "The request body is not valid JSON.",
-                { cause: error }
-            );
-        }
+        return await this.json<unknown>();
     }
 
     /**

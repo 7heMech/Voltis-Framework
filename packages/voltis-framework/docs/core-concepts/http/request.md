@@ -180,6 +180,8 @@ The body stream is read exactly once and the parsed view is memoised, so calling
 
 > **Every body read is size-capped.** Each of these accessors — and the whole-body parsers and `request.validate(...)` — enforces the route's body-size limit (`http.maxBodySize`, or the route's `.maxBodySize(...)` override) the moment the bytes materialise. An oversized body throws `PayloadTooLargeException` (a negotiated `413`) **before** any parsing or validation runs. See [Request size limits](./request-size-limits.md).
 
+> **An unparseable body is a `400`, never a `500`.** When the body cannot be parsed as the requested format — malformed JSON, an empty body where a document was expected, a multipart payload whose declared boundary never appears — every accessor on this page (the field accessors, the whole-body parsers, and `request.validate(...)`) throws `MalformedBodyException` (HTTP `400`, code `malformed_body`). Garbage input is the client's error and surfaces as a typed client-error response, not an untyped parse error escaping to the default `500` handler. The underlying parser error is preserved on the exception's `cause` for server-side diagnostics and never leaks into the response body. To branch on malformed JSON inline instead of letting the `400` unwind, use [`request.tryJson()`](#raw-access-is-always-preserved).
+
 > **Untrusted keys are safe.** The parsed view is a pure data map with no inherited members, so a key the client never submitted always resolves to `null` — even for JavaScript built-ins like `toString`, `constructor`, or `__proto__`. `body.get(userSuppliedKey)` can never hand back an inherited function, and a `"__proto__"` field in a JSON body is read back as ordinary data without polluting any prototype. The same holds for `request.query.*`.
 
 ### JSON keeps native types; form bodies are always strings
@@ -450,7 +452,8 @@ The typed accessors are a convenience layer, never a replacement. Every raw valu
 | Raw accessor | Returns | Notes |
 | --- | --- | --- |
 | `request.url.searchParams` | `URLSearchParams` | The exact object `request.query` wraps; use `.getAll()` for raw repeated-key access |
-| `request.json<JsonType>()` | `Promise<JsonType>` | Whole-body JSON parse |
+| `request.json<JsonType>()` | `Promise<JsonType>` | Whole-body JSON parse; throws `MalformedBodyException` (`400`) for an empty or unparseable body |
+| `request.tryJson<JsonType>()` | `Promise<Result<JsonType, MalformedBodyException>>` | `Result`-returning counterpart to `json()` for inline branching (see [Result](../../utilities/result.md)) |
 | `request.xml<XmlType>()` | `Promise<XmlType>` | Whole-body XML parse through the hardened XML engine (see [XML](./xml.md)) |
 | `request.text()` | `Promise<string>` | Whole-body text read |
 | `request.formData()` | `Promise<FormData>` | Whole-body form parse |
@@ -471,6 +474,26 @@ const tags = context.request.url.searchParams.getAll("tag");   // ["a", "b", "c"
 const body = await context.request.json();           // reads the stream once
 const name = await context.request.body.get("name"); // no re-parse, no "body already consumed"
 ```
+
+`request.json()` deliberately enforces **no Content-Type contract**: calling it is your assertion that the body is JSON, which keeps it working for clients that send JSON under `text/plain` and friends (a common webhook quirk). The type-aware layers — `request.validate(...)` and `request.body.*` — are the ones that honour the declared Content-Type. What `json()` does share with them is the typed failure contract: an empty or unparseable body throws `MalformedBodyException` (`400`).
+
+When malformed input is a branch you expect rather than an error to unwind, `tryJson()` returns a [`Result`](../../utilities/result.md) instead of throwing:
+
+```typescript
+// A bulk endpoint that accepts a JSON array but degrades gracefully:
+const result = await context.request.tryJson<number[]>();
+
+if (result.isError())
+{
+    // result.error is the same MalformedBodyException json() would have thrown —
+    // rethrow it with result.unwrap(), or branch:
+    return context.response.json({ error: "Send a JSON array of ids." }, HttpStatus.BAD_REQUEST);
+}
+
+return context.response.json({ count: result.value.length });
+```
+
+Only the malformed-body failure is captured into the `Result` — the body-size cap's `PayloadTooLargeException` (`413`) always keeps unwinding to the exception pipeline, so a `tryJson()` branch can never accidentally swallow the framework's security limits.
 
 The shared body cache means the stream is read exactly once per request: `request.json()`, `request.text()`, and the `request.body.*` accessors all draw from the same parsed result, so you can freely mix the whole-body parser and field-level accessors across middleware and controllers.
 

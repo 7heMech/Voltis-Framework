@@ -93,9 +93,9 @@ import { SyntaxValidator, type ValidationError } from "fast-xml-validator";
  * Attributes are parsed (not ignored) under the `@_` prefix so the parsed
  * object carries the full document shape. A rejected DOCTYPE, a non-well-formed
  * document, parse failures, depth overruns, and entity-limit breaches all
- * throw — callers (`request.xml()`) translate the throw into a
- * `MalformedBodyException` (400) so malicious/malformed input is a client
- * error, never a server 500.
+ * throw — the body layer (`HttpRequestBody.parseXml`) translates the throw
+ * into a `MalformedBodyException` (400) so malicious/malformed input is a
+ * client error, never a server 500.
  *
  * Prototype-pollution note: the defenses above act *during* parsing — the
  * library's hardcoded critical-key throw and the `onDangerousProperty` rename —
