@@ -11,6 +11,7 @@
  * ByteSize value is, so the class is pure convenience, not a wrapper
  * type. Fractional unit values are supported (`mebibytes(1.5)`); the
  * resulting byte count is floored to a whole number of bytes.
+ * Non-finite, negative, or negative-zero input throws a `RangeError`.
  */
 export class ByteSize
 {
@@ -51,10 +52,16 @@ export class ByteSize
 
     private static toByteCount(value: number, bytesPerUnit: number, unitName: string): number
     {
-        if (Number.isFinite(value) === false || value < 0)
+        // `-0 < 0` is false in IEEE 754, so the sign bit is checked
+        // explicitly — a negative-signed zero is always a caller bug. And
+        // `String(-0)` renders as "0", which would hide the sign from the
+        // message, so -0 is rendered by hand.
+        if (Number.isFinite(value) === false || value < 0 || Object.is(value, -0))
         {
+            const renderedValue = Object.is(value, -0) ? "-0" : String(value);
+
             throw new RangeError(
-                `ByteSize.${unitName}() requires a finite, non-negative number, got ${String(value)}.`
+                `ByteSize.${unitName}() requires a finite, non-negative number, got ${renderedValue}.`
             );
         }
 

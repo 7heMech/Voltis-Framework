@@ -65,6 +65,15 @@ describe("ByteSize", () => {
             expect(() => ByteSize.gibibytes(-100)).toThrow(RangeError);
         });
 
+        test("rejects negative zero — IEEE 754's -0 passes a plain < 0 check, so the sign bit is tested explicitly", () => {
+            expect(() => ByteSize.bytes(-0)).toThrow(RangeError);
+            expect(() => ByteSize.mebibytes(-0)).toThrow(RangeError);
+            // String(-0) renders as "0", which would make the rejection
+            // claim the caller passed a valid zero — the message must
+            // carry the sign for the failure to be diagnosable.
+            expect(() => ByteSize.bytes(-0)).toThrow("got -0");
+        });
+
         test("rejects results beyond the safe integer range — and the rejection comes from the overflow guard, not the input guard", () => {
             // Number.MAX_SAFE_INTEGER gibibytes is a valid INPUT (finite,
             // non-negative) whose RESULT overflows — only the post-multiply

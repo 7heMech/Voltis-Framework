@@ -25,7 +25,7 @@ Behaviour and constraints:
 - **Every factory returns a plain `number`.** There is no wrapper type to unwrap, and raw byte counts remain accepted everywhere a `ByteSize` value is — `maxBodySize: 16777216` and `maxBodySize: ByteSize.mebibytes(16)` are identical. The class is pure convenience.
 - **Units are IEC binary** (1 KiB = 1024 bytes), matching how memory and buffer sizes are actually measured — not decimal SI units (1 kB = 1000 bytes).
 - **Fractional unit values are supported** — `ByteSize.mebibytes(1.5)` is `1572864`. Results are floored to a whole number of bytes.
-- **Invalid input throws a `RangeError`**: `NaN`, `Infinity`, negative values, and results beyond `Number.MAX_SAFE_INTEGER` are all rejected with a message naming the offending method.
+- **Invalid input throws a `RangeError`**: `NaN`, `Infinity`, negative values (`-0` included — a negative-signed zero is always a caller bug), and results beyond `Number.MAX_SAFE_INTEGER` are all rejected with a message naming the offending method.
 
 ## `isPositiveByteCount()`
 
