@@ -10,6 +10,7 @@ import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
+import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
@@ -1020,6 +1021,16 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         }
         catch (error)
         {
+            // A typed HttpException from the body read is already the
+            // framework's deliberate response — e.g. the body-size cap's
+            // PayloadTooLargeException (413) — and must never be
+            // downgraded to a 400 "malformed" wrap. Only genuine
+            // structural failures (SyntaxError and friends) are wrapped.
+            if (error instanceof HttpException)
+            {
+                throw error;
+            }
+
             throw new MalformedBodyException(
                 "The request body is not valid JSON.",
                 { cause: error }
