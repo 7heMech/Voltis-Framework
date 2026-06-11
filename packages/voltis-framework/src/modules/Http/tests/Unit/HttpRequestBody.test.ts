@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
+import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 
 /**
@@ -53,6 +54,35 @@ function createXmlRequest(body: string): Request
         body:    body,
         headers: { "Content-Type": "application/xml" },
     });
+}
+
+function createJsonRequest(body: string): Request
+{
+    return new Request("https://voltis.test/items", {
+        method:  "POST",
+        body:    body,
+        headers: { "Content-Type": "application/json" },
+    });
+}
+
+/**
+ * Await a promise that is expected to reject and hand back the thrown
+ * value, so a test can assert on the error's class, message, AND
+ * `cause` together — `rejects.toThrow` can only see one of those at a
+ * time. Resolving instead of rejecting fails the test loudly.
+ */
+async function captureRejection(promise: Promise<unknown>): Promise<unknown>
+{
+    try
+    {
+        await promise;
+    }
+    catch (error)
+    {
+        return error;
+    }
+
+    throw new Error("Expected the promise to reject, but it resolved.");
 }
 
 describe("HttpRequestBody", () =>
@@ -131,127 +161,305 @@ describe("HttpRequestBody", () =>
 
     describe("xml() empty-body handling", () =>
     {
-        test("throws an error whose message states the body is empty when the request has no body", async () =>
+        test("throws MalformedBodyException whose message states the body is empty when the request has no body", async () =>
         {
             // A POST with no body has request.body === null, so readBytes()
             // yields the zero-length buffer and parseXml() rejects before ever
-            // reaching the parser. The message must name the empty-body cause so
-            // a caller / the 400 translation layer can distinguish it from a
-            // genuine parse failure.
-            const body = new HttpRequestBody(new Request("https://voltis.test/items", { method: "POST" }));
+            // reaching the parser. The rejection is the typed 400 directly —
+            // never an untyped throw that would escape as a 500 — and the
+            // message names the empty-body reason so a caller can distinguish
+            // it from a genuine parse failure.
+            const caught = await captureRejection(
+                new HttpRequestBody(new Request("https://voltis.test/items", { method: "POST" })).xml()
+            );
 
-            const attempt = body.xml();
-
-            await expect(attempt).rejects.toThrow("Cannot parse request body as XML because the body is empty.");
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect((caught as MalformedBodyException).message).toBe("Cannot parse request body as XML because the body is empty.");
         });
 
-        test("throws the empty-body error for a present-but-zero-length body, not a parser error", async () =>
+        test("throws the empty-body MalformedBodyException for a present-but-zero-length body, not a parser error", async () =>
         {
             // Edge case distinct from the no-body case above: the body stream
             // exists but decodes to "". The length===0 guard must still fire and
             // surface the empty-body message rather than handing "" to the XML
             // parser (which would otherwise return {} silently).
-            const body = new HttpRequestBody(createXmlRequest(""));
+            const caught = await captureRejection(new HttpRequestBody(createXmlRequest("")).xml());
 
-            const attempt = body.xml();
-
-            await expect(attempt).rejects.toThrow("the body is empty");
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect((caught as MalformedBodyException).message).toContain("the body is empty");
         });
     });
 
-    describe("xml() propagates XmlBodyParser rejections", () =>
+    describe("xml() wraps XmlBodyParser rejections as MalformedBodyException", () =>
     {
-        test("Regression: a DOCTYPE body is rejected by the security guard and the throw propagates through xml()", async () =>
+        test("Regression: a DOCTYPE body is rejected by the security guard — typed 400 with the guard's wording preserved on cause", async () =>
         {
             // The DOCTYPE pre-scan in XmlBodyParser is the XXE / entity-expansion
-            // defence for untrusted bodies. This pins that request.xml() does not
-            // swallow that rejection — the security-guard message must surface so
-            // the boundary can turn it into a 400. Asserting the guard's specific
-            // wording (not a bare "rejects") proves the DOCTYPE path fired and not
-            // some other parse failure.
-            const body = new HttpRequestBody(createXmlRequest("<!DOCTYPE foo><root/>"));
+            // defence for untrusted bodies. This pins that the rejection is not
+            // swallowed: it surfaces as the typed malformed-body 400, and the
+            // guard's specific wording is preserved on `cause` (for logs and
+            // diagnostics, never the response body). Asserting that wording (not
+            // a bare "rejects") proves the DOCTYPE path fired and not some other
+            // parse failure.
+            const caught = await captureRejection(new HttpRequestBody(createXmlRequest("<!DOCTYPE foo><root/>")).xml());
 
-            const attempt = body.xml();
-
-            await expect(attempt).rejects.toThrow("XML DOCTYPE declarations are not permitted in request bodies.");
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect((caught as MalformedBodyException).message).toBe("The request body is not valid XML.");
+            expect(((caught as MalformedBodyException).cause as Error).message)
+                .toBe("XML DOCTYPE declarations are not permitted in request bodies.");
         });
 
-        test("a non-well-formed body surfaces the well-formedness rejection — a different path from the DOCTYPE guard and the empty-body check", async () =>
+        test("a non-well-formed body surfaces the well-formedness rejection on cause — a different path from the DOCTYPE guard and the empty-body check", async () =>
         {
             // A lone "<" is not a DOCTYPE and is not empty, but it is not
-            // well-formed XML — it trips the SyntaxValidator pre-pass. The
-            // assertion pins the "Malformed XML:" prefix so this case cannot pass
+            // well-formed XML — it trips the SyntaxValidator pre-pass. Pinning
+            // the "Malformed XML:" prefix on `cause` means this case cannot pass
             // by accidentally hitting the DOCTYPE guard or the empty-body guard
             // instead — it must be the well-formedness path that rejects.
-            const body = new HttpRequestBody(createXmlRequest("<"));
+            const caught = await captureRejection(new HttpRequestBody(createXmlRequest("<")).xml());
 
-            const attempt = body.xml();
-
-            await expect(attempt).rejects.toThrow("Malformed XML:");
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect(((caught as MalformedBodyException).cause as Error).message).toContain("Malformed XML:");
         });
 
-        test("Regression: a rejection is not memoised as a success — a second xml() rejects with the same error", async () =>
+        test("Regression: a rejection is not memoised as a success — a second xml() rejects with the same typed error", async () =>
         {
             // The memo caches the promise unconditionally, so when the first
             // xml() rejects the cached promise stays rejected: a second xml()
             // re-awaits it and throws the same error rather than resolving to a
-            // stale/blank value. Pinning the identical well-formedness message on
-            // both calls proves the rejection is sticky, not silently swallowed.
+            // stale/blank value. Capturing both rejections and asserting
+            // reference identity proves the rejection is sticky, not silently
+            // swallowed or re-wrapped per call.
             const body = new HttpRequestBody(createXmlRequest("<"));
 
-            await expect(body.xml()).rejects.toThrow("Malformed XML:");
-            await expect(body.xml()).rejects.toThrow("Malformed XML:");
+            const firstCaught = await captureRejection(body.xml());
+            const secondCaught = await captureRejection(body.xml());
+
+            expect(firstCaught).toBeInstanceOf(MalformedBodyException);
+            expect(secondCaught).toBe(firstCaught);
         });
     });
 
-    describe("xml() propagates well-formedness rejections for structurally-broken XML", () =>
+    describe("xml() wraps well-formedness rejections for structurally-broken XML", () =>
     {
         // XmlBodyParser runs a SyntaxValidator pre-pass, so structurally-broken
-        // bodies that fast-xml-parser would once have best-effort-parsed are now
-        // rejected. These pin that request.xml()'s wrapper surfaces that
-        // rejection (it does not swallow it or fall back to a partial object),
-        // and that the malformed-XML path stays distinct from the empty-body
-        // guard. Exhaustive well-formedness cases live in XmlBodyParser's own
-        // suite; here we confirm propagation through the wrapper.
+        // bodies that fast-xml-parser would once have best-effort-parsed are
+        // rejected. These pin that the body layer surfaces that rejection as the
+        // typed malformed-body 400 (it does not swallow it or fall back to a
+        // partial object), with the well-formedness reason on `cause`, and that
+        // the malformed-XML path stays distinct from the empty-body guard.
+        // Exhaustive well-formedness cases live in XmlBodyParser's own suite;
+        // here we confirm propagation through the body layer.
+
+        async function captureXmlRejection(bodyText: string): Promise<MalformedBodyException>
+        {
+            const caught = await captureRejection(new HttpRequestBody(createXmlRequest(bodyText)).xml());
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+
+            return caught as MalformedBodyException;
+        }
 
         test("Regression: an unclosed root tag is rejected rather than resolved to a best-effort object", async () =>
         {
-            const body = new HttpRequestBody(createXmlRequest("<root>"));
+            const caught = await captureXmlRejection("<root>");
 
-            await expect(body.xml()).rejects.toThrow("Malformed XML:");
+            expect((caught.cause as Error).message).toContain("Malformed XML:");
         });
 
         test("Regression: a mismatched closing tag is rejected rather than resolved to a nested best-effort shape", async () =>
         {
-            // <a><b></a> — the </a> closes against an open <b>. Previously the
-            // lenient parser yielded { a: { b: "" } }; it is now rejected.
-            const body = new HttpRequestBody(createXmlRequest("<a><b></a>"));
+            // <a><b></a> — the </a> closes against an open <b>. The lenient
+            // parse would yield { a: { b: "" } }; strict parsing rejects it.
+            const caught = await captureXmlRejection("<a><b></a>");
 
-            await expect(body.xml()).rejects.toThrow("Malformed XML:");
+            expect((caught.cause as Error).message).toContain("Malformed XML:");
         });
 
         test("Regression: bare text with no markup is rejected via the malformed-XML path, not the empty-body guard", async () =>
         {
             // "hello" has length > 0, so it passes the empty-body check and
             // reaches the parser layer, where the well-formedness pre-pass
-            // rejects it. Capturing the message proves the rejection is the
-            // malformed-XML path ("Malformed XML:") and NOT the empty-body path
-            // (whose message names an empty body) — the two must stay distinct.
-            const body = new HttpRequestBody(createXmlRequest("hello"));
+            // rejects it. The cause proves the rejection is the malformed-XML
+            // path ("Malformed XML:") and NOT the empty-body path (whose
+            // message names an empty body) — the two must stay distinct.
+            const caught = await captureXmlRejection("hello");
 
-            let message = "";
+            expect((caught.cause as Error).message).toContain("Malformed XML:");
+            expect(caught.message).not.toContain("the body is empty");
+        });
+    });
 
-            try
+    describe("json() malformed-body handling", () =>
+    {
+        test("a well-formed JSON body parses and is memoised across calls", async () =>
+        {
+            const body = new HttpRequestBody(createJsonRequest("{\"title\":\"Voltis\"}"));
+
+            const firstRead = await body.json();
+            const secondRead = await body.json();
+
+            expect(firstRead).toEqual({ title: "Voltis" });
+            expect(secondRead).toBe(firstRead);
+        });
+
+        test("Regression: malformed JSON throws MalformedBodyException (400) with the SyntaxError preserved on cause — not an untyped SyntaxError", async () =>
+        {
+            // The bug class this guards: an untyped JSON.parse SyntaxError
+            // escaping the body layer surfaces as an unhandled 500, when an
+            // unparseable body is a client error. The typed 400 must carry
+            // the invalid-body message, and the original SyntaxError stays
+            // on `cause` for diagnostics without leaking into the response.
+            const caught = await captureRejection(new HttpRequestBody(createJsonRequest("{ this is not json")).json());
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect((caught as MalformedBodyException).statusCode).toBe(400);
+            expect((caught as MalformedBodyException).code).toBe("malformed_body");
+            expect((caught as MalformedBodyException).message).toBe("The request body is not valid JSON.");
+            expect((caught as MalformedBodyException).cause).toBeInstanceOf(SyntaxError);
+        });
+
+        test("a request with no body throws the empty-body MalformedBodyException, not the invalid-JSON wrap", async () =>
+        {
+            // The empty-body guard and the JSON.parse wrap are different
+            // rejection reasons sharing one exception class — the messages
+            // must stay tellable apart. No body at all is "empty", not
+            // "invalid": the client sent nothing, and the message should say
+            // exactly that.
+            const caught = await captureRejection(
+                new HttpRequestBody(new Request("https://voltis.test/items", { method: "POST" })).json()
+            );
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect((caught as MalformedBodyException).message).toBe("Cannot parse request body as JSON because the body is empty.");
+            expect((caught as MalformedBodyException).message).not.toContain("not valid JSON");
+        });
+
+        test("a present-but-zero-length body throws the empty-body MalformedBodyException too", async () =>
+        {
+            // Mirrors the XML edge case: the body stream exists but decodes
+            // to "". The length===0 guard fires before JSON.parse ever runs
+            // (JSON.parse("") would throw its own SyntaxError, which is the
+            // invalid-body path — a different reason).
+            const caught = await captureRejection(new HttpRequestBody(createJsonRequest("")).json());
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect((caught as MalformedBodyException).message).toContain("the body is empty");
+        });
+
+        test("Regression: a rejection is not memoised as a success — a second json() rejects with the same typed error", async () =>
+        {
+            // The memoised promise caches rejections as well as values, so
+            // every later read of the same malformed body rethrows the SAME
+            // MalformedBodyException instance rather than resolving to a
+            // stale/blank value or re-parsing the spent stream.
+            const body = new HttpRequestBody(createJsonRequest("{ this is not json"));
+
+            const firstCaught = await captureRejection(body.json());
+            const secondCaught = await captureRejection(body.json());
+
+            expect(firstCaught).toBeInstanceOf(MalformedBodyException);
+            expect(secondCaught).toBe(firstCaught);
+        });
+
+        test("JSON scalars and arrays remain valid parses — the wrap fires only for genuinely unparseable input", async () =>
+        {
+            // JSON.parse accepts any JSON value, not just objects. The
+            // malformed wrap must not creep into rejecting non-object
+            // documents — that shape policy belongs to higher layers
+            // (BodyInputs collapses non-objects to an empty view; validate()
+            // schemas reject them) — so the raw accessor stays a faithful
+            // whole-document parser.
+            const arrayBody = new HttpRequestBody(createJsonRequest("[1, 2, 3]"));
+            const scalarBody = new HttpRequestBody(createJsonRequest("\"hello\""));
+
+            expect(await arrayBody.json<number[]>()).toEqual([1, 2, 3]);
+            expect(await scalarBody.json<string>()).toBe("hello");
+        });
+    });
+
+    describe("formData() malformed-body handling", () =>
+    {
+        function createFormRequest(body: string, contentType: string | null): Request
+        {
+            const headers: Record<string, string> = {};
+
+            if (contentType !== null)
             {
-                await body.xml();
-            }
-            catch (error)
-            {
-                message = (error as Error).message;
+                headers["Content-Type"] = contentType;
             }
 
-            expect(message).toContain("Malformed XML:");
-            expect(message).not.toContain("the body is empty");
+            return new Request("https://voltis.test/items", {
+                method:  "POST",
+                body:    body,
+                headers: headers,
+            });
+        }
+
+        test("a well-formed urlencoded body still parses to FormData", async () =>
+        {
+            const body = new HttpRequestBody(createFormRequest("title=Voltis&year=2026", "application/x-www-form-urlencoded"));
+
+            const formData = await body.formData();
+
+            expect(formData.get("title")).toBe("Voltis");
+            expect(formData.get("year")).toBe("2026");
+        });
+
+        test("a missing Content-Type throws MalformedBodyException naming the missing header — not an untyped Error", async () =>
+        {
+            // Form parsing cannot pick a decoder without the declared type,
+            // and the client omitting it is a client error (400), not a
+            // framework fault (500). Note: Bun's Request constructor adds a
+            // text/plain Content-Type when given a string body, so the header
+            // is stripped to simulate a client that genuinely sent none.
+            const request = createFormRequest("title=Voltis", null);
+            request.headers.delete("Content-Type");
+
+            const caught = await captureRejection(new HttpRequestBody(request).formData());
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect((caught as MalformedBodyException).statusCode).toBe(400);
+            expect((caught as MalformedBodyException).message).toContain("Content-Type header is missing");
+        });
+
+        test("an unsupported Content-Type throws MalformedBodyException naming the offending type — distinct from the missing-header reason", async () =>
+        {
+            const caught = await captureRejection(
+                new HttpRequestBody(createFormRequest("title=Voltis", "text/plain")).formData()
+            );
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect((caught as MalformedBodyException).message).toContain("\"text/plain\" is unsupported");
+            expect((caught as MalformedBodyException).message).not.toContain("header is missing");
+        });
+
+        test("multipart/form-data without a boundary parameter throws MalformedBodyException naming the boundary — the decoder is never reached", async () =>
+        {
+            // A boundary-less multipart declaration is unparseable by
+            // definition (RFC 2046 §5.1.1 makes the parameter mandatory), so
+            // the rejection happens up front with a reason the client can fix.
+            const caught = await captureRejection(
+                new HttpRequestBody(createFormRequest("anything", "multipart/form-data")).formData()
+            );
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect((caught as MalformedBodyException).message).toContain("boundary parameter is missing");
+        });
+
+        test("Regression: a declared boundary with a non-multipart body throws MalformedBodyException with the decoder's reason on cause — not an untyped decoder Error", async () =>
+        {
+            // The runtime's multipart decoder rejects bodies that never
+            // contain the declared boundary. That throw is a parse failure of
+            // client-supplied bytes — the typed 400 wrap applies, with the
+            // decoder's own message preserved on `cause` for diagnostics.
+            const caught = await captureRejection(
+                new HttpRequestBody(createFormRequest("this is not multipart at all", "multipart/form-data; boundary=expected-boundary")).formData()
+            );
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect((caught as MalformedBodyException).message).toBe("The request body is not valid form data.");
+            expect((caught as MalformedBodyException).cause).toBeInstanceOf(Error);
         });
     });
 

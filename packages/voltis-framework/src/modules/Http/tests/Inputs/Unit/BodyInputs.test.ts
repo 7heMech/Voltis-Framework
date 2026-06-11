@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
+import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 
@@ -129,6 +130,68 @@ describe("BodyInputs", () => {
 
             expect(await request.body.all()).toEqual({});
             expect(await request.body.get("anything")).toBeNull();
+        });
+    });
+
+    describe("malformed bodies surface the body layer's typed 400", () => {
+        // BodyInputs routes a JSON-declared body through the same
+        // HttpRequestBody.json() the whole-body accessor uses, so a body
+        // that cannot be parsed rejects with MalformedBodyException (400)
+        // — never an untyped SyntaxError escaping a field read as a 500.
+        // The empty-view contracts above are different cases: they cover
+        // bodies that parse fine but are not key-addressable, or types
+        // BodyInputs deliberately does not parse.
+
+        test("Regression: a field read on a malformed JSON body rejects with MalformedBodyException, not an untyped SyntaxError", async () => {
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+                method:  "POST",
+                headers: { "Content-Type": "application/json" },
+                body:    "{ this is not json",
+            }));
+
+            let caught: unknown = null;
+            try
+            {
+                await request.body.get("title");
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            if (caught instanceof MalformedBodyException)
+            {
+                expect(caught.message).toContain("not valid JSON");
+                expect(caught.cause).toBeInstanceOf(SyntaxError);
+            }
+        });
+
+        test("a malformed multipart body (declared boundary never present) rejects field reads with MalformedBodyException from the form decoder", async () => {
+            // The form branch of buildView shares the same typed contract
+            // as the JSON branch: the decoder's rejection is wrapped at
+            // the body layer, with the decoder's reason on `cause`.
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+                method:  "POST",
+                headers: { "Content-Type": "multipart/form-data; boundary=expected-boundary" },
+                body:    "this is not multipart at all",
+            }));
+
+            let caught: unknown = null;
+            try
+            {
+                await request.body.get("title");
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            if (caught instanceof MalformedBodyException)
+            {
+                expect(caught.message).toContain("not valid form data");
+            }
         });
     });
 
