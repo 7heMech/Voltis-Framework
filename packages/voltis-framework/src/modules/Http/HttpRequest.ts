@@ -711,7 +711,9 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      * or any `+xml` suffix); a non-XML type, or a body the hardened parser
      * rejects (malformed, too deeply nested, entity-expansion limit), surfaces
      * as `MalformedBodyException` (400) so bad input is a client error rather
-     * than an unhandled 500. A missing `Content-Type` is permitted and treated
+     * than an unhandled 500. An oversized body surfaces as
+     * `PayloadTooLargeException` (413) from the body-size cap, never as a
+     * malformed wrap. A missing `Content-Type` is permitted and treated
      * as XML, mirroring the JSON body contract.
      */
     public async xml<XmlType = unknown>(): Promise<XmlType>
@@ -736,6 +738,16 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         }
         catch (error)
         {
+            // A typed HttpException from the body read is already the
+            // framework's deliberate response — e.g. the body-size cap's
+            // PayloadTooLargeException (413) — and must never be
+            // downgraded to a 400 "malformed" wrap. Only genuine
+            // structural failures are wrapped (the parseJsonBody rule).
+            if (error instanceof HttpException)
+            {
+                throw error;
+            }
+
             throw new MalformedBodyException(
                 "The request body is not valid XML.",
                 { cause: error }

@@ -248,6 +248,52 @@ describe("Body size limit enforcement through the kernel", () => {
         });
     });
 
+    describe("the oversized body never reaches the XML parser", () => {
+        function buildXmlKernel(): { kernel: ReturnType<typeof createTestHttpKernel>; router: Router }
+        {
+            const router = new Router();
+            router.post("/xml-capped", async (context) => {
+                const parsed = await context.request.xml();
+                return context.response.json({ parsed: parsed !== null });
+            }).maxBodySize(512);
+            router.compile();
+
+            const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
+                globalMaxBodySize: GLOBAL_LIMIT,
+            });
+
+            return { kernel: kernel, router: router };
+        }
+
+        test("request.xml() on an oversized body yields the framework 413 — not a 400 malformed-XML wrap", async () => {
+            // 600 bytes of NOT-XML: if the size cap did not fire first, the
+            // hardened parser would reject the content and request.xml()'s
+            // catch would wrap it as 400 malformed_body. The 413 pins that
+            // PayloadTooLargeException propagates through that catch
+            // unwrapped — the same downgrade guard parseJsonBody carries.
+            const { kernel } = buildXmlKernel();
+
+            const response = await kernel.handle(
+                postContext("/xml-capped", "a".repeat(600), { "Content-Type": "application/xml" })
+            );
+
+            const message = await expectPayloadTooLargeJson(response);
+            expect(message).toContain("512-byte limit");
+        });
+
+        test("an under-limit malformed XML body still wraps to 400 malformed_body — the guard exempts only typed HTTP exceptions", async () => {
+            const { kernel } = buildXmlKernel();
+
+            const response = await kernel.handle(
+                postContext("/xml-capped", "definitely not xml", { "Content-Type": "application/xml" })
+            );
+
+            expect(response.status).toBe(HttpStatus.BAD_REQUEST);
+            const errorBody = await response.json() as { code: string };
+            expect(errorBody.code).toBe("malformed_body");
+        });
+    });
+
     describe("requests outside the gate's interest", () => {
         test("a GET with no body to a capped route dispatches normally", async () => {
             const router = new Router();

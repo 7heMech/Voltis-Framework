@@ -332,6 +332,17 @@ describe("HttpRequestBody", () =>
             await expect(oversizedBuffer.arrayBuffer()).rejects.toThrow(PayloadTooLargeException);
         });
 
+        test("an oversized body throws from xml() before the hardened XML parser runs", async () =>
+        {
+            // "aaaa…" is not well-formed XML, so a post-parse check would
+            // surface the parser's malformed-XML error instead — the
+            // PayloadTooLargeException pins that the cap fires first.
+            const body = new HttpRequestBody(postRequest("a".repeat(600), "application/xml"));
+            body.applyMaxBytes(512);
+
+            await expect(body.xml()).rejects.toThrow(PayloadTooLargeException);
+        });
+
         test("an oversized form payload throws from formData() before the multipart decoder runs", async () =>
         {
             const body = new HttpRequestBody(postRequest(
