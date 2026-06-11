@@ -91,8 +91,12 @@ export class HttpServer
      *
      * `null` (no `http.maxBodySize` configured — headless boots only)
      * omits the option, leaving Bun's built-in default in charge.
+     *
+     * Public because it IS the server's queryable contract for what
+     * `start()` forwards to Bun — tests assert the derivation here
+     * without binding a real listener.
      */
-    private resolveBunBodySizeCeiling(): number | null
+    public resolveBunBodySizeCeiling(): number | null
     {
         if (this.globalMaxBodySize === null)
         {
