@@ -67,6 +67,20 @@ All of these extend `HttpException`, which in turn extends the native `Error` cl
 
 > **`ValidationException` is intentionally not in this list.** It lives in the Validation module (`voltis/validation`) and is channel-agnostic — it does not extend `HttpException`, carries no `statusCode`, and has no import from `voltis/http`. The HTTP layer's `DefaultExceptionHandler` translates it to a 422 response at the boundary, and other channels (CLI commands, queued jobs) can translate the same exception however their transport requires. See the [Validation module docs](../validation/index.md) for details and the 422 response shape below for the rendered form.
 
+### Raised by the framework
+
+A second family of `HttpException` subclasses is raised by the framework itself when a request violates a protocol-level contract. They are exported from `voltis/http` like the classes above and dispatch through the same exception pipeline — reference them in handler mappings (`{ exceptions: [PayloadTooLargeException], handler: ... }`) or `instanceof` checks when you want custom reporting or rendering — but you will rarely construct one yourself.
+
+| Class | Status | Code | Raised when |
+|---|---|---|---|
+| `MalformedBodyException` | 400 | `malformed_body` | The request body cannot be parsed as the requested format — malformed JSON, XML, or form data, an empty body where a document was expected, or a `Content-Type` the endpoint cannot consume. See [Requests — body input](./http/request.md#body-input). |
+| `PayloadTooLargeException` | 413 | `payload_too_large` | The request body exceeds the route's effective size limit — enforced on both the declared `Content-Length` and the actual bytes read. See [Request size limits](./http/request-size-limits.md). |
+| `NotAcceptableException` | 406 | `not_acceptable` | Content negotiation fails — the route cannot produce any representation the request's `Accept` header allows. See [Content negotiation](./http/content-negotiation.md). |
+| `UntrustedHostException` | 400 | `untrusted_host` | The request's effective host is not in the configured trusted-hosts allowlist. See [Trusted hosts](./http/trusted-hosts.md). |
+| `ConflictingForwardedHeadersException` | 400 | `conflicting_forwarded_headers` | A request carries both the RFC 7239 `Forwarded` header and legacy `X-Forwarded-*` headers while RFC 7239 mode is enabled. See [Trusted proxies](./http/trusted-proxies.md). |
+
+The framework raises each of these with a specific, actionable message (the offending `Content-Type`, the actual byte count, the rejected host), so the constructor defaults rarely appear on the wire. The `Code` values are the stable contract — API clients and log pipelines can branch on them without parsing message text.
+
 ---
 
 ## Basic usage
