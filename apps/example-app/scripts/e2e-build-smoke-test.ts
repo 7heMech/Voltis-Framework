@@ -50,6 +50,12 @@
  *        - behind a trusted proxy (RFC 7239): a `Forwarded` header presented
  *          together with a legacy `X-Forwarded-*` is rejected 400
  *          (`ConflictingForwardedHeadersException`).
+ *  11. The request-body size cap survives minification — a POST over a route's
+ *      `.maxBodySize(ByteSize.kibibytes(1))` override is rejected with the
+ *      framework's negotiated 413 `payload_too_large` (route-builder metadata,
+ *      kernel effective-limit resolution, and `PayloadTooLargeException`
+ *      dispatch all post-mangle), while an under-cap POST reads the body
+ *      normally.
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
@@ -644,6 +650,58 @@ const directSmokeTests: readonly SmokeTest[] = [
         {
             const contentType = headers.get("Content-Type");
             return contentType !== null && contentType.startsWith("application/xml");
+        },
+    },
+
+    // Proves the request-body size cap survives minification end-to-end.
+    // `/body-limit-demo` declares `.maxBodySize(ByteSize.kibibytes(1))` — a
+    // route override far BELOW the global 16 MiB — so this 413 can only come
+    // from the per-route metadata surviving the bundle: if the override were
+    // lost under mangling, the ~2 KiB body would sail through the 16 MiB
+    // global and return 200. The body assertions pin the framework's own
+    // negotiated rejection (code `payload_too_large`, the 1024-byte limit in
+    // the message), proving `PayloadTooLargeException` constructed, dispatched
+    // through the exception pipeline's instanceof chain, and rendered as JSON
+    // after identifier mangling.
+    {
+        description: "POST /body-limit-demo over its 1 KiB route cap returns the framework 413 payload_too_large",
+        method: "POST",
+        path: "/body-limit-demo",
+        jsonBody: { padding: "a".repeat(2048) },
+        headers: { Accept: "application/json" },
+        expectedStatus: 413,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            return record["code"] === "payload_too_large"
+                && typeof record["message"] === "string"
+                && (record["message"] as string).startsWith("413 ")
+                && (record["message"] as string).includes("1024-byte limit");
+        },
+    },
+
+    // The companion under-cap case: the same route must still read a small
+    // body and respond 200 — the cap rejects oversized payloads without
+    // false-positives. `{"note":"small"}` is exactly 16 bytes once
+    // serialised, so the echoed count is pinned rather than range-checked.
+    {
+        description: "POST /body-limit-demo under the cap reads the body and returns 200 with the byte count",
+        method: "POST",
+        path: "/body-limit-demo",
+        jsonBody: { note: "small" },
+        headers: { Accept: "application/json" },
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            return (body as Record<string, unknown>)["receivedBytes"] === 16;
         },
     },
 

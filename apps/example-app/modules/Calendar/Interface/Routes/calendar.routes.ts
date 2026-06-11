@@ -1,5 +1,5 @@
 import type { Router } from 'voltis/http';
-import { HttpGroup, MediaType, NotFoundException } from 'voltis/http';
+import { ByteSize, HttpGroup, MediaType, NotFoundException } from 'voltis/http';
 import { RequestLoggingMiddleware } from 'voltis/logging';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
 import { CalendarMiddlewareAlias } from '@modules/Calendar/Interface/Middleware/CalendarMiddlewareAliases';
@@ -68,6 +68,20 @@ export function registerCalendarRoutes(router: Router): void
             note: 'This route declares .produces(MediaType.Json); a text/html client receives a 406.',
         });
     }).produces(MediaType.Json);
+
+    // Body-size limit showcase — overrides the global `http.maxBodySize`
+    // (16 MiB default) with a deliberately tiny 1 KiB cap and echoes how
+    // many bytes it read. The e2e build smoke (scripts/e2e-build-smoke-test.ts)
+    // posts over and under the cap to prove the per-route limit survives
+    // minification end-to-end:
+    //   curl -X POST -d '{"note":"small"}' .../body-limit-demo  -> 200 { receivedBytes: … }
+    //   curl -X POST -d @too-big.json      .../body-limit-demo  -> 413 payload_too_large
+    router.post('/body-limit-demo', async (context) =>
+    {
+        const bodyText = await context.request.text();
+
+        return context.response.json({ receivedBytes: bodyText.length });
+    }).maxBodySize(ByteSize.kibibytes(1));
 
     // Trusted-proxy diagnostics — echoes the request's resolved facts so the
     // e2e build smoke (scripts/e2e-build-smoke-test.ts) can assert proxy-aware
