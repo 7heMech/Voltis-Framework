@@ -1,4 +1,5 @@
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
+import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 import { XmlBodyParser } from "@voltis/modules/Http/Xml/XmlBodyParser";
 
@@ -9,6 +10,18 @@ interface RequestWithBytes extends Request
 
 const emptyBodyBytes = new Uint8Array(0);
 
+/**
+ * Buffered, memoised access to the underlying request body. This class
+ * owns the "bytes → parsed value" contract: every parse accessor
+ * (`json`, `xml`, `formData`) throws a typed
+ * {@link MalformedBodyException} (HTTP 400) when the body cannot be
+ * parsed as the requested format — an unparseable body is the client's
+ * error and must never escape as an untyped throw on the default 500
+ * path. The body-size cap fires before any parse runs and throws
+ * {@link PayloadTooLargeException} (HTTP 413); it is never downgraded
+ * to a 400 "malformed" wrap. Parse rejections memoise with their
+ * promise, so repeated reads of the same body rethrow consistently.
+ */
 export class HttpRequestBody
 {
     private readonly originalRequest: Request;
@@ -199,28 +212,54 @@ export class HttpRequestBody
         return this.textDecoder.decode(bodyBytes);
     }
 
+    /**
+     * The body-text read happens outside the try so the size cap's
+     * PayloadTooLargeException propagates untouched — only `JSON.parse`
+     * failures are wrapped as malformed-body (400), with the original
+     * SyntaxError preserved on `cause` for diagnostics.
+     */
     private async parseJson(): Promise<unknown>
     {
         const bodyText = await this.text();
 
         if (bodyText.length === 0)
         {
-            throw new Error("Cannot parse request body as JSON because the body is empty.");
+            throw new MalformedBodyException("Cannot parse request body as JSON because the body is empty.");
         }
 
-        return JSON.parse(bodyText) as unknown;
+        try
+        {
+            return JSON.parse(bodyText) as unknown;
+        }
+        catch (error)
+        {
+            throw new MalformedBodyException("The request body is not valid JSON.", { cause: error });
+        }
     }
 
+    /**
+     * Mirrors {@link parseJson}: the text read stays outside the try,
+     * and every {@link XmlBodyParser} rejection (malformed document,
+     * DOCTYPE guard, depth / entity overruns) wraps as malformed-body
+     * (400) with the parser's specific reason preserved on `cause`.
+     */
     private async parseXml(): Promise<unknown>
     {
         const bodyText = await this.text();
 
         if (bodyText.length === 0)
         {
-            throw new Error("Cannot parse request body as XML because the body is empty.");
+            throw new MalformedBodyException("Cannot parse request body as XML because the body is empty.");
         }
 
-        return XmlBodyParser.parse(bodyText);
+        try
+        {
+            return XmlBodyParser.parse(bodyText);
+        }
+        catch (error)
+        {
+            throw new MalformedBodyException("The request body is not valid XML.", { cause: error });
+        }
     }
 
     private async parseFormData(): Promise<FormData>
@@ -229,7 +268,7 @@ export class HttpRequestBody
 
         if (rawContentType === null)
         {
-            throw new Error("Cannot parse request body as form data because the Content-Type header is missing.");
+            throw new MalformedBodyException("Cannot parse request body as form data because the Content-Type header is missing.");
         }
 
         const contentType = ContentTypeHeader.parse(rawContentType);
@@ -238,20 +277,39 @@ export class HttpRequestBody
 
         if (contentType.mediaType === "application/x-www-form-urlencoded")
         {
-            return await Bun.readableStreamToFormData(stream);
+            return await this.decodeFormData(stream);
         }
 
         if (contentType.mediaType === "multipart/form-data")
         {
             if (contentType.boundary === undefined || contentType.boundary.length === 0)
             {
-                throw new Error("Cannot parse request body as multipart form data because the boundary parameter is missing or invalid.");
+                throw new MalformedBodyException("Cannot parse request body as multipart form data because the boundary parameter is missing or invalid.");
             }
 
-            return await Bun.readableStreamToFormData(stream, contentType.boundary);
+            return await this.decodeFormData(stream, contentType.boundary);
         }
 
-        throw new Error(`Cannot parse request body as form data because Content-Type "${contentType.mediaType}" is unsupported. Use "multipart/form-data" or "application/x-www-form-urlencoded".`);
+        throw new MalformedBodyException(`Cannot parse request body as form data because Content-Type "${contentType.mediaType}" is unsupported. Use "multipart/form-data" or "application/x-www-form-urlencoded".`);
+    }
+
+    /**
+     * Run the runtime's form decoder over the buffered body, wrapping
+     * a decode rejection (e.g. malformed multipart syntax) as
+     * malformed-body (400) with the decoder's reason on `cause`.
+     */
+    private async decodeFormData(stream: ReadableStream<Uint8Array>, boundary?: string): Promise<FormData>
+    {
+        try
+        {
+            return boundary === undefined
+                ? await Bun.readableStreamToFormData(stream)
+                : await Bun.readableStreamToFormData(stream, boundary);
+        }
+        catch (error)
+        {
+            throw new MalformedBodyException("The request body is not valid form data.", { cause: error });
+        }
     }
 
     private createBodyStream(bodyBytes: Uint8Array): ReadableStream<Uint8Array>
