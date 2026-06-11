@@ -46,10 +46,17 @@ docs/
   security/
   server/
   system/
+  utilities/
+    result.md
+    byte-size.md
 
 Each directory represents a section in the documentation.
 
 Each file represents a single focused topic.
+
+### Utility pages
+
+Each public utility in `voltis/utilities` (`Result`, `ByteSize`, …) gets its own focused page under `docs/utilities/`, an entry in the docs index's **Utilities** section, and footer cross-links to its sibling utilities. When a new utility lands (admission criteria live in the architecture rules), its docs page and index entry are part of feature completion like any module page.
 
 ## Documentation purpose
 

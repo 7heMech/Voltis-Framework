@@ -5,7 +5,7 @@ Voltis is built as a modular TypeScript framework.
 ## Core structure
 - All framework source code lives under `src/modules`
 - Each framework concern belongs to its own module
-- Examples of modules: `Http`, `Database`, `Config`, `Security`, `Server`, `System`
+- Examples of modules: `Http`, `Database`, `Config`, `Security`, `Server`, `System`, `Utilities`
 - Do not place unrelated framework concerns into the wrong module
 - Prefer extending an existing module before creating a new one, unless the concern is clearly separate
 
@@ -22,6 +22,27 @@ Voltis is built as a modular TypeScript framework.
 - `Config` contains configuration loading and config access patterns
 - `Database` contains database abstractions, migrations, and persistence-related concerns
 - `Security` contains hashing, encryption, and security-specific utilities
+- `Utilities` contains userland-facing, module-agnostic value primitives (`Result`, `ByteSize`), exported via `voltis/utilities` — see the section below
+
+## The Utilities module (`voltis/utilities`)
+
+`src/modules/Utilities` is the single home for **userland-facing, module-agnostic value primitives** — small, composable classes that complement the framework without belonging to any specific module. Current inhabitants: `Result` (typed success/failure returns) and `ByteSize` (IEC byte-count factory).
+
+When adding a small helper, ask once: **"should this live in Utilities?"** It belongs there only when ALL of these hold:
+
+- The semantics are module-agnostic — nothing HTTP-, database-, or logging-specific about what it *means* (its first consumer may well be one module; `ByteSize` arrived with `http.maxBodySize` but is just byte arithmetic).
+- It is a pure value primitive: plain input/output, no DI registration, no global state, no framework lifecycle.
+- It is deliberately public userland API, worth the surface it adds to `voltis/utilities`.
+- A second consumer is plausible — another module or userland generally — not merely imaginable.
+
+When any of these fail, the helper belongs inside its owning module and stays internal there. **Utilities are rare and intentional: most features add none.** Do not propose a new utility by default — flag the question only when the criteria above genuinely hold, and prefer "keep it module-internal now, promote later if a real second consumer appears".
+
+Rules that follow:
+
+- **One import path.** A utility lives only on `voltis/utilities` — never also re-exported from another module's `main.ts`.
+- Class-first like everything else; stateless static-method classes (`ByteSize`) are the canonical shape.
+- Tests are module-local: `src/modules/Utilities/tests/Unit/<Name>.test.ts`.
+- Every utility gets a docs page under `docs/utilities/` and an index entry — see the documentation rules.
 
 ## Design philosophy
 - Prefer elegant, simple architecture over clever abstractions

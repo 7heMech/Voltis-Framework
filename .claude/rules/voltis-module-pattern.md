@@ -10,7 +10,7 @@ When adding or expanding modules, follow these rules.
 
 ## New feature placement
 - Place new code in the most relevant existing module
-- Do not create catch-all utility files
+- Do not create catch-all utility files. (Distinct from the `Utilities` MODULE, which is not a catch-all: it admits only module-agnostic, public value primitives like `Result` / `ByteSize` under the strict criteria in the architecture rules — most helpers stay inside their owning module.)
 - Do not place code in `System` unless it is truly application-level or framework bootstrapping logic
 - Do not place HTTP-specific logic outside the `Http` module
 - Do not place server runtime logic outside the `Server` module
