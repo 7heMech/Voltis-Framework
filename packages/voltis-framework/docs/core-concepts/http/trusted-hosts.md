@@ -9,9 +9,13 @@ Voltis closes this with a **trusted-hosts allowlist**: configure the hosts your 
 ```typescript
 // config/http.ts
 import { env } from 'voltis/config';
+import { ByteSize } from 'voltis/http';
 import type { HttpConfigShape } from 'voltis/http';
 
 export const httpConfig: HttpConfigShape = {
+    // Required request-body cap — see Request size limits.
+    maxBodySize: env<number>('HTTP_MAX_BODY_SIZE', ByteSize.mebibytes(16)),
+
     trustedProxies: env<string>('TRUSTED_PROXIES', ''),
     trustedHeaders: env<string>('TRUSTED_PROXY_HEADERS', ''),
 
@@ -152,4 +156,5 @@ See [Exception handling](../exception-handling.md) for the handler contract.
 - [Trusted proxies and forwarded headers](./trusted-proxies.md) — the trust gate and how `request.host()` becomes proxy-aware via `X-Forwarded-Host`; the `trustedHosts` key lives in the same `config/http.ts`.
 - [The request URL](./url.md) — `url.host` / `url.httpHost` and building full URLs; the security caveat that this page resolves.
 - [Request](./request.md) — `request.host()` and the rest of the request surface.
+- [Request size limits](./request-size-limits.md) — `maxBodySize`, the required request-body cap that shares `config/http.ts` with the host allowlist.
 - [Exception handling](../exception-handling.md) — mapping `UntrustedHostException` to a custom handler.

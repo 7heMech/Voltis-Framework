@@ -45,6 +45,14 @@ const port = config<number>('app.port');
 
 You will rarely need to read these directly — the framework picks them up during `app.boot()` to wire the listener, and userland code should not need to touch them again at runtime.
 
+## Request body size ceiling
+
+The listener also receives a hard cap on request-body size, derived from your app's [request size limits](../core-concepts/http/request-size-limits.md):
+
+> ceiling = max(`http.maxBodySize`, the largest route `.maxBodySize(...)` override)
+
+The ceiling is computed once at start and forwarded to Bun's `maxRequestBodySize`, so a generous upload route is admissible at the transport while the kernel still enforces each route's own effective limit per request. A body beyond the ceiling is rejected by Bun itself with a terse `413` before the framework runs; everything between a route's effective limit and the ceiling receives the framework's negotiated `413` instead. The cap is configured in `config/http.ts` (env var `HTTP_MAX_BODY_SIZE`), not under `app.*`.
+
 ## Today's deployment model
 
 Voltis ships a **single-process HTTP runtime** per `Application` instance. One `app.run()` call opens one Bun HTTP listener on the configured hostname and port.
@@ -60,4 +68,5 @@ WebSocket support is also planned for a later release and will live alongside th
 - [Kernels — Exception handler resolution](../system/kernels.md#exception-handler-resolution) — what runs between "a request arrives at the listener" and "a response is written back".
 - [Graceful shutdown](../system/shutdown.md) — including the current limitation that the HTTP listener does not stop on `SIGTERM` (tracked separately as deferred work).
 - [Config and env in production](../deployment/config-and-env-in-production.md) — how `APP_HOSTNAME` and `APP_PORT` are read in production builds.
+- [Request size limits](../core-concepts/http/request-size-limits.md) — the `http.maxBodySize` cap and per-route overrides behind the transport ceiling above.
 - [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) — running this server behind a reverse proxy or load balancer: resolving the real client IP and honouring `X-Forwarded-*` only from proxies you trust.

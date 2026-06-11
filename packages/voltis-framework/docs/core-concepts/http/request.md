@@ -178,6 +178,8 @@ export const AccountController = bindController(AccountControllerDefinition);
 
 The body stream is read exactly once and the parsed view is memoised, so calling many accessors in sequence — or mixing them with the whole-body parsers — never triggers a re-parse or a "body already consumed" error.
 
+> **Every body read is size-capped.** Each of these accessors — and the whole-body parsers and `request.validate(...)` — enforces the route's body-size limit (`http.maxBodySize`, or the route's `.maxBodySize(...)` override) the moment the bytes materialise. An oversized body throws `PayloadTooLargeException` (a negotiated `413`) **before** any parsing or validation runs. See [Request size limits](./request-size-limits.md).
+
 > **Untrusted keys are safe.** The parsed view is a pure data map with no inherited members, so a key the client never submitted always resolves to `null` — even for JavaScript built-ins like `toString`, `constructor`, or `__proto__`. `body.get(userSuppliedKey)` can never hand back an inherited function, and a `"__proto__"` field in a JSON body is read back as ordinary data without polluting any prototype. The same holds for `request.query.*`.
 
 ### JSON keeps native types; form bodies are always strings
@@ -561,6 +563,7 @@ Each has its own page: [The request URL](./url.md) for the full URL surface, [Tr
 - [The request URL](./url.md) — `request.url`'s proxy-aware host / scheme / port / segments / `is(...)` / full-URL surface, and the native escape hatch.
 - [Trusted proxies and forwarded headers](./trusted-proxies.md) — `request.clientIp()` and the `X-Forwarded-*` trust model for apps behind a proxy or load balancer.
 - [Trusted hosts](./trusted-hosts.md) — the host-allowlist firewall and `request.trustedHost()` for building safe absolute URLs.
+- [Request size limits](./request-size-limits.md) — the body-size cap every body accessor on this page enforces: `http.maxBodySize`, per-route `.maxBodySize(...)`, and the `413` contract.
 - [Context](./context.md) — how `request` reaches your handler, plus the per-request state map for sharing data across middleware.
 - [Content Negotiation](./content-negotiation.md) — `accepts` / `prefers` / `wantsJson`, the `respondTo` responder, and `.produces(...)` route gating.
 - [XML requests and responses](./xml.md) — `request.xml()` and `response.xml()`, and the hardened XML engine's security posture.
