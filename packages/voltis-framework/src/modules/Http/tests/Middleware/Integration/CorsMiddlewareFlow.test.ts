@@ -220,6 +220,101 @@ describe("CorsMiddleware integration", () => {
             expect(readTrail(context)).toEqual(["options-handler"]);
         });
 
+        test("answers bare OPTIONS carrying an Origin with the automatic 204 plus simple CORS response headers", async () => {
+            // No explicit OPTIONS route and no Access-Control-Request-Method
+            // header: the request is not a preflight, so it flows through to
+            // the kernel's automatic OPTIONS courtesy, and the simple CORS
+            // response headers are applied on middleware unwind like any other
+            // non-preflight response.
+            const { router, httpKernel } = createCorsHttpKernel({
+                origins: ["http://frontend.voltis.test"],
+                methods: "*",
+                headers: "*",
+            });
+
+            router.get("/data", (context) => {
+                return context.response.json({ data: [] });
+            });
+            router.post("/data", (context) => {
+                return context.response.empty();
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/data", {
+                method: "OPTIONS",
+                headers: {
+                    Origin: "http://frontend.voltis.test",
+                },
+            }));
+
+            expect(response.status).toBe(HttpStatus.NO_CONTENT);
+            expect(await response.text()).toBe("");
+            expect(response.headers.get("Allow")).toBe("GET, HEAD, POST, OPTIONS");
+            expect(response.headers.get("Access-Control-Allow-Origin")).toBe("http://frontend.voltis.test");
+            // The courtesy itself sets no Vary; the lone Origin entry pins
+            // that the simple-response CORS decoration ran on unwind.
+            expect(response.headers.get("Vary")).toBe("Origin");
+        });
+
+        test("keeps answering preflights whose requested method has no route handler with 405 and the registration-only Allow header", async () => {
+            const { router, httpKernel } = createCorsHttpKernel({
+                origins: ["http://frontend.voltis.test"],
+                methods: "*",
+                headers: "*",
+            });
+
+            router.get("/data", (context) => {
+                return context.response.json({ data: [] });
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/data", {
+                method: "OPTIONS",
+                headers: {
+                    Origin: "http://frontend.voltis.test",
+                    "Access-Control-Request-Method": "DELETE",
+                },
+            }));
+
+            expect(response.status).toBe(HttpStatus.METHOD_NOT_ALLOWED);
+            expect(await response.text()).toBe("Method Not Allowed");
+            // The preflight 405 advertises only the registered methods — the
+            // kernel's automatic OPTIONS courtesy must not widen what a
+            // preflight reports, so no OPTIONS is appended here.
+            expect(response.headers.get("Allow")).toBe("GET, HEAD");
+            expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
+            expect(response.headers.get("Vary")).toBe("Origin, Access-Control-Request-Method");
+        });
+
+        test("keeps answering preflights that request the OPTIONS method itself with 405 when no explicit OPTIONS route exists", async () => {
+            // A preflight asking permission for OPTIONS targets an explicit
+            // OPTIONS handler, which this path does not have. The automatic
+            // courtesy is kernel render policy and never makes the preflight
+            // resolver treat OPTIONS as routable.
+            const { router, httpKernel } = createCorsHttpKernel({
+                origins: ["http://frontend.voltis.test"],
+                methods: "*",
+                headers: "*",
+            });
+
+            router.get("/data", (context) => {
+                return context.response.json({ data: [] });
+            });
+            router.compile();
+
+            const response = await httpKernel.handle(createRequestContext("/data", {
+                method: "OPTIONS",
+                headers: {
+                    Origin: "http://frontend.voltis.test",
+                    "Access-Control-Request-Method": "OPTIONS",
+                },
+            }));
+
+            expect(response.status).toBe(HttpStatus.METHOD_NOT_ALLOWED);
+            expect(await response.text()).toBe("Method Not Allowed");
+            expect(response.headers.get("Allow")).toBe("GET, HEAD");
+        });
+
         test("preserves CORS headers on 500 responses from matched routes", async () => {
             const { router, httpKernel } = createCorsHttpKernel({
                 origins: ["http://frontend.voltis.test"],
