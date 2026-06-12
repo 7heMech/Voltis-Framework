@@ -19,7 +19,7 @@ When CORS is enabled for a request, Voltis will:
 - detect browser preflight `OPTIONS` requests
 - short-circuit those preflights before auth, validation, controllers, or deeper middleware
 - add CORS headers to normal matched responses
-- add CORS headers to framework-generated responses such as `404`, `405`, and matched-route `500` responses when the policy allows the origin
+- add CORS headers to framework-generated responses such as `404`, `405`, [automatic `OPTIONS` `204`](../routing.md#automatic-options-responses), and matched-route `500` responses when the policy allows the origin
 - add `Vary: Origin` to those responses (and the preflight `Vary` variants) so a shared cache cannot serve one origin's CORS response to another — see [The Vary header](./vary.md)
 
 If a request does not match an enabled CORS policy, Voltis does not send permissive CORS headers.
@@ -163,7 +163,7 @@ Allowed preflights return:
 - optional `Access-Control-Allow-Credentials`
 - optional `Access-Control-Max-Age`
 
-Plain `OPTIONS` routes still work normally when the request is not a browser preflight.
+Plain `OPTIONS` routes still work normally when the request is not a browser preflight. And when no explicit `OPTIONS` route exists, a plain `OPTIONS` request to a registered path receives the framework's [automatic `204 No Content` + `Allow` response](../routing.md#automatic-options-responses) — with the simple CORS response headers still applied when the request carries an allowed `Origin`.
 
 ---
 
@@ -241,4 +241,5 @@ The admin group receives a tighter, role-specific policy while the global defaul
 
 - [Middleware](../middleware.md) — CORS is registered internally as global before-middleware; this is where the stack placement is explained.
 - [The Vary header](./vary.md) — CORS sets `Vary: Origin` (and the preflight variants); this explains why, and how it accumulates with other `Vary` contributions instead of overwriting them.
+- [Routing — Automatic OPTIONS Responses](../routing.md#automatic-options-responses) — the framework's `204` + `Allow` answer for plain `OPTIONS` requests that are not preflights.
 - [Request](./request.md) — the typed query/body/route-param accessors and the full request input surface.

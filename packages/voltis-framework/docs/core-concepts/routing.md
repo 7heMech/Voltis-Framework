@@ -464,10 +464,40 @@ If an incoming request path matches a registered route but the HTTP method does 
 For example, if you have a `GET /users` and a `POST /users` route registered, and a `DELETE /users` request arrives, the response will include:
 
 ```
-Allow: GET, HEAD, POST
+Allow: GET, HEAD, POST, OPTIONS
 ```
 
-`HEAD` is automatically included in the `Allow` header whenever a `GET` handler is registered.
+`HEAD` is automatically included in the `Allow` header whenever a `GET` handler is registered. `OPTIONS` is always included, because every routed path answers `OPTIONS` automatically (see [Automatic OPTIONS Responses](#automatic-options-responses) below).
+
+---
+
+## Automatic OPTIONS Responses
+
+Every routed path answers `OPTIONS` out of the box. When an `OPTIONS` request arrives for a path that has routes registered for other methods — and no explicit `OPTIONS` route of its own — Voltis responds with **204 No Content** and an `Allow` header listing the path's supported methods. No route registration or configuration is needed:
+
+```typescript
+router.get("/users", (context) => {
+    return context.response.json({ users: [] });
+});
+
+router.post("/users", (context) => {
+    return context.response.json({ created: true });
+});
+```
+
+```
+OPTIONS /users
+
+HTTP/1.1 204 No Content
+Allow: GET, HEAD, POST, OPTIONS
+```
+
+The automatic response follows a few simple rules:
+
+- **An explicit `OPTIONS` route always wins.** Registering `router.options("/users", handler)` dispatches to your handler like any other route — the automatic response only fires when no `OPTIONS` handler exists for the path.
+- **Unknown paths are still a 404.** The automatic response describes registered paths; it never invents one.
+- **CORS preflights are handled by the CORS layer instead.** A browser preflight (`OPTIONS` + `Origin` + `Access-Control-Request-Method`) is answered by the [CORS](./http/cors.md) machinery, with its own headers and validation — the automatic response only covers plain, non-preflight `OPTIONS` requests. When a plain `OPTIONS` request carries an allowed `Origin`, the simple CORS response headers are still applied to the 204.
+- **Global middleware still runs.** Like the 404 and 405 paths, the automatic response passes through the global middleware stack; per-route middleware does not run, since no route matched.
 
 ---
 
