@@ -258,6 +258,8 @@ There is no exception to signal this — the empty view is silent — so if your
 
 Defensive `if (await request.body.has(...))` checks never blow up on a `text/plain` body or a body-less `GET` — they simply see an empty view. JSON-API, HAL, and vendor media types just work, as does the ubiquitous `charset` suffix.
 
+The empty view for an unsupported type is a deliberate part of the two-layer body design. The field accessors are the *probe* layer — `has()`, `filled()`, and `get()` must be safe to call speculatively without knowing what the client sent, so an unsupported type probes as "nothing there" rather than throwing. Enforcing a declared body contract is the job of `request.validate(...)`, `request.xml()`, and `request.formData()`, where a wrong `Content-Type` is an `UnsupportedMediaTypeException` (`415`) — see the callout above. The two layers answer different questions: "is this field there?" never errors, while "give me the body my endpoint requires" fails loud.
+
 Need a quick boolean rather than the parsed view? `request.isJson()` returns `true` for `application/json` and any `+json` suffix — see [Content negotiation](#content-negotiation) for how it contrasts with `wantsJson()`.
 
 ### Multipart files pass through as `File`
