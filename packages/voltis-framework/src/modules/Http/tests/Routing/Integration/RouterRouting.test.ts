@@ -176,6 +176,30 @@ describe("Router routing integration", () => {
             });
         });
 
+        test("reports method-not-allowed for OPTIONS when no OPTIONS handler is registered — the 204 courtesy is kernel policy, not router policy", async () => {
+            // The router reports routing facts; the HttpKernel decides that a
+            // bare OPTIONS request deserves a 204 + Allow instead of a 405.
+            // Pinning the raw dispatch result here stops a refactor from
+            // moving that policy into the router, where it would also leak
+            // into the CORS preflight resolver that shares route resolution.
+            const router = new Router();
+
+            router.get("/health", (context) => {
+                return context.response.empty();
+            });
+
+            router.compile();
+
+            const optionsResult = await router.dispatch(createRequestContext("/health", {
+                method: "OPTIONS",
+            }));
+
+            expect(optionsResult).toEqual({
+                status: "method-not-allowed",
+                allowHeader: "GET, HEAD",
+            });
+        });
+
         test("dispatches nested grouped routes with merged prefixes", async () => {
             const router = new Router();
             const matchedParams: RouteParamValues[] = [];

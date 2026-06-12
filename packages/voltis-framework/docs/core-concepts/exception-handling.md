@@ -113,6 +113,8 @@ Routes that do not match also produce JSON responses through the same handler:
 | Path not registered | 404 | `{ "code": "not_found", "message": "404 Not Found" }` |
 | Path registered but wrong method | 405 | `{ "code": "method_not_allowed", "message": "405 Method Not Allowed" }` + `Allow` header |
 
+One method is exempt from the 405: a plain `OPTIONS` request to a registered path receives the framework's [automatic `204 No Content` + `Allow` response](./routing.md#automatic-options-responses) instead of an error.
+
 ### Logging behaviour
 
 Only **5xx** exceptions are logged. 4xx exceptions are client errors — they are rendered silently without generating a log entry.
