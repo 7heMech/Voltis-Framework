@@ -339,6 +339,20 @@ export class HttpKernel
         context.request.applyBodyLimit(effectiveLimitBytes);
     }
 
+    /**
+     * Renders the response for a request whose path did not dispatch to a
+     * handler. Success outcomes (redirects, the automatic OPTIONS courtesy)
+     * render directly here in the kernel; error outcomes (not found, method
+     * not allowed) delegate to the fallback exception handler's negotiated
+     * renders.
+     *
+     * A bare OPTIONS request — one not shaped like a CORS preflight — to a
+     * path with handlers for other methods is answered with 204 No Content
+     * plus an `Allow` header instead of a 405. Explicit `router.options(...)`
+     * routes never reach this method (they resolve as matched), and true
+     * preflights are short-circuited by the CORS middleware before the
+     * kernel's dispatch closure runs.
+     */
     private applyNonMatchedRouteResult(context: Context, routeResolveResult: RouteResolveResult): void
     {
         if (routeResolveResult.status === "redirect")
@@ -351,8 +365,60 @@ export class HttpKernel
         }
         else if (routeResolveResult.status === "method-not-allowed")
         {
-            this.exceptionHandler.renderMethodNotAllowed(context, routeResolveResult.allowHeader);
+            const allowHeader = this.composeAllowHeaderWithOptions(routeResolveResult.allowHeader);
+
+            if (this.isBareOptionsRequest(context))
+            {
+                context.response.setHeader("Allow", allowHeader).noContent();
+            }
+            else
+            {
+                this.exceptionHandler.renderMethodNotAllowed(context, allowHeader);
+            }
         }
+    }
+
+    /**
+     * True when the request is an OPTIONS request that is not shaped like a
+     * CORS preflight. Mirrors the preflight definition owned by
+     * `CorsRequestProcessor.prepareRequestState` (OPTIONS + `Origin` +
+     * `Access-Control-Request-Method`). When the CORS layer is active a true
+     * preflight never reaches the kernel's dispatch closure; when it is not
+     * (headless kernels), a preflight-shaped request still falls through to
+     * the 405 render rather than receiving the automatic OPTIONS courtesy.
+     */
+    private isBareOptionsRequest(context: Context): boolean
+    {
+        if (context.request.isOptions() === false)
+        {
+            return false;
+        }
+
+        const isPreflightShaped = context.request.header("Origin") !== null
+            && context.request.header("Access-Control-Request-Method") !== null;
+
+        return isPreflightShaped === false;
+    }
+
+    /**
+     * Every routed path answers OPTIONS — explicitly via a registered route
+     * or automatically via the kernel's 204 courtesy — so the `Allow` headers
+     * the kernel renders (the negotiated 405 and the courtesy itself)
+     * advertise OPTIONS even when no OPTIONS route is registered
+     * (RFC 9110 §10.2.1: an `Allow` field lists the target resource's
+     * currently supported methods). The bucket-level allow header
+     * deliberately stays registration-only: the CORS preflight responder
+     * derives `Access-Control-Allow-Methods` from it, and the automatic
+     * courtesy must not widen a preflight's allowed methods.
+     */
+    private composeAllowHeaderWithOptions(allowHeader: string): string
+    {
+        if (allowHeader.includes(HttpMethod.OPTIONS))
+        {
+            return allowHeader;
+        }
+
+        return `${allowHeader}, ${HttpMethod.OPTIONS}`;
     }
 
     /**
