@@ -108,9 +108,10 @@ Three layers share the work. You configure one number; the layers exist so the l
 | **Body-read check** | The moment any body read materialises the bytes — before any parsing or validation | A body whose `Content-Length` was absent (chunked transfer) or untruthful |
 | **Bun transport ceiling** | At the transport, before the framework runs | Anything beyond `max(http.maxBodySize, largest route override)` — see [the server ceiling](#the-transport-ceiling) |
 
-Two properties are worth internalising:
+Three properties are worth internalising:
 
 - **Nothing oversized is ever parsed or validated.** The body-read check sits beneath every body accessor — `request.json()`, `request.text()`, `request.xml()`, `request.formData()`, `request.bytes()`, the typed `request.body.*` accessors, and `request.validate(...)` — and fires on the **actual** byte count before `JSON.parse`, the XML parser, the multipart decoder, or a single schema rule runs. An oversized body produces a `413` — never a `422` validation failure, and never a `400` malformed-body wrap.
+- **Media-type refusal outranks the size cap.** The `Content-Type` guards on `request.validate(...)`, `request.xml()`, and `request.formData()` run **before any bytes are buffered**, so a request that is both the wrong type and oversized is refused as a `415` without the body ever being read — see [Exceptions — raised by the framework](../exceptions.md#raised-by-the-framework).
 - **Middleware is protected too.** The declared-size check runs and the body-read layer is armed **before** the middleware stack, so middleware that reads the body gets the same guarantees as handlers.
 
 The boundary is inclusive: a body of exactly the effective limit is allowed.

@@ -73,7 +73,8 @@ A second family of `HttpException` subclasses is raised by the framework itself 
 
 | Class | Status | Code | Raised when |
 |---|---|---|---|
-| `MalformedBodyException` | 400 | `malformed_body` | The request body cannot be parsed as the requested format — malformed JSON, XML, or form data, an empty body where a document was expected, or a `Content-Type` the endpoint cannot consume. See [Requests — body input](./http/request.md#body-input). |
+| `MalformedBodyException` | 400 | `malformed_body` | A body of an accepted media type cannot be parsed as that format — malformed JSON, XML, or form data, an empty body where a document was expected, or a multipart payload with a broken boundary. See [Requests — body input](./http/request.md#body-input). |
+| `UnsupportedMediaTypeException` | 415 | `unsupported_media_type` | The declared `Content-Type` is not one the endpoint consumes — a non-JSON type on `request.validate(...)`, a non-XML type on `request.xml()`, or a missing/non-form type on `request.formData()`. Thrown before the body is read; carries the offending type on its `mediaType` property. |
 | `PayloadTooLargeException` | 413 | `payload_too_large` | The request body exceeds the route's effective size limit — enforced on both the declared `Content-Length` and the actual bytes read. See [Request size limits](./http/request-size-limits.md). |
 | `NotAcceptableException` | 406 | `not_acceptable` | Content negotiation fails — the route cannot produce any representation the request's `Accept` header allows. See [Content negotiation](./http/content-negotiation.md). |
 | `UntrustedHostException` | 400 | `untrusted_host` | The request's effective host is not in the configured trusted-hosts allowlist. See [Trusted hosts](./http/trusted-hosts.md). |
@@ -169,6 +170,7 @@ this.unauthorised(message?: string): never
 this.forbidden(message?: string): never
 this.conflict(message?: string): never
 this.gone(message?: string): never
+this.unsupportedMediaType(mediaType?: string, message?: string): never
 this.tooManyRequests(retryAfter?: number, message?: string): never
 this.serviceUnavailable(retryAfter?: number, message?: string): never
 this.validationFailed(errors: Record<string, string[]>, message?: string): never
@@ -247,6 +249,19 @@ throw new ServiceUnavailableException(300, "Under maintenance. Back in 5 minutes
 // Via controller helper
 this.serviceUnavailable(300);
 ```
+
+### UnsupportedMediaTypeException
+
+Carries the offending media type (lower-cased, parameters stripped) on its `mediaType` property — `null` means the request declared no `Content-Type` at all on a path that requires one. The framework raises this itself from the body-parsing Content-Type guards, but the helper is there for controllers doing their own body decoding:
+
+```typescript
+throw new UnsupportedMediaTypeException("text/csv", "This endpoint only accepts JSON.");
+
+// Via controller helper
+this.unsupportedMediaType("text/csv", "This endpoint only accepts JSON.");
+```
+
+The `415` vs `400` split is deliberate: `415` means "fix your `Content-Type` header" (the body is never read), while a `MalformedBodyException` `400` means "the type was fine — fix your payload".
 
 ---
 
@@ -374,6 +389,7 @@ import {
     ConflictException,
     GoneException,
     TooManyRequestsException,
+    UnsupportedMediaTypeException,
     InternalServerErrorException,
     ServiceUnavailableException,
 } from "voltis/http";
