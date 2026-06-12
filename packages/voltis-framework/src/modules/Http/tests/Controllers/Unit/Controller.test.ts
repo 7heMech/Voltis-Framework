@@ -112,42 +112,57 @@ describe("Controller", () => {
         test("thrown exception has the correct status code", () => {
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callAbort(HttpStatus.NOT_FOUND); }
             catch (error)
             {
-                expect(error).toBeInstanceOf(HttpException);
-                expect((error as HttpException).statusCode).toBe(HttpStatus.NOT_FOUND);
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(HttpException);
+            expect((caught as HttpException).statusCode).toBe(HttpStatus.NOT_FOUND);
         });
 
         test("thrown exception uses the generic 'http_exception' machine-readable code", () => {
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callAbort(HttpStatus.FORBIDDEN); }
             catch (error)
             {
-                expect((error as HttpException).code).toBe("http_exception");
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(HttpException);
+            expect((caught as HttpException).code).toBe("http_exception");
         });
 
         test("thrown exception carries the provided message", () => {
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callAbort(HttpStatus.FORBIDDEN, "Custom forbidden."); }
             catch (error)
             {
-                expect((error as HttpException).message).toBe("Custom forbidden.");
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(HttpException);
+            expect((caught as HttpException).message).toBe("Custom forbidden.");
         });
 
         test("thrown exception uses the default HttpException message when none is provided", () => {
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callAbort(HttpStatus.FORBIDDEN); }
             catch (error)
             {
-                expect((error as HttpException).message).toBe("An HTTP error occurred.");
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(HttpException);
+            expect((caught as HttpException).message).toBe("An HTTP error occurred.");
         });
     });
 
@@ -161,21 +176,29 @@ describe("Controller", () => {
         test("thrown NotFoundException has 404 status code", () => {
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callNotFound(); }
             catch (error)
             {
-                expect((error as NotFoundException).statusCode).toBe(HttpStatus.NOT_FOUND);
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(NotFoundException);
+            expect((caught as NotFoundException).statusCode).toBe(HttpStatus.NOT_FOUND);
         });
 
         test("thrown NotFoundException has the provided custom message", () => {
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callNotFound("Resource not found."); }
             catch (error)
             {
-                expect((error as NotFoundException).message).toBe("Resource not found.");
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(NotFoundException);
+            expect((caught as NotFoundException).message).toBe("Resource not found.");
         });
     });
 
@@ -195,11 +218,15 @@ describe("Controller", () => {
         test("thrown BadRequestException carries a custom message", () => {
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callBadRequest("Invalid input."); }
             catch (error)
             {
-                expect((error as BadRequestException).message).toBe("Invalid input.");
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(BadRequestException);
+            expect((caught as BadRequestException).message).toBe("Invalid input.");
         });
     });
 
@@ -320,21 +347,29 @@ describe("Controller", () => {
         test("thrown exception carries the retryAfter value when provided", () => {
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callTooManyRequests(60); }
             catch (error)
             {
-                expect((error as TooManyRequestsException).retryAfter).toBe(60);
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(TooManyRequestsException);
+            expect((caught as TooManyRequestsException).retryAfter).toBe(60);
         });
 
         test("retryAfter is null when no value is provided", () => {
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callTooManyRequests(); }
             catch (error)
             {
-                expect((error as TooManyRequestsException).retryAfter).toBeNull();
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(TooManyRequestsException);
+            expect((caught as TooManyRequestsException).retryAfter).toBeNull();
         });
     });
 
@@ -354,21 +389,29 @@ describe("Controller", () => {
         test("thrown exception carries the retryAfter value when provided", () => {
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callServiceUnavailable(120); }
             catch (error)
             {
-                expect((error as ServiceUnavailableException).retryAfter).toBe(120);
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(ServiceUnavailableException);
+            expect((caught as ServiceUnavailableException).retryAfter).toBe(120);
         });
 
         test("retryAfter is null when no value is provided", () => {
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callServiceUnavailable(); }
             catch (error)
             {
-                expect((error as ServiceUnavailableException).retryAfter).toBeNull();
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(ServiceUnavailableException);
+            expect((caught as ServiceUnavailableException).retryAfter).toBeNull();
         });
     });
 
@@ -397,21 +440,29 @@ describe("Controller", () => {
             const controller = new TestController();
             const errors = { email: ["required", "invalid format"], name: ["too short"] };
 
+            let caught: unknown = null;
             try { controller.callValidationFailed(errors); }
             catch (error)
             {
-                expect((error as ValidationException).errors).toEqual(errors);
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(ValidationException);
+            expect((caught as ValidationException).errors).toEqual(errors);
         });
 
         test("thrown ValidationException carries a custom message", () => {
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callValidationFailed({ email: ["required"] }, "Custom validation message."); }
             catch (error)
             {
-                expect((error as ValidationException).message).toBe("Custom validation message.");
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(ValidationException);
+            expect((caught as ValidationException).message).toBe("Custom validation message.");
         });
     });
 
