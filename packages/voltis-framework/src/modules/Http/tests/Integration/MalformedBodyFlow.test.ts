@@ -23,6 +23,11 @@ import { createJsonRequestContext } from "@voltis/modules/Testing/Internal/Http/
  *     `request.validate(...)` — renders as the framework's negotiated
  *     400 JSON `{ code: "malformed_body", message: "400 …" }`, never
  *     as an unhandled 500.
+ *   - A request whose declared Content-Type the endpoint does not
+ *     consume renders as the negotiated 415
+ *     `{ code: "unsupported_media_type", message: "415 …" }` — the
+ *     media-type refusal is a different client mistake from broken
+ *     content and carries its own status.
  *   - The response message is the safe top-level wording only; the
  *     underlying parser error held on `cause` never leaks into the
  *     response body.
@@ -124,6 +129,17 @@ async function expectMalformedBodyJson(response: Response): Promise<string>
     return errorBody.message;
 }
 
+async function expectUnsupportedMediaTypeJson(response: Response): Promise<string>
+{
+    expect(response.status).toBe(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+
+    const errorBody = await response.json() as { code: string; message: string };
+    expect(errorBody.code).toBe("unsupported_media_type");
+    expect(errorBody.message).toStartWith("415 ");
+
+    return errorBody.message;
+}
+
 describe("Malformed-body handling through the kernel", () => {
     describe("the raw whole-body accessor (request.json())", () => {
         test("a well-formed JSON body dispatches normally — the fixture's sanity check", async () => {
@@ -186,15 +202,21 @@ describe("Malformed-body handling through the kernel", () => {
             expect(message).toContain("not valid JSON");
         });
 
-        test("a non-JSON Content-Type renders the Content-Type-guard 400 naming the offending type — a distinct reason from the parse failure", async () => {
-            const { response } = await dispatch(
+        test("a non-JSON Content-Type renders the negotiated 415 naming the offending type — a distinct status from the parse failure's 400", async () => {
+            // The kernel wiring under test: UnsupportedMediaTypeException
+            // unwinds from the Content-Type guard through the exception
+            // pipeline and renders with its own status and code — proving
+            // the 415/400 split survives end to end, not just at the
+            // accessor layer.
+            const { response, handlerCompleted } = await dispatch(
                 postJsonContext("/validated", "title=Standup", { "Content-Type": "application/x-www-form-urlencoded" })
             );
 
-            const message = await expectMalformedBodyJson(response);
+            const message = await expectUnsupportedMediaTypeJson(response);
             expect(message).toContain("Expected request body to be JSON");
             expect(message).toContain("application/x-www-form-urlencoded");
             expect(message).not.toContain("not valid JSON");
+            expect(handlerCompleted).toBe(false);
         });
     });
 

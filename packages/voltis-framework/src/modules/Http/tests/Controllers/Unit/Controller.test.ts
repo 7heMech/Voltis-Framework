@@ -9,6 +9,7 @@ import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundExcep
 import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
 import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { ControllerExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/ControllerExceptionHandler";
@@ -53,6 +54,11 @@ class TestController extends Controller
     public callGone(message?: string): never
     {
         return this.gone(message);
+    }
+
+    public callUnsupportedMediaType(mediaType?: string, message?: string): never
+    {
+        return this.unsupportedMediaType(mediaType, message);
     }
 
     public callTooManyRequests(retryAfter?: number, message?: string): never
@@ -249,6 +255,40 @@ describe("Controller", () => {
             catch (error)
             {
                 expect((error as GoneException).statusCode).toBe(HttpStatus.GONE);
+            }
+        });
+    });
+
+    describe("unsupportedMediaType()", () => {
+        test("throws an UnsupportedMediaTypeException with 415 status code", () => {
+            const controller = new TestController();
+
+            expect(() => controller.callUnsupportedMediaType()).toThrow(UnsupportedMediaTypeException);
+
+            try { controller.callUnsupportedMediaType(); }
+            catch (error)
+            {
+                expect((error as UnsupportedMediaTypeException).statusCode).toBe(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+            }
+        });
+
+        test("thrown exception carries the offending media type when provided", () => {
+            const controller = new TestController();
+
+            try { controller.callUnsupportedMediaType("text/csv"); }
+            catch (error)
+            {
+                expect((error as UnsupportedMediaTypeException).mediaType).toBe("text/csv");
+            }
+        });
+
+        test("mediaType is null when no value is provided", () => {
+            const controller = new TestController();
+
+            try { controller.callUnsupportedMediaType(); }
+            catch (error)
+            {
+                expect((error as UnsupportedMediaTypeException).mediaType).toBeNull();
             }
         });
     });
