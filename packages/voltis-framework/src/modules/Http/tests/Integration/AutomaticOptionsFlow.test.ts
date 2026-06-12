@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { Context } from "@voltis/modules/Http/Context";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import {
@@ -39,6 +43,26 @@ import {
  * middleware unwind) is integration-tested alongside the other CORS flows in
  * `Middleware/Integration/CorsMiddlewareFlow.test.ts`.
  */
+
+class RecordingGlobalMiddleware extends Middleware
+{
+    public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        appendTrail(context, "global-before");
+        const response = await next();
+        appendTrail(context, "global-after");
+        return response;
+    }
+}
+
+class BlockingGlobalMiddleware extends Middleware
+{
+    public handle(context: Context): HttpResponse
+    {
+        appendTrail(context, "blocked-by-global");
+        return context.response.text("Blocked by global middleware.", HttpStatus.UNAUTHORIZED);
+    }
+}
 
 describe("Automatic OPTIONS responses through the HttpKernel (integration)", () =>
 {
@@ -155,6 +179,77 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
             // No path bucket exists, so no Allow header can be composed —
             // its absence pins that the courtesy branch never ran.
             expect(response.headers.get("Allow")).toBeNull();
+        });
+
+        test("OPTIONS to a trailing-slash path receives the 308 canonicalisation redirect, not the courtesy", async () =>
+        {
+            // Trailing-slash canonicalisation runs before method resolution,
+            // so the redirect outranks the courtesy regardless of method —
+            // the client retries OPTIONS against the canonical path and gets
+            // its 204 there.
+            const router = new Router();
+            router.get("/articles", (context) => {
+                return context.response.json({ articles: [] });
+            });
+            router.compile();
+
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+            const response = await httpKernel.handle(createRequestContext("/articles/", { method: "OPTIONS" }));
+
+            expect(response.status).toBe(HttpStatus.PERMANENT_REDIRECT);
+            expect(response.headers.get("Location")).toBe("/articles");
+            expect(response.headers.get("Allow")).toBeNull();
+        });
+    });
+
+    describe("the courtesy and the global middleware stack", () =>
+    {
+        test("global middleware wraps the automatic courtesy exactly as it wraps the other non-matched renders", async () =>
+        {
+            // The routing docs promise that the courtesy passes through the
+            // global middleware stack like the 404 and 405 paths do. The
+            // trail pins both sides of the wrap around the 204.
+            const router = new Router();
+            router.get("/articles", (context) => {
+                return context.response.json({ articles: [] });
+            });
+            router.compile();
+
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            middlewareGlobalRegistry.registerBeforeMiddleware(RecordingGlobalMiddleware);
+
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+            const context = createRequestContext("/articles", { method: "OPTIONS" });
+            const response = await httpKernel.handle(context);
+
+            expect(response.status).toBe(HttpStatus.NO_CONTENT);
+            expect(response.headers.get("Allow")).toBe("GET, HEAD, OPTIONS");
+            expect(readTrail(context)).toEqual(["global-before", "global-after"]);
+        });
+
+        test("a short-circuiting global middleware outranks the courtesy — an auth wall can refuse OPTIONS before Allow is disclosed", async () =>
+        {
+            // The Allow header enumerates a path's supported methods, which an
+            // application may treat as probing surface. A global middleware
+            // that ends the request (auth, IP filtering) must win over the
+            // courtesy, exactly as it wins over route dispatch.
+            const router = new Router();
+            router.get("/articles", (context) => {
+                return context.response.json({ articles: [] });
+            });
+            router.compile();
+
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            middlewareGlobalRegistry.registerBeforeMiddleware(BlockingGlobalMiddleware);
+
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
+            const context = createRequestContext("/articles", { method: "OPTIONS" });
+            const response = await httpKernel.handle(context);
+
+            expect(response.status).toBe(HttpStatus.UNAUTHORIZED);
+            expect(await response.text()).toBe("Blocked by global middleware.");
+            expect(response.headers.get("Allow")).toBeNull();
+            expect(readTrail(context)).toEqual(["blocked-by-global"]);
         });
     });
 
