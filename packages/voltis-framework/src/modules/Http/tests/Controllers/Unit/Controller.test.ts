@@ -273,23 +273,34 @@ describe("Controller", () => {
         });
 
         test("thrown exception carries the offending media type when provided", () => {
+            // Captured outside the catch: a helper that stopped throwing
+            // would leave `caught` null and fail the instanceof assertion,
+            // rather than skipping every expect and passing vacuously.
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callUnsupportedMediaType("text/csv"); }
             catch (error)
             {
-                expect((error as UnsupportedMediaTypeException).mediaType).toBe("text/csv");
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(UnsupportedMediaTypeException);
+            expect((caught as UnsupportedMediaTypeException).mediaType).toBe("text/csv");
         });
 
         test("mediaType is null when no value is provided", () => {
             const controller = new TestController();
 
+            let caught: unknown = null;
             try { controller.callUnsupportedMediaType(); }
             catch (error)
             {
-                expect((error as UnsupportedMediaTypeException).mediaType).toBeNull();
+                caught = error;
             }
+
+            expect(caught).toBeInstanceOf(UnsupportedMediaTypeException);
+            expect((caught as UnsupportedMediaTypeException).mediaType).toBeNull();
         });
     });
 
