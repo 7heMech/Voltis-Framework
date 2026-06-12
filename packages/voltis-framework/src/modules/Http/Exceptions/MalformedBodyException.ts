@@ -4,17 +4,21 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 /**
  * Thrown when the incoming HTTP request body cannot be parsed in the
  * shape the route expects — typically a malformed JSON document on a
- * `Content-Type: application/json` request, or a request whose
- * Content-Type advertises a format the endpoint cannot consume.
+ * `Content-Type: application/json` request, or a multipart payload
+ * whose syntax the form decoder rejects.
  *
- * Renders as HTTP 400 Bad Request. This is deliberately distinct from
- * `ValidationException` (HTTP 422 Unprocessable Entity): the latter
- * means "the body parsed cleanly but its contents fail validation",
- * whereas this one means "the body could not be parsed at all". The
- * two cases hit different status codes per the HTTP spec, and they
- * also benefit from different userland handling — userland may want
- * to log malformed-body events distinctly from validation failures
- * (e.g. as a possible client misconfiguration or abuse signal).
+ * Renders as HTTP 400 Bad Request. Two deliberate distinctions place
+ * this exception in the middle of the body-failure spectrum:
+ * `UnsupportedMediaTypeException` (HTTP 415) means "the declared
+ * Content-Type is not one this endpoint consumes — the body was never
+ * read", and `ValidationException` (HTTP 422 Unprocessable Entity)
+ * means "the body parsed cleanly but its contents fail validation".
+ * This one means "the media type was acceptable, but the content
+ * could not be parsed as that type". The three cases hit different
+ * status codes per the HTTP spec, and they also benefit from
+ * different userland handling — userland may want to log
+ * malformed-body events distinctly from validation failures (e.g. as
+ * a possible client misconfiguration or abuse signal).
  *
  * The original parser error (if any) is preserved via `cause` so
  * diagnostics — including the `DefaultExceptionHandler`'s log output —

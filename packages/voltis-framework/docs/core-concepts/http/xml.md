@@ -111,7 +111,7 @@ const quantity = await v.number().integer().min(1).validate(/* ... */);
 
 ### Content-Type guard
 
-`request.xml()` first checks the `Content-Type` is XML-family — `application/xml`, `text/xml`, or any `+xml` structured suffix. A non-XML `Content-Type` (say `application/json`) is rejected with a `400` rather than mis-parsed. A missing `Content-Type` is permitted and treated as XML, so `curl --data` and ad-hoc clients work.
+`request.xml()` first checks the `Content-Type` is XML-family — `application/xml`, `text/xml`, or any `+xml` structured suffix. A non-XML `Content-Type` (say `application/json`) is rejected with `UnsupportedMediaTypeException` (a negotiated `415`, code `unsupported_media_type`, with the offending type on the exception's `mediaType` property) rather than mis-parsed. The guard runs **before the body is read**, so it also precedes the body-size cap. A missing `Content-Type` is permitted and treated as XML, so `curl --data` and ad-hoc clients work.
 
 ---
 

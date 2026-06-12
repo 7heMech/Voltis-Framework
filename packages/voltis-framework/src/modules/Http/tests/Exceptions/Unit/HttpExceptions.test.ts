@@ -9,6 +9,7 @@ import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 import { InternalServerErrorException } from "@voltis/modules/Http/Exceptions/InternalServerErrorException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
@@ -354,6 +355,49 @@ describe("TooManyRequestsException (429)", () => {
     test("stores a cause", () => {
         const root = new Error("rate limiter error");
         expect(new TooManyRequestsException(null, undefined, { cause: root }).cause).toBe(root);
+    });
+});
+
+describe("UnsupportedMediaTypeException (415)", () => {
+    test("has 415 status code", () => {
+        expect(new UnsupportedMediaTypeException().statusCode).toBe(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+    });
+
+    test("has machine-readable code 'unsupported_media_type'", () => {
+        expect(new UnsupportedMediaTypeException().code).toBe("unsupported_media_type");
+    });
+
+    test("uses default message 'Unsupported Media Type.'", () => {
+        expect(new UnsupportedMediaTypeException().message).toBe("Unsupported Media Type.");
+    });
+
+    test("mediaType defaults to null when not provided — the no-Content-Type-declared case", () => {
+        expect(new UnsupportedMediaTypeException().mediaType).toBeNull();
+    });
+
+    test("mediaType is null when explicitly passed as null", () => {
+        expect(new UnsupportedMediaTypeException(null).mediaType).toBeNull();
+    });
+
+    test("stores the offending media type when provided", () => {
+        expect(new UnsupportedMediaTypeException("text/plain").mediaType).toBe("text/plain");
+    });
+
+    test("uses custom message when provided", () => {
+        expect(new UnsupportedMediaTypeException(null, "JSON only here.").message).toBe("JSON only here.");
+    });
+
+    test("sets name to UnsupportedMediaTypeException", () => {
+        expect(new UnsupportedMediaTypeException().name).toBe("UnsupportedMediaTypeException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new UnsupportedMediaTypeException()).toBeInstanceOf(HttpException);
+    });
+
+    test("stores a cause", () => {
+        const root = new Error("content negotiation failure");
+        expect(new UnsupportedMediaTypeException(null, undefined, { cause: root }).cause).toBe(root);
     });
 });
 

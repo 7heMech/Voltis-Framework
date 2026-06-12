@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
+import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 
 /**
  * A Request-like wrapper that counts how many times the underlying body
@@ -406,44 +407,55 @@ describe("HttpRequestBody", () =>
             expect(formData.get("year")).toBe("2026");
         });
 
-        test("a missing Content-Type throws MalformedBodyException naming the missing header — not an untyped Error", async () =>
+        test("a missing Content-Type throws UnsupportedMediaTypeException (415) naming the missing header — not an untyped Error", async () =>
         {
-            // Form parsing cannot pick a decoder without the declared type,
-            // and the client omitting it is a client error (400), not a
-            // framework fault (500). Note: Bun's Request constructor adds a
-            // text/plain Content-Type when given a string body, so the header
-            // is stripped to simulate a client that genuinely sent none.
+            // Form parsing cannot pick a decoder without the declared type —
+            // multipart needs the boundary parameter and urlencoded cannot be
+            // sniffed safely — so unlike the lenient JSON/XML paths, a missing
+            // Content-Type here is a media-type refusal (415). `mediaType` is
+            // null because the client declared nothing at all. Note: Bun's
+            // Request constructor adds a text/plain Content-Type when given a
+            // string body, so the header is stripped to simulate a client
+            // that genuinely sent none.
             const request = createFormRequest("title=Voltis", null);
             request.headers.delete("Content-Type");
 
             const caught = await captureRejection(new HttpRequestBody(request).formData());
 
-            expect(caught).toBeInstanceOf(MalformedBodyException);
-            expect((caught as MalformedBodyException).statusCode).toBe(400);
-            expect((caught as MalformedBodyException).message).toContain("Content-Type header is missing");
+            expect(caught).toBeInstanceOf(UnsupportedMediaTypeException);
+            expect((caught as UnsupportedMediaTypeException).statusCode).toBe(415);
+            expect((caught as UnsupportedMediaTypeException).code).toBe("unsupported_media_type");
+            expect((caught as UnsupportedMediaTypeException).mediaType).toBeNull();
+            expect((caught as UnsupportedMediaTypeException).message).toContain("Content-Type header is missing");
         });
 
-        test("an unsupported Content-Type throws MalformedBodyException naming the offending type — distinct from the missing-header reason", async () =>
+        test("an unsupported Content-Type throws UnsupportedMediaTypeException (415) naming the offending type — distinct from the missing-header reason", async () =>
         {
             const caught = await captureRejection(
                 new HttpRequestBody(createFormRequest("title=Voltis", "text/plain")).formData()
             );
 
-            expect(caught).toBeInstanceOf(MalformedBodyException);
-            expect((caught as MalformedBodyException).message).toContain("\"text/plain\" is unsupported");
-            expect((caught as MalformedBodyException).message).not.toContain("header is missing");
+            expect(caught).toBeInstanceOf(UnsupportedMediaTypeException);
+            expect((caught as UnsupportedMediaTypeException).statusCode).toBe(415);
+            expect((caught as UnsupportedMediaTypeException).mediaType).toBe("text/plain");
+            expect((caught as UnsupportedMediaTypeException).message).toContain("\"text/plain\" is unsupported");
+            expect((caught as UnsupportedMediaTypeException).message).not.toContain("header is missing");
         });
 
-        test("multipart/form-data without a boundary parameter throws MalformedBodyException naming the boundary — the decoder is never reached", async () =>
+        test("multipart/form-data without a boundary parameter throws MalformedBodyException (400) naming the boundary — the decoder is never reached", async () =>
         {
             // A boundary-less multipart declaration is unparseable by
             // definition (RFC 2046 §5.1.1 makes the parameter mandatory), so
             // the rejection happens up front with a reason the client can fix.
+            // The TYPE itself is one the endpoint consumes — only its
+            // parameters are broken — so this stays the malformed 400 and
+            // must NOT drift into the 415 media-type refusal.
             const caught = await captureRejection(
                 new HttpRequestBody(createFormRequest("anything", "multipart/form-data")).formData()
             );
 
             expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect(caught).not.toBeInstanceOf(UnsupportedMediaTypeException);
             expect((caught as MalformedBodyException).message).toContain("boundary parameter is missing");
         });
 
@@ -560,6 +572,19 @@ describe("HttpRequestBody", () =>
             body.applyMaxBytes(512);
 
             await expect(body.formData()).rejects.toThrow(PayloadTooLargeException);
+        });
+
+        test("a wrong-type form request is refused as 415 before the size cap can fire — the media-type dispatch never reads the body", async () =>
+        {
+            // Precedence pin: the form media-type dispatch runs before any
+            // bytes are buffered, so a request that is BOTH the wrong type
+            // and oversized reports the media-type refusal (415), never the
+            // size-cap 413. If the dispatch ever moved back behind the body
+            // read, this surfaces as PayloadTooLargeException and fails.
+            const body = new HttpRequestBody(postRequest("a".repeat(600), "text/plain"));
+            body.applyMaxBytes(512);
+
+            await expect(body.formData()).rejects.toThrow(UnsupportedMediaTypeException);
         });
 
         test("a body exactly at the limit is allowed — the limit is inclusive (off-by-one boundary guard)", async () =>

@@ -12,6 +12,7 @@ import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/Tru
 import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
+import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
@@ -258,12 +259,13 @@ describe("HttpRequest", () => {
             }
         });
 
-        test("a non-JSON Content-Type raises MalformedBodyException before the body is parsed", async () => {
-            // The Content-Type guard: previously a form-encoded body sent
-            // to a JSON endpoint blew up inside `JSON.parse` (since the
-            // first character was `f` from `field=value`). Post-fix it
-            // fails earlier with a 400 and an actionable message naming
-            // the rejected media type.
+        test("a non-JSON Content-Type raises UnsupportedMediaTypeException (415) before the body is parsed", async () => {
+            // The Content-Type guard: a form-encoded body sent to a
+            // JSON-validating endpoint is a media-type refusal per
+            // RFC 9110 §15.5.16 — the body is never read, the status is
+            // 415 (not the malformed-content 400), and the message and
+            // `mediaType` property both name the rejected type so the
+            // client knows to fix the header rather than the payload.
             const request = jsonRequest("title=Standup", "application/x-www-form-urlencoded");
 
             let caught: unknown = null;
@@ -276,24 +278,24 @@ describe("HttpRequest", () => {
                 caught = error;
             }
 
-            expect(caught).toBeInstanceOf(MalformedBodyException);
-            if (caught instanceof MalformedBodyException)
+            expect(caught).toBeInstanceOf(UnsupportedMediaTypeException);
+            if (caught instanceof UnsupportedMediaTypeException)
             {
-                expect(caught.statusCode).toBe(HttpStatus.BAD_REQUEST);
+                expect(caught.statusCode).toBe(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+                expect(caught.code).toBe("unsupported_media_type");
+                expect(caught.mediaType).toBe("application/x-www-form-urlencoded");
                 expect(caught.message).toContain("application/x-www-form-urlencoded");
             }
         });
 
-        test("a multipart/form-data Content-Type is rejected by the Content-Type guard, naming the offending type — not by a downstream JSON.parse failure", async () => {
+        test("a multipart/form-data Content-Type is rejected by the Content-Type guard as 415, naming the offending type — not by a downstream JSON.parse failure", async () => {
             // Same scenario as the form-urlencoded case with the other common
             // form encoding — pinned separately so a future refactor that
-            // special-cases only one of the two would be caught. The assertion
-            // pins the Content-Type-guard path by its message: a multipart body
-            // would ALSO trip JSON.parse if the guard were removed, so a bare
-            // `instanceof MalformedBodyException` would stay green for the wrong
-            // reason (path B instead of path A). Pinning the guard's wording —
-            // and that it names the offending media type — locks the early
-            // rejection in place.
+            // special-cases only one of the two would be caught. The exception
+            // CLASS pins the path: only the Content-Type guard throws
+            // UnsupportedMediaTypeException, while a multipart body that
+            // reached JSON.parse would surface as MalformedBodyException —
+            // so this assertion cannot stay green for the wrong reason.
             const request = jsonRequest("--boundary\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nx\r\n--boundary--", "multipart/form-data; boundary=boundary");
 
             let caught: unknown = null;
@@ -306,11 +308,14 @@ describe("HttpRequest", () => {
                 caught = error;
             }
 
-            expect(caught).toBeInstanceOf(MalformedBodyException);
-            if (caught instanceof MalformedBodyException)
+            expect(caught).toBeInstanceOf(UnsupportedMediaTypeException);
+            if (caught instanceof UnsupportedMediaTypeException)
             {
                 expect(caught.message).toContain("Expected request body to be JSON");
                 expect(caught.message).toContain("multipart/form-data");
+                // Parameters are stripped from the carried media type — the
+                // boundary is not part of the type identity.
+                expect(caught.mediaType).toBe("multipart/form-data");
                 // The guard fires before the body is read, so the invalid-body
                 // wording must NOT appear.
                 expect(caught.message).not.toContain("not valid JSON");
@@ -1473,10 +1478,12 @@ describe("HttpRequest", () => {
         });
 
         describe("Content-Type guard — wrong-Content-Type rejection (path A)", () => {
-            test("a JSON Content-Type is rejected with MalformedBodyException naming the offending Content-Type", async () => {
+            test("a JSON Content-Type is rejected with UnsupportedMediaTypeException (415) naming the offending Content-Type", async () => {
                 // Path A: the guard fails on the declared media type before
-                // the body is ever read. The message must NAME the rejected
-                // type so the client can see what it sent wrong.
+                // the body is ever read — a media-type refusal (415), not a
+                // malformed-content 400. The message and `mediaType` must
+                // NAME the rejected type so the client can see what it sent
+                // wrong.
                 const request = xmlRequest("<root/>", MediaType.Json);
 
                 let caught: unknown = null;
@@ -1489,67 +1496,63 @@ describe("HttpRequest", () => {
                     caught = error;
                 }
 
-                expect(caught).toBeInstanceOf(MalformedBodyException);
-                if (caught instanceof MalformedBodyException)
+                expect(caught).toBeInstanceOf(UnsupportedMediaTypeException);
+                if (caught instanceof UnsupportedMediaTypeException)
                 {
-                    expect(caught.statusCode).toBe(HttpStatus.BAD_REQUEST);
-                    expect(caught.code).toBe("malformed_body");
+                    expect(caught.statusCode).toBe(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+                    expect(caught.code).toBe("unsupported_media_type");
                     // The Content-Type guard message — names the offending
                     // type (normalised to lower case by ContentTypeHeader).
                     expect(caught.message).toContain("Expected request body to be XML");
                     expect(caught.message).toContain("application/json");
+                    expect(caught.mediaType).toBe("application/json");
                 }
             });
 
-            test("Regression: the wrong-Content-Type rejection (path A) is distinct from the invalid-body rejection (path B) by message", async () => {
-                // Both rejection reasons share MalformedBodyException, so a
-                // refactor could accidentally collapse them into one message
-                // and a caller branching on the reason would silently break.
-                // This canary pins that path A carries the Content-Type
-                // wording and explicitly does NOT carry the invalid-body
-                // wording — the two reasons must remain tellable apart.
+            test("Regression: the wrong-Content-Type rejection (path A) is a different exception class from the invalid-body rejection (path B)", async () => {
+                // The two rejection reasons are distinct client mistakes with
+                // distinct status codes: wrong declared type → 415, broken
+                // content of an accepted type → 400. This canary pins that
+                // path A throws the 415 class and NOT the 400 class, so a
+                // refactor that collapsed the two paths into one exception
+                // would fail loudly here.
                 const request = xmlRequest("<root/>", MediaType.Json);
 
-                let message: string | null = null;
+                let caught: unknown = null;
                 try
                 {
                     await request.xml();
                 }
                 catch (error)
                 {
-                    if (error instanceof MalformedBodyException)
-                    {
-                        message = error.message;
-                    }
+                    caught = error;
                 }
 
-                expect(message).not.toBeNull();
-                expect(message).toContain("Expected request body to be XML");
-                expect(message).not.toContain("not valid XML");
+                expect(caught).toBeInstanceOf(UnsupportedMediaTypeException);
+                expect(caught).not.toBeInstanceOf(MalformedBodyException);
+                expect((caught as UnsupportedMediaTypeException).message).not.toContain("not valid XML");
             });
 
             test("the wrong-Content-Type guard fires even when the body would itself be invalid XML — Content-Type is checked first", async () => {
                 // Ordering pin: the guard short-circuits before the parser
                 // runs, so a JSON-typed request whose body is also garbage XML
-                // still reports the Content-Type reason (path A), not the
-                // invalid-body reason (path B).
+                // still reports the media-type reason (path A, 415), not the
+                // invalid-body reason (path B, 400).
                 const request = xmlRequest("<not valid xml", MediaType.Json);
 
-                let message: string | null = null;
+                let caught: unknown = null;
                 try
                 {
                     await request.xml();
                 }
                 catch (error)
                 {
-                    if (error instanceof MalformedBodyException)
-                    {
-                        message = error.message;
-                    }
+                    caught = error;
                 }
 
-                expect(message).toContain("Expected request body to be XML");
-                expect(message).not.toContain("not valid XML");
+                expect(caught).toBeInstanceOf(UnsupportedMediaTypeException);
+                expect((caught as UnsupportedMediaTypeException).message).toContain("Expected request body to be XML");
+                expect((caught as UnsupportedMediaTypeException).message).not.toContain("not valid XML");
             });
         });
 
@@ -1650,27 +1653,28 @@ describe("HttpRequest", () => {
                 }
             });
 
-            test("Regression: the two MalformedBodyException reasons (wrong Content-Type vs invalid body) remain distinguishable by message", async () => {
+            test("Regression: wrong Content-Type and invalid body remain distinguishable — by exception class and by status code", async () => {
                 // The central contract for this method, asserted as a single
-                // comparison so a future change that unified the two messages
-                // fails loudly here. Wrong Content-Type and unparseable body
-                // are different client mistakes and a caller (or a log
-                // pipeline) may legitimately branch on which occurred.
+                // comparison so a future change that re-unified the two paths
+                // fails loudly here. Wrong Content-Type (415) and unparseable
+                // body (400) are different client mistakes and a caller (or a
+                // log pipeline) may legitimately branch on which occurred.
                 const wrongContentTypeRequest = xmlRequest("<root/>", MediaType.Json);
                 const invalidBodyRequest = xmlRequest("<not valid xml", MediaType.Xml);
 
-                let wrongContentTypeMessage = "";
-                let invalidBodyMessage = "";
+                let wrongContentTypeCaught: unknown = null;
+                let invalidBodyCaught: unknown = null;
 
                 try { await wrongContentTypeRequest.xml(); }
-                catch (error) { if (error instanceof MalformedBodyException) wrongContentTypeMessage = error.message; }
+                catch (error) { wrongContentTypeCaught = error; }
 
                 try { await invalidBodyRequest.xml(); }
-                catch (error) { if (error instanceof MalformedBodyException) invalidBodyMessage = error.message; }
+                catch (error) { invalidBodyCaught = error; }
 
-                expect(wrongContentTypeMessage).toContain("Expected request body to be XML");
-                expect(invalidBodyMessage).toContain("not valid XML");
-                expect(wrongContentTypeMessage).not.toBe(invalidBodyMessage);
+                expect(wrongContentTypeCaught).toBeInstanceOf(UnsupportedMediaTypeException);
+                expect(invalidBodyCaught).toBeInstanceOf(MalformedBodyException);
+                expect((wrongContentTypeCaught as UnsupportedMediaTypeException).statusCode)
+                    .not.toBe((invalidBodyCaught as MalformedBodyException).statusCode);
             });
         });
 

@@ -11,6 +11,7 @@ import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
+import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 import { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
@@ -749,14 +750,14 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      *
      * Guards the `Content-Type` is XML-family (`application/xml`, `text/xml`,
      * or any `+xml` suffix) — a non-XML type fails here with
-     * `MalformedBodyException` (400) naming the offending type. A body the
-     * hardened parser rejects (malformed, too deeply nested,
-     * entity-expansion limit) or an empty body surfaces as
-     * `MalformedBodyException` (400) from the body layer, so bad input is
-     * a client error rather than an unhandled 500. An oversized body
-     * surfaces as `PayloadTooLargeException` (413) from the body-size cap,
-     * never as a malformed wrap. A missing `Content-Type` is permitted and
-     * treated as XML, mirroring the JSON body contract.
+     * `UnsupportedMediaTypeException` (415) naming the offending type,
+     * before the body is read. A body the hardened parser rejects
+     * (malformed, too deeply nested, entity-expansion limit) or an empty
+     * body surfaces as `MalformedBodyException` (400) from the body layer,
+     * so bad input is a client error rather than an unhandled 500. An
+     * oversized body surfaces as `PayloadTooLargeException` (413) from the
+     * body-size cap, never as a malformed wrap. A missing `Content-Type`
+     * is permitted and treated as XML, mirroring the JSON body contract.
      */
     public async xml<XmlType = unknown>(): Promise<XmlType>
     {
@@ -768,7 +769,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
 
             if (!contentType.isXml())
             {
-                throw new MalformedBodyException(
+                throw new UnsupportedMediaTypeException(
+                    contentType.mediaType,
                     `Expected request body to be XML, but Content-Type was "${contentType.mediaType}".`
                 );
             }
@@ -984,12 +986,14 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      *
      * If the request carries a body, the body must be JSON. A
      * non-JSON `Content-Type` (e.g. `multipart/form-data`,
-     * `application/x-www-form-urlencoded`) and a structurally
-     * malformed JSON document both produce `MalformedBodyException`
-     * (HTTP 400) — the body never reaches the schema in that state, so
-     * surfacing a validation-style 422 would be misleading. A missing
-     * Content-Type is permitted and treated as JSON to keep simple
-     * clients (and a great many `curl` invocations) working.
+     * `application/x-www-form-urlencoded`) produces
+     * `UnsupportedMediaTypeException` (HTTP 415) before the body is
+     * read; a structurally malformed JSON document under an acceptable
+     * type produces `MalformedBodyException` (HTTP 400). The body
+     * never reaches the schema in either state, so surfacing a
+     * validation-style 422 would be misleading. A missing Content-Type
+     * is permitted and treated as JSON to keep simple clients (and a
+     * great many `curl` invocations) working.
      *
      * The return type is fully derived from the schema declared inside
      * `RequestClass.schema()` — no `as` casts at the call site:
@@ -1023,12 +1027,12 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      * Whole-body JSON parse for the {@link validate} path, with the
      * Content-Type contract enforced up front: if the client declared a
      * non-JSON media type (`multipart/form-data`,
-     * `application/x-www-form-urlencoded`, `text/plain`, ...) we fail
-     * loud with an actionable message rather than letting the parse
-     * choke on the first byte. JSON-suffixed media types
-     * (`application/vnd.api+json`, `application/ld+json`, etc.) are
-     * accepted per RFC 6839, and a missing Content-Type is treated as
-     * JSON.
+     * `application/x-www-form-urlencoded`, `text/plain`, ...) we refuse
+     * with `UnsupportedMediaTypeException` (415) before the body is
+     * read, rather than letting the parse choke on the first byte.
+     * JSON-suffixed media types (`application/vnd.api+json`,
+     * `application/ld+json`, etc.) are accepted per RFC 6839, and a
+     * missing Content-Type is treated as JSON.
      *
      * The parse itself is {@link json}: the body layer surfaces an
      * empty or unparseable body as {@link MalformedBodyException} (400)
@@ -1044,7 +1048,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
 
             if (!contentType.isJson())
             {
-                throw new MalformedBodyException(
+                throw new UnsupportedMediaTypeException(
+                    contentType.mediaType,
                     `Expected request body to be JSON, but Content-Type was "${contentType.mediaType}".`
                 );
             }

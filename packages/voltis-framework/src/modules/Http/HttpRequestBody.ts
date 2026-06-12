@@ -1,6 +1,7 @@
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
+import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 import { XmlBodyParser } from "@voltis/modules/Http/Xml/XmlBodyParser";
 
 interface RequestWithBytes extends Request
@@ -14,13 +15,17 @@ const emptyBodyBytes = new Uint8Array(0);
  * Buffered, memoised access to the underlying request body. This class
  * owns the "bytes → parsed value" contract: every parse accessor
  * (`json`, `xml`, `formData`) throws a typed
- * {@link MalformedBodyException} (HTTP 400) when the body cannot be
- * parsed as the requested format — an unparseable body is the client's
- * error and must never escape as an untyped throw on the default 500
- * path. The body-size cap fires before any parse runs and throws
- * {@link PayloadTooLargeException} (HTTP 413); it is never downgraded
- * to a 400 "malformed" wrap. Parse rejections memoise with their
- * promise, so repeated reads of the same body rethrow consistently.
+ * {@link MalformedBodyException} (HTTP 400) when a body of an accepted
+ * media type cannot be parsed as the requested format — an unparseable
+ * body is the client's error and must never escape as an untyped throw
+ * on the default 500 path. The form-data path additionally enforces its
+ * media-type contract up front: a missing or non-form `Content-Type` is
+ * refused with {@link UnsupportedMediaTypeException} (HTTP 415) before
+ * the body is read. The body-size cap fires before any parse runs and
+ * throws {@link PayloadTooLargeException} (HTTP 413); it is never
+ * downgraded to a 400 "malformed" wrap. Parse rejections memoise with
+ * their promise, so repeated reads of the same body rethrow
+ * consistently.
  */
 export class HttpRequestBody
 {
@@ -264,20 +269,46 @@ export class HttpRequestBody
 
     private async parseFormData(): Promise<FormData>
     {
-        const rawContentType = this.originalRequest.headers.get("Content-Type");
-
-        if (rawContentType === null)
-        {
-            throw new MalformedBodyException("Cannot parse request body as form data because the Content-Type header is missing.");
-        }
-
-        const contentType = ContentTypeHeader.parse(rawContentType);
+        const contentType = this.requireFormContentType();
         const bodyBytes = await this.readBytes();
         const stream = this.createBodyStream(bodyBytes);
 
         if (contentType.mediaType === "application/x-www-form-urlencoded")
         {
             return await this.decodeFormData(stream);
+        }
+
+        return await this.decodeFormData(stream, contentType.boundary);
+    }
+
+    /**
+     * The form-data media-type dispatch, run BEFORE the body is read: a
+     * request that does not declare a parseable form type is refused as
+     * 415 without buffering a single byte, so the body-size cap can
+     * never fire first on a wrong-type request. Form parsing cannot be
+     * lenient about a missing `Content-Type` the way the JSON and XML
+     * paths are — multipart needs the boundary parameter and urlencoded
+     * cannot be sniffed safely — so "missing" is refused as 415 too. A
+     * missing or empty multipart boundary is a broken request of the
+     * RIGHT type and stays {@link MalformedBodyException} (400).
+     */
+    private requireFormContentType(): ContentTypeHeader
+    {
+        const rawContentType = this.originalRequest.headers.get("Content-Type");
+
+        if (rawContentType === null)
+        {
+            throw new UnsupportedMediaTypeException(
+                null,
+                'Cannot parse request body as form data because the Content-Type header is missing. Declare "multipart/form-data" or "application/x-www-form-urlencoded".'
+            );
+        }
+
+        const contentType = ContentTypeHeader.parse(rawContentType);
+
+        if (contentType.mediaType === "application/x-www-form-urlencoded")
+        {
+            return contentType;
         }
 
         if (contentType.mediaType === "multipart/form-data")
@@ -287,10 +318,13 @@ export class HttpRequestBody
                 throw new MalformedBodyException("Cannot parse request body as multipart form data because the boundary parameter is missing or invalid.");
             }
 
-            return await this.decodeFormData(stream, contentType.boundary);
+            return contentType;
         }
 
-        throw new MalformedBodyException(`Cannot parse request body as form data because Content-Type "${contentType.mediaType}" is unsupported. Use "multipart/form-data" or "application/x-www-form-urlencoded".`);
+        throw new UnsupportedMediaTypeException(
+            contentType.mediaType,
+            `Cannot parse request body as form data because Content-Type "${contentType.mediaType}" is unsupported. Use "multipart/form-data" or "application/x-www-form-urlencoded".`
+        );
     }
 
     /**

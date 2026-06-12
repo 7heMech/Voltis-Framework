@@ -422,23 +422,30 @@ The `code` field is stable (`"validation_failed"`) so API clients can branch on 
 
 ---
 
-## Malformed request bodies (400)
+## Mismatched and malformed request bodies (415 / 400)
 
-`request.validate(...)` is the JSON entry point. Before the schema runs, the body has to actually parse — and the framework distinguishes two distinct failure modes:
+`request.validate(...)` is the JSON entry point. Before the schema runs, the body has to actually be JSON — and the framework distinguishes three distinct failure modes:
 
-| Failure                                              | Exception                  | Status |
-|------------------------------------------------------|----------------------------|--------|
-| Body parses cleanly, contents fail validation rules. | `ValidationException`      | 422    |
-| Body cannot be parsed at all.                        | `MalformedBodyException`   | 400    |
+| Failure                                                | Exception                         | Status |
+|--------------------------------------------------------|-----------------------------------|--------|
+| Body parses cleanly, contents fail validation rules.   | `ValidationException`             | 422    |
+| Body of an acceptable type cannot be parsed.           | `MalformedBodyException`          | 400    |
+| Declared `Content-Type` is not a JSON media type.      | `UnsupportedMediaTypeException`   | 415    |
 
-`MalformedBodyException` fires when either:
+`UnsupportedMediaTypeException` (415) fires when the `Content-Type` header advertises a non-JSON media type (`multipart/form-data`, `application/x-www-form-urlencoded`, `text/plain`, ...) — the body is never read, and the offending type is carried on the exception's `mediaType` property. JSON-suffixed media types (`application/vnd.api+json`, `application/ld+json`, `application/hal+json`) per RFC 6839 are accepted as first-class JSON.
 
-- The `Content-Type` header advertises a non-JSON media type (`multipart/form-data`, `application/x-www-form-urlencoded`, `text/plain`, ...). JSON-suffixed media types (`application/vnd.api+json`, `application/ld+json`, `application/hal+json`) per RFC 6839 are accepted as first-class JSON.
-- The body cannot be parsed as JSON (a syntactically broken document, or a request that declared JSON but sent something else).
+`MalformedBodyException` (400) fires when the type was acceptable but the body cannot be parsed as JSON — a syntactically broken document, or an empty body where a document was expected.
 
 A missing `Content-Type` is permitted and the body is parsed as JSON — this matches what most ad-hoc clients (curl with `--data`, casual `fetch` calls) actually send.
 
-The rendered response is:
+The rendered responses are:
+
+```json
+{
+    "code": "unsupported_media_type",
+    "message": "415 Expected request body to be JSON, but Content-Type was \"text/plain\"."
+}
+```
 
 ```json
 {
@@ -447,7 +454,7 @@ The rendered response is:
 }
 ```
 
-The `code` is stable (`"malformed_body"`); API clients can branch on it to distinguish "the client sent garbage" (400) from "the client sent well-formed data that didn't pass our rules" (422). The original parser error (typically a `SyntaxError`) is preserved on the exception's `cause` for server-side diagnostics and never leaks into the response.
+Both `code` values are stable; API clients can branch on them to distinguish "fix your `Content-Type` header" (415) from "the client sent garbage" (400) from "the client sent well-formed data that didn't pass our rules" (422). The original parser error (typically a `SyntaxError`) is preserved on the 400's `cause` for server-side diagnostics and never leaks into the response.
 
 ---
 

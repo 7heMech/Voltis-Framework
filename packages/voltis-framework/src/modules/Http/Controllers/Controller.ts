@@ -8,6 +8,7 @@ import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundExcep
 import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
 import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
+import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 import { ServiceUnavailableException } from "@voltis/modules/Http/Exceptions/ServiceUnavailableException";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
@@ -61,6 +62,11 @@ export abstract class Controller
     protected gone(message?: string): never
     {
         throw new GoneException(message);
+    }
+
+    protected unsupportedMediaType(mediaType?: string, message?: string): never
+    {
+        throw new UnsupportedMediaTypeException(mediaType ?? null, message);
     }
 
     protected tooManyRequests(retryAfter?: number, message?: string): never
