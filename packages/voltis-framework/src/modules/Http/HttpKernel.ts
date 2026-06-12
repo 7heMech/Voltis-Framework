@@ -380,12 +380,12 @@ export class HttpKernel
 
     /**
      * True when the request is an OPTIONS request that is not shaped like a
-     * CORS preflight. Mirrors the preflight definition owned by
-     * `CorsRequestProcessor.prepareRequestState` (OPTIONS + `Origin` +
-     * `Access-Control-Request-Method`). When the CORS layer is active a true
-     * preflight never reaches the kernel's dispatch closure; when it is not
-     * (headless kernels), a preflight-shaped request still falls through to
-     * the 405 render rather than receiving the automatic OPTIONS courtesy.
+     * CORS preflight, as defined by the single preflight-shape predicate
+     * owned by `CorsRequestProcessor.isPreflightShaped`. When the CORS layer
+     * is active a true preflight never reaches the kernel's dispatch closure;
+     * when it is not (headless kernels), a preflight-shaped request still
+     * falls through to the 405 render rather than receiving the automatic
+     * OPTIONS courtesy.
      */
     private isBareOptionsRequest(context: Context): boolean
     {
@@ -394,10 +394,7 @@ export class HttpKernel
             return false;
         }
 
-        const isPreflightShaped = context.request.header("Origin") !== null
-            && context.request.header("Access-Control-Request-Method") !== null;
-
-        return isPreflightShaped === false;
+        return CorsRequestProcessor.isPreflightShaped(context.request) === false;
     }
 
     /**

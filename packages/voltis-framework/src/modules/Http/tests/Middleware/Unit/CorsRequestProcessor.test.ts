@@ -66,4 +66,74 @@ describe("CorsRequestProcessor", () => {
             expect(context.response.headers.get("Access-Control-Allow-Headers")).toBe("Authorization");
         });
     });
+
+    describe("isPreflightShaped", () => {
+        // The single source of the preflight shape (OPTIONS + Origin +
+        // Access-Control-Request-Method), consumed by prepareRequestState
+        // and by the HttpKernel's automatic OPTIONS courtesy. These pins
+        // document the definition itself; the kernel- and CORS-flow
+        // integration suites pin what each consumer does with it.
+        test("matches an OPTIONS request carrying both Origin and Access-Control-Request-Method", () => {
+            const context = createRequestContext("/secure", {
+                method: "OPTIONS",
+                headers: {
+                    Origin: "http://frontend.voltis.test",
+                    "Access-Control-Request-Method": "POST",
+                },
+            });
+
+            expect(CorsRequestProcessor.isPreflightShaped(context.request)).toBe(true);
+        });
+
+        test("does not match an OPTIONS request missing Access-Control-Request-Method", () => {
+            const context = createRequestContext("/secure", {
+                method: "OPTIONS",
+                headers: {
+                    Origin: "http://frontend.voltis.test",
+                },
+            });
+
+            expect(CorsRequestProcessor.isPreflightShaped(context.request)).toBe(false);
+        });
+
+        test("does not match an OPTIONS request missing Origin", () => {
+            const context = createRequestContext("/secure", {
+                method: "OPTIONS",
+                headers: {
+                    "Access-Control-Request-Method": "POST",
+                },
+            });
+
+            expect(CorsRequestProcessor.isPreflightShaped(context.request)).toBe(false);
+        });
+
+        test("does not match a non-OPTIONS request carrying both preflight headers", () => {
+            const context = createRequestContext("/secure", {
+                method: "POST",
+                headers: {
+                    Origin: "http://frontend.voltis.test",
+                    "Access-Control-Request-Method": "POST",
+                },
+            });
+
+            expect(CorsRequestProcessor.isPreflightShaped(context.request)).toBe(false);
+        });
+
+        test("checks header presence only — an Origin that fails later validity parsing still counts towards the shape", () => {
+            // Presence and validity are deliberately separate stages: the
+            // shape gates which pipeline answers the request, while origin
+            // validation happens inside preflight handling (an invalid
+            // origin preflight is denied there, never given the kernel's
+            // automatic OPTIONS courtesy).
+            const context = createRequestContext("/secure", {
+                method: "OPTIONS",
+                headers: {
+                    Origin: "   ",
+                    "Access-Control-Request-Method": "POST",
+                },
+            });
+
+            expect(CorsRequestProcessor.isPreflightShaped(context.request)).toBe(true);
+        });
+    });
 });

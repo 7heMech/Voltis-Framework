@@ -290,9 +290,9 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
         test("OPTIONS carrying Access-Control-Request-Method without an Origin is treated as bare and receives the courtesy", async () =>
         {
             // The preflight shape is OPTIONS + Origin + Access-Control-Request-Method
-            // — the single definition owned by CorsRequestProcessor. The kernel
-            // mirrors it exactly rather than inventing a stricter kernel-only
-            // variant, so a lone ACRM header does not suppress the courtesy.
+            // — the single predicate owned by CorsRequestProcessor.isPreflightShaped,
+            // which the kernel consumes directly rather than keeping its own
+            // copy, so a lone ACRM header does not suppress the courtesy.
             const router = new Router();
             router.get("/articles", (context) => {
                 return context.response.json({ articles: [] });

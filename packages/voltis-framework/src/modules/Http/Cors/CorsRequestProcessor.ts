@@ -1,6 +1,7 @@
 import type { Context } from "@voltis/modules/Http/Context";
 import { HttpMethod, isHttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type {
@@ -55,6 +56,25 @@ export class CorsRequestProcessor
         this.globalConfiguration = null;
     }
 
+    /**
+     * The single definition of the CORS preflight shape: an OPTIONS request
+     * carrying both an `Origin` and an `Access-Control-Request-Method`
+     * header. The check is presence-only — origin validity and method
+     * parsing happen later, inside preflight handling.
+     *
+     * Owned here because the processor is what answers preflights. The
+     * HttpKernel consumes the same predicate to exclude preflight-shaped
+     * requests from the automatic OPTIONS courtesy, so the two layers can
+     * never drift apart. Static so the kernel can consult it on headless
+     * kernels, where no processor instance is wired.
+     */
+    public static isPreflightShaped(request: HttpRequest): boolean
+    {
+        return request.isOptions()
+            && request.header("Origin") !== null
+            && request.header("Access-Control-Request-Method") !== null;
+    }
+
     public configureGlobalPolicy(corsConfig: CorsConfig): void
     {
         this.globalConfiguration = this.corsConfigurationNormaliser.normalise(corsConfig);
@@ -69,9 +89,7 @@ export class CorsRequestProcessor
         const parsedRequestOrigin = this.parseRequestOrigin(context.request.header("Origin"));
         const accessControlRequestMethod = context.request.header("Access-Control-Request-Method");
         const isCorsRequest = parsedRequestOrigin.hasOriginHeader;
-        const isPreflightRequest = context.request.isOptions()
-            && parsedRequestOrigin.hasOriginHeader
-            && accessControlRequestMethod !== null;
+        const isPreflightRequest = CorsRequestProcessor.isPreflightShaped(context.request);
 
         let preflightRequestedMethod: ParsedPreflightMethod = { status: "invalid" };
         let preflightRouteResolution: PreflightRouteResolution = { status: "not-attempted" };
