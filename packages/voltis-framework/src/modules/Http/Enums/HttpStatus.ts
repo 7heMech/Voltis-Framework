@@ -26,6 +26,7 @@ export const HttpStatus = {
     // widely-used legacy name, as UNPROCESSABLE_ENTITY (422, now
     // "Unprocessable Content") does.
     PAYLOAD_TOO_LARGE: 413,
+    UNSUPPORTED_MEDIA_TYPE: 415,
     UNPROCESSABLE_ENTITY: 422,
     TOO_MANY_REQUESTS: 429,
 
