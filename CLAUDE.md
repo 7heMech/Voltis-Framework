@@ -29,7 +29,7 @@ if (condition) {
 
 ## Commit messages
 
-Always use the Conventional Commits format: `type(scope): short description` — where type is one of `feat`, `fix`, `refactor`, `chore`, `docs`, `style`, `test`, or `perf`. Keep the subject line under 82 characters and use imperative mood (e.g. "add" not "added").
+When asked for a commit message, always use the Conventional Commits format: `type(scope): short description` — where type is one of `feature`, `fix`, `refactor`, `chore`, `docs`, `style`, `test`, or `perf`. Keep the subject line around 82 characters and use imperative mood (e.g. "add" not "added"). Never do any commits yourself, let the user handle git writes.
 
 ## Pull request titles
 
