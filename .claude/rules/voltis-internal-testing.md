@@ -99,7 +99,7 @@ The input must be content that is clearer authored as real, browsable, version-c
 
 ### Location and casing
 
-- Fixtures live in `src/modules/<Module>/tests/fixtures/`, a **sibling** of `Unit/`, `Integration/`, and any sub-module test directories. They are **not** nested inside `Unit/` or `Integration/` — a fixture is shared across every test category in the module (Unit, Integration, and future categories such as feature tests).
+- Fixtures live in `src/modules/<Module>/tests/fixtures/`, a **sibling** of `Unit/`, `Integration/`, and any sub-module test directories. They are **not** nested inside `Unit/` or `Integration/` — a module's fixtures are shared across that module's Unit and Integration tests. Feature tests are **not** module-local and own their fixtures separately — see [Feature testing](./voltis-feature-testing.md).
 - The `fixtures` directory name is **lowercase**. It is an asset directory, not a test-category directory, so the capitalisation rule for `Unit` / `Integration` / module dirs does not apply to it.
 
 ### One scenario per folder
