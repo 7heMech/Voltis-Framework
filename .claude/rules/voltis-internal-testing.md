@@ -52,6 +52,8 @@ tests/
 
 Do not mix unit and integration tests in the same directory.
 
+Feature tests are a third, **global** tier — they do not live inside a module. They have their own rules: see [Feature testing](./voltis-feature-testing.md).
+
 ## Example structure
 
 src/modules/Http/
