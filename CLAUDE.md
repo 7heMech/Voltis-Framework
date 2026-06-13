@@ -84,7 +84,7 @@ The following rule files are automatically loaded and apply to all work in this 
 **Framework general rules** — Imports, generics, naming conventions, exports, enums, TODOs, and Config usage.
 @.claude/rules/voltis-framework-general-rules.md
 
-**Internal testing** — Bun test runner usage, module-local test structure, coverage expectations, and timing rules.
+**Internal testing** — Bun test runner usage, module-local test structure, fixture usage, coverage expectations, and timing rules.
 @.claude/rules/voltis-internal-testing.md
 
 **Module pattern** — Module organisation, DI registration via `FrameworkModule`, and public API export discipline.

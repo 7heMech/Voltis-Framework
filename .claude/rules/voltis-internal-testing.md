@@ -68,6 +68,117 @@ src/modules/System/
     Unit/
     Integration/
 
+## Fixtures
+
+A **fixture** is a known filesystem input a test runs against — a `config/` tree, an `env.schema.ts`, a mock module directory the AST scanner walks, a mini userland app the kernel boots. A fixture may be **committed to the repo** (static) or **constructed at runtime in a temp dir** (dynamic); both are fixtures. They exist so that filesystem-driven components are exercised against real files instead of mocks.
+
+### Choosing a filesystem-test pattern
+
+Voltis has three sanctioned patterns for testing filesystem-driven code, plus the default of no filesystem at all. Pick by what the code under test actually does:
+
+| The code under test… | Use | Where it lives |
+|---|---|---|
+| reads a **fixed input tree** and you assert how it is interpreted (config load, AST scan, full boot) | **static committed fixture** | `tests/fixtures/<scenario>/` |
+| **writes** to disk, does a **read/write round-trip**, or needs filesystem state that **cannot be committed** (a path that fails `mkdir`, a read-only dir, an occupied target, many cheap permutations) | **dynamic temp dir** | created at runtime under `tmpdir()`, nothing committed |
+| asserts a **convention over the real framework source** (no banned import, every parser follows a shape) | **real-source scan** | reads the actual module tree, no fixture |
+| operates only on **in-memory values** | **no fixture** — inline literals | the test file |
+
+The fork that matters most: **a fixed input you read → static fixture; filesystem state you must create, write to, or break → temp dir.** You cannot commit "a path the process can't write to," so write-path and failure-mode tests are always dynamic.
+
+### When to use a static fixture
+
+Use a static committed fixture **only** when the component under test reads a fixed input tree, such as:
+
+- config / env file loading (`Config`)
+- AST source scanning of a userland module tree (`Container`)
+- full `Application.boot()` over a userland app (`System`)
+
+The input must be content that is clearer authored as real, browsable, version-controlled files than as runtime writes — a mock userland app with modules, config, and an env schema is the canonical case. If you need to **write**, **mutate**, or **break** filesystem state, that is the dynamic temp-dir pattern below, not a static fixture. If the component never touches the filesystem, use inline literals — most modules (`Http`, `Hashing`, `Encryption`, `Utilities`, …) correctly have no `fixtures/` directory at all.
+
+### Location and casing
+
+- Fixtures live in `src/modules/<Module>/tests/fixtures/`, a **sibling** of `Unit/`, `Integration/`, and any sub-module test directories. They are **not** nested inside `Unit/` or `Integration/` — a fixture is shared across every test category in the module (Unit, Integration, and future categories such as feature tests).
+- The `fixtures` directory name is **lowercase**. It is an asset directory, not a test-category directory, so the capitalisation rule for `Unit` / `Integration` / module dirs does not apply to it.
+
+### One scenario per folder
+
+- Each fixture is a **minimal, named, single-scenario** folder containing the smallest tree that triggers the behaviour — nothing more.
+- **Do not share one mega-fixture across unrelated tests.** Split per scenario to prevent cross-test contamination — boot, env, and module-eval state can persist between runs, so a separate fixture per boot scenario is often mandatory, not just tidy.
+- When a module has several fixture scenarios, group them under the component they exercise: `fixtures/config-loader/…`, `fixtures/env-schema-loader/…`, `fixtures/bootstrapper/…`.
+
+### Naming inside fixtures
+
+- **Scenario folders use kebab-case descriptive names** that say what the scenario is: `single-namespace`, `multi-namespace`, `invalid-env`, `no-config-directory`, `application-boot-runtime`, `application-boot-app-missing-port`.
+- **A fixture that mocks a userland app mirrors real userland naming exactly** — because that is what the scanner / loader expects to find. Inside such a fixture: lowercase `config/`, `modules/`, `shared/`, `storage/`; PascalCase module directories (`Hello`, `Billing`, `Cycle`); lowercase config files (`app.ts`, `cors.ts`, `env.schema.ts`). The fixture should be indistinguishable from a real Voltis app of the same shape.
+
+### Referencing static fixtures from tests
+
+Resolve static fixture paths relative to the test file with `import.meta.url` — never hardcode an absolute path:
+
+```ts
+const fixtureRoot = new URL("../fixtures/application-boot", import.meta.url);
+
+function fixturePath(relative: string): string
+{
+    return fileURLToPath(new URL(`../fixtures/config-loader/${relative}`, import.meta.url));
+}
+```
+
+### Example structure
+
+```
+src/modules/Config/
+  tests/
+    Unit/
+      ConfigLoader.test.ts
+    Integration/
+      ConfigBootstrapper.test.ts
+    fixtures/
+      config-loader/                 ← grouped by component under test
+        single-namespace/
+          config/app.ts              ← mirrors real userland naming
+        invalid-env/
+          env.schema.ts
+      application-boot/               ← one folder per boot scenario
+        config/
+        modules/Hello/               ← PascalCase mock module
+        env.schema.ts
+```
+
+### Dynamic fixtures (temp dirs)
+
+When a test must **write**, **round-trip**, or construct filesystem state that cannot be committed, build it at runtime in an OS temp dir and tear it down after every test. Conventions, matching the existing cache / discoverer / loader / logging suites:
+
+- Create the root with `mkdtemp(joinPath(tmpdir(), "voltis-<scope>-"))`. Prefix every temp root `voltis-<scope>-` so a stray directory is traceable to its suite (`voltis-cache-test-`, `voltis-module-loader-`, `voltis-logdir-test-`).
+- **Always clean up in `afterEach`** with `rm(root, { recursive: true, force: true })` (or the `*Sync` equivalents). A temp dir that outlives its test is a leak.
+- Wrap file creation in a small local `writeFixtureFile(absolutePath, contents)` helper that does `mkdir(dirname, { recursive: true })` then `writeFile` — do not repeat the mkdir-then-write dance inline.
+- Never write into the repo or `tests/fixtures/` at runtime, and never hardcode `/tmp` — always go through `tmpdir()`.
+- The naming rules above still apply: files written to mock a userland app mirror real userland naming (`config/`, PascalCase module dirs, lowercase config files).
+
+```ts
+let tempBasePath: string;
+
+beforeEach(async () => {
+    tempBasePath = await mkdtemp(joinPath(tmpdir(), "voltis-cache-test-"));
+});
+
+afterEach(async () => {
+    await rm(tempBasePath, { recursive: true, force: true });
+});
+
+async function writeFixtureFile(absolutePath: string, contents: string): Promise<void>
+{
+    await mkdir(dirnamePath(absolutePath), { recursive: true });
+    await writeFile(absolutePath, contents, "utf-8");
+}
+```
+
+Use this — not a committed fixture — for write/read round-trips (`DependencyMapCache`), discovery over constructed trees (`ModuleDiscoverer`, `SourceFileDiscoverer`), and failure modes such as a blocked `mkdir` or an occupied rotation target (`LoggerConfigurator`, `RotatingFileTransport`). When the same temp-dir helper appears across three or more suites, promote it to `Testing/Internal/` (see below) rather than copying it again.
+
+### Reading the real source tree (drift guards)
+
+A few tests deliberately read the **actual framework source** — not a fixture — to assert a convention holds, e.g. that a module never imports a forbidden internal path. Resolve the module root with `new URL("../../", import.meta.url)` and walk it with `readdirSync` / `readFileSync`. These are convention/drift guards, not behaviour tests: they have no fixture and must scan real files by design. Keep them rare, and name them so the guarded rule is obvious (see `DateTimeFieldParserBoundary`, which fails loud if the parser ever imports its banned prefix).
+
 ## Testing module (internal helpers)
 
 Voltis may include internal testing helpers under:
