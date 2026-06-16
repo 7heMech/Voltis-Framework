@@ -105,9 +105,18 @@ export class FeatureApp
 
     public async shutdown(): Promise<void>
     {
-        await this.application.shutdown();
-        await rm(joinPath(this.basePath, "storage"), { recursive: true, force: true });
-        FeatureApp.activeFeatureApps.delete(this);
+        try
+        {
+            await this.application.shutdown();
+            await rm(joinPath(this.basePath, "storage"), { recursive: true, force: true });
+        }
+        finally
+        {
+            // Untrack even when teardown fails, so one broken shutdown is never
+            // retried by a later test's shutdownAll — the failure is surfaced
+            // once, not repeated into every subsequent afterEach.
+            FeatureApp.activeFeatureApps.delete(this);
+        }
     }
 
     /**
@@ -127,12 +136,29 @@ export class FeatureApp
     /**
      * Shut down every app booted this test. Called from the isolation afterEach
      * so a test that forgets to tear down still leaves a clean slate.
+     *
+     * Every app is torn down independently: one app's failed teardown (a hung
+     * or throwing `server.stop()`) must not abort the rest and leave their
+     * ports and log transports bleeding into the next test. Failures are
+     * collected and rethrown once all have settled, so a genuine teardown
+     * problem still surfaces loudly rather than being swallowed.
      */
     public static async shutdownAll(): Promise<void>
     {
-        for (const featureApp of [...FeatureApp.activeFeatureApps])
+        const outcomes = await Promise.allSettled(
+            [...FeatureApp.activeFeatureApps].map((featureApp) => featureApp.shutdown())
+        );
+
+        const failures = outcomes
+            .filter((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected")
+            .map((outcome) => outcome.reason);
+
+        if (failures.length > 0)
         {
-            await featureApp.shutdown();
+            throw new AggregateError(
+                failures,
+                `FeatureApp.shutdownAll: ${failures.length} app(s) failed to shut down cleanly.`
+            );
         }
     }
 
