@@ -183,6 +183,21 @@ export class SystemKernel
         this.serverManager.startAll();
     }
 
+    public async stop(): Promise<void>
+    {
+        await this.serverManager.stopAll();
+    }
+
+    public get serverPort(): number
+    {
+        return this.serverManager.boundPort;
+    }
+
+    public get serverUrl(): string
+    {
+        return this.serverManager.url;
+    }
+
     public get container(): ServiceContainer
     {
         // The service container is assigned during boot(). Accessing it before boot completes

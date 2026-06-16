@@ -366,6 +366,35 @@ export class Application
     }
 
     /**
+     * The full URL the HTTP server bound to, available after `run()`. With
+     * `app.port` set to `0` the OS assigns an ephemeral port, so this is the
+     * only way to learn where the server is actually listening.
+     */
+    public get serverUrl(): string
+    {
+        if (!this.booted)
+        {
+            throw new Error("Cannot read the server URL before the application has booted and run.");
+        }
+
+        return this.kernel.serverUrl;
+    }
+
+    /**
+     * The actual port the HTTP server bound to, available after `run()` — the
+     * OS-assigned port when `app.port` is `0`.
+     */
+    public get serverPort(): number
+    {
+        if (!this.booted)
+        {
+            throw new Error("Cannot read the server port before the application has booted and run.");
+        }
+
+        return this.kernel.serverPort;
+    }
+
+    /**
      * Drain the logger queue and close every transport so no records are
      * silently lost when the process exits.
      *
@@ -387,6 +416,16 @@ export class Application
 
         this.activeShutdown = (async (): Promise<void> => {
             log().channel("Application").warn("Application shutting down...");
+
+            // Stop accepting connections and release the bound port before
+            // tearing down logging. Guarded by `booted` because only that path
+            // constructs the kernel; the stop itself is idempotent and a no-op
+            // when `run()` never bound a socket.
+            if (this.booted)
+            {
+                await this.kernel.stop();
+            }
+
             await this.logger.close();
         })();
 
