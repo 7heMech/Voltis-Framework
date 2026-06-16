@@ -1,7 +1,6 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { resolve as resolvePath } from "node:path";
 import { rename, rm } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
@@ -11,25 +10,16 @@ import { Router } from "@voltis/modules/Http/main";
 import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/LoggingConfigMissingError";
 import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
 import { ValidationConfigMissingError } from "@voltis/modules/Validation/Config/ValidationConfigMissingError";
-import { clearGlobalConfigState } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
-import { Application } from "@voltis/modules/System/Application";
+import { Application } from "@voltis/modules/System/main";
 import { app } from "@voltis/modules/System/Helpers/app";
-import { resetGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
-import { ConfigModule as RegisterVisibilityConfigModule } from "../fixtures/application-boot-register-visibility/modules/Config/ConfigModule";
+import { FeatureTestHarness } from "../Support/FeatureTestHarness";
+import { ConfigModule as RegisterVisibilityConfigModule } from "../fixtures/config-boot/application-boot-register-visibility/modules/Config/ConfigModule";
 
-const baseFixturePath = fileURLToPath(
-    new URL("../fixtures/application-boot", import.meta.url)
-);
-const runtimeFixturePath = fileURLToPath(
-    new URL("../fixtures/application-boot-runtime", import.meta.url)
-);
-const registerVisibilityFixturePath = fileURLToPath(
-    new URL("../fixtures/application-boot-register-visibility", import.meta.url)
-);
-const appMissingPortFixturePath = fileURLToPath(
-    new URL("../fixtures/application-boot-app-missing-port", import.meta.url)
-);
+const baseFixturePath = FeatureTestHarness.fixturePath("config-boot/application-boot");
+const runtimeFixturePath = FeatureTestHarness.fixturePath("config-boot/application-boot-runtime");
+const registerVisibilityFixturePath = FeatureTestHarness.fixturePath("config-boot/application-boot-register-visibility");
+const appMissingPortFixturePath = FeatureTestHarness.fixturePath("config-boot/application-boot-app-missing-port");
 
 const SCOPED_ENV_VAR_NAMES = ["APP_NAME", "APP_ENV", "APP_HOSTNAME", "APP_PORT"] as const;
 
@@ -37,37 +27,15 @@ const SCOPED_ENV_VAR_NAMES = ["APP_NAME", "APP_ENV", "APP_HOSTNAME", "APP_PORT"]
 // per absolute path, so re-importing the same fixture across boots retains the
 // module-eval-time env() results from the first boot. Splitting fixtures per
 // scenario keeps each test's env values honest.
-describe("Application boot (config integration)", () => {
-    let originalEnv: Record<string, string | undefined>;
-
-    beforeEach(() => {
-        originalEnv = {};
-        for (const variableName of SCOPED_ENV_VAR_NAMES)
-        {
-            originalEnv[variableName] = Bun.env[variableName];
-            delete Bun.env[variableName];
-        }
-
-        clearGlobalConfigState();
-        resetGlobalApplication();
-    });
+describe("Application boot (config, feature)", () => {
+    // Snapshot/restore the scoped env vars and reset every framework global
+    // around each test, so an env value or booted-app global never bleeds
+    // between scenarios.
+    FeatureTestHarness.installIsolation({ envVars: SCOPED_ENV_VAR_NAMES });
 
     afterEach(async () => {
-        for (const variableName of SCOPED_ENV_VAR_NAMES)
-        {
-            const restored = originalEnv[variableName];
-            if (restored === undefined)
-            {
-                delete Bun.env[variableName];
-                continue;
-            }
-            Bun.env[variableName] = restored;
-        }
-
-        clearGlobalConfigState();
-        resetGlobalApplication();
-
-        // Clean up module discovery artefacts (e.g. storage/) some boot paths create.
+        // Clean up module-discovery artefacts (e.g. storage/) the raw
+        // Application boots in this suite create in the committed fixtures.
         await rm(resolvePath(baseFixturePath, "storage"), { recursive: true, force: true });
         await rm(resolvePath(runtimeFixturePath, "storage"), { recursive: true, force: true });
         await rm(resolvePath(registerVisibilityFixturePath, "storage"), {
