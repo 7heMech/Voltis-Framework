@@ -221,6 +221,15 @@ describe("Application boot (config, feature)", () => {
             expect(() => application.currentEnvironment()).toThrow(/config has not been loaded yet/);
             expect(() => application.config("app.port")).toThrow(/config has not been loaded yet/);
         });
+
+        test("throws when Application.serverUrl / serverPort are read before the server is bound (pre-run guard)", () => {
+            // Both are only meaningful after run() binds the listener — the
+            // OS-assigned port (app.port = 0) does not exist until then.
+            const application = new Application({ basePath: baseFixturePath });
+
+            expect(() => application.serverUrl).toThrow(/before the application has booted and run/);
+            expect(() => application.serverPort).toThrow(/before the application has booted and run/);
+        });
     });
 
     describe("runtime fixture — env values flow through config() and app.config()", () => {

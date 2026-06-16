@@ -45,6 +45,17 @@ const port = config<number>('app.port');
 
 You will rarely need to read these directly — the framework picks them up during `app.boot()` to wire the listener, and userland code should not need to touch them again at runtime.
 
+## Reading the bound address
+
+After `app.run()` binds the listener, the address it bound to is available on the `Application`:
+
+| Accessor | Returns |
+|---|---|
+| `app.serverPort` | The port the listener bound to — the OS-assigned port when `app.port` is `0`. |
+| `app.serverUrl` | The full bound URL, e.g. `http://127.0.0.1:3000/`. |
+
+Both throw if read before `app.run()` has bound the listener — there is no address until then. Setting `app.port` to `0` asks the OS for a free ephemeral port (handy in tests and dynamic environments); `serverPort` / `serverUrl` are then how you discover the port that was actually assigned.
+
 ## Request body size ceiling
 
 The listener also receives a hard cap on request-body size, derived from your app's [request size limits](../core-concepts/http/request-size-limits.md):
@@ -66,7 +77,7 @@ WebSocket support is also planned for a later release and will live alongside th
 ## Related
 
 - [Kernels — Exception handler resolution](../system/kernels.md#exception-handler-resolution) — what runs between "a request arrives at the listener" and "a response is written back".
-- [Graceful shutdown](../system/shutdown.md) — including the current limitation that the HTTP listener does not stop on `SIGTERM` (tracked separately as deferred work).
+- [Graceful shutdown](../system/shutdown.md) — `app.shutdown()` (and `SIGTERM` / `SIGINT`) stop the listener, gracefully draining in-flight requests before the process exits.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — how `APP_HOSTNAME` and `APP_PORT` are read in production builds.
 - [Request size limits](../core-concepts/http/request-size-limits.md) — the `http.maxBodySize` cap and per-route overrides behind the transport ceiling above.
 - [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) — running this server behind a reverse proxy or load balancer: resolving the real client IP and honouring `X-Forwarded-*` only from proxies you trust.

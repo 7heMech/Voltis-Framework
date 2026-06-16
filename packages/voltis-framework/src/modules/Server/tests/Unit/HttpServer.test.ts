@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
@@ -6,6 +6,7 @@ import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/Route
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
 import { HttpServer } from "@voltis/modules/Server/HttpServer";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The Bun transport ceiling derivation — `resolveBunBodySizeCeiling()`
@@ -71,5 +72,82 @@ describe("HttpServer Bun body-size ceiling", () => {
         router.post("/items", okHandler).maxBodySize(ByteSize.mebibytes(64));
 
         expect(buildServer(router, null).resolveBunBodySizeCeiling()).toBeNull();
+    });
+});
+
+/**
+ * The server lifecycle — bind, expose the bound port/url, stop. These bind a
+ * real loopback listener on port 0 (the OS assigns a free ephemeral port), so
+ * unlike the body-size tests above they DO open a socket; each test releases it
+ * in afterEach. Port 0 keeps them collision-free and parallel-safe.
+ */
+describe("HttpServer lifecycle (bind / port / stop)", () => {
+    let runningServer: HttpServer | null = null;
+
+    beforeAll(() => {
+        // start() logs via log(); bootstrap a console logger so the call works
+        // in this Application-less unit test (a real boot does this in the
+        // Application constructor).
+        ensureTestLoggerBootstrapped();
+    });
+
+    afterEach(async () => {
+        // Release any listener a test bound. stop() is idempotent, so this is a
+        // no-op when the test already stopped it or never started one.
+        await runningServer?.stop();
+        runningServer = null;
+    });
+
+    test("start() on port 0 binds an OS-assigned ephemeral port, exposed via boundPort", () => {
+        runningServer = buildServer(new Router(), null);
+        runningServer.start("127.0.0.1", 0);
+
+        expect(runningServer.boundPort).toBeGreaterThan(0);
+    });
+
+    test("url reflects the bound ephemeral port over http", () => {
+        runningServer = buildServer(new Router(), null);
+        runningServer.start("127.0.0.1", 0);
+
+        expect(runningServer.url).toContain(String(runningServer.boundPort));
+        expect(runningServer.url.startsWith("http://")).toBe(true);
+    });
+
+    test("boundPort throws before start() — there is no port until the listener is bound", () => {
+        const server = buildServer(new Router(), null);
+
+        expect(() => server.boundPort).toThrow(/before the HTTP server has started/);
+    });
+
+    test("url throws before start() — there is no address until the listener is bound", () => {
+        const server = buildServer(new Router(), null);
+
+        expect(() => server.url).toThrow(/before the HTTP server has started/);
+    });
+
+    test("stop() is a safe no-op when the server was never started", async () => {
+        const server = buildServer(new Router(), null);
+
+        // Graceful shutdown calls stop() regardless of whether start() ran, so
+        // this must resolve quietly rather than throw.
+        await server.stop();
+    });
+
+    test("stop() releases the listener so boundPort is no longer readable", async () => {
+        runningServer = buildServer(new Router(), null);
+        runningServer.start("127.0.0.1", 0);
+        expect(runningServer.boundPort).toBeGreaterThan(0);
+
+        await runningServer.stop();
+
+        expect(() => runningServer!.boundPort).toThrow(/before the HTTP server has started/);
+    });
+
+    test("stop() is idempotent — calling it twice does not throw", async () => {
+        runningServer = buildServer(new Router(), null);
+        runningServer.start("127.0.0.1", 0);
+
+        await runningServer.stop();
+        await runningServer.stop();
     });
 });
