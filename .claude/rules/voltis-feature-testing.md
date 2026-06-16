@@ -26,6 +26,8 @@ packages/voltis-framework/
       Boot/
         ApplicationKernels.test.ts        ← kernel register/boot lifecycle via Application.boot()
         ApplicationConfigBoot.test.ts     ← config wiring, env flow, fail-loud boot
+      Http/
+        RequestLifecycle.test.ts          ← serve on an ephemeral port, real GET → HttpResponse
       Support/                            ← the harness (beside the tests, not Testing/Internal)
         FeatureApp.ts
         FeatureTestHarness.ts
@@ -34,7 +36,7 @@ packages/voltis-framework/
         config-boot/                      ← per-scenario boot fixtures
 ```
 
-HTTP request/response tests land under `Http/` (e.g. `Http/RequestLifecycle.test.ts`) when that suite is built.
+The `Http/` suite drives request → response through the booted server; it starts with the serve round-trip smoke above and grows as more of the HTTP surface is covered.
 
 ## Entry-point discipline
 
