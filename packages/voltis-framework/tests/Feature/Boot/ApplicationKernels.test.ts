@@ -1,21 +1,14 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { resolve as resolvePath } from "node:path";
-import { rm } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import { Application } from "@voltis/modules/System/Application";
+import { describe, expect, spyOn, test } from "bun:test";
 import { ConsoleKernelDefinition } from "@voltis/modules/Console/ConsoleKernelDefinition";
 import { HttpKernelDefinition } from "@voltis/modules/Http/HttpKernelDefinition";
 import { JobKernelDefinition } from "@voltis/modules/Job/JobKernelDefinition";
-import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
+import { Application } from "@voltis/modules/System/main";
+import { FeatureApp } from "../Support/FeatureApp";
+import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 
-// The System fixture app is the same one KernelBoot.test.ts uses for its
-// full-boot tests. Reusing it lets ApplicationKernels integration tests
-// exercise the real Application.boot() pipeline (config bootstrap →
-// kernel.boot() loop → SystemKernel construction) without needing a second
-// fixture tree.
-const systemFixtureAppBasePath = fileURLToPath(
-    new URL("../fixtures/app", import.meta.url)
-);
+// The boot-lifecycle tests drive the real Application.boot() pipeline against
+// the minimal bootable app fixture (8 required config files + one module).
+const minimalAppBasePath = FeatureTestHarness.fixturePath("minimal-app");
 
 /**
  * Records `register()` invocations from each test kernel so we can assert
@@ -71,7 +64,9 @@ class RecordingConsoleKernel extends ConsoleKernelDefinition
     }
 }
 
-describe("Application kernels constructor option (integration)", () => {
+describe("Application kernels constructor option (feature)", () => {
+    FeatureTestHarness.installIsolation();
+
     describe("all three slots populated", () => {
         test("each slot's register() is called exactly once with the live Application", () => {
             const recorder = new RegistrationRecorder();
@@ -195,17 +190,6 @@ describe("Application kernels constructor option (integration)", () => {
     });
 
     describe("kernel boot() lifecycle (against the real Application.boot() pipeline)", () => {
-        afterEach(async () => {
-            // Clean up the storage tree the System fixture app writes during
-            // boot (cache, logs). Without this, subsequent runs would observe
-            // stale artefacts.
-            await rm(resolvePath(systemFixtureAppBasePath, "storage"), {
-                recursive: true,
-                force: true,
-            });
-            resetCompiledArtefactsForTesting();
-        });
-
         test("Application.boot() awaits each registered kernel's boot() hook before SystemKernel finishes booting", async () => {
             // The contract under test: Application.boot() runs each
             // registered kernel definition's boot() lifecycle hook *before*
@@ -219,9 +203,11 @@ describe("Application kernels constructor option (integration)", () => {
             //
             // We deliberately drive the full Application.boot() pipeline
             // (config bootstrap → kernel.boot() loop → SystemKernel
-            // construction) against the System fixture app. Stubbing or
-            // calling kernel.boot() directly would only test the kernel in
-            // isolation — useful but not what this integration test is for.
+            // construction) against the minimal app fixture. The Application
+            // is constructed directly (not via FeatureApp.boot) so the test
+            // can assert the state *between* construction and boot(); it is
+            // adopted by the harness so its server and storage are still torn
+            // down afterwards.
             let containerAccessDuringKernelBootThrew = false;
 
             class OrderProbingHttpKernel extends HttpKernelDefinition
@@ -256,11 +242,12 @@ describe("Application kernels constructor option (integration)", () => {
 
             const httpKernel = new OrderProbingHttpKernel();
             const application = new Application({
-                basePath: systemFixtureAppBasePath,
+                basePath: minimalAppBasePath,
                 kernels: {
                     http: httpKernel,
                 },
             });
+            FeatureApp.adopt(application, "minimal-app");
 
             // Sanity: register() ran in the constructor, so the kernel is
             // attached, but its boot() hook is reserved for Application.boot().
@@ -308,11 +295,12 @@ describe("Application kernels constructor option (integration)", () => {
                 }
 
                 const application = new Application({
-                    basePath: systemFixtureAppBasePath,
+                    basePath: minimalAppBasePath,
                     kernels: {
                         http: new ThrowingBootHttpKernel(),
                     },
                 });
+                FeatureApp.adopt(application, "minimal-app");
 
                 // Pin the failure path. A rejection alone could come from
                 // anywhere in Application.boot() — config bootstrap, logger
