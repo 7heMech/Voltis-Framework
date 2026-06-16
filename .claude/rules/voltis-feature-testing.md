@@ -63,6 +63,12 @@ test("GET /hello returns JSON", async () => {
 });
 ```
 
+## Per-test boot is the default — sharing is the escape hatch
+
+A fresh boot per test (via `installIsolation`) is the default: while boot is cheap it costs little and guarantees isolation. Do **not** share a boot pre-emptively.
+
+The escape hatch is for when boot becomes genuinely expensive — e.g. once a real Database module makes every boot pay a connection / migration cost. Then a group of **read-only** tests with **identical** inputs may boot once in a `beforeAll` and share the instance, trading isolation for speed. Reach for it only when a profile shows boot cost actually hurts — **never** for tests that mutate global state, use different fixtures / env, or assert a boot failure; those always need a fresh boot.
+
 ## Fixtures
 
 - Keep fixture apps **minimal** — the required-config floor plus only what the test exercises, never a full app install. `minimal-app` (the 8 required config files + one module with one route) is the seed; the example-app's full structure is the wrong shape for a feature fixture.
