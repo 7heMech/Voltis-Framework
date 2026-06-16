@@ -59,16 +59,17 @@ export class FeatureApp
 
     /**
      * Boot a fixture app and bind its HTTP server. A fixture's `app.port`
-     * defaults to `0`, so the OS assigns an ephemeral port and `baseUrl`
-     * resolves to the real loopback address — collision-free and safe to run
-     * in parallel, which the framework's future multi-worker model needs.
+     * defaults to `0`, so the OS assigns an ephemeral port; `baseUrl` is the
+     * framework's own bound URL (`app.serverUrl`), which reflects the fixture's
+     * hostname and scheme — collision-free and safe to run in parallel, which
+     * the framework's future multi-worker model needs.
      */
     public static async serve(fixtureName: string, options: FeatureAppOptions = {}): Promise<FeatureApp>
     {
         const featureApp = await FeatureApp.boot(fixtureName, options);
 
         featureApp.application.run();
-        featureApp.servedBaseUrl = `http://127.0.0.1:${featureApp.application.serverPort}`;
+        featureApp.servedBaseUrl = featureApp.application.serverUrl;
 
         return featureApp;
     }
@@ -96,7 +97,10 @@ export class FeatureApp
      */
     public fetch(path: string, init: RequestInit = {}): Promise<Response>
     {
-        return fetch(`${this.baseUrl}${path}`, init);
+        // Resolve the path against the framework's bound URL — which carries a
+        // trailing slash — so it joins cleanly instead of producing a `//path`
+        // double slash that would miss the route.
+        return fetch(new URL(path, this.baseUrl).href, init);
     }
 
     public async shutdown(): Promise<void>

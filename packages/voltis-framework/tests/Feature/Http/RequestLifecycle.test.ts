@@ -9,10 +9,10 @@ describe("HTTP request lifecycle (feature)", () => {
         const featureApp = await FeatureApp.serve("minimal-app");
 
         // The fixture's app.port defaults to 0, so the OS assigns a real
-        // ephemeral port that serverPort and baseUrl surface (Part A's
-        // exposed bound-address API).
+        // ephemeral port (Part A's exposed bound-address API). baseUrl is the
+        // framework's own bound URL, not a hardcoded loopback address.
         expect(featureApp.app.serverPort).toBeGreaterThan(0);
-        expect(featureApp.baseUrl).toContain(String(featureApp.app.serverPort));
+        expect(featureApp.baseUrl).toBe(featureApp.app.serverUrl);
 
         // Real loopback round-trip through the booted server — request in,
         // HttpResponse out — exercising FeatureApp.serve / fetch / baseUrl end to end.
