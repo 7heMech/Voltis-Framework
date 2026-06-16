@@ -230,6 +230,27 @@ describe("Application boot (config, feature)", () => {
             expect(() => application.serverUrl).toThrow(/before the application has booted and run/);
             expect(() => application.serverPort).toThrow(/before the application has booted and run/);
         });
+
+        test("serverUrl / serverPort throw the Application's own 'booted and run' message after boot() but before run() — not the lower-level HTTP server message", async () => {
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+
+            try
+            {
+                const application = new Application({ basePath: baseFixturePath });
+                await application.boot();
+
+                // Booted but never run(): the listener is not bound. The guard
+                // tracks run state, not just boot state, so it surfaces the
+                // Application-layer message rather than leaking the HttpServer's
+                // own "before the HTTP server has started" message to the caller.
+                expect(() => application.serverUrl).toThrow(/before the application has booted and run/);
+                expect(() => application.serverPort).toThrow(/before the application has booted and run/);
+            }
+            finally
+            {
+                consoleLogSpy.mockRestore();
+            }
+        });
     });
 
     describe("runtime fixture — env values flow through config() and app.config()", () => {

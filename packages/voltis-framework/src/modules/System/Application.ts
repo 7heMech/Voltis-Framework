@@ -64,6 +64,10 @@ export class Application
     // ConfigBootstrapper has run.
     private kernel!: SystemKernel;
     private booted: boolean = false;
+    // True once run() has bound the HTTP listener. serverUrl / serverPort read
+    // from the bound server, so they guard on this rather than on `booted` — a
+    // booted-but-not-run app has no listener and no port yet.
+    private running: boolean = false;
     private corsConfigured: boolean = false;
     private activeShutdown: Promise<void> | null = null;
 
@@ -353,6 +357,7 @@ export class Application
         {
             log().channel("Application").info("Application running...");
             this.kernel.run();
+            this.running = true;
             this.registerShutdownSignalHandlers();
         }
         catch (error)
@@ -372,7 +377,7 @@ export class Application
      */
     public get serverUrl(): string
     {
-        if (!this.booted)
+        if (!this.running)
         {
             throw new Error("Cannot read the server URL before the application has booted and run.");
         }
@@ -386,7 +391,7 @@ export class Application
      */
     public get serverPort(): number
     {
-        if (!this.booted)
+        if (!this.running)
         {
             throw new Error("Cannot read the server port before the application has booted and run.");
         }
