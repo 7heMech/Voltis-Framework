@@ -12,7 +12,7 @@ A feature test crosses Http, System, Container, Server and ExceptionHandling at 
 
 - All feature tests live in `packages/voltis-framework/tests/Feature/` — a top-level root, **sibling to `src/`**.
 - **Never** inside a module's `tests/`, and **never** in `src/modules/Testing/Internal/` (that is source/helper code, not a test root).
-- Standard `*.test.ts` file names.
+- Feature test files use the **`*.feature.test.ts`** suffix — the marker for the global black-box tier, distinct from the module-local `*.test.ts` used by Unit and Integration. It still ends in `.test.ts`, so the Bun runner discovers it identically. Harness / support code under `Support/` that is itself unit-tested keeps the plain `*.test.ts` suffix — `*.feature.test.ts` is reserved for genuine black-box feature tests, not for unit tests of the harness.
 
 ## Structure — group by surface
 
@@ -24,10 +24,10 @@ packages/voltis-framework/
   tests/
     Feature/
       Boot/
-        ApplicationKernels.test.ts        ← kernel register/boot lifecycle via Application.boot()
-        ApplicationConfigBoot.test.ts     ← config wiring, env flow, fail-loud boot
+        ApplicationKernels.feature.test.ts    ← kernel register/boot lifecycle via Application.boot()
+        ApplicationConfigBoot.feature.test.ts ← config wiring, env flow, fail-loud boot
       Http/
-        RequestLifecycle.test.ts          ← serve on an ephemeral port, real GET → HttpResponse
+        RequestLifecycle.feature.test.ts      ← serve on an ephemeral port, real GET → HttpResponse
       Support/                            ← the harness (beside the tests, not Testing/Internal)
         FeatureApp.ts
         FeatureTestHarness.ts

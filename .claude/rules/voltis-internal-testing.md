@@ -39,6 +39,8 @@ All Voltis internal framework test files must use the `*.test.ts` naming format.
 
 This naming convention must be used consistently across all module and sub-module test directories.
 
+The one exception is the global **feature tier**, which lives outside any module and uses the **`*.feature.test.ts`** suffix to mark a black-box feature test. The suffix still ends in `.test.ts`, so the runner discovers it identically; the longer form simply distinguishes the global tier from module-local Unit and Integration tests. Unit tests of the feature harness itself (under `tests/Feature/Support/`) keep the plain `*.test.ts` suffix — only genuine black-box feature tests take `*.feature.test.ts`. See [Feature testing](./voltis-feature-testing.md).
+
 ## Test structure
 
 Within each module:
