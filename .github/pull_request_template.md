@@ -11,6 +11,12 @@
 - [ ] Security implications considered (input validation, auth, secrets, injection, minification safety)
 - [ ] Built with `bun voltis build --minify` if changes touch DI registration, module discovery, exception dispatch, controllers, routing, or any reflection-adjacent feature
 
+### Test commands
+
+- [ ] `bun run test:all` — full framework unit + integration suite
+- [ ] `bun run test:e2e:build` — e2e build smoke test
+- [ ] `bun run test:feature:all` — feature test suite
+
 <!-- voltis-pr-commands:start -->
 > **Available PR commands**
 >

@@ -81,6 +81,52 @@ export class HttpServer
     }
 
     /**
+     * Stop accepting new connections and release the bound port. Idempotent —
+     * a no-op when the server was never started — so it is safe to call from a
+     * graceful shutdown path regardless of whether `start()` ran.
+     */
+    public async stop(): Promise<void>
+    {
+        if (this.server === null)
+        {
+            return;
+        }
+
+        await this.server.stop();
+        this.server = null;
+    }
+
+    /**
+     * The actual port the server is listening on. When `start()` was called
+     * with port `0`, this is the OS-assigned ephemeral port — the value tests
+     * read to learn where to send requests.
+     */
+    public get boundPort(): number
+    {
+        // `Server.port` is `number | undefined` in Bun's types (undefined for
+        // unix-socket servers). Voltis always binds host:port, so a missing
+        // value here means the server has not started yet.
+        const port = this.server?.port;
+
+        if (port === undefined)
+        {
+            throw new Error("Cannot read the bound port before the HTTP server has started.");
+        }
+
+        return port;
+    }
+
+    public get url(): string
+    {
+        if (this.server === null)
+        {
+            throw new Error("Cannot read the server URL before the HTTP server has started.");
+        }
+
+        return this.server.url.href;
+    }
+
+    /**
      * The transport HARD CEILING for `Bun.serve`'s `maxRequestBodySize`:
      * the global `http.maxBodySize` raised to the largest per-route
      * `.maxBodySize(...)` override, so a generous upload route is

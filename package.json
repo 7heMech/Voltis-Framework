@@ -23,7 +23,7 @@
         "test:hashing": "cd packages/voltis-framework && bun test ./src/modules/Hashing/tests",
         "test:hashing:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test ./src/modules/Hashing/tests",
         "test:e2e:build": "cd apps/example-app && bun run test:e2e:build",
-        "test:feature:all": "cd packages/voltis-framework && FILES=$(find ./tests/Feature -name '*.test.ts' 2>/dev/null); if [ -n \"$FILES\" ]; then bun test $FILES; else echo 'TODO: no feature tests defined yet (packages/voltis-framework/tests/Feature).'; fi"
+        "test:feature:all": "cd packages/voltis-framework && bun test ./tests/Feature"
     },
     "devDependencies": {
         "eslint": "^10.3.0",

@@ -65,4 +65,19 @@ export class ServerManager
     {
         this.httpServer.start(this.hostname, this.port);
     }
+
+    public async stopAll(): Promise<void>
+    {
+        await this.httpServer.stop();
+    }
+
+    public get boundPort(): number
+    {
+        return this.httpServer.boundPort;
+    }
+
+    public get url(): string
+    {
+        return this.httpServer.url;
+    }
 }

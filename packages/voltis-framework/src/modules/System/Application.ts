@@ -64,6 +64,10 @@ export class Application
     // ConfigBootstrapper has run.
     private kernel!: SystemKernel;
     private booted: boolean = false;
+    // True once run() has bound the HTTP listener. serverUrl / serverPort read
+    // from the bound server, so they guard on this rather than on `booted` — a
+    // booted-but-not-run app has no listener and no port yet.
+    private running: boolean = false;
     private corsConfigured: boolean = false;
     private activeShutdown: Promise<void> | null = null;
 
@@ -353,6 +357,7 @@ export class Application
         {
             log().channel("Application").info("Application running...");
             this.kernel.run();
+            this.running = true;
             this.registerShutdownSignalHandlers();
         }
         catch (error)
@@ -363,6 +368,35 @@ export class Application
             this.fatalBootErrorReporter.report("application run", error);
             throw error;
         }
+    }
+
+    /**
+     * The full URL the HTTP server bound to, available after `run()`. With
+     * `app.port` set to `0` the OS assigns an ephemeral port, so this is the
+     * only way to learn where the server is actually listening.
+     */
+    public get serverUrl(): string
+    {
+        if (!this.running)
+        {
+            throw new Error("Cannot read the server URL before the application has booted and run.");
+        }
+
+        return this.kernel.serverUrl;
+    }
+
+    /**
+     * The actual port the HTTP server bound to, available after `run()` — the
+     * OS-assigned port when `app.port` is `0`.
+     */
+    public get serverPort(): number
+    {
+        if (!this.running)
+        {
+            throw new Error("Cannot read the server port before the application has booted and run.");
+        }
+
+        return this.kernel.serverPort;
     }
 
     /**
@@ -387,6 +421,16 @@ export class Application
 
         this.activeShutdown = (async (): Promise<void> => {
             log().channel("Application").warn("Application shutting down...");
+
+            // Stop accepting connections and release the bound port before
+            // tearing down logging. Guarded by `booted` because only that path
+            // constructs the kernel; the stop itself is idempotent and a no-op
+            // when `run()` never bound a socket.
+            if (this.booted)
+            {
+                await this.kernel.stop();
+            }
+
             await this.logger.close();
         })();
 

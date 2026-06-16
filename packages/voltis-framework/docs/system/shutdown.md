@@ -2,7 +2,7 @@
 
 When a Voltis application receives a termination signal — `SIGTERM` from an orchestrator like Kubernetes, or `SIGINT` from `Ctrl+C` in development — the framework runs a coordinated shutdown sequence before the process exits. This page describes exactly what that sequence does today.
 
-> **Scope of this page.** Voltis's shutdown lifecycle is intentionally minimal in this release. It cleanly drains the logging queue and exits with the correct code, but several production-grade concerns — HTTP server drain, module-level cleanup hooks, container disposal, shutdown timeouts — are **not yet implemented**. The honest list is in [Limitations of the current shutdown sequence](#limitations-of-the-current-shutdown-sequence) below. Expect this page to expand as those features land.
+> **Scope of this page.** Voltis's shutdown lifecycle is intentionally minimal in this release. It stops the HTTP listener — gracefully, letting in-flight requests finish — and drains the logging queue before exiting with the correct code. Several production-grade concerns remain **not yet implemented** — module-level cleanup hooks, container disposal, shutdown timeouts. The honest list is in [Limitations of the current shutdown sequence](#limitations-of-the-current-shutdown-sequence) below. Expect this page to expand as those features land.
 
 ## Signal handlers
 
@@ -27,9 +27,19 @@ You should **not** wire your own SIGTERM/SIGINT handlers in `main.ts` — the fr
 
 1. **Idempotency check** — if a shutdown is already in flight, return the same promise so the second caller awaits the first. Multiple SIGTERM/SIGINT signals or programmatic `app.shutdown()` calls coalesce into a single sequence.
 2. **Log the shutdown line** at `WARN` level on the `Application` channel. The choice of `WARN` (not `FATAL`) is deliberate — graceful shutdown is an expected operator action, not an unrecoverable failure. `FATAL` would misclassify the event in monitoring and alerting.
-3. **Drain the logger** — `await this.logger.close()` does the real teardown work. See [Logger drain](#logger-drain) below.
+3. **Stop the HTTP listener** — `await`s the server's graceful stop: it stops accepting new connections and waits for in-flight requests (and open WebSocket connections) to finish before returning. A boot that never called `run()` has no listener, so this is a no-op. See [HTTP listener stop](#http-listener-stop) below.
+4. **Drain the logger** — `await this.logger.close()` does the real teardown work. See [Logger drain](#logger-drain) below.
 
-That is the complete current sequence. No other resources are touched.
+That is the complete current sequence.
+
+## HTTP listener stop
+
+Stopping the listener delegates to Bun's graceful `server.stop()`: the server stops accepting new connections, then **waits for every in-flight request (and open WebSocket) to complete** before the stop resolves. New traffic is refused immediately; work already in progress is allowed to finish.
+
+Two consequences worth knowing:
+
+- A boot that only called `boot()` (never `run()`) has no bound listener, so the stop is a safe no-op — `shutdown()` behaves identically whether or not the server was serving.
+- The drain is **unbounded** — there is no shutdown timeout yet (see the limitations below), so a request that never completes holds shutdown open until the OS sends `SIGKILL`. Keep handlers short and well-behaved.
 
 ## Logger drain
 
@@ -64,11 +74,9 @@ If you call `Application.shutdown()` programmatically from your own code, the fr
 
 Several concerns are **not yet handled** by the current shutdown sequence. Be aware of these when deploying a Voltis app to production:
 
-- **The HTTP server does not stop.** `Bun.serve()` is started during boot but never `.stop()`-ed on shutdown. Sockets keep accepting new connections until `process.exit()` runs — there is currently no period during which the server refuses new connections.
-- **No in-flight request drain.** Active HTTP requests are abandoned when the process exits. A long-running request that started moments before `SIGTERM` will not be allowed to complete.
 - **No module-level shutdown hooks.** Neither `FrameworkModule` nor userland `Module` has a `shutdown()` lifecycle method. Modules that hold resources — database connections, queue workers, timers, background tasks — have no framework-provided hook to clean those up.
 - **No container disposal.** `ServiceContainer` has no `dispose()` method; singleton instances are never released explicitly.
-- **No shutdown timeout.** If a transport's `close()` hangs (for example, a network log sink that cannot drain), the process hangs until the operating system sends `SIGKILL` — typically 30 seconds later under Kubernetes' default `terminationGracePeriodSeconds`.
+- **No shutdown timeout.** The HTTP drain and the logger close are both unbounded — if an in-flight request never completes, or a transport's `close()` hangs (for example, a network log sink that cannot drain), the process hangs until the operating system sends `SIGKILL` — typically 30 seconds later under Kubernetes' default `terminationGracePeriodSeconds`.
 - **No registration API for one-off cleanup.** To add custom shutdown work today, you would need to subclass `Application` — there is no `app.onShutdown(callback)` hook yet.
 
 These are tracked together as deferred work and will be addressed in a future release. In the meantime:
@@ -81,5 +89,6 @@ These are tracked together as deferred work and will be addressed in a future re
 
 ## Related
 
+- [HTTP server](../servers/http.md) — the listener that shutdown stops, plus the `app.serverPort` / `app.serverUrl` accessors for the bound address.
 - [Logger — graceful shutdown](../logging/index.md#graceful-shutdown) — the underlying drain that the framework calls during shutdown.
 - [Kernels](./kernels.md) — the boot side of the lifecycle. The kernel's `register()` and `boot()` hooks are documented today; the symmetric `shutdown()` hook does not yet exist.
