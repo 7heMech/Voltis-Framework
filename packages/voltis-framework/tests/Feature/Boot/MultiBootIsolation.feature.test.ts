@@ -27,6 +27,18 @@ const SCOPED_ENV_VAR_NAMES = ["APP_NAME", "APP_ENV", "APP_HOSTNAME", "APP_PORT"]
 // Application, compiled artefacts) around each test. These tests pin the
 // no-bleed property that guarantee provides: a value set by one boot leaves no
 // trace once the next test boots a different app.
+//
+// Isolation here is SEQUENTIAL — one app is live at a time. Boot writes
+// process-wide singletons (the global Application, config tree, logger,
+// hash / encryption managers, clock), so two Applications booted concurrently
+// would share those slots: the second boot overwrites them, and the global
+// facades (app(), config(), Hash, Clock) would then observe the last-booted
+// app regardless of which instance served the request. One app per process is
+// the deliberate model, so there is no "two live apps coexist without clashing"
+// property to assert here. Concurrent isolation belongs to the future
+// multi-process worker model, where it comes from separate processes (hence
+// separate globals) rather than two apps sharing one process — and is proven
+// there by cross-process tests, not added to this file.
 describe("Multi-boot isolation between successive Application boots (feature)", () => {
     FeatureTestHarness.installIsolation({ envVars: SCOPED_ENV_VAR_NAMES });
 
