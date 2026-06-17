@@ -35,7 +35,7 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 ### Structure
 
 - `docs/getting-started/` — installation and project structure
-- `docs/architecture/` — framework architecture, conventions, request lifecycle, dependency injection internals
+- `docs/architecture/` — framework architecture, conventions, request lifecycle, dependency injection and framework-module internals
 - `docs/core-concepts/` — core framework features (routing, advanced routing, middleware, controllers, requests, http: request/response/context/headers/cors)
 - `docs/database/` — database module
 - `docs/config/` — configuration
@@ -46,7 +46,7 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 - `docs/datetime/` — datetime module
 - `docs/utilities/` — utility types (`Result`, etc.)
 - `docs/security/` — security
-- `docs/server/` — server module
+- `docs/servers/` — server module (HTTP runtime)
 - `docs/system/` — system and bootstrapping
 - `docs/deployment/` — production builds, env/config handling, minification safety
 
@@ -65,14 +65,19 @@ Tests are organised per module and live alongside the framework code inside `pac
 
 Each module contains its own `Unit/` and `Integration/` tests, with sub-areas grouped by feature or component when needed, such as `Http/tests/Routing/`.
 
+Above the module-local tiers sits a third, **global feature-test tier** at `packages/voltis-framework/tests/Feature/` — a sibling of `src/`, not inside any module. Feature tests are black-box: they boot the assembled framework through its public API (a real `Application.boot()`, real HTTP requests over an ephemeral port) and assert its external surface rather than any single module's internals. They use the `*.feature.test.ts` suffix to set them apart from the module-local `*.test.ts` files.
+
 Run the current internal framework test scripts from the repository root:
 
-- `bun run test:all` - run all internal framework tests
-- `bun run test:coverage` - run Bun coverage for the internal framework suite
+- `bun run test:all` - run all module-local tests (Unit + Integration under `src/modules`); note this does **not** include the feature tier
+- `bun run test:feature:all` - run the global feature-test tier in `tests/Feature/` (its own command, since `test:all` covers `src/` only)
+- `bun run test:coverage` - run Bun coverage for the module-local suite
 - `bun run test:http` - run the `Http` module test suite, including nested areas such as `Routing` and `Middleware`
 - `bun run test:http:only` - run only the top-level `Http` module test directories, excluding nested sub-areas; if none exist yet, it exits with a notice
-- `bun run test:routing` - run the first routing-focused internal test suite
+- `bun run test:routing` - run the routing-focused internal test suite
 - `bun run test:middleware` - run the middleware-focused internal test suite
+
+Per-module scripts also exist for focused runs, such as `test:system`, `test:container`, `test:config`, `test:logging`, and `test:hashing`.
 
 These tests are used to validate internal framework behaviour during development.
 
