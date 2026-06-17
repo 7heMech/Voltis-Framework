@@ -111,3 +111,5 @@ All four steps see a complete, immutable config tree.
 - [Environment variables](./env.md) — `env.schema.ts` declarations, field types, validation rules.
 - [Module config hook](./config-module.md) — the `Module.config()` contribution shape and namespacing rules.
 - [Kernels — the `boot()` lifecycle hook](../system/kernels.md#the-boot-lifecycle-hook) — where Phase 2 fits in the kernel lifecycle.
+- [Application boot](../system/application-boot.md) — the full boot timeline these six config phases sit inside.
+- [Framework modules](../architecture/framework-modules.md) — the `register()` / `boot()` hooks that run in Phases 3 and 5.

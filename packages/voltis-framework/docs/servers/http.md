@@ -81,3 +81,5 @@ WebSocket support is also planned for a later release and will live alongside th
 - [Config and env in production](../deployment/config-and-env-in-production.md) — how `APP_HOSTNAME` and `APP_PORT` are read in production builds.
 - [Request size limits](../core-concepts/http/request-size-limits.md) — the `http.maxBodySize` cap and per-route overrides behind the transport ceiling above.
 - [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) — running this server behind a reverse proxy or load balancer: resolving the real client IP and honouring `X-Forwarded-*` only from proxies you trust.
+- [Request lifecycle](../architecture/request-lifecycle.md) — what happens between the listener accepting a request and writing the response.
+- [Application boot](../system/application-boot.md) — `app.run()` binds this listener at the end of boot.

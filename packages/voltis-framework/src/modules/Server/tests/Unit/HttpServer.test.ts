@@ -150,4 +150,19 @@ describe("HttpServer lifecycle (bind / port / stop)", () => {
         await runningServer.stop();
         await runningServer.stop();
     });
+
+    test("start() throws when the port is already in use — a second bind to an occupied port fails loudly", () => {
+        // Bind one server on an OS-assigned port, then try to bind a second to
+        // that same now-occupied port. Bun does not set reusePort by default,
+        // so the second bind must fail rather than silently share the socket.
+        runningServer = buildServer(new Router(), null);
+        runningServer.start("127.0.0.1", 0);
+        const occupiedPort = runningServer.boundPort;
+
+        const secondServer = buildServer(new Router(), null);
+
+        // secondServer never binds (start throws before assigning the socket),
+        // so there is nothing to stop; runningServer is released in afterEach.
+        expect(() => secondServer.start("127.0.0.1", occupiedPort)).toThrow();
+    });
 });

@@ -175,17 +175,13 @@ describe("HttpRequest", () => {
     });
 
     describe("validate() body parsing", () => {
-        // Regression: `HttpRequest.validate()` previously delegated straight
-        // to `this.json()` without any try/catch and without checking
-        // Content-Type. A malformed JSON body (or any non-JSON body sent to
-        // a JSON endpoint) caused `JSON.parse` to throw a `SyntaxError`
-        // synchronously inside `validate()`, escape the validation
-        // pipeline, and land in `DefaultExceptionHandler` as an unclaimed
-        // exception → 500 Internal Server Error. That hid a clear 400-class
-        // client error behind a generic server-error response. The fix
-        // introduces `MalformedBodyException` (HTTP 400) and pre-checks the
-        // Content-Type so a non-JSON request never reaches the JSON parser
-        // in the first place.
+        // Regression guard: a malformed JSON body — or any non-JSON body
+        // sent to a JSON endpoint — must surface as `MalformedBodyException`
+        // (HTTP 400), never as a raw `SyntaxError` that escapes the
+        // validation pipeline and lands in `DefaultExceptionHandler` as an
+        // unclaimed 500. `validate()` pre-checks the Content-Type so a
+        // non-JSON request never reaches the JSON parser, and wraps parser
+        // failures in the 400-class exception so a client error reads as one.
 
         test("a well-formed JSON body with the correct Content-Type validates successfully", async () => {
             const request = jsonRequest(JSON.stringify({ title: "Standup" }));
@@ -196,10 +192,10 @@ describe("HttpRequest", () => {
         });
 
         test("a malformed JSON body raises MalformedBodyException with status 400 and the SyntaxError preserved as cause", async () => {
-            // The exact regression: pre-fix this threw a SyntaxError that
-            // escaped as a 500. Post-fix it surfaces as MalformedBodyException
-            // — HTTP 400, `code: 'malformed_body'`, original parser error
-            // preserved on `cause` for diagnostics.
+            // Regression guard: a malformed JSON body surfaces as
+            // `MalformedBodyException` — HTTP 400, `code: 'malformed_body'`,
+            // with the original parser error preserved on `cause` for
+            // diagnostics — rather than a raw `SyntaxError` escaping as a 500.
             const request = jsonRequest("{ this is not json");
 
             let caught: unknown = null;
@@ -222,11 +218,11 @@ describe("HttpRequest", () => {
         });
 
         test("an empty body with a JSON Content-Type surfaces as MalformedBodyException via the invalid-body path, not a 500 and not the Content-Type guard", async () => {
-            // `HttpRequestBody.parseJson` throws for empty bodies because
-            // an empty string is not a valid JSON document. That throw
-            // used to escape as a 500 — the fix routes it through the
-            // same MalformedBodyException path. The Content-Type here is a
-            // valid `application/json`, so the rejection must come from the
+            // `HttpRequestBody.parseJson` throws for an empty body because
+            // an empty string is not a valid JSON document. That throw is
+            // routed through the same `MalformedBodyException` path rather
+            // than escaping as a 500. The Content-Type here is a valid
+            // `application/json`, so the rejection must come from the
             // invalid-body branch (path B), NOT the Content-Type guard
             // (path A): pinning the invalid-body wording keeps the two
             // MalformedBodyException reasons tellable apart.
@@ -618,6 +614,10 @@ describe("HttpRequest", () => {
             const result = request.tryDateHeader("If-Unmodified-Since");
 
             expect(result.isError()).toBe(true);
+            if (result.isError())
+            {
+                expect(result.error).toBeInstanceOf(InvalidHttpDateError);
+            }
         });
 
         test("header name lookup is case-insensitive (per Headers.get semantics)", () => {
@@ -671,11 +671,10 @@ describe("HttpRequest", () => {
     });
 
     describe("query getter — typed accessor wiring", () => {
-        // The `query` getter returns a `QueryInputs` instance rather
-        // than the raw `URLSearchParams` it used to. Pinning the new
-        // contract here so a future refactor that reverted the
-        // return type (or returned a fresh instance per call) would
-        // surface immediately.
+        // The `query` getter returns a `QueryInputs` instance, not a raw
+        // `URLSearchParams`. Pinning the contract here so a future refactor
+        // that changed the return type — or returned a fresh instance per
+        // call — would surface immediately.
 
         test("returns a QueryInputs instance, not a raw URLSearchParams", () => {
             const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users?q=hello"));
@@ -919,6 +918,14 @@ describe("HttpRequest", () => {
                 }
 
                 expect(caught).toBeInstanceOf(ValidationException);
+                if (caught instanceof ValidationException)
+                {
+                    // Pins that the rejection is the enum-membership check on
+                    // `status` specifically — not some unrelated field — so a
+                    // regression that dropped enum validation leaves no error
+                    // under this key.
+                    expect(caught.errors.status).toBeDefined();
+                }
             });
         });
 
@@ -2519,6 +2526,98 @@ describe("HttpRequest", () => {
             expect(requestWithAuthorization("Bearer").bearerToken()).toBeNull();
             expect(requestWithAuthorization("Bearer ").bearerToken()).toBeNull();
             expect(requestWithAuthorization("Bearer   ").bearerToken()).toBeNull();
+        });
+    });
+
+    describe("header() — header-value type-domain robustness probes", () => {
+        // `header(name)` is a thin pass-through to the underlying Fetch
+        // `Headers.get(name)`. These probes characterise how that seam behaves
+        // for the awkward corners of the string domain (non-ASCII, multi-byte,
+        // very long, mixed casing). The HTTP field-value grammar (RFC 9110
+        // §5.5) only admits single-byte VCHARs / obs-text, so the WHATWG Fetch
+        // `Headers` object rejects any value carrying a code point outside that
+        // byte range at CONSTRUCTION time — the corruption can never reach
+        // `header()`. The probes pin both halves of that contract: what the
+        // platform refuses to build, and what survives byte-for-byte once built.
+
+        function requestWithHeaderValue(name: string, value: string): HttpRequest
+        {
+            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+                method:  "GET",
+                headers: { [name]: value },
+            }));
+        }
+
+        test("an emoji / surrogate-pair header value is rejected by the Fetch layer at construction, never silently corrupted by header()", () => {
+            // "🙂" is a surrogate pair (two UTF-16 units, code point U+1F642)
+            // outside the single-byte field-value range, so a request carrying
+            // it cannot be constructed. The framework's guarantee here is the
+            // safe one: such a value never reaches `header()` as a corrupted /
+            // truncated string — the request fails to build instead.
+            const emojiValue = "session-🙂-token";
+
+            expect("🙂".length).toBe(2);
+            expect(() => requestWithHeaderValue("X-Emoji", emojiValue)).toThrow(TypeError);
+        });
+
+        test("a combining-mark value whose mark is a multi-byte code point is likewise rejected at construction", () => {
+            // "café" here is "cafe" + U+0301 COMBINING ACUTE ACCENT — four base
+            // characters plus a combining mark (string length 5). U+0301 is
+            // above the single-byte range, so the Fetch layer refuses the value
+            // for the same reason as the emoji case, before `header()` is ever
+            // consulted.
+            const combiningValue = "café";
+
+            expect(combiningValue.length).toBe(5);
+            expect(() => requestWithHeaderValue("X-Combining", combiningValue)).toThrow(TypeError);
+        });
+
+        test("a precomposed single-byte accented value (é, U+00E9) IS valid and is preserved byte-for-byte through header()", () => {
+            // The precomposed "é" (U+00E9) sits inside the single-byte obs-text
+            // range the field-value grammar tolerates, so — unlike its
+            // decomposed combining-mark sibling above — it is a legal header
+            // value and must survive the round trip unchanged. This is the
+            // boundary case that proves the rejection above is about byte width,
+            // not about "accents" generally.
+            const precomposedValue = "café";
+
+            expect(precomposedValue.length).toBe(4);
+
+            const request = requestWithHeaderValue("X-Precomposed", precomposedValue);
+
+            expect(request.header("X-Precomposed")).toBe(precomposedValue);
+        });
+
+        test("a multi-kilobyte header value is preserved intact through header() with no truncation", () => {
+            // Long but byte-safe values (large bearer tokens, signed cookies,
+            // forwarded chains) must pass through untouched. An 8 KB ASCII value
+            // exercises the no-silent-truncation contract — the read-back must
+            // equal the input exactly, length included.
+            const longValue = "x".repeat(8192);
+
+            const request = requestWithHeaderValue("X-Long", longValue);
+
+            const readBack = request.header("X-Long");
+            expect(readBack).toBe(longValue);
+            expect(readBack?.length).toBe(8192);
+        });
+
+        test("header name lookup is case-insensitive: a value stored under x-foo is reachable via header(\"X-Foo\")", () => {
+            // Field names are case-insensitive (RFC 9110 §5.1) and the Fetch
+            // `Headers` object lower-cases on store, so a caller may use whatever
+            // casing reads best at the call site and still hit the same value.
+            const request = requestWithHeaderValue("x-foo", "stored-under-lowercase");
+
+            expect(request.header("X-Foo")).toBe("stored-under-lowercase");
+            expect(request.header("X-FOO")).toBe("stored-under-lowercase");
+            expect(request.header("x-foo")).toBe("stored-under-lowercase");
+        });
+
+        test("hasHeader mirrors header() case-insensitivity and reports false for an absent name", () => {
+            const request = requestWithHeaderValue("x-foo", "present");
+
+            expect(request.hasHeader("X-Foo")).toBe(true);
+            expect(request.hasHeader("X-Absent")).toBe(false);
         });
     });
 });

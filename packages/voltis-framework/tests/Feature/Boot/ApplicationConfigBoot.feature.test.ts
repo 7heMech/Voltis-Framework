@@ -4,8 +4,12 @@ import { rename, rm } from "node:fs/promises";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { DateTimeConfigMissingError } from "@voltis/modules/DateTime/Errors/DateTimeConfigMissingError";
+import { EncryptionConfigMissingError } from "@voltis/modules/Encryption/Errors/EncryptionConfigMissingError";
+import { HashingConfigMissingError } from "@voltis/modules/Hashing/Errors/HashingConfigMissingError";
 import { CorsConfigMissingError } from "@voltis/modules/Http/Cors/CorsConfigMissingError";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
+import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
 import { Router } from "@voltis/modules/Http/main";
 import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/LoggingConfigMissingError";
 import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
@@ -396,6 +400,64 @@ describe("Application boot (config, feature)", () => {
             expect(error).toBeInstanceOf(ValidationConfigMissingError);
             expect((error as Error).message).toContain("config/validation.ts");
             expect((error as Error).message).toContain("validation.maxArrayItems");
+        });
+
+        test("missing config/http.ts → HttpConfigMissingError naming the absent file (no silent direct-connection fallback)", async () => {
+            // HttpFrameworkModule.register() guards with `config.has(\"http\")`
+            // and throws HttpConfigMissingError before reading maxBodySize or
+            // trusted-proxy settings. Pinning the exact class proves the
+            // failure is the HTTP namespace being absent — not a different
+            // module tripping first — and the message naming config/http.ts
+            // is the actionable fix the developer needs.
+            const error = await captureBootErrorWithoutConfigFile("http.ts");
+
+            expect(error).toBeInstanceOf(HttpConfigMissingError);
+            expect((error as Error).message).toContain("config/http.ts");
+            expect((error as Error).message).toContain("'http' config");
+        });
+
+        test("missing config/hashing.ts → HashingConfigMissingError naming the absent hashing.default key (no silent Argon2 default)", async () => {
+            // HashingFrameworkModule.register() loops REQUIRED_HASHING_CONFIG_KEYS
+            // and throws on the first absent key. With the whole file gone the
+            // first key — hashing.default — is the one that trips, so the
+            // missingKey field pins which validator path fired rather than
+            // merely that hashing config was incomplete.
+            const error = await captureBootErrorWithoutConfigFile("hashing.ts");
+
+            expect(error).toBeInstanceOf(HashingConfigMissingError);
+            expect((error as HashingConfigMissingError).missingKey).toBe("hashing.default");
+            expect((error as Error).message).toContain("config/hashing.ts");
+            expect((error as Error).message).toContain("hashing.default");
+        });
+
+        test("missing config/encryption.ts → EncryptionConfigMissingError naming the absent encryption.default key (config/app.ts stays present, so the app-key loop is not what trips)", async () => {
+            // EncryptionFrameworkModule.register() validates the encryption.*
+            // namespace before the app.key / app.previousKeys loop. config/app.ts
+            // is left in place, so the encryption.* keys are the only ones
+            // missing — the missingKey field must name encryption.default
+            // (the first encryption key), confirming the encryption-namespace
+            // loop fired rather than the later app-key loop.
+            const error = await captureBootErrorWithoutConfigFile("encryption.ts");
+
+            expect(error).toBeInstanceOf(EncryptionConfigMissingError);
+            expect((error as EncryptionConfigMissingError).missingKey).toBe("encryption.default");
+            expect((error as Error).message).toContain("config/encryption.ts");
+            expect((error as Error).message).toContain("encryption.default");
+        });
+
+        test("missing config/datetime.ts → DateTimeConfigMissingError naming the absent datetime.iso.precision key (validated in boot(), not register())", async () => {
+            // Unlike the other modules, DateTimeFrameworkModule validates its
+            // required keys in boot() rather than register(). Because the
+            // kernel runs every module's register() before any boot(), this
+            // proves the missing-file check still fires in the boot pass — and
+            // the missingKey field names datetime.iso.precision, the first key,
+            // pinning the boot-time validator path specifically.
+            const error = await captureBootErrorWithoutConfigFile("datetime.ts");
+
+            expect(error).toBeInstanceOf(DateTimeConfigMissingError);
+            expect((error as DateTimeConfigMissingError).missingKey).toBe("datetime.iso.precision");
+            expect((error as Error).message).toContain("config/datetime.ts");
+            expect((error as Error).message).toContain("datetime.iso.precision");
         });
 
         test("config/cors.ts stays required even when CORS is configured programmatically via app.cors() — the has(\"cors\") guard runs before the corsConfigured short-circuit", async () => {

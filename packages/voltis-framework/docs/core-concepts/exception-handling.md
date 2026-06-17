@@ -1051,3 +1051,4 @@ export const CalendarController = bindController(CalendarControllerDefinition);
 - [Controllers](./controllers.md) — controller actions, DI, and the response contract.
 - [Middleware](./middleware.md) — throwing from middleware.
 - [Kernels — Exception handler resolution](../system/kernels.md#exception-handler-resolution) — where `HttpKernel.exceptionHandlers` sits in the request lifecycle, and the per-layer crash semantics in full.
+- [Request lifecycle](../architecture/request-lifecycle.md) — the full request pipeline the three-layer exception dispatch unwinds into.

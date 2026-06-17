@@ -1,0 +1,141 @@
+# Framework Modules — Architecture
+
+A **framework module** is how a framework-owned subsystem (Hashing, Encryption,
+DateTime, and future modules like Database and Mail) registers its services so
+they are injectable in userland. It is the framework-side counterpart to a
+userland [`Module`](../core-concepts/modules.md), and it is internal: contributors
+extend it when building framework features, but it is never exported to userland.
+
+> This is a contributor-facing page. If you are building an application, you want
+> [Modules](../core-concepts/modules.md) — the userland `Module` with the same
+> `register()` / `boot()` hooks.
+
+## The contract
+
+A `FrameworkModule` exposes two lifecycle hooks:
+
+```ts
+public abstract register(container: ServiceContainer): void;
+public boot(container: ServiceContainer): void | Promise<void>;   // default: no-op
+```
+
+They run as **two full passes, never interleaved**: every framework module's
+`register()` runs, then every framework module's `boot()`. Position in the
+[`FrameworkModules`](#registering-the-module) array only affects ordering within
+a pass, never `register`-vs-`boot`.
+
+### `register()` — wire services
+
+`register()` is the primary hook and does all wiring. By the time it runs, the
+validated env tree and all userland `config/*.ts` files are merged, so it **may
+read `config(...)`** for any of those values. It may **not** read userland
+`Module.config()` contributions — those are collected *between* the register and
+boot passes (see [Application boot](../system/application-boot.md) for the exact
+ordering, and [Loading sequence](../config/loading-sequence.md) for the config view).
+
+The canonical shape: validate required keys (fail loud), read the typed config
+namespace, construct services, publish any global accessor, then register on the
+container.
+
+### `boot()` — eager post-config work
+
+`boot()` runs after **every** config source is merged, including userland
+`Module.config()`. Use it only for work that genuinely needs the fully-assembled
+tree or is an eager side effect (the Hashing module's Argon2id calibration is the
+canonical case), not for wiring. **Always declare `boot()` on every subclass**,
+even as an explicit no-op — the hook should be visibly ready for future
+post-config work. The base class defaults it to a no-op, so this is a readiness
+convention, not a behavioural requirement.
+
+## The registration verbs
+
+Register services with exactly one of these, **always passing an explicit
+`typeName` string literal** matching the TypeScript class name as written in
+userland type annotations:
+
+| Method | Lifetime |
+|---|---|
+| `registerFrameworkSingleton(Constructor, instance, "TypeName")` | one pre-built instance |
+| `registerFrameworkSingletonFactory(Constructor, factory, "TypeName")` | one lazily-constructed instance |
+| `registerFrameworkTransientFactory(Constructor, factory, "TypeName")` | a new instance per resolve |
+| `registerFrameworkRequestScopedFactory(Constructor, factory, "TypeName")` | one instance per HTTP request |
+
+The explicit `typeName` is non-negotiable: minifiers mangle `constructor.name`,
+so the framework never relies on it for registration. See
+[Production builds](../deployment/production-builds.md) for the full
+minification-safety rationale.
+
+Factory callables receive a **`FactoryResolutionContext`** (not a
+`ServiceContainer`) exposing `resolve`, the underlying `container`, and
+`requestScopedInstanceStore`. Type the parameter explicitly and resolve
+dependencies through `context.resolve(...)`.
+
+## Registering the module
+
+Add an instance to the `frameworkModules` array in
+`src/modules/System/FrameworkModules.ts`. `Application` imports that array and
+passes it to the kernel automatically — no other call site changes.
+
+```ts
+import type { FactoryResolutionContext } from "@voltis/modules/Container/Types/ServiceFactory";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
+import { config } from "@voltis/modules/Config/Helpers/config";
+
+class WidgetRegistry
+{
+    public constructor(public readonly maxWidgets: number) {}
+}
+
+class WidgetBuilder
+{
+    public constructor(public readonly registry: WidgetRegistry) {}
+}
+
+export class WidgetFrameworkModule extends FrameworkModule
+{
+    public override register(container: ServiceContainer): void
+    {
+        // Eager construction against typed config is the preferred shape.
+        const registry = new WidgetRegistry(config.getOrFail<number>("widgets.max"));
+
+        container.registerFrameworkSingleton(WidgetRegistry, registry, "WidgetRegistry");
+
+        container.registerFrameworkTransientFactory(
+            WidgetBuilder,
+            async (context: FactoryResolutionContext) =>
+                new WidgetBuilder(await context.resolve(WidgetRegistry)),
+            "WidgetBuilder"
+        );
+    }
+
+    public override boot(_container: ServiceContainer): void
+    {
+        // No post-config work required.
+    }
+}
+```
+
+## How it differs from a userland `Module`
+
+| | `FrameworkModule` (this page) | userland `Module` |
+|---|---|---|
+| Who writes it | framework contributors | app developers |
+| Registers | framework-owned services | app interface → concrete bindings |
+| API | `registerFramework*` with `typeName` | `container.bind*` |
+| Discovery | listed in `FrameworkModules.ts` | auto-discovered from `modules/` |
+| Exported to userland | no (internal) | n/a |
+
+The two never collide: the `registerFramework*` methods reject a `typeName` that
+clashes with a userland binding, and userland `bind*` methods are for userland
+only.
+
+---
+
+## Related
+
+- [Dependency injection](./dependency-injection.md) — the four resolution paths a framework registration feeds, and why registries are identity-keyed.
+- [Modules](../core-concepts/modules.md) — the userland counterpart with the same `register()` / `boot()` hook names.
+- [Application boot](../system/application-boot.md) — where framework `register()` and `boot()` run in the overall boot timeline.
+- [Loading sequence](../config/loading-sequence.md) — the config-tree view, including what `register()` may and may not read.
+- [Production builds](../deployment/production-builds.md) — why every framework registration needs an explicit `typeName` string literal.

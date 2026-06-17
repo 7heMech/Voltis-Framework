@@ -636,3 +636,202 @@ describe("Context.respondTo (declarative responder)", () =>
         });
     });
 });
+
+describe("Context state map (set / get / has / delete and the state getter)", () =>
+{
+    // The state map is the per-request scratchpad middleware uses to pass
+    // values down the chain (an authenticated user, a resolved tenant, a
+    // correlation id). The convenience methods (set/get/has/delete) and the
+    // raw `state` getter are two views onto ONE underlying Map, so the suite
+    // pins both the per-key behaviour and the shared-identity contract.
+    function emptyContext(): Context
+    {
+        return Context.create(new Request("https://voltis.test/resource"));
+    }
+
+    describe("set then get round-trips the stored value", () =>
+    {
+        test("a value set under a key is returned verbatim by get on the same key", () =>
+        {
+            const context = emptyContext();
+
+            context.set("tenantId", "acme-corp");
+
+            expect(context.get("tenantId")).toBe("acme-corp");
+        });
+
+        test("an object value is returned by reference identity, not a copy", () =>
+        {
+            // Middleware stashes live objects (a resolved User aggregate, a DB
+            // handle) and downstream middleware mutates them in place — so the
+            // map must hand back the SAME reference, never a structural clone.
+            const context = emptyContext();
+            const authenticatedUser = { id: 7, roles: ["admin"] };
+
+            context.set("user", authenticatedUser);
+
+            expect(context.get("user")).toBe(authenticatedUser);
+        });
+
+        test("setting the same key twice overwrites with the most recent value", () =>
+        {
+            const context = emptyContext();
+
+            context.set("stage", "first");
+            context.set("stage", "second");
+
+            expect(context.get("stage")).toBe("second");
+        });
+    });
+
+    describe("get on an absent key", () =>
+    {
+        test("returns undefined for a key that was never set", () =>
+        {
+            // `undefined` is the single 'no value' signal — a caller can branch
+            // on it without a separate has() round-trip for the common path.
+            const context = emptyContext();
+
+            expect(context.get("never-set")).toBeUndefined();
+        });
+
+        test("returns undefined again after the key is deleted", () =>
+        {
+            const context = emptyContext();
+            context.set("transient", "present");
+            context.delete("transient");
+
+            expect(context.get("transient")).toBeUndefined();
+        });
+    });
+
+    describe("has reflects presence across the set / delete lifecycle", () =>
+    {
+        test("is false before set, true after set, and false again after delete", () =>
+        {
+            const context = emptyContext();
+
+            expect(context.has("flag")).toBe(false);
+
+            context.set("flag", true);
+            expect(context.has("flag")).toBe(true);
+
+            context.delete("flag");
+            expect(context.has("flag")).toBe(false);
+        });
+
+        test("is true for a key explicitly set to undefined — presence is not the same as a defined value", () =>
+        {
+            // Map membership is by key, independent of the stored value. A key
+            // whose value is `undefined` is still PRESENT — so has() must report
+            // true even though get() returns undefined for it, letting a caller
+            // distinguish 'set to nothing' from 'never set'.
+            const context = emptyContext();
+
+            context.set("explicitlyUndefined", undefined);
+
+            expect(context.has("explicitlyUndefined")).toBe(true);
+            expect(context.get("explicitlyUndefined")).toBeUndefined();
+        });
+    });
+
+    describe("delete reports whether the key existed (Map.delete semantics)", () =>
+    {
+        test("returns true when deleting a key that was present", () =>
+        {
+            const context = emptyContext();
+            context.set("present", 1);
+
+            expect(context.delete("present")).toBe(true);
+        });
+
+        test("returns false when deleting a key that was never set", () =>
+        {
+            // The boolean is the caller's signal that the delete was a no-op —
+            // useful for idempotent cleanup that must know whether it removed
+            // anything. A blanket `true` return would erase that signal.
+            const context = emptyContext();
+
+            expect(context.delete("absent")).toBe(false);
+        });
+
+        test("returns false on a second delete of the same key (the first delete already removed it)", () =>
+        {
+            const context = emptyContext();
+            context.set("once", "x");
+
+            expect(context.delete("once")).toBe(true);
+            expect(context.delete("once")).toBe(false);
+        });
+    });
+
+    describe("the typed generic get<StateType> returns the stored value at the requested type", () =>
+    {
+        test("get<number> returns the stored number unchanged", () =>
+        {
+            // The generic is a compile-time convenience that casts the stored
+            // `unknown` to the caller's expected type; at runtime it returns the
+            // exact value that was set, with no coercion.
+            const context = emptyContext();
+            context.set<number>("retryCount", 3);
+
+            const retryCount = context.get<number>("retryCount");
+
+            expect(retryCount).toBe(3);
+        });
+
+        test("get<T> on an object value returns the same reference typed as T", () =>
+        {
+            type Session = { token: string };
+            const context = emptyContext();
+            const session: Session = { token: "abc123" };
+            context.set<Session>("session", session);
+
+            const stored = context.get<Session>("session");
+
+            expect(stored).toBe(session);
+            expect(stored?.token).toBe("abc123");
+        });
+    });
+
+    describe("the state getter exposes the SAME underlying Map as the convenience methods", () =>
+    {
+        // Contract from the source: `state` returns `this.stateMap`, the very
+        // map set/get/has/delete operate on — not a copy or a defensive
+        // snapshot. Both views must therefore observe each other's mutations.
+        test("a value written via set() is visible through the state getter", () =>
+        {
+            const context = emptyContext();
+
+            context.set("viaMethod", "written");
+
+            expect(context.state.get("viaMethod")).toBe("written");
+        });
+
+        test("a value written directly through the state getter is visible via get()", () =>
+        {
+            const context = emptyContext();
+
+            context.state.set("viaGetter", "written");
+
+            expect(context.get("viaGetter")).toBe("written");
+        });
+
+        test("a delete through the state getter is reflected by has()", () =>
+        {
+            const context = emptyContext();
+            context.set("toRemove", "x");
+
+            context.state.delete("toRemove");
+
+            expect(context.has("toRemove")).toBe(false);
+        });
+
+        test("the map starts empty for a freshly created context", () =>
+        {
+            const context = emptyContext();
+
+            expect(context.state.size).toBe(0);
+        });
+    });
+});

@@ -90,6 +90,10 @@ The escape hatch is for when boot becomes genuinely expensive — e.g. once a re
 
 Quick test: **construct classes directly and assert a module's collaboration → Integration; boot the framework and drive it from outside → Feature.**
 
+## When to reach for a feature test
+
+Feature tests are **opt-in by necessity, not the default tier.** When asked for a full test suite after a change, default to unit + integration — they own a change's logic. Add or extend a feature test **only** when the behaviour lives in the *assembled, external surface* that module-local fakes cannot reach: a real socket round-trip, boot ordering / fail-loud boot, cross-module wiring, or multi-boot isolation. Never duplicate an integration flow over the wire just to have a feature test — if a fake-kernel integration test already proves it, that is where it belongs. Grow the feature tier when the framework's public surface grows, not per change.
+
 ## Running
 
 `bun run test:feature:all` runs the suite. Note: `test:all` targets `src/` only, so it does **not** include `tests/Feature/` — run feature tests via their own command.

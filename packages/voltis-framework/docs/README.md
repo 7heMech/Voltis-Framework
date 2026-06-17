@@ -17,9 +17,10 @@ This documentation covers how to use the framework, understand its architecture,
 
 - [Overview](./architecture/overview.md) *(coming soon)*
 - [Module Structure](./architecture/module-structure.md) *(coming soon)*
-- [Request Lifecycle](./architecture/request-lifecycle.md) *(coming soon)*
 - [Framework Conventions](./architecture/conventions.md) *(coming soon)*
+- [Request Lifecycle](./architecture/request-lifecycle.md) — how a request travels from the socket through the middleware onion, the produces gate, the handler, and the three-layer exception pipeline, with the per-request DI scope around it
 - [Dependency Injection](./architecture/dependency-injection.md) — what makes Voltis's DI unlike InversifyJS / tsyringe / NestJS, the AST-driven dependency map, the four resolution paths, and the mental model contributors need before touching anything in `Container/`
+- [Framework Modules](./architecture/framework-modules.md) — the contributor-facing contract for framework-owned modules: the `register()` / `boot()` hooks, the `registerFramework*` verbs with explicit `typeName`, and how they differ from userland modules
 
 ---
 
@@ -141,6 +142,7 @@ This documentation covers how to use the framework, understand its architecture,
 
 ## System
 
+- [Application boot](./system/application-boot.md) — the full ordered walkthrough from `new Application()` to a server accepting traffic: the constructor, `boot()`, the system-kernel module and container assembly, and `run()`
 - [Kernels](./system/kernels.md) — userland kernel definitions (`HttpKernel`, `JobKernel`, `ConsoleKernel`), the `kernels` constructor option on `App`, and how userland declarations flow into the runtime kernels at boot
 - [Graceful shutdown](./system/shutdown.md) — `SIGTERM`/`SIGINT` handling, the current shutdown sequence, logger drain, idempotency, embeddability, and the known limitations to plan around
 

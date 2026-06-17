@@ -584,4 +584,236 @@ describe("HttpResponse", () => {
             expect(response.body).not.toBeNull();
         });
     });
+
+    describe("redirect", () => {
+        test("sets the Location header to the target URL and defaults to 302 Found", () => {
+            // The bare redirect(url) call is the common case — a POST/Redirect/GET
+            // flow after a form submission — and RFC 9110 §15.4.3 makes 302 Found
+            // the historical default that browsers treat as a temporary redirect.
+            const response = new HttpResponse();
+
+            response.redirect("/dashboard");
+
+            expect(response.headers.get("Location")).toBe("/dashboard");
+            expect(response.status).toBe(HttpStatus.FOUND);
+        });
+
+        test("honours an explicit status code over the 302 default", () => {
+            // A permanent move (301) is a deliberate, different contract from the
+            // temporary 302 default, so the explicit argument must win. Pinning the
+            // exact code guards against the default silently overriding the caller.
+            const response = new HttpResponse();
+
+            response.redirect("/new-home", HttpStatus.MOVED_PERMANENTLY);
+
+            expect(response.headers.get("Location")).toBe("/new-home");
+            expect(response.status).toBe(HttpStatus.MOVED_PERMANENTLY);
+        });
+
+        test("clears any previously-set body so a redirect never ships a stale payload", () => {
+            // A redirect carries no representation; if a handler set a body before
+            // deciding to redirect, that body must not leak onto the wire. This
+            // mirrors empty()/notModified() body-clearing semantics.
+            const response = new HttpResponse();
+            response.json({ leftover: "payload" });
+
+            expect(response.body).not.toBeNull();
+
+            response.redirect("/elsewhere");
+
+            expect(response.body).toBeNull();
+        });
+
+        test("returns `this` so it can be the final return of a handler", () => {
+            const response = new HttpResponse();
+
+            expect(response.redirect("/somewhere")).toBe(response);
+        });
+    });
+
+    describe("reset", () => {
+        test("clears the body, restores the 200 OK constructor default, and drops every header", () => {
+            // reset() exists so the error path can scrub partial handler state
+            // (status, headers, body) before rendering an error response. All three
+            // facets must return to the constructor defaults together — a 200 OK
+            // status, an empty header set, and a null body — or stale handler state
+            // leaks into the error response.
+            const response = new HttpResponse();
+            response
+                .json({ partial: "handler state" }, HttpStatus.CREATED)
+                .setHeader("X-Custom", "leftover")
+                .etag("v1");
+
+            // Sanity-check the pre-reset state so the assertions below prove a
+            // genuine transition, not a coincidentally-clean response.
+            expect(response.status).toBe(HttpStatus.CREATED);
+            expect(response.body).not.toBeNull();
+            expect(response.headers.get("X-Custom")).toBe("leftover");
+            expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
+
+            response.reset();
+
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(response.body).toBeNull();
+            expect(response.headers.get("X-Custom")).toBeNull();
+            expect(response.headers.get("Content-Type")).toBeNull();
+            expect(response.headers.get("ETag")).toBeNull();
+        });
+
+        test("returns `this` for fluent chaining", () => {
+            const response = new HttpResponse();
+
+            expect(response.reset()).toBe(response);
+        });
+
+        test("is idempotent — calling it on an already-clean response leaves the defaults intact", () => {
+            // Calling reset() twice (or on a fresh response) must be safe and
+            // produce the identical clean baseline, so an error path that resets
+            // defensively cannot corrupt state by resetting more than once.
+            const response = new HttpResponse();
+            response.json({ data: 1 }).setHeader("X-One", "a");
+
+            response.reset();
+            response.reset();
+
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(response.body).toBeNull();
+            expect(response.headers.get("X-One")).toBeNull();
+            expect([...response.headers.keys()]).toEqual([]);
+        });
+    });
+
+    describe("toBunResponse — body-bearing response", () => {
+        test("carries the status, a custom header, and round-trips the JSON body text", async () => {
+            // The 304 null-body round-trip is covered under notModified(); this is
+            // the complementary normal case where a real body must survive the
+            // conversion. status, an explicitly-set header, and the serialised body
+            // must all reach the Bun Response intact, since this is the single point
+            // where Voltis hands a response to the runtime.
+            const response = new HttpResponse();
+            response
+                .json({ id: 7, name: "Al" }, HttpStatus.CREATED)
+                .setHeader("X-Trace-Id", "trace-123");
+
+            const bunResponse = response.toBunResponse();
+
+            expect(bunResponse.status).toBe(HttpStatus.CREATED);
+            expect(bunResponse.headers.get("X-Trace-Id")).toBe("trace-123");
+            expect(bunResponse.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
+            expect(await bunResponse.text()).toBe(JSON.stringify({ id: 7, name: "Al" }));
+        });
+    });
+
+    describe("header mutators", () => {
+        describe("setHeader", () => {
+            test("replaces an existing value rather than accumulating — the second set wins", () => {
+                // setHeader maps to Headers.set (single-value semantics). A handler
+                // that sets the same header twice — e.g. a base handler then an
+                // override — must land the second value alone, never both joined.
+                const response = new HttpResponse();
+
+                response.setHeader("X-Role", "guest");
+                response.setHeader("X-Role", "admin");
+
+                expect(response.headers.get("X-Role")).toBe("admin");
+            });
+
+            test("returns `this` for fluent chaining", () => {
+                const response = new HttpResponse();
+
+                expect(response.setHeader("X-A", "1")).toBe(response);
+            });
+        });
+
+        describe("appendHeader", () => {
+            test("accumulates a multi-valued header instead of replacing the prior value", () => {
+                // appendHeader maps to Headers.append, which joins repeated values
+                // with ", " — the correct shape for genuinely list-valued headers
+                // (e.g. multiple Set-Cookie-adjacent or Link values). If this
+                // regressed to a replace, the first value would be lost.
+                const response = new HttpResponse();
+
+                response.appendHeader("X-Token", "first");
+                response.appendHeader("X-Token", "second");
+
+                expect(response.headers.get("X-Token")).toBe("first, second");
+            });
+
+            test("returns `this` for fluent chaining", () => {
+                const response = new HttpResponse();
+
+                expect(response.appendHeader("X-B", "1")).toBe(response);
+            });
+        });
+
+        describe("removeHeader", () => {
+            test("removes a header that was previously set", () => {
+                const response = new HttpResponse();
+                response.setHeader("X-Remove-Me", "value");
+
+                expect(response.headers.get("X-Remove-Me")).toBe("value");
+
+                response.removeHeader("X-Remove-Me");
+
+                expect(response.headers.get("X-Remove-Me")).toBeNull();
+            });
+
+            test("is safe and a no-op when removing a header that was never set", () => {
+                // Headers.delete on an absent key must not throw — defensive removal
+                // (e.g. stripping a header that may or may not be present) is a
+                // normal pattern and must not depend on the header existing first.
+                const response = new HttpResponse();
+
+                expect(() => response.removeHeader("X-Never-Set")).not.toThrow();
+                expect(response.headers.get("X-Never-Set")).toBeNull();
+            });
+
+            test("returns `this` for fluent chaining", () => {
+                const response = new HttpResponse();
+
+                expect(response.removeHeader("X-C")).toBe(response);
+            });
+        });
+
+        describe("setStatus / setBody / setContentType return `this`", () => {
+            test("setStatus applies the status and returns `this`", () => {
+                const response = new HttpResponse();
+
+                const returnedInstance = response.setStatus(HttpStatus.CREATED);
+
+                expect(returnedInstance).toBe(response);
+                expect(response.status).toBe(HttpStatus.CREATED);
+            });
+
+            test("setBody applies the body and returns `this`", () => {
+                const response = new HttpResponse();
+
+                const returnedInstance = response.setBody("raw body");
+
+                expect(returnedInstance).toBe(response);
+                expect(response.body).toBe("raw body");
+            });
+
+            test("setContentType applies the Content-Type header and returns `this`", () => {
+                const response = new HttpResponse();
+
+                const returnedInstance = response.setContentType("application/pdf");
+
+                expect(returnedInstance).toBe(response);
+                expect(response.headers.get("Content-Type")).toBe("application/pdf");
+            });
+
+            test("setContentType replaces a Content-Type a body setter previously set", () => {
+                // setContentType maps to Headers.set, so explicitly overriding the
+                // Content-Type a body setter chose (e.g. emitting JSON bytes under a
+                // bespoke vendor media type) must land the override alone.
+                const response = new HttpResponse();
+
+                response.json({ ok: true });
+                response.setContentType("application/vnd.api+json");
+
+                expect(response.headers.get("Content-Type")).toBe("application/vnd.api+json");
+            });
+        });
+    });
 });

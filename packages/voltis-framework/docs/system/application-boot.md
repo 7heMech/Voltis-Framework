@@ -1,0 +1,137 @@
+# Application Boot
+
+This page is the single, ordered walkthrough of what happens between
+`new Application(...)` and a server accepting traffic. It is the spine that ties
+together two narrower views of the same sequence:
+
+- [Loading sequence](../config/loading-sequence.md) — the same boot seen through
+  the **config tree's** assembly (its six numbered phases).
+- [Modules](../core-concepts/modules.md) — the same boot seen through a
+  **userland module's** lifecycle (`config()` → `register()` → `boot()`).
+
+This page does not renumber those; it shows the whole timeline they sit inside.
+
+## The two calls
+
+A Voltis app is started with two calls, usually from `main.ts`:
+
+```ts
+// Illustrative bootstrap.
+const application = new App({ basePath: import.meta.dir });
+
+await application.boot();   // wire everything: config, modules, container, routes
+application.run();          // bind the HTTP listener and start accepting traffic
+```
+
+`boot()` does all the assembly; `run()` binds the socket. The split matters:
+`app.serverUrl` and `app.serverPort` are only readable **after `run()`** (a
+booted-but-not-run app throws on both), because the bound address does not exist
+until the listener is up.
+
+## Before boot — the constructor
+
+`new Application(...)` runs synchronously and does three things:
+
+1. **Stands up a phase-1 console logger** so anything during boot can log. This
+   sets the global logger; `log()` works from here on.
+2. **Publishes the global `Application`** — `app()` returns this instance
+   immediately, even before `boot()`.
+3. **Registers each kernel definition.** Every kernel passed via the `kernels`
+   option (`http`, `job`, `console`) has its `register()` called — this is where
+   a userland `HttpKernel`'s declared global middleware and exception-handler
+   mappings flow onto the application. See [Kernels](./kernels.md).
+
+Accessing `app.container` or `app.config(...)` at this point throws — neither
+exists until `boot()` has run.
+
+## During `boot()`
+
+`boot()` is async and proceeds in this order:
+
+1. **Load configuration** — the config bootstrapper validates `env.schema.ts`
+   against the environment, loads and merges every `config/*.ts` file, and
+   publishes the global config tree. `config()` works from here on. (This is
+   Phase 1 of the [loading sequence](../config/loading-sequence.md).)
+2. **Fail-loud config guards** — required files are checked immediately and a
+   missing one throws a file-specific error rather than failing later as an
+   opaque `undefined`: `AppConfigMissingError` (missing `app.hostname` / `app.port`),
+   `LoggingConfigMissingError`, `CorsConfigMissingError`. The logger is then
+   reconfigured from `config/logging.ts`, and CORS from `config/cors.ts`.
+3. **Run each kernel definition's `boot()`** — the post-config hook on the
+   userland kernels, before the system kernel takes over.
+4. **Build and boot the system kernel**, which performs the module-and-container
+   assembly below.
+
+### Inside the system kernel
+
+This is the heart of boot. It runs in a fixed order:
+
+1. **Hydrate the dependency map** — in production from the compiled artefacts,
+   in development from a fresh AST scan of the source tree.
+2. **Create the service container.**
+3. **Register framework singletons** — `Application`, `ConfigRepository`,
+   `Router`, and the middleware registries.
+4. **Framework modules' `register()`** — each `FrameworkModule` wires its
+   injectable services. The Hashing and Encryption managers are constructed and
+   bound here, so `Hash.*` and `Lockbox.*` work from this point. See
+   [Framework modules](../architecture/framework-modules.md).
+5. **Discover userland modules** — `modules/<Name>/<Name>Module.ts` and
+   `shared/<Name>Module.ts` are found and loaded. A malformed module fails the
+   boot loudly.
+6. **Collect userland `config()` contributions** — each module's `config()`
+   hook merges its namespace into the tree. **The config tree is fully assembled
+   at this point** (Phase 4 of the loading sequence).
+7. **Framework modules' `boot()`** — the post-config pass for eager,
+   fully-merged-tree work.
+8. **Userland modules' `register()`** — interface → concrete bindings.
+9. **Validate the dependency graph** — `StructuralGraphValidator` walks the
+   graph and rejects missing bindings, circular dependencies, and unresolvable
+   primitives **at boot, not at first request**.
+10. **Register middleware groups and aliases** contributed by modules.
+11. **Userland modules' `boot()`** — where modules register their routes.
+12. **Compile the routes** into the matcher structures the runtime uses.
+13. **Bind the server** — the server manager is constructed from `app.hostname`
+    / `app.port` and prepared, but is **not yet listening**.
+
+## During `run()`
+
+`run()` starts the bound listener so the server begins accepting requests, and
+registers `SIGTERM` / `SIGINT` handlers for [graceful shutdown](./shutdown.md).
+From here, every request flows through the [request lifecycle](../architecture/request-lifecycle.md).
+
+## When the global accessors come alive
+
+The `globalThis`-backed accessors become usable at different points in boot.
+This table is the quick reference for "can I call X yet?":
+
+| Accessor | Available from |
+|---|---|
+| `log()` | the constructor (phase-1 logger; reconfigured during `boot()`) |
+| `app()` | the constructor |
+| `config()` | after the config tree is loaded (early in `boot()`) |
+| `Hash.*` / `Lockbox.*` | framework-module `register()` (inside the system kernel) |
+| `app.container` | after `boot()` completes |
+| `app.serverUrl` / `app.serverPort` | after `run()` |
+| `Clock.now()` | always (lazily self-binds; no boot step required) |
+
+## Fail-loud boot
+
+Boot never silently defaults a required config file. Each config-reading
+framework module validates its required keys and throws a module-specific
+`*ConfigMissingError` the moment a file or key is absent. The full table of
+which file is required by which module lives in
+[Config and env in production](../deployment/config-and-env-in-production.md).
+This is deliberate: a misconfigured app fails at boot with a clear, named error
+rather than at the first request with an opaque one.
+
+---
+
+## Related
+
+- [Loading sequence](../config/loading-sequence.md) — the config-tree view of this boot, with its six numbered phases and what each hook can read.
+- [Modules](../core-concepts/modules.md) — the userland-module view: discovery, and the `config()` / `register()` / `boot()` lifecycle hooks.
+- [Framework modules](../architecture/framework-modules.md) — how framework-owned services are registered and booted in the system-kernel steps above.
+- [Kernels](./kernels.md) — the runtime-vs-definition distinction and how userland kernel declarations flow in during boot.
+- [Request lifecycle](../architecture/request-lifecycle.md) — what the assembled framework does on every request once `run()` is called.
+- [Graceful shutdown](./shutdown.md) — the teardown counterpart to boot.
+- [Config and env in production](../deployment/config-and-env-in-production.md) — the fail-loud required-config table.
