@@ -90,9 +90,11 @@ describe("Request-scoped instance store disposal through HttpKernel", () => {
     test("a request whose handler throws still disposes the store exactly once, and still produces an error response", async () => {
         // Guards the `finally` block in HttpKernel.handle(): an exception
         // unwinding out of the handler must not leak the request-scoped store.
-        // Disposal must fire exactly once — not zero (leaked) and not twice
-        // (double-disposed, which would also throw inside the store's own
-        // assert-not-disposed guard if reused).
+        // Disposal must fire exactly once — zero would leak the store (its
+        // instances never released, and a later get/has/set would then throw
+        // through the store's assert-not-disposed guard). dispose() itself is
+        // idempotent — it only clears the map and flags `disposed`, never
+        // re-entering the guard — so this pins the call count, not a throw.
         const probe = createDisposalProbe();
         const router = new Router();
 
@@ -121,8 +123,10 @@ describe("Request-scoped instance store disposal through HttpKernel", () => {
     test("each request gets its own store, and each is disposed exactly once across multiple requests", async () => {
         // The store is per-request, not per-kernel: two sequential requests
         // through the same kernel must create two stores and dispose two
-        // stores. A per-kernel store reused across requests would create one
-        // and (on the second dispose) throw inside the store guard.
+        // stores. A per-kernel store reused across requests would create only
+        // one and leak the first request's instances — and the second
+        // request's get/set against the already-disposed store would throw
+        // through its assert-not-disposed guard.
         const probe = createDisposalProbe();
         const router = new Router();
 
