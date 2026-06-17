@@ -2,7 +2,7 @@
 
 Every error thrown from `voltis/encryption` extends `EncryptionError`. Userland catches the entire family with a single `{ exceptions: [EncryptionError], handler: ... }` registration on `HttpKernel` — prototype-chain dispatch matches every subclass automatically. The HTTP layer translates these to a 500 response by default (they're infrastructure / mechanism failures, not validation), and the same family base is the natural catch-point for non-HTTP channels (jobs, CLI) once those land.
 
-`EncryptionError` extends `Error` directly — not `DomainException` or `AppException`. Every failure surfaced by this module is a library / mechanism failure (a config key is missing, a key cannot be parsed, a payload was tampered with), not a business invariant or an application coordination concern. See [Result usage Hard rule 1](../../.claude/rules/voltis-result-usage.md) for the three-way exception taxonomy.
+`EncryptionError` extends `Error` directly — not `DomainException` or `AppException`. Every failure surfaced by this module is a library / mechanism failure (a config key is missing, a key cannot be parsed, a payload was tampered with), not a business invariant or an application coordination concern. See [Result usage — the Exception invariant](../utilities/result.md#the-exception-invariant) for why a `Result`'s error is always a typed `Error` subclass.
 
 The class is `abstract` and declares an `abstract readonly code` string, so every subclass commits to a stable machine-readable identifier you can branch on without `instanceof` checks:
 
