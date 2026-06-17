@@ -212,3 +212,6 @@ If a change touches DI registration, module discovery, exception dispatch, contr
 - [Service Providers](../core-concepts/service-providers.md) — composition-root wiring for userland modules.
 - [Modules](../core-concepts/modules.md) — the lifecycle hooks (`register()` / `boot()`) where DI registration lives.
 - [Production builds](../deployment/production-builds.md) — minification safety rules, the compiled class registry, and the dev-vs-prod resolver split.
+- [Framework modules](./framework-modules.md) — how framework-owned services register into the four resolution paths.
+- [Application boot](../system/application-boot.md) — where the dependency graph is built and validated during boot.
+- [Request lifecycle](./request-lifecycle.md) — the per-request scope and where resolution happens on each request.

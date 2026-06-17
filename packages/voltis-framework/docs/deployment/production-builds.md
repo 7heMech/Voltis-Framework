@@ -248,3 +248,5 @@ Add these to your `package.json`:
 - [Controllers](../core-concepts/controllers.md) — export requirements for controller definition classes.
 - [Service Container](../core-concepts/service-container.md) — how the container resolves services.
 - [Modules](../core-concepts/modules.md) — how modules are discovered and booted.
+- [Framework modules](../architecture/framework-modules.md) — why every framework registration needs an explicit `typeName` string literal to survive minification.
+- [Application boot](../system/application-boot.md) — the dev-scan vs compiled-artefact hydration step in the boot sequence.

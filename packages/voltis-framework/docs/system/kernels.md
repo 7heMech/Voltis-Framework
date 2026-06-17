@@ -180,3 +180,5 @@ Most apps never override this. Default to leaving it alone unless you have a spe
 - [Middleware](../core-concepts/middleware.md) — how middleware references registered on `HttpKernel.globalBeforeMiddleware` and `globalAfterMiddleware` are resolved.
 - [Exception handling](../core-concepts/exception-handling.md) — the handler types you can register on `HttpKernel.exceptionHandlers`.
 - [Request logging](../logging/request-logging.md) — where `RequestLoggingMiddleware` typically lives in a real app.
+- [Request lifecycle](../architecture/request-lifecycle.md) — what the runtime kernel does on every request once boot is complete.
+- [Application boot](./application-boot.md) — where kernel definitions' `register()` and `boot()` run in the overall boot sequence.

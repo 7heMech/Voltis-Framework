@@ -92,3 +92,4 @@ These are tracked together as deferred work and will be addressed in a future re
 - [HTTP server](../servers/http.md) — the listener that shutdown stops, plus the `app.serverPort` / `app.serverUrl` accessors for the bound address.
 - [Logger — graceful shutdown](../logging/index.md#graceful-shutdown) — the underlying drain that the framework calls during shutdown.
 - [Kernels](./kernels.md) — the boot side of the lifecycle. The kernel's `register()` and `boot()` hooks are documented today; the symmetric `shutdown()` hook does not yet exist.
+- [Application boot](./application-boot.md) — the full boot sequence this shutdown path tears back down.

@@ -276,3 +276,5 @@ A module can ship config defaults via the optional `config()` hook. See [Module 
 - [Controllers](./controllers.md) — how to write and register controllers.
 - [Routing](./routing.md) — how to register routes inside a module's `boot()`.
 - [Configuration](../config/index.md) — how `env()`, `config()`, and the module `config()` hook fit together.
+- [Application boot](../system/application-boot.md) — the authoritative boot timeline these module hooks run within.
+- [Framework modules](../architecture/framework-modules.md) — the framework-side counterpart to a userland module, with the same `register()` / `boot()` hook names.
