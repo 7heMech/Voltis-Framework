@@ -32,7 +32,7 @@ This documentation covers how to use the framework, understand its architecture,
     - [Middleware Groups and Aliases](./core-concepts/middleware-groups.md)
     - [Middleware Parameters](./core-concepts/middleware-params.md)
 - [Controllers](./core-concepts/controllers.md)
-- HTTP
+- [HTTP](./core-concepts/http/index.md) — the request/response layer: the `Context` that threads each request, the typed `HttpRequest`, and the `HttpResponse` builder, with the focused topics below hanging off them
     - [Request](./core-concepts/http/request.md) — the typed `context.request`: query/body/route-parameter accessors, content-negotiation reads, plus raw access to the underlying values
     - [The request URL](./core-concepts/http/url.md) — `request.url`: proxy-aware host / scheme / secure / port, positional path segments, `is(...)` pattern matching, and full-URL building
     - [Trusted proxies and forwarded headers](./core-concepts/http/trusted-proxies.md) — running behind a reverse proxy / load balancer: `request.clientIp()`, the `X-Forwarded-*` / RFC 7239 `Forwarded` trust gate, `X-Forwarded-Prefix` base path, `X-Real-IP`, the chain-length cap, and `config/http.ts`

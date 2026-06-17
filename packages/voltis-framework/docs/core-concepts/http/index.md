@@ -1,0 +1,128 @@
+# HTTP
+
+Voltis's HTTP module owns the request/response layer — the value objects your application reads from and writes to on every request. Routing decides *which* handler runs and middleware decides *what wraps* it; the HTTP module is *what they operate on*: a typed `HttpRequest`, an expressive `HttpResponse`, and the `Context` that threads the pair through the whole pipeline.
+
+One `Context` is created per request, handed to each middleware and then to the matched handler, and discarded once the response is sent. Everything a handler needs — reading the query string, parsing a JSON body, negotiating a representation, setting cache headers, building the response — hangs off that single object.
+
+This page is the map of the module. Read it for the shape of the layer, then follow the links below into each focused topic.
+
+---
+
+## At a glance
+
+- One `Context` per request threads the `HttpRequest` / `HttpResponse` pair — plus a per-request state map — through every middleware and into your handler. See [Context](./context.md).
+- The request is read through one typed vocabulary: `request.query` and `request.body` (each with `.as(...)` coercion against the `v.*` validators) and route parameters via `request.param(...)` / `request.paramAs(...)`, alongside `request.json()` / `request.xml()` / `request.text()` body parsers. See [Request](./request.md).
+- The response is built fluently: `response.json(...)`, `.html(...)`, `.text(...)`, `.xml(...)`, `.redirect(...)`, `.empty()`, with chainable status and header mutators. See [Response](./response.md).
+- Serve multiple representations from one endpoint with `context.respondTo({ json, html, xml })` — it runs the branch matching the client's `Accept` header and raises an automatic `406` when none fit. See [Content Negotiation](./content-negotiation.md).
+- First-class HTTP caching: `ETag` validators, conditional `304 Not Modified` short-circuiting, and a `CacheControl` directive builder. See [Caching and conditional requests](./caching.md).
+- Production edge handling out of the box: proxy-aware client IPs, a trusted-host firewall, CORS, and request-body size caps. See [Trusted proxies](./trusted-proxies.md), [Trusted hosts](./trusted-hosts.md), [CORS](./cors.md), and [Request size limits](./request-size-limits.md).
+
+---
+
+## A quick tour
+
+A controller action receives the `Context`, reads what it needs from the request, and returns the response:
+
+```typescript
+import { Context, Controller, HttpResponse, bindController } from "voltis/http";
+
+export class ArticleControllerDefinition extends Controller
+{
+    // GET /articles/:id — read a route parameter, return JSON.
+    public async show(context: Context): Promise<HttpResponse>
+    {
+        const id = context.request.param("id");
+
+        return context.response.json({ id });
+    }
+
+    // POST /articles — read the JSON body, return 201 Created.
+    public async store(context: Context): Promise<HttpResponse>
+    {
+        const payload = await context.request.json();
+
+        return context.response.json({ created: payload }, 201);
+    }
+}
+
+export const ArticleController = bindController(ArticleControllerDefinition);
+```
+
+When one endpoint should answer different clients in different formats, let `respondTo` choose the representation instead of branching on the `Accept` header by hand:
+
+```typescript
+// Illustrative — assumes an `article` in scope and a `renderArticle` helper.
+return await context.respondTo({
+    json: () => context.response.json(article),
+    html: () => context.response.html(renderArticle(article)),
+});
+```
+
+---
+
+## The request/response pair
+
+The `Context` is the single object the pipeline passes around. It exposes two getters — `context.request` (the read side) and `context.response` (the build side) — both returning the same instance for the entire request. A middleware that decorates `context.response` and a handler that later returns it are operating on one shared object, which is what lets cross-cutting middleware (CORS, response timing, the auto-stamped `Date` header) shape a response the handler produced.
+
+| You want to… | Reach for | Page |
+| --- | --- | --- |
+| Read the incoming request | `context.request` | [Request](./request.md) |
+| Build the outgoing response | `context.response` | [Response](./response.md) |
+| Serve the right format per client | `context.respondTo({ ... })` | [Content Negotiation](./content-negotiation.md) |
+| Share data forward through the pipeline | `context.set(...)` / `context.get(...)` | [Context](./context.md) |
+
+Every handler **returns `context.response`** — the same instance it was handed, not a fresh object. That single-instance return is a deliberate contract: it is what keeps the response that middleware decorated and the response the handler returns one and the same. See [Routing → Route Handler Contract](../routing.md#route-handler-contract) for the rule in full.
+
+---
+
+## The lifecycle of a request
+
+1. The server accepts the connection and builds a `Context` for the request (`Context.create(...)`), wiring up the `HttpRequest` and a blank `HttpResponse`.
+2. The matched route's middleware run in order, each receiving the `Context` and calling `next()` to pass control inward.
+3. The route handler — a controller action or an inline closure — reads from `context.request` and returns `context.response`.
+4. Middleware decorate the returned response on the way back out; the framework stamps the `Date` header and applies CORS.
+5. The response is written to the socket and the `Context` is discarded.
+
+For the complete walkthrough — including the per-request DI scope and the three-layer exception pipeline that turns a thrown error into a response — see [Request lifecycle](../../architecture/request-lifecycle.md).
+
+---
+
+## Module documentation
+
+### The request/response pair
+
+- [Context](./context.md) — the per-request object threading the request, response, and a per-request state map through the pipeline.
+- [Request](./request.md) — the read side: typed query / body / route-parameter accessors, body parsers, method predicates, and content-negotiation reads.
+- [Response](./response.md) — the build side: JSON / HTML / text / XML helpers, status, headers, redirects, and empty responses.
+
+### The URL and the client
+
+- [The request URL](./url.md) — proxy-aware host / scheme / secure / port, positional path segments, `is(...)` pattern matching, and full-URL building.
+- [Trusted proxies and forwarded headers](./trusted-proxies.md) — reading the real client IP and scheme behind a reverse proxy via the `X-Forwarded-*` / RFC 7239 `Forwarded` trust gate.
+- [Trusted hosts](./trusted-hosts.md) — the host-allowlist firewall against Host-header injection and open redirects, plus `request.trustedHost()`.
+
+### Content and formats
+
+- [Content Negotiation](./content-negotiation.md) — serving JSON / HTML / XML from one endpoint: the `accepts` / `prefers` / `wantsJson` predicates, the declarative `respondTo` responder, and `.produces(...)` route gating.
+- [XML requests and responses](./xml.md) — `request.xml()` and `response.xml()`, the attribute / text conventions, and the security-hardened parser for untrusted XML.
+
+### Headers, caching, and cache correctness
+
+- [Headers](./headers.md) — reading date headers via `request.tryDateHeader`, the bearer-token helper, the auto-stamped `Date` response header, and setting `Last-Modified` / `Expires`.
+- [Caching and conditional requests](./caching.md) — `ETag`, `If-None-Match` / `If-Modified-Since` → `304` via `isNotModified()` / `notModified()`, and the `CacheControl` directive builder.
+- [The Vary header](./vary.md) — the accumulating `response.vary()` / `getVary()`, the values content negotiation and CORS set automatically, and the response-cache correctness it protects.
+
+### Cross-origin and request limits
+
+- [CORS](./cors.md) — first-party Cross-Origin Resource Sharing: preflight handling, response headers, and per-route policy overrides.
+- [Request size limits](./request-size-limits.md) — the request-body cap: `http.maxBodySize`, per-route / per-group `.maxBodySize(...)` overrides, the `ByteSize` helper, and the `413` contract.
+
+---
+
+## See also
+
+- [Routing](../routing.md) — how URLs map to handlers before a request reaches the HTTP layer, and the route-handler return contract.
+- [Middleware](../middleware.md) — the pipeline the `Context` flows through, and the response-return contract that relies on the shared `context.response`.
+- [Controllers](../controllers.md) — where actions live, how they receive the `Context`, and how they shape responses.
+- [Exceptions](../exceptions.md) — how an error thrown inside a handler becomes an HTTP response through the three-layer handler pipeline.
+- [Request lifecycle](../../architecture/request-lifecycle.md) — the full socket-to-response walkthrough, with the per-request DI scope and exception pipeline.
