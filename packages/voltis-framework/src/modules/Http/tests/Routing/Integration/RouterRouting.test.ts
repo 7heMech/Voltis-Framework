@@ -176,6 +176,42 @@ describe("Router routing integration", () => {
             });
         });
 
+        test("a HEAD request to a path with only a POST route is method-not-allowed, and the Allow header lists only POST — never GET or HEAD", async () => {
+            // The HEAD→GET reuse only fires when a GET route exists at the path.
+            // Here only POST is registered, so there is no GET for HEAD to borrow:
+            // HEAD must fall through to method-not-allowed. The bucket Allow header
+            // is built from the registered method mask alone, so it advertises
+            // exactly "POST". A regression that advertised GET/HEAD here (e.g. by
+            // unconditionally adding the HEAD mask, or treating any path as GET-able)
+            // would lie to the client about what the resource accepts.
+            const router = new Router();
+
+            router.post("/widgets", (context) => {
+                return context.response.empty();
+            });
+
+            router.compile();
+
+            const headResult = await router.dispatch(createRequestContext("/widgets", {
+                method: "HEAD",
+            }));
+
+            expect(headResult).toEqual({
+                status: "method-not-allowed",
+                allowHeader: "POST",
+            });
+
+            // Pin the absence explicitly so the intent survives any future change
+            // to how the Allow header is composed.
+            if (headResult.status !== "method-not-allowed")
+            {
+                throw new Error("Expected a method-not-allowed result — test is misconfigured.");
+            }
+
+            expect(headResult.allowHeader).not.toContain(HttpMethod.GET);
+            expect(headResult.allowHeader).not.toContain(HttpMethod.HEAD);
+        });
+
         test("reports method-not-allowed for OPTIONS when no OPTIONS handler is registered — the 204 courtesy is kernel policy, not router policy", async () => {
             // The router reports routing facts; the HttpKernel decides that a
             // bare OPTIONS request deserves a 204 + Allow instead of a 405.
