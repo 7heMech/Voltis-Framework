@@ -149,7 +149,19 @@ const message = configRepository.tryGet<number>("app.port").match({
 
 ## The Exception invariant
 
-**`Result.error` must always hold an Exception subclass** — a `DomainException`, an `AppException`, or one of their descendants. This is the single most important rule for keeping the framework's error model coherent.
+**`Result.error` must always hold a typed `Error` subclass** — never a string, a plain `Error`, or a custom result code. That is what keeps `Result` interoperable with the exception system: `unwrap()` re-throws the held error into the normal handler dispatch unchanged, and `instanceof` checks keep working.
+
+*Which* subclass you reach for is decided by the **nature of the failure**, not by reflex. There are three categories:
+
+| Failure category | Extend… | Examples |
+|---|---|---|
+| **Business rule violation** — a domain invariant was broken | `DomainException` | `InsufficientStockException`, `InvariantViolatedException` |
+| **Application coordination failure** — a command / query / orchestration step couldn't proceed | `AppException` | `UserAlreadyRegisteredException`, `PaymentDeclinedException` |
+| **Library / framework / mechanism failure** — a parser, validator, lookup, or framework primitive couldn't do its mechanical job | a module-level base that extends `Error` directly | `ConfigKeyMissingError`, `ValidationException`, `DateTimeError`, `EncryptionError` |
+
+The **third row is the one most often missed** — and it is the one most `Result`-returning functions actually need, since config lookups, parsers, and validators are mechanism failures by nature. Parse failures, missing config keys, malformed input, unknown identifiers: these are *not* business errors, and forcing them into `DomainException` / `AppException` is a category error. Each framework module exposes its own base extending `Error` (e.g. `EncryptionError`, `DateTimeError`) and defines its specific failures as subclasses. This is a first-class, correct choice — not a fallback. The canonical demo below is exactly this case: `ConfigRepository.tryGet` holds a `ConfigKeyMissingError`, a module-level `Error` subclass.
+
+`DomainException`, `AppException`, and every module-level base all extend `Error`, and handler dispatch (`{ exceptions: [SomeError], handler }`) walks the prototype chain, so all three dispatch identically. The choice of base is about **semantic honesty**, not capability.
 
 ### Good
 
@@ -196,7 +208,7 @@ const result: Result<CalendarEvent, "not-found" | "deleted"> = ...;
 
 These fork the error taxonomy. The framework's handler dispatch, `report()` logging, and `instanceof DomainException` catch-alls all stop working for these failures.
 
-The type constraint is `extends Error` (not `extends DomainException`) only to permit gradual adoption and interop with third-party libraries that throw plain `Error`. Inside Voltis code you write, always use an Exception subclass.
+The `Result` type constrains the error slot to `Error` rather than to `DomainException` precisely because the three categories above all extend `Error`, not a single shared base — a module-level error like `ConfigKeyMissingError` is not a `DomainException` descendant. What to avoid is the **un-typed** slot: a string, a code, or a bare `Error` with no specific subclass. (`extends Error` also leaves room to wrap a third-party library's plain `Error` during gradual adoption — but in code you write, always reach for the right typed subclass from the table above.)
 
 ---
 
@@ -312,5 +324,5 @@ const result = inner.mapError((cause) => new BookingPreconditionException("Event
 ## Further reading
 
 - [Exceptions](../core-concepts/exceptions.md) — the framework's primary error handling mechanism, which `Result` complements.
-- [Domain and Application Exceptions](../core-concepts/domain-exceptions.md) — the Exception base classes that `Result.error` should hold.
+- [Domain and Application Exceptions](../core-concepts/domain-exceptions.md) — the `DomainException` / `AppException` bases for the first two failure categories; module-level `Error` subclasses (e.g. `ConfigKeyMissingError`) cover the third.
 - [ByteSize](./byte-size.md) — the other `voltis/utilities` primitive: IEC binary units to plain byte counts for size settings.
