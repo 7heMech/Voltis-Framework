@@ -32,6 +32,9 @@ export type BoundLockboxClosures = {
     readonly decrypt:       (token: string, options?: DecryptOptions) => Promise<string>;
     readonly decryptBuffer: (envelope: Buffer, options?: DecryptOptions) => Promise<Buffer>;
     readonly tryDecrypt:    (token: string, options?: DecryptOptions) => Promise<Result<string, EncryptionError>>;
+    readonly sign:          (value: string | Buffer, options?: EncryptOptions) => string;
+    readonly verify:        (token: string, options?: DecryptOptions) => string;
+    readonly tryVerify:     (token: string, options?: DecryptOptions) => Result<string, EncryptionError>;
 };
 
 /**
@@ -146,5 +149,25 @@ export class BoundLockbox
     ): Promise<Result<string, EncryptionError>>
     {
         return await this.closures.tryDecrypt(token, options);
+    }
+
+    /**
+     * Produce a value-preserving signed token bound to this chain's
+     * purpose. The value stays readable; the MAC makes tampering
+     * detectable. Synchronous — see `EncryptionManager.sign`.
+     */
+    public sign(value: string | Buffer, options?: EncryptOptions): string
+    {
+        return this.closures.sign(value, options);
+    }
+
+    public verify(token: string, options?: DecryptOptions): string
+    {
+        return this.closures.verify(token, options);
+    }
+
+    public tryVerify(token: string, options?: DecryptOptions): Result<string, EncryptionError>
+    {
+        return this.closures.tryVerify(token, options);
     }
 }
