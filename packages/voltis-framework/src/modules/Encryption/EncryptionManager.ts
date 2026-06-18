@@ -15,6 +15,11 @@ import type { DecryptionContext } from "@voltis/modules/Encryption/Types/Decrypt
 import type { EncryptedPayload } from "@voltis/modules/Encryption/Types/EncryptedPayload";
 import type { EncryptOptions } from "@voltis/modules/Encryption/Types/EncryptOptions";
 import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { Hasher } from "@voltis/modules/Hashing/Hasher";
+import { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
+import { DigestEncoding } from "@voltis/modules/Hashing/Types/DigestEncoding";
+import { InvalidSignatureError } from "@voltis/modules/Encryption/Errors/InvalidSignatureError";
+import { SignedTokenSerializer } from "@voltis/modules/Encryption/Internal/SignedTokenSerializer";
 
 /**
  * The engine backing the static `Lockbox` facade and userland's
@@ -66,6 +71,12 @@ import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/Encryption
 export class EncryptionManager
 {
     public static readonly displayName: string = "EncryptionManager";
+
+    // HMAC-SHA256 signing-key length (bytes) for the sign / verify
+    // surface. 32 bytes gives the full SHA-256 security margin; the
+    // resulting MAC is 32 bytes → ~43 base64url chars, keeping signed
+    // cookies comfortably inside the per-cookie size budget.
+    private static readonly SIGNING_KEY_LENGTH: number = 32;
 
     private readonly drivers: Readonly<Partial<Record<EncryptionAlgorithm, EncryptionDriver>>>;
     private readonly defaultAlgorithm: EncryptionAlgorithm;
@@ -188,6 +199,40 @@ export class EncryptionManager
     }
 
     // -------------------------------------------------------------
+    // Top-level sign / verify API (default purpose)
+    //
+    // Value-preserving authentication: the value stays readable (it is
+    // recoverable from the token by anyone) while the MAC makes any
+    // tampering detectable. Synchronous — HKDF derivation and HMAC are
+    // both sync, so there is no driver round-trip to await. Reach for
+    // these when the reader must see the value but you need tamper-
+    // evidence (signed URLs, JS-readable cookies, webhook payloads);
+    // reach for `encrypt` when the value itself must stay hidden.
+    // -------------------------------------------------------------
+
+    public sign(value: string | Buffer, options?: EncryptOptions): string
+    {
+        return this.doSign(value, null, options);
+    }
+
+    public verify(token: string, options?: DecryptOptions): string
+    {
+        return this.doVerify(token, null, options);
+    }
+
+    /**
+     * `Result`-returning verify variant for callers where "couldn't
+     * verify" is a normal outcome — e.g. a signed cookie that fails
+     * verification is treated as absent rather than 500ing the request.
+     * Catches every `EncryptionError` subclass (malformed token, unknown
+     * key, bad signature); anything else still throws.
+     */
+    public tryVerify(token: string, options?: DecryptOptions): Result<string, EncryptionError>
+    {
+        return this.doTryVerify(token, null, options);
+    }
+
+    // -------------------------------------------------------------
     // Diagnostic API
     // -------------------------------------------------------------
 
@@ -287,6 +332,9 @@ export class EncryptionManager
             decrypt:       (token, options) => this.doDecrypt(token, purpose, options),
             decryptBuffer: (envelope, options) => this.doDecryptBuffer(envelope, purpose, options),
             tryDecrypt:    (token, options) => this.doTryDecrypt(token, purpose, options),
+            sign:          (value, options) => this.doSign(value, purpose, options),
+            verify:        (token, options) => this.doVerify(token, purpose, options),
+            tryVerify:     (token, options) => this.doTryVerify(token, purpose, options),
         };
         return new BoundLockbox(algorithm, purpose, closures);
     }
@@ -355,6 +403,108 @@ export class EncryptionManager
 
             throw error;
         }
+    }
+
+    // -------------------------------------------------------------
+    // Internal sign / verify flow — private, reached only via the
+    // top-level public methods above or via closures handed to
+    // BoundLockbox, so the flat algorithm / purpose forms never appear
+    // on the public surface.
+    // -------------------------------------------------------------
+
+    private doSign(value: string | Buffer, purpose: string | null, options: EncryptOptions | undefined): string
+    {
+        const valueBytes = Buffer.isBuffer(value) ? value : Buffer.from(value, "utf8");
+        const encodedValue = valueBytes.toString("base64url");
+        const { kid, derivedKey } = this.keyManager.deriveCurrent(purpose, EncryptionManager.SIGNING_KEY_LENGTH);
+        const mac = this.computeSignatureMac(encodedValue, derivedKey, purpose, options);
+
+        return SignedTokenSerializer.encode({ kid, encodedValue, mac });
+    }
+
+    private doVerify(token: string, expectedPurpose: string | null, options: DecryptOptions | undefined): string
+    {
+        const parts = SignedTokenSerializer.decode(token);
+
+        // Look up the signing key by the token's kid — this covers
+        // rotation, since a previous key still in the rotation chain
+        // derives here just as the current one does. An unknown kid
+        // throws KeyNotFoundError (an EncryptionError), so `tryVerify`
+        // treats it as a normal "couldn't verify" outcome.
+        const { derivedKey } = this.keyManager.deriveByKid(
+            parts.kid,
+            expectedPurpose,
+            EncryptionManager.SIGNING_KEY_LENGTH
+        );
+
+        const verified = Hasher.verifyHmac(
+            this.buildSignatureInput(parts.encodedValue, expectedPurpose, options),
+            derivedKey,
+            parts.mac,
+            { algorithm: DigestAlgorithm.Sha256, encoding: DigestEncoding.Base64Url }
+        );
+
+        if (verified === false)
+        {
+            throw new InvalidSignatureError();
+        }
+
+        return parts.value.toString("utf8");
+    }
+
+    private doTryVerify(
+        token: string,
+        expectedPurpose: string | null,
+        options: DecryptOptions | undefined
+    ): Result<string, EncryptionError>
+    {
+        try
+        {
+            return Result.ok(this.doVerify(token, expectedPurpose, options));
+        }
+        catch (error)
+        {
+            if (error instanceof EncryptionError)
+            {
+                return Result.error(error);
+            }
+
+            throw error;
+        }
+    }
+
+    private computeSignatureMac(
+        encodedValue: string,
+        derivedKey: Buffer,
+        purpose: string | null,
+        options: EncryptOptions | undefined
+    ): string
+    {
+        return Hasher.hmac(
+            this.buildSignatureInput(encodedValue, purpose, options),
+            derivedKey,
+            { algorithm: DigestAlgorithm.Sha256, encoding: DigestEncoding.Base64Url }
+        );
+    }
+
+    /**
+     * Build the exact bytes the signing MAC is computed over. Reuses
+     * `EnvelopeFields.buildAad` so the version + purpose + caller AAD
+     * are bound identically to the encrypt path, then appends the
+     * base64url value as the final, null-separated segment. The value
+     * is base64url (its alphabet has no 0x00 and no "."), so the
+     * separator is unambiguous and the token's "." delimiters never
+     * collide with value bytes. Tampering with the value, the bound
+     * purpose, or the AAD all change these bytes and so fail the MAC.
+     */
+    private buildSignatureInput(
+        encodedValue: string,
+        purpose: string | null,
+        options: EncryptOptions | DecryptOptions | undefined
+    ): Buffer
+    {
+        const boundContext = EnvelopeFields.buildAad(EnvelopeFields.PAYLOAD_VERSION, purpose, options?.aad);
+        return Buffer.concat([boundContext, Buffer.from([0x00]), Buffer.from(encodedValue, "utf8")]);
     }
 
     // -------------------------------------------------------------
