@@ -65,6 +65,15 @@ export { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 export { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 export { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 
+// Cookies — the immutable Cookie builder plus its attribute enums. The
+// CookieManager, jar, parser, and serializer are framework internals and are
+// deliberately NOT exported; userland queues cookies via `response.cookie(...)`
+// and reads them via `request.cookie(...)` / `request.signedCookie(...)`.
+export { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
+export type { CookieAttributes } from "@voltis/modules/Http/Cookies/Cookie";
+export { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
+export { CookieProtection } from "@voltis/modules/Http/Cookies/Enums/CookieProtection";
+
 // Trusted proxy / X-Forwarded-* support. ForwardedHeaderResolver is the
 // injectable trust-check service (its `isTrustedProxy(ip)` convenience is
 // the userland-facing entry point); HttpConfigShape lets userland type
