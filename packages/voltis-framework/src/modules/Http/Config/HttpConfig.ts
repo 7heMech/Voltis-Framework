@@ -9,6 +9,8 @@
  * `HttpConfigMissingError`.
  */
 
+import type { HttpCookieConfigShape } from "@voltis/modules/Http/Cookies/Config/CookieConfig";
+
 /**
  * The canonical list of `X-Forwarded-*` header names the framework can be
  * configured to honour. This tuple is the single source of truth:
@@ -155,6 +157,15 @@ export type HttpConfigShape = {
      * are retained. `0` / omitted means unlimited (the default).
      */
     readonly maxForwardedForHops?: number;
+
+    /**
+     * Cookie subsystem settings — the encryption toggle, the plaintext
+     * exception list (e.g. `XSRF-TOKEN`), secure-by-default attributes, and
+     * the per-cookie size budget. OPTIONAL: when absent, secure defaults apply
+     * (cookies are encrypted, `HttpOnly`, `SameSite=Lax`, and `Secure` in
+     * production). See {@link HttpCookieConfigShape}.
+     */
+    readonly cookies?: HttpCookieConfigShape;
 };
 
 /**
