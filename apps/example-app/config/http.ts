@@ -47,4 +47,35 @@ export const httpConfig: HttpConfigShape = {
     // 0 (default) => unlimited. > 0 caps how many X-Forwarded-For / `for`
     // hops are considered, ignoring excess client-side padding (DoS guard).
     maxForwardedForHops: env<number>('TRUSTED_PROXY_MAX_HOPS', 0),
+
+    // Cookie subsystem. OPTIONAL — omit this whole block and secure defaults
+    // apply (cookies encrypted, HttpOnly, SameSite=Lax, Secure in production).
+    // Encrypted cookies are read back with request.cookie(name); signed
+    // (readable + tamper-evident) cookies with request.signedCookie(name).
+    cookies: {
+        // Encrypt every cookie by default. Names in `except` stay plaintext; an
+        // explicit .signed() / .plain() on a Cookie always overrides this.
+        encrypt: true,
+
+        // Cookie names left UNencrypted (readable by client JS). The canonical
+        // case is a CSRF token a frontend reads from document.cookie and echoes
+        // back — request.cookie(name) returns these as-is.
+        except: ['XSRF-TOKEN'],
+
+        // Secure-by-default attributes for any cookie that doesn't set them
+        // explicitly. Per-cookie builder calls (e.g. .sameSite('Strict')) win.
+        defaults: {
+            httpOnly: true,      // keep cookies off document.cookie
+            secure: 'auto',      // Secure only in production (from APP_ENV)
+            sameSite: 'Lax',     // 'Lax' | 'Strict' | 'None' (None requires Secure)
+            path: '/',
+            partitioned: false,  // CHIPS — partition by top-level site (requires Secure)
+        },
+
+        // Per-cookie byte budget (name + value + attributes). Encryption
+        // inflates payloads, so a value fine in plaintext can blow this once
+        // encrypted. 'throw' (default) fails loud; 'warn' logs and sends anyway.
+        maxBytes: 4096,
+        onOversize: 'throw',
+    },
 };
