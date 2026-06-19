@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
@@ -30,6 +31,7 @@ function buildServer(router: Router, globalMaxBodySize: number | null): HttpServ
         corsRequestProcessor: null,
         serviceContainer: createTestServiceContainer(),
         trustedProxyResolver: ForwardedHeaderResolver.disabled(),
+        cookieManager: CookieManager.plaintext(),
         globalMaxBodySize: globalMaxBodySize,
     });
 }

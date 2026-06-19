@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
@@ -22,6 +23,7 @@ function buildManager(hostname: string, port: number, globalMaxBodySize: number 
         corsRequestProcessor: null,
         serviceContainer: createTestServiceContainer(),
         trustedProxyResolver: ForwardedHeaderResolver.disabled(),
+        cookieManager: CookieManager.plaintext(),
         hostname: hostname,
         port: port,
         globalMaxBodySize: globalMaxBodySize,
