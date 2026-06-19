@@ -6,6 +6,8 @@ import { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
 import { EntityTag } from "@voltis/modules/Http/Headers/EntityTag";
 import { VaryHeader } from "@voltis/modules/Http/Headers/VaryHeader";
 import { XmlSerialiser } from "@voltis/modules/Http/Xml/XmlSerialiser";
+import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
+import { CookieJar } from "@voltis/modules/Http/Cookies/CookieJar";
 import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 
 export class HttpResponse
@@ -28,12 +30,14 @@ export class HttpResponse
     private responseStatus: HttpStatus;
     private responseHeaders: Headers;
     private responseBody: Bun.BodyInit | null;
+    private cookieJar: CookieJar;
 
     public constructor()
     {
         this.responseStatus = HttpStatus.OK;
         this.responseHeaders = new Headers();
         this.responseBody = null;
+        this.cookieJar = new CookieJar();
     }
 
     /**
@@ -442,6 +446,71 @@ export class HttpResponse
     }
 
     /**
+     * Queue a cookie to be written on the response. The actual `Set-Cookie`
+     * header is emitted at response finalisation (after the handler and all
+     * middleware), where the value is encrypted / signed per policy. Queuing
+     * is last-write-wins by name + path + domain.
+     *
+     *     // Simple form — encrypted by default (unless excepted in config):
+     *     context.response.cookie("session", sessionId);
+     *
+     *     // Builder form — full control over mode and attributes:
+     *     context.response.cookie(
+     *         Cookie.create("XSRF-TOKEN", token).signed().sameSite(CookieSameSite.Lax)
+     *     );
+     */
+    public cookie(cookie: Cookie): this;
+    public cookie(name: string, value: string): this;
+    public cookie(cookieOrName: Cookie | string, value?: string): this
+    {
+        const cookie = typeof cookieOrName === "string"
+            ? Cookie.create(cookieOrName, value ?? "")
+            : cookieOrName;
+
+        this.cookieJar.queue(cookie);
+        return this;
+    }
+
+    /**
+     * Queue a cookie for deletion — a plain, empty cookie with `Max-Age=0`.
+     * To actually delete the cookie the browser holds, the `domain` and `path`
+     * MUST match those it was set with (a mismatch leaves the original in
+     * place), so pass the same values here that were used to set it. Omit them
+     * to target a cookie set with the default scope (host-only, `Path=/`).
+     *
+     *     context.response.expireCookie("session");
+     *     context.response.expireCookie("session", { domain: "example.com", path: "/admin" });
+     */
+    public expireCookie(name: string, options?: { domain?: string; path?: string }): this
+    {
+        let cookie = Cookie.create(name, "").plain().maxAge(0);
+
+        if (options?.path !== undefined)
+        {
+            cookie = cookie.path(options.path);
+        }
+
+        if (options?.domain !== undefined)
+        {
+            cookie = cookie.domain(options.domain);
+        }
+
+        this.cookieJar.queue(cookie);
+        return this;
+    }
+
+    /**
+     * The cookies currently queued on this response, in insertion order.
+     * Framework wiring — the `CookieManager` drains this at finalisation to
+     * write the `Set-Cookie` headers. Handlers queue via {@link cookie} /
+     * {@link expireCookie} rather than reading this.
+     */
+    public queuedCookies(): readonly Cookie[]
+    {
+        return this.cookieJar.all();
+    }
+
+    /**
      * Reset all response state back to defaults.
      * Called before sending an error response to prevent partial handler state
      * (headers, body, status) from leaking into the error response.
@@ -451,6 +520,10 @@ export class HttpResponse
         this.responseStatus = HttpStatus.OK;
         this.responseHeaders = new Headers();
         this.responseBody = null;
+        // Discard queued cookies too — consistent with this method's purpose of
+        // preventing partial handler state (here, cookies the handler queued
+        // before throwing) from leaking onto the error response.
+        this.cookieJar = new CookieJar();
         return this;
     }
 
