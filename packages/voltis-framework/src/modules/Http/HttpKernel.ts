@@ -27,6 +27,7 @@ import type { RouteHandler, RoutePlainHandler } from "@voltis/modules/Http/Routi
 import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerInvoker";
 import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import { RequestBodyLimitGuard } from "@voltis/modules/Http/RequestBodyLimitGuard";
+import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 
 export type HttpKernelOptions = {
     readonly router: Router;
@@ -39,6 +40,10 @@ export type HttpKernelOptions = {
     // the framework-layer cap (headless/test kernels); the real server
     // always supplies the validated config value.
     readonly globalMaxBodySize?: number | null;
+    // Encrypts / signs queued cookies and flushes them onto the response at
+    // finalisation. Omitted by headless/test kernels, which fall back to the
+    // no-crypto plaintext manager; the real server supplies the configured one.
+    readonly cookieManager?: CookieManager;
 };
 
 /**
@@ -84,6 +89,7 @@ export class HttpKernel
     private readonly globalExceptionResolver: GlobalExceptionResolver;
     private readonly requestBodyLimitGuard: RequestBodyLimitGuard;
     private readonly globalMaxBodySize: number | null;
+    private readonly cookieManager: CookieManager;
 
     public constructor(options: HttpKernelOptions)
     {
@@ -103,6 +109,7 @@ export class HttpKernel
         );
         this.requestBodyLimitGuard = new RequestBodyLimitGuard();
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
+        this.cookieManager = options.cookieManager ?? CookieManager.plaintext();
     }
 
     public async handle(context: Context): Promise<Response>
@@ -158,7 +165,7 @@ export class HttpKernel
                 return context.response;
             });
 
-            return this.finaliseResponse(context, finalResponse);
+            return await this.finaliseResponse(context, finalResponse);
         }
         catch (error)
         {
@@ -222,7 +229,7 @@ export class HttpKernel
                 this.corsRequestProcessor.reapplyCorsHeadersAfterError(context);
             }
 
-            return this.finaliseResponse(context, null);
+            return await this.finaliseResponse(context, null);
         }
         finally
         {
@@ -438,7 +445,7 @@ export class HttpKernel
         };
     }
 
-    private finaliseResponse(context: Context, handlerResponse: HttpResponse | null): Response
+    private async finaliseResponse(context: Context, handlerResponse: HttpResponse | null): Promise<Response>
     {
         // On a successful dispatch path, handlerResponse is always context.response —
         // the runtime guards in PlainHandlerInvoker, ControllerActionInvoker, and
@@ -452,6 +459,13 @@ export class HttpKernel
         // always correct.
         const finalResponse = handlerResponse ?? context.response;
 
+        // Flush queued cookies BEFORE the Date stamp and the HEAD branch, so a
+        // Set-Cookie header rides even a HEAD or error response. This is the
+        // single terminating point both the success and error paths funnel
+        // through — Set-Cookie is emitted exactly once and is invisible to
+        // userland, rather than a registrable (skippable) middleware.
+        await this.flushCookies(context, finalResponse);
+
         this.stampDateHeader(finalResponse);
 
         if (context.request.isMethod(HttpMethod.HEAD))
@@ -463,6 +477,39 @@ export class HttpKernel
         }
 
         return finalResponse.toBunResponse();
+    }
+
+    /**
+     * Encrypt / sign the queued cookies and append their `Set-Cookie` headers.
+     * A flush failure (an oversized cookie, a `__Host-`/`__Secure-` prefix
+     * violation, `SameSite=None` without `Secure`) must never escape to Bun as
+     * an unhandled rejection at finalisation: log it loudly and emit a clean
+     * 500 instead. The manager builds and validates every header before
+     * appending any, so a mid-flush failure leaves no partial Set-Cookie state;
+     * `reset()` then clears the response (and the jar) before the 500 is set.
+     */
+    private async flushCookies(context: Context, response: HttpResponse): Promise<void>
+    {
+        try
+        {
+            await this.cookieManager.flush(context);
+        }
+        catch (error)
+        {
+            log().channel("HTTP").error(
+                "Cookie flush failed during response finalisation — emitting a 500.",
+                {
+                    error: error instanceof Error ? error.message : String(error),
+                    stack: error instanceof Error ? error.stack : undefined,
+                }
+            );
+
+            response.reset();
+            response.json(
+                { code: "internal_server_error", message: "500 Internal Server Error" },
+                500
+            );
+        }
     }
 
     /**
