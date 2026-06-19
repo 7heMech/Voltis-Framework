@@ -6,6 +6,7 @@ import { Router } from "@voltis/modules/Http/Routing/Router";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
@@ -15,6 +16,7 @@ export type HttpServerOptions = {
     readonly corsRequestProcessor: CorsRequestProcessor | null;
     readonly serviceContainer: ServiceContainer;
     readonly trustedProxyResolver: ForwardedHeaderResolver;
+    readonly cookieManager: CookieManager;
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
     // The global `http.maxBodySize` in bytes, threaded from the merged
     // config by SystemKernel (like hostname/port). `null` / omitted —
@@ -28,6 +30,7 @@ export class HttpServer
     private readonly httpKernel: HttpKernel;
     private readonly router: Router;
     private readonly trustedProxyResolver: ForwardedHeaderResolver;
+    private readonly cookieManager: CookieManager;
     private readonly globalMaxBodySize: number | null;
     private server: ReturnType<typeof Bun.serve> | null = null;
 
@@ -40,6 +43,7 @@ export class HttpServer
     {
         this.router = options.router;
         this.trustedProxyResolver = options.trustedProxyResolver;
+        this.cookieManager = options.cookieManager;
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
 
         this.httpKernel = new HttpKernel({
@@ -48,6 +52,7 @@ export class HttpServer
             corsRequestProcessor: options.corsRequestProcessor,
             serviceContainer: options.serviceContainer,
             trustedProxyResolver: options.trustedProxyResolver,
+            cookieManager: options.cookieManager,
             exceptionHandlers: options.exceptionHandlers ?? [],
             globalMaxBodySize: this.globalMaxBodySize,
         });
@@ -67,6 +72,7 @@ export class HttpServer
                     remoteIp: remoteIp,
                     scheme: this.boundScheme,
                     trustedProxyResolver: this.trustedProxyResolver,
+                    cookieResolver: this.cookieManager,
                 });
                 return await this.httpKernel.handle(context);
             },
