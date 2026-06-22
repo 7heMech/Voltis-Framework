@@ -6,12 +6,19 @@ import type { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
  * `CookieManager` drains the queue at response finalisation and writes one
  * `Set-Cookie` header per cookie.
  *
- * Queuing is **last-write-wins** keyed by the cookie's identity
- * (name + path + domain) — the same triple a browser uses to decide whether
- * one `Set-Cookie` replaces another. Re-queuing `session` for the same
- * path/domain overwrites the earlier entry, so two conflicting `Set-Cookie`
- * headers for one identity are never emitted. Two cookies that share a name
- * but differ in path or domain are distinct and both survive.
+ * Queuing is **last-write-wins** keyed by the cookie's identity **as written** —
+ * name + path + domain taken from the attributes explicitly set on the value
+ * object, not their flush-resolved values. Re-queuing `session` with the same
+ * as-written path/domain overwrites the earlier entry; entries that differ in
+ * name, path, or domain are distinct and all survive.
+ *
+ * Keying on the as-written triple means it does not always match the
+ * browser-effective identity (the *resolved* triple): queuing one `session`
+ * with path unset and another with an explicit `.path("/")` keys on `""` vs
+ * `"/"`, so both survive and flush — even though both resolve to `Path=/` and
+ * so address the same cookie in the browser, which then applies its own
+ * last-write-wins. `identityKey` documents why the key stays config-agnostic;
+ * in practice a name is queued one consistent way, so this is an edge case.
  *
  * Lives as a field on `HttpResponse`; `HttpResponse.reset()` discards it so an
  * errored request emits none of the cookies its handler had queued.
