@@ -80,16 +80,16 @@ export class SignedTokenSerializer
             throw new InvalidSignedTokenError("field-length:kid");
         }
 
-        if (encodedValue.length === 0)
-        {
-            throw new InvalidSignedTokenError("missing-field:value");
-        }
-
         if (mac.length === 0)
         {
             throw new InvalidSignedTokenError("missing-field:mac");
         }
 
+        // An empty value segment is legitimate: signing an empty value (e.g. a
+        // deliberately cleared cookie) is valid, and the MAC still authenticates
+        // the empty value plus its bound context — exactly as encrypt/decrypt
+        // round-trips an empty plaintext. So only the MAC must be non-empty; an
+        // empty value segment decodes to an empty Buffer below.
         const value = this.decodeBase64Url(encodedValue, "value");
 
         // Validate the MAC segment is well-formed base64url too, so a
