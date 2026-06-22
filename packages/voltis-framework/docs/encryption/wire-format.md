@@ -274,7 +274,7 @@ A foundational invariant for the module: **any config value that affects ciphert
 What this does **not** cover:
 
 - **Removing a driver entirely while live data uses it** — no decrypt path. Don't drop a driver from the registry without first re-encrypting affected data.
-- **Changing the HKDF info string template** (`"voltis.encryption:..."`) — would silently produce different derived keys for the same APP_KEY + purpose. The templates are hardcoded for exactly this reason; userland cannot override them.
+- **Changing an HKDF info string template** (`"voltis.encryption:..."` for ciphers, `"voltis.signing:..."` for signed tokens) — would silently produce different derived keys for the same APP_KEY + purpose, breaking every existing payload or signed token. The templates are hardcoded for exactly this reason, and the two namespaces are kept deliberately distinct so a cipher key and a signing key are never byte-identical under the same purpose; userland cannot override either.
 - **Changing the kid format** (currently 16 hex chars of SHA-256 over the root APP_KEY) — would break lookup. Also hardcoded.
 
 The rule of thumb when adding any future cipher-format tunable: **if the value affects the ciphertext bytes, also write it into the envelope.** Reading it from config on decrypt is the bug pattern this section exists to prevent.

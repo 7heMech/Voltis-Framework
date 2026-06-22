@@ -93,6 +93,12 @@ A token signed under one purpose does not verify under another, and a token sign
 
 ---
 
+## Signing keys are separate from encryption keys
+
+Signing and encryption derive **independent** keys, even under the *same* purpose. `Lockbox.forPurpose("cookie").sign(...)` and `Lockbox.forPurpose("cookie").encrypt(...)` never share key material — each primitive derives from `APP_KEY` under its own HKDF namespace (`voltis.signing:*` vs `voltis.encryption:*`), so one secret is never used as both a cipher key and a MAC key. This key-separation guarantee is what makes it safe for the cookie subsystem to encrypt some cookies and sign others under a single `voltis.http.cookie` purpose.
+
+---
+
 ## Key rotation
 
 A signed token embeds the fingerprint (`kid`) of the key that produced it, so signing participates in the same rotation story as encryption: rotate `APP_KEY`, keep the old key in `APP_PREVIOUS_KEYS`, and tokens signed under the previous key keep verifying. A token signed under a key that has been rotated all the way out raises `KeyNotFoundError` (an `EncryptionError`), so `tryVerify` treats it as a normal "cannot verify" outcome. See [Key rotation](./key-rotation.md).

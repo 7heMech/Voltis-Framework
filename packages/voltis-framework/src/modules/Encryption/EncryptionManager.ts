@@ -15,6 +15,7 @@ import type { DecryptionContext } from "@voltis/modules/Encryption/Types/Decrypt
 import type { EncryptedPayload } from "@voltis/modules/Encryption/Types/EncryptedPayload";
 import type { EncryptOptions } from "@voltis/modules/Encryption/Types/EncryptOptions";
 import { EncryptionAlgorithm } from "@voltis/modules/Encryption/Types/EncryptionAlgorithm";
+import { KeyUsage } from "@voltis/modules/Encryption/Types/KeyUsage";
 import { Hasher } from "@voltis/modules/Hashing/Hasher";
 import { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
 import { DigestEncoding } from "@voltis/modules/Hashing/Types/DigestEncoding";
@@ -416,7 +417,11 @@ export class EncryptionManager
     {
         const valueBytes = Buffer.isBuffer(value) ? value : Buffer.from(value, "utf8");
         const encodedValue = valueBytes.toString("base64url");
-        const { kid, derivedKey } = this.keyManager.deriveCurrent(purpose, EncryptionManager.SIGNING_KEY_LENGTH);
+        const { kid, derivedKey } = this.keyManager.deriveCurrent(
+            KeyUsage.Signing,
+            purpose,
+            EncryptionManager.SIGNING_KEY_LENGTH
+        );
         const mac = this.computeSignatureMac(encodedValue, derivedKey, purpose, options);
 
         return SignedTokenSerializer.encode({ kid, encodedValue, mac });
@@ -433,6 +438,7 @@ export class EncryptionManager
         // treats it as a normal "couldn't verify" outcome.
         const { derivedKey } = this.keyManager.deriveByKid(
             parts.kid,
+            KeyUsage.Signing,
             expectedPurpose,
             EncryptionManager.SIGNING_KEY_LENGTH
         );
@@ -519,7 +525,7 @@ export class EncryptionManager
     ): Promise<EncryptedPayload>
     {
         const driver = this.driver(algorithm ?? undefined);
-        const { kid, derivedKey } = this.keyManager.deriveCurrent(purpose, driver.keyLength);
+        const { kid, derivedKey } = this.keyManager.deriveCurrent(KeyUsage.Encryption, purpose, driver.keyLength);
         const aad = EnvelopeFields.buildAad(EnvelopeFields.PAYLOAD_VERSION, purpose, options?.aad);
 
         const encryptedResult = await driver.encrypt({
@@ -560,7 +566,12 @@ export class EncryptionManager
         }
 
         const driver = this.driver(envelope.alg);
-        const { derivedKey } = this.keyManager.deriveByKid(envelope.kid, envelopePurpose, driver.keyLength);
+        const { derivedKey } = this.keyManager.deriveByKid(
+            envelope.kid,
+            KeyUsage.Encryption,
+            envelopePurpose,
+            driver.keyLength
+        );
         const aad = EnvelopeFields.buildAad(envelope.v, envelopePurpose, options?.aad);
 
         return await driver.decrypt({
