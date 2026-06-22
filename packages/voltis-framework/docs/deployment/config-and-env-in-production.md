@@ -141,6 +141,7 @@ Before going live, confirm the following:
 - [ ] **Secrets are not committed to source control.**
 - [ ] If the app runs behind a reverse proxy or load balancer, **`TRUSTED_PROXIES` is set** to the proxy's address(es) — otherwise client IP, scheme, and host reflect the proxy, not the client. See [Trusted proxies](../core-concepts/http/trusted-proxies.md).
 - [ ] If the app builds absolute URLs from the request host (password-reset / confirmation links, redirects), **`TRUSTED_HOSTS` is set** to your public host(s) — the host firewall then rejects a spoofed `Host` with `400`. See [Trusted hosts](../core-concepts/http/trusted-hosts.md).
+- [ ] **`APP_ENV=production` is set** so cookies are marked `Secure` (HTTPS-only) — the default `secure: "auto"` resolves to off in any non-production environment, so a misset `APP_ENV` silently ships cookies without `Secure`. See [Cookies](../core-concepts/http/cookies.md).
 - [ ] **`HTTP_MAX_BODY_SIZE` is sized for your real payloads** (16 MiB default) — oversized requests are rejected with `413` before handlers or validation run, and routes that genuinely accept more declare their own `.maxBodySize(...)`. See [Request size limits](../core-concepts/http/request-size-limits.md).
 - [ ] Start the bundle with `bun dist/main.compiled.js` from the application root, or set `cwd` explicitly.
 
@@ -191,3 +192,4 @@ A future Voltis release will allow config files to be bundled directly into the 
 - [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) — the `TRUSTED_PROXIES` / `TRUSTED_PROXY_*` env vars and `config/http.ts` for apps deployed behind a proxy or load balancer.
 - [Trusted hosts](../core-concepts/http/trusted-hosts.md) — the `TRUSTED_HOSTS` allowlist firewall for safe absolute-URL building.
 - [Request size limits](../core-concepts/http/request-size-limits.md) — the `HTTP_MAX_BODY_SIZE` request-body cap and its `InvalidBodySizeLimitError` boot validation.
+- [Cookies](../core-concepts/http/cookies.md) — the secure-by-default cookie subsystem; `secure: "auto"` keys off `APP_ENV=production`.
