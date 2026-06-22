@@ -386,6 +386,60 @@ describe("HttpResponse cookie queue", () =>
             expect(attributes.path).toBeUndefined();
         });
 
+        test("forces Secure on a __Secure- prefixed name so the deletion is browser-honoured", () =>
+        {
+            // A __Secure- cookie can only be deleted by a Set-Cookie that also
+            // carries Secure — the browser rejects a non-compliant one outright,
+            // silently leaving the cookie in place. expireCookie forces it.
+            const response = new HttpResponse();
+
+            response.expireCookie("__Secure-session");
+
+            expect(response.queuedCookies()[0]!.attributes.secure).toBe(true);
+        });
+
+        test("forces Secure and Path=/ (and leaves Domain unset) on a __Host- prefixed name", () =>
+        {
+            // __Host- requires Secure + Path=/ + no Domain. The deletion must
+            // reproduce that exact scope or the browser rejects it (and so never
+            // deletes), so expireCookie forces it rather than leaving it to policy.
+            const response = new HttpResponse();
+
+            response.expireCookie("__Host-session");
+
+            const attributes = response.queuedCookies()[0]!.attributes;
+            expect(attributes.secure).toBe(true);
+            expect(attributes.path).toBe("/");
+            expect(attributes.domain).toBeUndefined();
+        });
+
+        test("ignores caller path / domain options for a __Host- name — its scope is fixed", () =>
+        {
+            // A __Host- cookie is always Path=/ and host-only; a caller-supplied
+            // path or domain cannot apply (such a cookie could never have existed),
+            // so the options are deliberately ignored rather than threaded into an
+            // invalid Set-Cookie the browser would reject.
+            const response = new HttpResponse();
+
+            response.expireCookie("__Host-session", { path: "/admin", domain: "example.com" });
+
+            const attributes = response.queuedCookies()[0]!.attributes;
+            expect(attributes.path).toBe("/");
+            expect(attributes.domain).toBeUndefined();
+        });
+
+        test("does NOT force Secure on a non-prefixed name — the forcing is scoped to prefixes", () =>
+        {
+            // Boundary guard: a plain name must stay deletable over plain HTTP
+            // (dev), so Secure is left to flush-time policy (unset on the value
+            // object here) rather than forced on.
+            const response = new HttpResponse();
+
+            response.expireCookie("session");
+
+            expect(response.queuedCookies()[0]!.attributes.secure).toBeUndefined();
+        });
+
         test("returns `this` for fluent chaining", () =>
         {
             const response = new HttpResponse();

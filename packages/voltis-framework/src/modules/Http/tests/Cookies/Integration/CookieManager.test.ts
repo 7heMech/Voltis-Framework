@@ -526,6 +526,44 @@ describe("CookieManager (integration — policy via flush / resolve / resolveSig
             expect(context.response.headers.getSetCookie()).toHaveLength(1);
         });
 
+        test("expiring a __Host- cookie in a non-production boot flushes a valid deletion instead of 500ing (regression)", async () =>
+        {
+            // Regression: with secure:"auto" resolving to false in a non-production
+            // boot, expireCookie("__Host-…") resolved secure=false and tripped the
+            // __Host- prefix-Secure check at flush — an InvalidCookiePrefixError
+            // surfacing as a 500. expireCookie now forces the prefix-required
+            // attributes, so the deletion both passes the outbound check AND is the
+            // browser-compliant form (a prefix-violating deletion is ignored by the
+            // browser, so forcing them is what makes the delete actually happen).
+            const manager = CookieManager.fromConfig(undefined, false);
+            const context = requestContext();
+            context.response.expireCookie("__Host-session");
+
+            await manager.flush(context);
+
+            const header = setCookieHeaderFor(context, "__Host-session");
+            expect(header).toBeDefined();
+            expect(header).toContain("Secure");
+            expect(header).toContain("Path=/");
+            expect(header).toContain("Max-Age=0");
+            expect(header).not.toContain("Domain=");
+        });
+
+        test("expiring a __Secure- cookie in a non-production boot flushes a valid deletion instead of 500ing (regression)", async () =>
+        {
+            // Same regression for the __Secure- prefix, which requires only Secure.
+            const manager = CookieManager.fromConfig(undefined, false);
+            const context = requestContext();
+            context.response.expireCookie("__Secure-session");
+
+            await manager.flush(context);
+
+            const header = setCookieHeaderFor(context, "__Secure-session");
+            expect(header).toBeDefined();
+            expect(header).toContain("Secure");
+            expect(header).toContain("Max-Age=0");
+        });
+
         test("a per-cookie .secure(false) overrides a Secure-by-default production policy and trips the __Secure- prefix rule", async () =>
         {
             // The validator runs against the RESOLVED attributes, where a

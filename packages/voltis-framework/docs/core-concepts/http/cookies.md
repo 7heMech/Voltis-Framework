@@ -121,6 +121,15 @@ context.response.expireCookie("session");                          // host-only,
 context.response.expireCookie("session", { domain: ".example.com", path: "/app" });
 ```
 
+**Prefixed names are handled for you.** A `__Host-` / `__Secure-` cookie can only be deleted by a `Set-Cookie` that itself satisfies the prefix rules — the browser rejects (and so ignores) a non-compliant one, silently leaving the cookie in place. So `expireCookie` forces `Secure` for both prefixes, and `Path=/` with no `Domain` for `__Host-`:
+
+```typescript
+context.response.expireCookie("__Host-session");   // → Secure; Path=/; Max-Age=0 (no Domain)
+context.response.expireCookie("__Secure-session"); // → Secure; Max-Age=0
+```
+
+A `__Host-` cookie's scope is fixed (`Path=/`, host-only), so the `path` / `domain` options are ignored for those names. This also means expiring a prefixed cookie works in development without tripping the prefix validation, even though `secure: "auto"` is off there.
+
 ---
 
 ## The `Cookie` builder

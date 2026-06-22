@@ -8,6 +8,7 @@ import { VaryHeader } from "@voltis/modules/Http/Headers/VaryHeader";
 import { XmlSerialiser } from "@voltis/modules/Http/Xml/XmlSerialiser";
 import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
 import { CookieJar } from "@voltis/modules/Http/Cookies/CookieJar";
+import { CookiePrefix } from "@voltis/modules/Http/Cookies/CookiePrefix";
 import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 
 export class HttpResponse
@@ -480,19 +481,44 @@ export class HttpResponse
      *
      *     context.response.expireCookie("session");
      *     context.response.expireCookie("session", { domain: "example.com", path: "/admin" });
+     *
+     * A `__Host-` / `__Secure-` cookie can only be deleted by a `Set-Cookie`
+     * that itself satisfies the prefix rules — the browser rejects (and so
+     * ignores) a non-compliant one, silently leaving the cookie in place. The
+     * deletion is therefore forced `Secure` for both prefixes, and `Path=/`
+     * with no `Domain` for `__Host-`. A `__Host-` cookie's scope is fixed, so
+     * the `path` / `domain` options are ignored for those names.
      */
     public expireCookie(name: string, options?: { domain?: string; path?: string }): this
     {
         let cookie = Cookie.create(name, "").plain().maxAge(0);
 
-        if (options?.path !== undefined)
+        // A prefixed name must carry its required attributes or the browser
+        // rejects the whole Set-Cookie and the cookie is never deleted. Forcing
+        // them here also keeps the deletion valid under the outbound prefix
+        // check in every environment — including dev, where secure:"auto" is off.
+        if (CookiePrefix.requiresSecure(name) === true)
         {
-            cookie = cookie.path(options.path);
+            cookie = cookie.secure();
         }
 
-        if (options?.domain !== undefined)
+        if (CookiePrefix.isHostScoped(name) === true)
         {
-            cookie = cookie.domain(options.domain);
+            // __Host- is fixed-scope: Path=/, host-only, no Domain. The scope is
+            // not the caller's to vary, so the path / domain options don't apply.
+            cookie = cookie.path("/");
+        }
+        else
+        {
+            if (options?.path !== undefined)
+            {
+                cookie = cookie.path(options.path);
+            }
+
+            if (options?.domain !== undefined)
+            {
+                cookie = cookie.domain(options.domain);
+            }
         }
 
         this.cookieJar.queue(cookie);

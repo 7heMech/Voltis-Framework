@@ -7,6 +7,7 @@ import {
     type HttpCookieConfigShape,
     type ResolvedCookieConfig,
 } from "@voltis/modules/Http/Cookies/Config/CookieConfig";
+import { CookiePrefix } from "@voltis/modules/Http/Cookies/CookiePrefix";
 import { CookieProtection } from "@voltis/modules/Http/Cookies/Enums/CookieProtection";
 import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
 import type { CookieResolver } from "@voltis/modules/Http/Cookies/CookieResolver";
@@ -48,9 +49,6 @@ export class CookieManager implements CookieResolver
 
     // HKDF purpose isolating cookie keys from every other Lockbox use.
     private static readonly ENCRYPTION_PURPOSE: string = "voltis.http.cookie";
-
-    private static readonly HOST_PREFIX: string = "__Host-";
-    private static readonly SECURE_PREFIX: string = "__Secure-";
 
     public constructor(private readonly config: ResolvedCookieConfig)
     {
@@ -292,7 +290,7 @@ export class CookieManager implements CookieResolver
             throw new InvalidCookieAttributesError(name, "Partitioned (CHIPS) cookies require Secure.");
         }
 
-        if (name.startsWith(CookieManager.HOST_PREFIX) === true)
+        if (CookiePrefix.isHostScoped(name) === true)
         {
             if (attributes.secure === false)
             {
@@ -312,7 +310,7 @@ export class CookieManager implements CookieResolver
             return;
         }
 
-        if (name.startsWith(CookieManager.SECURE_PREFIX) === true && attributes.secure === false)
+        if (CookiePrefix.isSecureScoped(name) === true && attributes.secure === false)
         {
             throw new InvalidCookiePrefixError(name, "the __Secure- prefix requires Secure.");
         }
