@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { DefaultExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/DefaultExceptionHandler";
+import { ErrorPageRenderer } from "@voltis/modules/Http/ExceptionHandling/ErrorPageRenderer";
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
 import { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";
@@ -412,6 +413,52 @@ describe("DefaultExceptionHandler", () => {
                 expect(context.response.toBunResponse().headers.get("Vary")).toContain("Accept");
                 expect(html).toContain("500 Internal Server Error");
                 expect(html.trimStart().startsWith("{")).toBe(false);
+            });
+
+            test("if the negotiated render itself throws, the safety floor emits the minimal JSON 500 and logs the failure", async () => {
+                // The floor is what guarantees this last-resort path can NEVER
+                // itself throw — a throw here would escape the kernel as an
+                // unhandled rejection. Fault-inject the documented worst case (the
+                // HTML error-page renderer faulting) by forcing ErrorPageRenderer
+                // to throw, then assert the floor catches it: the response is reset
+                // to the minimal JSON 500 that cannot itself throw, and the render
+                // failure is logged at ERROR rather than swallowed.
+                ensureTestLoggerBootstrapped();
+                const { transport, restore } = installCapturingLogger();
+                const rendererSpy = spyOn(ErrorPageRenderer, "render").mockImplementation(() => {
+                    throw new Error("error-page renderer faulted");
+                });
+
+                try
+                {
+                    const handler = new DefaultExceptionHandler();
+                    // A browser context takes the HTML branch — the one path that
+                    // calls ErrorPageRenderer.render — so the spy's throw is what
+                    // trips the floor.
+                    const context = createBrowserContext("/boom");
+
+                    handler.renderServerError(context);
+                    await log().flush();
+
+                    // Floored to the minimal JSON envelope (not HTML — that path threw).
+                    const body = await readResponseBody(context);
+                    expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                    expect(responseContentType(context)).toContain("application/json");
+                    expect(body.code).toBe("internal_server_error");
+                    expect(body.message).toBe("500 Internal Server Error");
+
+                    // The render failure is surfaced, not silently swallowed.
+                    const floorRecords = transport.records().filter(
+                        (r) => r.message === "The default 500 renderer failed — emitting the minimal JSON fallback."
+                    );
+                    expect(floorRecords).toHaveLength(1);
+                    expect(floorRecords[0]?.level).toBe(LogLevel.ERROR);
+                }
+                finally
+                {
+                    rendererSpy.mockRestore();
+                    restore();
+                }
             });
         });
 
