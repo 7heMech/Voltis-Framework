@@ -189,6 +189,7 @@ The `\x00` byte that separates `purpose` from `userAad` is a structural invarian
 ## Related
 
 - [The Lockbox facade](./lockbox.md) — every method that accepts `options.aad`.
+- [Signing](./signing.md) — `sign` / `verify` accept the same `options.aad`, bound into the MAC.
 - [Purposes](./purposes.md) — `forPurpose(...)` is a different binding mechanism (key derivation), often combined with AAD.
 - [Errors](./errors.md#tamperedpayloaderror) — `TamperedPayloadError` details.
 - [Wire format](./wire-format.md#aad-construction) — exact AAD byte layout.

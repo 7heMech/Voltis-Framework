@@ -42,7 +42,7 @@ Framework documentation lives in `packages/voltis-framework/docs/`.
 - `docs/logging/` — logging module
 - `docs/validation/` — validation module
 - `docs/hashing/` — password hashing and general-purpose hashing (`Hash`, `Hasher`)
-- `docs/encryption/` — symmetric encryption (`Lockbox`), key rotation, AAD, per-purpose keys, drivers
+- `docs/encryption/` — symmetric encryption (`Lockbox`), signing, key rotation, AAD, per-purpose keys, drivers
 - `docs/datetime/` — datetime module
 - `docs/utilities/` — utility types (`Result`, etc.)
 - `docs/security/` — security

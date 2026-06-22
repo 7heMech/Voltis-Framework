@@ -260,6 +260,44 @@ This error means the payload was produced by a newer Voltis than the binary tryi
 
 ---
 
+## Signing / verify errors
+
+These fire from `Lockbox.verify(...)` (and fold into `Lockbox.tryVerify(...)`'s `Result.error`) for the signing surface. A signed token that fails verification reads as absent through `tryVerify` — which is exactly how `request.signedCookie(name)` treats a bad signed cookie. A signed token whose `kid` is gone raises the shared `KeyNotFoundError` (above), just like decryption.
+
+### `InvalidSignedTokenError`
+
+| | |
+|---|---|
+| `code` | `"encryption-invalid-signed-token"` |
+| Fields | `reason: string` |
+| Fires when | A signed token is structurally malformed — before any MAC work. |
+
+The signing counterpart of `InvalidPayloadError`: *"this doesn't look like a signed token"*, not *"this token's signature failed"*. `reason` names the structural fault — a wrong segment count, an unrecognised scheme, a bad `kid` length, an empty MAC, or a value / MAC segment that isn't valid base64url.
+
+### `InvalidSignatureError`
+
+| | |
+|---|---|
+| `code` | `"encryption-invalid-signature"` |
+| Fields | — |
+| Fires when | A signed token parsed cleanly but its MAC did not verify. |
+
+The signing counterpart of `TamperedPayloadError`: the value, the bound purpose, or the bound AAD was altered since signing. Like `TamperedPayloadError`, every verification-failure path emits the same bytes — there is no per-attempt oracle distinguishing *which* of value / purpose / AAD diverged.
+
+```typescript
+import { Lockbox, InvalidSignatureError, InvalidSignedTokenError } from 'voltis/encryption';
+
+const result = Lockbox.tryVerify(token);
+if (!result.ok) {
+    if (result.error instanceof InvalidSignedTokenError) { /* not a signed token at all */ }
+    if (result.error instanceof InvalidSignatureError)   { /* altered — treat as absent */ }
+}
+```
+
+See [Signing](./signing.md) for the full surface.
+
+---
+
 ## Encrypt-time errors (API misuse)
 
 ### `InvalidPurposeError`
@@ -388,6 +426,8 @@ See [Exception handling](../core-concepts/exception-handling.md) for the full fr
 | `InvalidPurposeError` | `encryption-invalid-purpose` |
 | `KeyNotFoundError` | `encryption-key-not-found` |
 | `TamperedPayloadError` | `encryption-tampered-payload` |
+| `InvalidSignedTokenError` | `encryption-invalid-signed-token` |
+| `InvalidSignatureError` | `encryption-invalid-signature` |
 | `UnsupportedAlgorithmError` | `encryption-unsupported-algorithm` |
 | `UnsupportedPayloadVersionError` | `encryption-unsupported-payload-version` |
 | `IvCounterSaturatedError` | `encryption-iv-counter-saturated` |
@@ -397,5 +437,6 @@ See [Exception handling](../core-concepts/exception-handling.md) for the full fr
 ## Related
 
 - [The Lockbox facade — `tryDecrypt`](./lockbox.md#lockboxtrydecrypttoken-options) — `Result`-returning variant for normal-flow failures.
+- [Signing](./signing.md) — `InvalidSignedTokenError` / `InvalidSignatureError` and the `tryVerify` family-catch.
 - [Exception handling](../core-concepts/exception-handling.md) — registering handlers, the `HttpKernel` exception map.
 - [Result usage](../utilities/result.md) — the `Result<OkType, ErrorType>` contract used by `tryDecrypt`.

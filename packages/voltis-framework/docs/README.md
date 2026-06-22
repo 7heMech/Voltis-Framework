@@ -103,6 +103,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Overview](./encryption/index.md) — the two surfaces (`Lockbox` static facade, `EncryptionManager` engine), the four drivers, and how the module fits together
 - [Configuration](./encryption/configuration.md) — `APP_KEY`, `APP_PREVIOUS_KEYS`, `APP_CIPHER`, generating keys, `config/encryption.ts`, what gets validated at boot
 - [The Lockbox facade](./encryption/lockbox.md) — every encrypt / decrypt / inspect / `tryDecrypt` method, the chainable selectors, the diagnostic API, test utilities
+- [Signing](./encryption/signing.md) — value-preserving authentication: `sign` / `verify` / `tryVerify` for readable, tamper-evident tokens (the synchronous primitive behind signed cookies)
 - [Additional Authenticated Data (AAD)](./encryption/aad.md) — context-binding, the symmetry rule, the stability rule, canonical patterns for sessions / rows / files / users
 - [Per-purpose keys](./encryption/purposes.md) — `forPurpose(...)`, HKDF-derived isolation, combining with AAD, picking purpose names
 - [Key rotation](./encryption/key-rotation.md) — the rotation workflow, `usesCurrentKey`, re-encryption sweeps, recovering from `KeyNotFoundError`

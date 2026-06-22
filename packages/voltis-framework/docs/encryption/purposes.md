@@ -270,6 +270,7 @@ This is invisible to userland — the cache only matters if you're writing a str
 ## Related
 
 - [The Lockbox facade](./lockbox.md) — `Lockbox.forPurpose(...)` and the rest of the encrypt/decrypt API.
+- [Signing](./signing.md) — `forPurpose(...)` derives an independent signing key, exactly as it does for encryption.
 - [AAD](./aad.md) — instance-level binding, often combined with purposes.
 - [Key rotation](./key-rotation.md) — how purposes interact with `APP_KEY` rotation.
 - [Wire format](./wire-format.md) — how `purpose` appears in the envelope and what gets bound into the auth tag.
