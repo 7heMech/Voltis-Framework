@@ -204,10 +204,13 @@ export class HttpKernel
             catch (handlerCrashError)
             {
                 // A userland handler crashed inside report() or render(). Log it
-                // at ERROR level before falling back to the plain 500 — without
-                // this the failure is completely invisible in production.
+                // at ERROR level before falling back — without this the failure is
+                // completely invisible in production. The fallback renders a
+                // NEGOTIATED 500 (HTML page for a browser, JSON for an API client),
+                // the same shape every other error gets; renderServerError carries
+                // its own safety floor, so it cannot itself throw.
                 log().channel("HTTP").error(
-                    "Exception handler crashed — falling back to plain 500.",
+                    "Exception handler crashed — falling back to a negotiated 500.",
                     {
                         error: handlerCrashError instanceof Error
                             ? handlerCrashError.message
@@ -218,10 +221,7 @@ export class HttpKernel
                     }
                 );
 
-                context.response.json(
-                    { code: "internal_server_error", message: "500 Internal Server Error" },
-                    500
-                );
+                this.exceptionHandler.renderServerError(context);
             }
 
             if (this.corsRequestProcessor !== null)
@@ -486,7 +486,9 @@ export class HttpKernel
      * an unhandled rejection at finalisation: log it loudly and emit a clean
      * 500 instead. The manager builds and validates every header before
      * appending any, so a mid-flush failure leaves no partial Set-Cookie state;
-     * `reset()` then clears the response (and the jar) before the 500 is set.
+     * `reset()` then clears the response (and the jar), and the 500 renders
+     * NEGOTIATED through the default handler — HTML for a browser, JSON for an
+     * API client — the same as every other error rather than forced JSON.
      */
     private async flushCookies(context: Context, response: HttpResponse): Promise<void>
     {
@@ -505,10 +507,7 @@ export class HttpKernel
             );
 
             response.reset();
-            response.json(
-                { code: "internal_server_error", message: "500 Internal Server Error" },
-                500
-            );
+            this.exceptionHandler.renderServerError(context);
         }
     }
 

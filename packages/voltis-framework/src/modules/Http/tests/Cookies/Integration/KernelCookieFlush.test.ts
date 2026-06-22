@@ -9,7 +9,7 @@ import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
 import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
 import { DEFAULT_COOKIE_MAX_BYTES } from "@voltis/modules/Http/Cookies/Config/CookieConfig";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
-import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createJsonRequestContext, createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
@@ -75,10 +75,15 @@ function createPlaintextManager(overrides: {
 
 /**
  * Asserts the response is the clean, generic 500 the kernel's `flushCookies`
- * catch renders for EVERY flush failure: status 500, the framework JSON body
- * `{ code: "internal_server_error", message: "500 Internal Server Error" }`,
- * and — the security-relevant part — not a single `Set-Cookie` header, so a
- * mid-flush failure never leaks a half-written cookie onto the error response.
+ * catch renders for EVERY flush failure: status 500, no `Set-Cookie` header —
+ * the security-relevant part, so a mid-flush failure never leaks a half-written
+ * cookie onto the error response — and the framework JSON envelope
+ * `{ code: "internal_server_error", message: "500 Internal Server Error" }`.
+ *
+ * The 500 is rendered NEGOTIATED, like every other error, so this JSON envelope
+ * is what a JSON-preferring client receives; callers therefore drive these
+ * failures with `createJsonRequestContext`. A browser hitting the same failure
+ * gets the HTML error page instead — covered by its own test below.
  *
  * The kernel deliberately collapses every `CookieError` subclass
  * (`CookieTooLargeError`, `InvalidCookiePrefixError`,
@@ -397,7 +402,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             });
             router.compile();
 
-            const response = await kernel.handle(createRequestContext("/oversize-cookie"));
+            const response = await kernel.handle(createJsonRequestContext("/oversize-cookie"));
 
             await expectCleanFlushFailure(response);
         });
@@ -419,7 +424,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             });
             router.compile();
 
-            const response = await kernel.handle(createRequestContext("/host-prefix-violation"));
+            const response = await kernel.handle(createJsonRequestContext("/host-prefix-violation"));
 
             await expectCleanFlushFailure(response);
         });
@@ -440,7 +445,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             });
             router.compile();
 
-            const response = await kernel.handle(createRequestContext("/secure-prefix-violation"));
+            const response = await kernel.handle(createJsonRequestContext("/secure-prefix-violation"));
 
             await expectCleanFlushFailure(response);
         });
@@ -462,7 +467,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             });
             router.compile();
 
-            const response = await kernel.handle(createRequestContext("/samesite-none-violation"));
+            const response = await kernel.handle(createJsonRequestContext("/samesite-none-violation"));
 
             await expectCleanFlushFailure(response);
         });
@@ -484,7 +489,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             });
             router.compile();
 
-            const response = await kernel.handle(createRequestContext("/partitioned-violation"));
+            const response = await kernel.handle(createJsonRequestContext("/partitioned-violation"));
 
             await expectCleanFlushFailure(response);
         });
@@ -511,7 +516,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             });
             router.compile();
 
-            const response = await kernel.handle(createRequestContext("/partial-flush"));
+            const response = await kernel.handle(createJsonRequestContext("/partial-flush"));
 
             await expectCleanFlushFailure(response);
         });
@@ -538,7 +543,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             });
             router.compile();
 
-            const response = await kernel.handle(createRequestContext("/first-fails-flush"));
+            const response = await kernel.handle(createJsonRequestContext("/first-fails-flush"));
 
             await expectCleanFlushFailure(response);
         });
@@ -566,6 +571,37 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
             expect(response.headers.getSetCookie()).toHaveLength(0);
             expect(await response.text()).toBe("");
+        });
+
+        test("a browser (Accept: text/html) hitting a flush failure gets the negotiated HTML error page, not JSON", async () =>
+        {
+            // The negotiation-consistency fix: a cookie-flush failure renders its
+            // 500 through the same negotiated path as every other error, so a
+            // browser gets the HTML error page (with Vary: Accept) rather than the
+            // JSON envelope — and still no Set-Cookie leaks onto the error.
+            const router = new Router();
+            const oversizeManager = createPlaintextManager({ maxBytes: 8, onOversize: "throw" });
+            const kernel = createKernelWithCookieManager(router, oversizeManager);
+
+            router.get("/oversize-cookie-html", (context) =>
+            {
+                return context.response.cookie("big", "a-value-comfortably-over-eight-bytes").json({ ok: true });
+            });
+            router.compile();
+
+            const response = await kernel.handle(
+                createRequestContext("/oversize-cookie-html", { headers: { accept: "text/html" } })
+            );
+            const text = await response.text();
+
+            expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+            expect(response.headers.getSetCookie()).toHaveLength(0);
+            expect(response.headers.get("content-type")).toContain("text/html");
+            // Negotiated errors vary on Accept — signalled to caches like every other 5xx.
+            expect(response.headers.get("vary")).toContain("Accept");
+            // The HTML page carries the status message; it is not the JSON envelope.
+            expect(text).toContain("500 Internal Server Error");
+            expect(text.trimStart().startsWith("{")).toBe(false);
         });
     });
 

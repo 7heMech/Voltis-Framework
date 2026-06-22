@@ -381,6 +381,40 @@ describe("DefaultExceptionHandler", () => {
             });
         });
 
+        describe("renderServerError — the kernel's crash-fallback 500 negotiates like every other error", () => {
+            // The kernel routes its last-resort 500s (a userland handler that
+            // threw, a cookie-flush failure) through this method instead of
+            // forcing JSON, so a browser gets the HTML error page and the
+            // response carries Vary: Accept — consistent with every other 5xx.
+
+            test("a JSON client gets the { code, message } envelope, status 500, and Vary: Accept", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createContext("/boom");
+
+                handler.renderServerError(context);
+
+                const body = await readResponseBody(context);
+                expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(body.code).toBe("internal_server_error");
+                expect(body.message).toBe("500 Internal Server Error");
+                expect(context.response.toBunResponse().headers.get("Vary")).toContain("Accept");
+            });
+
+            test("a browser gets the negotiated HTML error page, not the JSON envelope", async () => {
+                const handler = new DefaultExceptionHandler();
+                const context = createBrowserContext("/boom");
+
+                handler.renderServerError(context);
+
+                const html = await readResponseHtml(context);
+                expect(context.response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(responseContentType(context)).toContain("text/html");
+                expect(context.response.toBunResponse().headers.get("Vary")).toContain("Accept");
+                expect(html).toContain("500 Internal Server Error");
+                expect(html.trimStart().startsWith("{")).toBe(false);
+            });
+        });
+
         describe("InvalidHttpDateError maps to a 400 JSON body on the API path", () => {
             test("Regression: InvalidHttpDateError is mapped to 400 via its dedicated branch, NOT the 500 fallback (code is 'invalid-http-date', not 'internal_server_error')", async () => {
                 // A malformed peer-supplied date header (`If-Modified-Since:

@@ -126,6 +126,41 @@ export class DefaultExceptionHandler extends FallbackExceptionHandler
         this.renderNegotiated(context, HttpStatus.INTERNAL_SERVER_ERROR, "internal_server_error", "500 Internal Server Error");
     }
 
+    public renderServerError(context: Context): void
+    {
+        try
+        {
+            this.renderNegotiated(
+                context,
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "internal_server_error",
+                "500 Internal Server Error"
+            );
+        }
+        catch (renderError)
+        {
+            // Absolute last resort. renderServerError is itself a fallback (a
+            // crashed handler, a failed cookie flush), so it must never throw —
+            // a throw here escapes the kernel as an unhandled rejection. If even
+            // the negotiated render fails (a pathological Accept header, an
+            // ErrorPageRenderer fault), reset and emit the minimal JSON 500 that
+            // cannot itself throw, so a response always reaches the client.
+            log().channel("HTTP").error(
+                "The default 500 renderer failed — emitting the minimal JSON fallback.",
+                {
+                    error: renderError instanceof Error ? renderError.message : String(renderError),
+                    stack: renderError instanceof Error ? renderError.stack : undefined,
+                }
+            );
+
+            context.response.reset();
+            context.response.json(
+                { code: "internal_server_error", message: "500 Internal Server Error" },
+                HttpStatus.INTERNAL_SERVER_ERROR
+            );
+        }
+    }
+
     public renderNotFound(context: Context): void
     {
         this.renderNegotiated(context, HttpStatus.NOT_FOUND, "not_found", "404 Not Found");
