@@ -107,7 +107,7 @@ A signed token embeds the fingerprint (`kid`) of the key that produced it, so si
 
 ## Reading a signed value on the client
 
-Because the value stays readable, a client can recover it without the server. The token is `vs1.<kid>.<base64url(value)>.<mac>`, so the value is the third dot-separated segment, base64url-decoded:
+Because the value stays readable, a client can recover it without the server. The token is `vs1.<kid>.<base64url(value)>.<base64url(mac)>`, so the value is the third dot-separated segment, base64url-decoded:
 
 ```javascript
 // Browser / edge worker — recover the value from a signed cookie. The client
