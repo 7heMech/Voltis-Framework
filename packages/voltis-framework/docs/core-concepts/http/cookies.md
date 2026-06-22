@@ -197,7 +197,9 @@ A `.plain()` cookie is written verbatim, with no protection. Use it only for val
 
 ### The exception list
 
-Encryption is on by default, but some cookies must stay plaintext — the canonical case is a CSRF token a frontend reads from `document.cookie` and echoes back. List those names under `http.cookies.except`; they are written verbatim and `request.cookie(name)` returns them as-is. An explicit `.encrypted()` or `.signed()` on a cookie always overrides the exception list.
+Encryption is on by default, but some cookies must stay plaintext — the canonical case is a CSRF token a frontend reads from `document.cookie` and echoes back. List those names under `http.cookies.except`; they are written verbatim and `request.cookie(name)` returns them as-is.
+
+**The exception list is authoritative.** An excepted name is always written plain, because the inbound read (`request.cookie`) sees only the name and returns excepted cookies verbatim — it cannot know a write-side `.encrypted()` / `.signed()` was applied. So an explicit `.encrypted()` or `.signed()` on an excepted name is **ignored**: the cookie is written plain and a warning is logged, keeping the write and read paths symmetric rather than shipping a protected value the reader would hand back unread. To genuinely protect such a value, remove the name from `except`; to keep it plaintext, drop the explicit mode (or use `.plain()`, which is honoured without a warning).
 
 ---
 
@@ -240,8 +242,10 @@ export const httpConfig: HttpConfigShape = {
     maxBodySize: 16_777_216,
 
     cookies: {
-        // Encrypt every Auto cookie. Names in `except` stay plaintext; an
-        // explicit .signed() / .plain() on a Cookie always overrides this.
+        // Encrypt every Auto cookie. Names in `except` always stay plaintext and
+        // win over a per-cookie mode: an explicit .encrypted() / .signed() on an
+        // excepted name is ignored (written plain + a warning). Elsewhere the per-
+        // cookie .encrypted() / .signed() / .plain() selects the mode.
         encrypt: true,
 
         // Cookie names left UNencrypted (readable by client JS) — e.g. a CSRF

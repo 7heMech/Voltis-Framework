@@ -71,9 +71,10 @@ function wireValueFor(context: Context, cookieName: string): string | undefined
 }
 
 /**
- * Whether the capturing transport recorded the no-crypto degrade warning for
+ * Whether the capturing transport recorded a protection-downgrade warning for
  * `cookieName`. The warning is emitted on the HTTP channel and names both the
- * cookie and the "writing it plain" phrase that is unique to this path.
+ * cookie and the "writing it plain" phrase shared by every downgrade path
+ * (no-crypto fallback and excepted-name override alike).
  */
 function degradeWarningWasLogged(transport: CapturingTransport, cookieName: string): boolean
 {
@@ -81,6 +82,21 @@ function degradeWarningWasLogged(transport: CapturingTransport, cookieName: stri
         record.channel === "HTTP"
         && record.message.includes(`Cookie '${cookieName}'`)
         && record.message.includes("writing it plain"));
+}
+
+/**
+ * Whether the downgrade warning recorded for `cookieName` came from the
+ * **excepted-name** path specifically (not the no-crypto fallback). Pins the
+ * exact branch via the "exception list" phrase only that path emits, so a test
+ * cannot pass on the wrong downgrade reason.
+ */
+function exceptDowngradeWarningWasLogged(transport: CapturingTransport, cookieName: string): boolean
+{
+    return transport.records().some((record) =>
+        record.channel === "HTTP"
+        && record.message.includes(`Cookie '${cookieName}'`)
+        && record.message.includes("writing it plain")
+        && record.message.includes("exception list"));
 }
 
 /**
@@ -233,31 +249,109 @@ describe("CookieManager (integration — policy via flush / resolve / resolveSig
             expect(await manager.resolveSigned("flag", wireValue!)).toBe("locale=en-GB");
         });
 
-        test(".encrypted() forces encryption even for a name in the plaintext exception list", async () =>
+        test("an explicit .encrypted() on an excepted name is downgraded to plain + WARN — the except list wins", async () =>
         {
-            // An explicit mode wins over the except-list policy on the OUTBOUND
-            // leg: a name that would otherwise be written plain is encrypted when
-            // the builder demands it.
+            // Regression for a write/read asymmetry. The except list governs the
+            // INBOUND leg unconditionally — resolve() sees only the name and
+            // returns excepted names verbatim — so encrypting an excepted name on
+            // write would ship ciphertext that request.cookie() hands back unread.
+            // The except list is authoritative: an explicit .encrypted() on an
+            // excepted name is ignored, the value is written plain, and a warning
+            // names the conflict. Write and read then agree.
+            const { transport, restore } = installCapturingLogger();
+            try
+            {
+                const manager = CookieManager.fromConfig({ except: ["XSRF-TOKEN"] }, true);
+                const context = requestContext();
+                context.response.cookie(Cookie.create("XSRF-TOKEN", "csrf-abc123").encrypted());
+
+                await manager.flush(context);
+                await flushTestLogger();
+
+                // The wire value is the raw plaintext, NOT a Lockbox token.
+                const wireValue = wireValueFor(context, "XSRF-TOKEN");
+                expect(wireValue).toBe("csrf-abc123");
+                // The warning came from the excepted-name path specifically — not
+                // the no-crypto fallback, which shares the "writing it plain" tail.
+                expect(exceptDowngradeWarningWasLogged(transport, "XSRF-TOKEN")).toBe(true);
+
+                // Symmetry restored: the inbound leg returns the same plaintext.
+                expect(await manager.resolve("XSRF-TOKEN", wireValue!)).toBe("csrf-abc123");
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        test("an explicit .signed() on an excepted name is also downgraded to plain + WARN", async () =>
+        {
+            // Same authority for signing. A signed value changes the wire form to
+            // a vs1 token, which the unified read (request.cookie) returns raw for
+            // an excepted name — and a frontend reading document.cookie would see
+            // the token, not the bare value. The except list wins: written plain.
+            const { transport, restore } = installCapturingLogger();
+            try
+            {
+                const manager = CookieManager.fromConfig({ except: ["XSRF-TOKEN"] }, true);
+                const context = requestContext();
+                context.response.cookie(Cookie.create("XSRF-TOKEN", "csrf-abc123").signed());
+
+                await manager.flush(context);
+                await flushTestLogger();
+
+                const wireValue = wireValueFor(context, "XSRF-TOKEN");
+                expect(wireValue).toBe("csrf-abc123");
+                expect(wireValue!.startsWith("vs1.")).toBe(false);
+                expect(exceptDowngradeWarningWasLogged(transport, "XSRF-TOKEN")).toBe(true);
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        test("an explicit .plain() on an excepted name is written plain WITHOUT a warning — no conflict to flag", async () =>
+        {
+            // .plain() agrees with the except list, so there is nothing to
+            // downgrade and no warning fires. Distinguishes "downgraded a
+            // conflicting mode" from "plain by request".
+            const { transport, restore } = installCapturingLogger();
+            try
+            {
+                const manager = CookieManager.fromConfig({ except: ["XSRF-TOKEN"] }, true);
+                const context = requestContext();
+                context.response.cookie(Cookie.create("XSRF-TOKEN", "csrf-abc123").plain());
+
+                await manager.flush(context);
+                await flushTestLogger();
+
+                expect(wireValueFor(context, "XSRF-TOKEN")).toBe("csrf-abc123");
+                expect(degradeWarningWasLogged(transport, "XSRF-TOKEN")).toBe(false);
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        test("an explicit .encrypted() on a NON-excepted name is honoured — the downgrade is scoped to excepted names only", async () =>
+        {
+            // Boundary guard: the except-list downgrade must not over-reach. A name
+            // NOT on the except list still encrypts when .encrypted() is requested,
+            // round-tripping under the cookie purpose + name AAD. If this regressed
+            // to plain, encryption-by-builder would be broken for every cookie.
             const manager = CookieManager.fromConfig({ except: ["XSRF-TOKEN"] }, true);
             const context = requestContext();
-            context.response.cookie(Cookie.create("XSRF-TOKEN", "csrf-abc123").encrypted());
+            context.response.cookie(Cookie.create("session", "secret-value").encrypted());
 
             await manager.flush(context);
 
-            const wireValue = wireValueFor(context, "XSRF-TOKEN");
+            const wireValue = wireValueFor(context, "session");
             expect(wireValue).toBeDefined();
-            expect(wireValue).not.toBe("csrf-abc123");
-            // Ground truth that it was genuinely AEAD-encrypted under the cookie
-            // purpose + name AAD — decrypting directly via Lockbox is the same
-            // operation the manager performed internally.
-            expect(await Lockbox.forPurpose(COOKIE_PURPOSE).decrypt(wireValue!, { aad: "XSRF-TOKEN" }))
-                .toBe("csrf-abc123");
-
-            // The except list is asymmetric: it governs the INBOUND leg by name
-            // unconditionally. resolve() has no per-cookie protection metadata —
-            // only the name — so an excepted name is always read as plaintext, and
-            // the force-encrypted token comes back raw rather than decrypted.
-            expect(await manager.resolve("XSRF-TOKEN", wireValue!)).toBe(wireValue);
+            expect(wireValue).not.toBe("secret-value");
+            expect(await Lockbox.forPurpose(COOKIE_PURPOSE).decrypt(wireValue!, { aad: "session" }))
+                .toBe("secret-value");
         });
 
         test("with encrypt:false, an Auto cookie is written plain", async () =>

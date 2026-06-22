@@ -30,7 +30,11 @@ import { SetCookieSerializer, type ResolvedSetCookieAttributes } from "@voltis/m
  *     resolves to `undefined` (absent), never a throw.
  *   - Outbound `flush` — each queued cookie's value is protected per its
  *     effective mode (Auto → except/encrypted; or an explicit
- *     `.encrypted()` / `.signed()` / `.plain()`), the policy defaults are
+ *     `.encrypted()` / `.signed()` / `.plain()`), with one override: a name on
+ *     the `except` list is always written plain. The except list is
+ *     authoritative — an explicit `.encrypted()` / `.signed()` on an excepted
+ *     name is downgraded to plain with a warning, so the wire form always
+ *     matches what the inbound leg reads back. The policy defaults are then
  *     merged, the attributes are validated (SameSite/None, `__Host-` /
  *     `__Secure-` prefixes, Partitioned), the size budget is enforced, and one
  *     `Set-Cookie` header is appended per cookie.
@@ -197,25 +201,63 @@ export class CookieManager implements CookieResolver
 
     private effectiveProtection(cookie: Cookie): CookieProtection
     {
-        if (cookie.protection !== CookieProtection.Auto)
+        if (cookie.protection === CookieProtection.Auto)
         {
-            // An explicit mode wins — except in the no-crypto fallback, where an
-            // encrypted/signed request cannot be honoured and degrades to plain
-            // with a warning (real boots always have encryption available).
-            if (this.config.cryptoEnabled === false && cookie.protection !== CookieProtection.Plain)
-            {
-                log().channel("HTTP").warn(
-                    `Cookie '${cookie.name}' requested ${cookie.protection} protection but no encryption is ` +
-                    `configured; writing it plain.`
-                );
-
-                return CookieProtection.Plain;
-            }
-
-            return cookie.protection;
+            // Auto defers to policy: excepted (or no-crypto) names go plain, the
+            // rest are encrypted.
+            return this.isPlaintextName(cookie.name) === true ? CookieProtection.Plain : CookieProtection.Encrypted;
         }
 
-        return this.isPlaintextName(cookie.name) === true ? CookieProtection.Plain : CookieProtection.Encrypted;
+        // An explicit .plain() is honoured as-is and never conflicts.
+        if (cookie.protection === CookieProtection.Plain)
+        {
+            return CookieProtection.Plain;
+        }
+
+        // From here an explicit .encrypted() / .signed() was requested. It is
+        // honoured only when the cookie can actually be read back in that form.
+        // Two conditions make that impossible, and each resolves toward the
+        // plaintext contract with a WARN rather than 500-ing the response or
+        // shipping a value the read path would hand back unprotected:
+        //
+        //   1. No encryption is configured (the headless / no-crypto fallback).
+        //   2. The name is on the plaintext `except` list. The except list is
+        //      authoritative: inbound resolve() returns excepted names verbatim
+        //      (it sees only the name, never the write-side mode), so an
+        //      encrypted/signed value under an excepted name would never be
+        //      decrypted/verified on read. Honouring the explicit mode here
+        //      would ship a protected value that request.cookie() returns raw —
+        //      the exact write/read asymmetry this guard removes.
+        if (this.config.cryptoEnabled === false)
+        {
+            this.warnProtectionDowngrade(cookie, "no encryption is configured");
+            return CookieProtection.Plain;
+        }
+
+        if (this.config.except.has(cookie.name) === true)
+        {
+            this.warnProtectionDowngrade(
+                cookie,
+                "its name is on the plaintext cookie exception list (http.cookies.except) and "
+                + "excepted names are always read back verbatim"
+            );
+            return CookieProtection.Plain;
+        }
+
+        return cookie.protection;
+    }
+
+    /**
+     * Log the HTTP-channel warning emitted when an explicit `.encrypted()` /
+     * `.signed()` request cannot be honoured and the cookie is written plain
+     * instead. `reason` is the clause naming why — the shared "writing it
+     * plain" tail is what makes both downgrade paths greppable as one family.
+     */
+    private warnProtectionDowngrade(cookie: Cookie, reason: string): void
+    {
+        log().channel("HTTP").warn(
+            `Cookie '${cookie.name}' requested ${cookie.protection} protection but ${reason}; writing it plain.`
+        );
     }
 
     private resolveAttributes(cookie: Cookie): ResolvedSetCookieAttributes
