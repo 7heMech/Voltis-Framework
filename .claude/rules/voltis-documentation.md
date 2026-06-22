@@ -241,6 +241,7 @@ When creating or modifying documentation:
 - always consider whether the docs index needs updating
 - ensure new pages are discoverable from `docs/README.md`
 - ensure the framework README still correctly points to the documentation
+- if the feature adds a production-relevant env var or secure default (e.g. `APP_ENV`-gated behaviour), consider whether the deployment checklist in `docs/deployment/config-and-env-in-production.md` needs a line
 
 Documentation is not complete unless it is properly linked and discoverable.
 
