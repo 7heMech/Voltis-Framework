@@ -100,6 +100,21 @@ function exceptDowngradeWarningWasLogged(transport: CapturingTransport, cookieNa
 }
 
 /**
+ * Whether the downgrade warning recorded for `cookieName` came from the
+ * **global `encrypt: false`** path specifically (not the no-crypto fallback or
+ * the except list). Pinned by the "encryption is disabled" phrase only that
+ * path emits, so a test cannot pass on the wrong downgrade reason.
+ */
+function encryptDisabledDowngradeWarningWasLogged(transport: CapturingTransport, cookieName: string): boolean
+{
+    return transport.records().some((record) =>
+        record.channel === "HTTP"
+        && record.message.includes(`Cookie '${cookieName}'`)
+        && record.message.includes("writing it plain")
+        && record.message.includes("encryption is disabled"));
+}
+
+/**
  * Whether the capturing transport recorded the oversize-budget warning for
  * `cookieName` — the message unique to the `onOversize: "warn"` path, naming
  * the cookie and the browser-drop consequence.
@@ -383,35 +398,60 @@ describe("CookieManager (integration — policy via flush / resolve / resolveSig
             expect(wireValueFor(context, "session")).toBe("value");
         });
 
-        test("with encrypt:false, an explicit .encrypted() cookie is still encrypted on the wire", async () =>
+        test("with encrypt:false, an explicit .encrypted() on a non-excepted name is downgraded to plain + WARN — and reads return the same plaintext", async () =>
         {
-            // Disabling encrypt-by-default does NOT disable crypto — an explicit
-            // mode is always honoured while a real manager has crypto available.
-            // (resolve() with encrypt:false treats every name as plaintext on the
-            // inbound leg, so the wire value is verified by decrypting directly.)
-            const manager = CookieManager.fromConfig({ encrypt: false }, true);
-            const context = requestContext();
-            context.response.cookie(Cookie.create("session", "value").encrypted());
+            // Regression for a write/read asymmetry. `encrypt: false` makes the
+            // inbound read treat EVERY name as plaintext (resolve returns it raw),
+            // so honouring an explicit .encrypted() would ship ciphertext that
+            // request.cookie() hands back unread — the same mismatch the except
+            // list guards against. `encrypt: false` is treated identically: the
+            // explicit mode is dropped, the value written plain, and warned.
+            const { transport, restore } = installCapturingLogger();
+            try
+            {
+                const manager = CookieManager.fromConfig({ encrypt: false }, true);
+                const context = requestContext();
+                context.response.cookie(Cookie.create("session", "value").encrypted());
 
-            await manager.flush(context);
+                await manager.flush(context);
+                await flushTestLogger();
 
-            const wireValue = wireValueFor(context, "session");
-            expect(wireValue).not.toBe("value");
-            expect(await Lockbox.forPurpose(COOKIE_PURPOSE).decrypt(wireValue!, { aad: "session" }))
-                .toBe("value");
+                // Written plain — the raw value, NOT a Lockbox token.
+                const wireValue = wireValueFor(context, "session");
+                expect(wireValue).toBe("value");
+                expect(encryptDisabledDowngradeWarningWasLogged(transport, "session")).toBe(true);
+
+                // Symmetry pinned through the READ path (resolve), not a direct
+                // Lockbox.decrypt: what was written is what reads back.
+                expect(await manager.resolve("session", wireValue!)).toBe("value");
+            }
+            finally
+            {
+                restore();
+            }
         });
 
-        test("with encrypt:false, an explicit .signed() cookie is still signed", async () =>
+        test("with encrypt:false, an explicit .signed() on a non-excepted name is also downgraded to plain + WARN", async () =>
         {
-            const manager = CookieManager.fromConfig({ encrypt: false }, true);
-            const context = requestContext();
-            context.response.cookie(Cookie.create("flag", "en-GB").signed());
+            const { transport, restore } = installCapturingLogger();
+            try
+            {
+                const manager = CookieManager.fromConfig({ encrypt: false }, true);
+                const context = requestContext();
+                context.response.cookie(Cookie.create("flag", "en-GB").signed());
 
-            await manager.flush(context);
+                await manager.flush(context);
+                await flushTestLogger();
 
-            const wireValue = wireValueFor(context, "flag");
-            expect(wireValue!.startsWith("vs1.")).toBe(true);
-            expect(await manager.resolveSigned("flag", wireValue!)).toBe("en-GB");
+                const wireValue = wireValueFor(context, "flag");
+                expect(wireValue).toBe("en-GB");
+                expect(wireValue!.startsWith("vs1.")).toBe(false);
+                expect(encryptDisabledDowngradeWarningWasLogged(transport, "flag")).toBe(true);
+            }
+            finally
+            {
+                restore();
+            }
         });
     });
 

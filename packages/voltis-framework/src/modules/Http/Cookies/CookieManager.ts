@@ -213,36 +213,47 @@ export class CookieManager implements CookieResolver
         }
 
         // From here an explicit .encrypted() / .signed() was requested. It is
-        // honoured only when the cookie can actually be read back in that form.
-        // Two conditions make that impossible, and each resolves toward the
-        // plaintext contract with a WARN rather than 500-ing the response or
-        // shipping a value the read path would hand back unprotected:
-        //
-        //   1. No encryption is configured (the headless / no-crypto fallback).
-        //   2. The name is on the plaintext `except` list. The except list is
-        //      authoritative: inbound resolve() returns excepted names verbatim
-        //      (it sees only the name, never the write-side mode), so an
-        //      encrypted/signed value under an excepted name would never be
-        //      decrypted/verified on read. Honouring the explicit mode here
-        //      would ship a protected value that request.cookie() returns raw —
-        //      the exact write/read asymmetry this guard removes.
-        if (this.config.cryptoEnabled === false)
+        // honoured ONLY when the inbound read would actually decrypt / verify the
+        // value back. `isPlaintextName` is the single predicate that decides
+        // whether a name is read back RAW (no decryption) — true for the no-crypto
+        // fallback, a global `encrypt: false`, OR a name on the `except` list.
+        // Whenever it holds, honouring the explicit mode would ship a protected
+        // value that `request.cookie()` hands back verbatim — the write/read
+        // asymmetry — so downgrade to plain with a WARN instead (never 500, never
+        // ship a value the read path returns unprotected). Gating on the very
+        // predicate the read path uses keeps the write and read legs from ever
+        // drifting apart.
+        if (this.isPlaintextName(cookie.name) === true)
         {
-            this.warnProtectionDowngrade(cookie, "no encryption is configured");
-            return CookieProtection.Plain;
-        }
-
-        if (this.config.except.has(cookie.name) === true)
-        {
-            this.warnProtectionDowngrade(
-                cookie,
-                "its name is on the plaintext cookie exception list (http.cookies.except) and "
-                + "excepted names are always read back verbatim"
-            );
+            this.warnProtectionDowngrade(cookie, this.plaintextReadReason());
             return CookieProtection.Plain;
         }
 
         return cookie.protection;
+    }
+
+    /**
+     * Why an explicit encrypted/signed mode cannot be honoured — the specific
+     * `isPlaintextName` condition that makes the inbound read return the value
+     * raw. Only reached on the downgrade path (where `isPlaintextName` is already
+     * true), and ordered to mirror `isPlaintextName` so the reason names the
+     * condition that actually fired; the final branch is the sole remaining case
+     * (an `except`-listed name).
+     */
+    private plaintextReadReason(): string
+    {
+        if (this.config.cryptoEnabled === false)
+        {
+            return "no encryption is configured";
+        }
+
+        if (this.config.encrypt === false)
+        {
+            return "cookie encryption is disabled (http.cookies.encrypt is false)";
+        }
+
+        return "its name is on the plaintext cookie exception list (http.cookies.except) and "
+            + "excepted names are always read back verbatim";
     }
 
     /**

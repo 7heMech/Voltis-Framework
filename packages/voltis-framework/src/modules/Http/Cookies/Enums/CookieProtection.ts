@@ -13,11 +13,13 @@
  *   - `Plain`     — value written verbatim, no protection. For cookies that
  *                   must be plain by contract (e.g. a JS-readable token).
  *
- * The plaintext exception list (`http.cookies.except`) wins over an explicit
- * mode: a name on it is always written plain, so `Encrypted` / `Signed` on an
- * excepted name is ignored (downgraded to plain with a warning) because excepted
- * names are read back verbatim on the inbound leg. Remove the name from `except`
- * to protect it.
+ * An explicit `Encrypted` / `Signed` is honoured only when the inbound read
+ * would actually decrypt / verify the value back. When a name is instead read
+ * back verbatim — it is on the plaintext `except` list, or cookie encryption is
+ * off (`http.cookies.encrypt: false`, or no encryption configured) — the
+ * explicit mode is dropped (written plain, with a warning) so the wire form
+ * matches what `request.cookie(name)` returns. Remove the name from `except`
+ * (or enable encryption) to protect it.
  *
  * On read, `request.cookie(name)` transparently handles `Auto` / `Encrypted` /
  * `Plain`; `Signed` cookies are read explicitly via `request.signedCookie(name)`.
