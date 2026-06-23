@@ -263,9 +263,25 @@ export class CookieManager implements CookieResolver
         const attributes = cookie.attributes;
         const defaults = this.config.defaults;
 
+        // The __Host- prefix forbids a Domain and mandates Path=/, so the blanket
+        // domain/path defaults must NOT be merged onto a __Host- cookie: a
+        // configured `defaults.domain` (a normal subdomain-sharing choice) would
+        // otherwise be inherited by every __Host- cookie that sets none of its
+        // own, trip the prefix validator, and 500 at flush. The prefix constraint
+        // wins over the convenience default — the default is dropped (with a warn,
+        // below) rather than applied. An EXPLICIT domain / non-"/" path is left
+        // untouched, so the validator still rejects that deliberate contradiction
+        // loudly. `__Secure-` is unaffected: it permits a Domain and any path.
+        const isHostScoped = CookiePrefix.isHostScoped(cookie.name);
+
+        if (isHostScoped === true)
+        {
+            this.warnIfHostPrefixDefaultsSuppressed(cookie);
+        }
+
         return {
-            domain:      attributes.domain ?? defaults.domain,
-            path:        attributes.path ?? defaults.path,
+            domain:      isHostScoped ? attributes.domain        : (attributes.domain ?? defaults.domain),
+            path:        isHostScoped ? (attributes.path ?? "/") : (attributes.path ?? defaults.path),
             expires:     attributes.expires,
             maxAge:      attributes.maxAge,
             secure:      attributes.secure ?? defaults.secure,
@@ -273,6 +289,32 @@ export class CookieManager implements CookieResolver
             sameSite:    attributes.sameSite ?? defaults.sameSite,
             partitioned: attributes.partitioned ?? defaults.partitioned,
         };
+    }
+
+    /**
+     * Warn when a configured blanket default is suppressed for a `__Host-`
+     * cookie — i.e. a `defaults.domain` is set but the cookie carries no domain,
+     * or a non-`/` `defaults.path` is set but the cookie carries no path. Surfaces
+     * that the default does not reach `__Host-` cookies (the prefix forbids a
+     * Domain and pins Path=/) so the operator isn't surprised by its absence on
+     * the wire. Silent when nothing was actually suppressed.
+     */
+    private warnIfHostPrefixDefaultsSuppressed(cookie: Cookie): void
+    {
+        const defaults = this.config.defaults;
+        const suppressedDomain = cookie.attributes.domain === undefined && defaults.domain !== undefined;
+        const suppressedPath = cookie.attributes.path === undefined && defaults.path !== "/";
+
+        if (suppressedDomain === false && suppressedPath === false)
+        {
+            return;
+        }
+
+        log().channel("HTTP").warn(
+            `Cookie '${cookie.name}' uses the __Host- prefix, so the configured cookie default `
+            + `Domain/Path is not applied to it (the prefix forbids a Domain and requires Path=/); `
+            + `writing it with no Domain and Path=/.`
+        );
     }
 
     private validateResolvedAttributes(name: string, attributes: ResolvedSetCookieAttributes): void

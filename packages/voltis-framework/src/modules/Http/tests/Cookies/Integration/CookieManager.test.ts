@@ -112,6 +112,21 @@ function oversizeWarningWasLogged(transport: CapturingTransport, cookieName: str
         && record.message.includes("budget"));
 }
 
+/**
+ * Whether a blanket-default-suppressed warning was recorded for a `__Host-`
+ * `cookieName` — the message unique to the path where a configured
+ * `defaults.domain` / non-`/` `defaults.path` is dropped because the prefix
+ * forbids it. Pinned by the "configured cookie default" phrase only that path
+ * emits.
+ */
+function hostPrefixDefaultDropWarningWasLogged(transport: CapturingTransport, cookieName: string): boolean
+{
+    return transport.records().some((record) =>
+        record.channel === "HTTP"
+        && record.message.includes(`Cookie '${cookieName}'`)
+        && record.message.includes("the configured cookie default"));
+}
+
 describe("CookieManager (integration — policy via flush / resolve / resolveSigned)", () =>
 {
     beforeEach(() =>
@@ -581,6 +596,102 @@ describe("CookieManager (integration — policy via flush / resolve / resolveSig
 
             expect(thrown).toBeInstanceOf(InvalidCookiePrefixError);
             expect((thrown as InvalidCookiePrefixError).message).toContain("the __Secure- prefix requires Secure");
+        });
+    });
+
+    describe("__Host- prefix overrides blanket domain/path defaults", () =>
+    {
+        test("a __Host- cookie does NOT inherit defaults.domain — it flushes valid with a warning, instead of 500ing (regression)", async () =>
+        {
+            // Regression: resolveAttributes merged defaults.domain into every
+            // cookie, so a configured default domain (a normal subdomain-sharing
+            // choice) was inherited by every __Host- cookie that set none of its
+            // own — which the __Host- prefix forbids — tripping the validator and
+            // 500ing at flush. The prefix constraint now wins: the blanket default
+            // is dropped (with a warn) so the __Host- cookie flushes with no Domain.
+            const { transport, restore } = installCapturingLogger();
+            try
+            {
+                const manager = CookieManager.fromConfig({ defaults: { domain: "example.com", secure: true } }, true);
+                const context = requestContext();
+                context.response.cookie(Cookie.create("__Host-session", "value").secure());
+
+                await manager.flush(context);
+                await flushTestLogger();
+
+                const header = setCookieHeaderFor(context, "__Host-session");
+                expect(header).toBeDefined();
+                expect(header).toContain("Secure");
+                expect(header).toContain("Path=/");
+                // The configured default domain was dropped — never reaches the wire.
+                expect(header).not.toContain("Domain=");
+                expect(hostPrefixDefaultDropWarningWasLogged(transport, "__Host-session")).toBe(true);
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        test("a __Host- cookie does NOT inherit a non-\"/\" defaults.path — it is forced to Path=/ (the latent twin of the domain bug)", async () =>
+        {
+            // defaults.path has the same exposure as defaults.domain, latent only
+            // because it usually equals "/". A non-"/" default would otherwise
+            // break the __Host- Path=/ rule; it is dropped to "/" with the warn.
+            const { transport, restore } = installCapturingLogger();
+            try
+            {
+                const manager = CookieManager.fromConfig({ defaults: { path: "/app", secure: true } }, true);
+                const context = requestContext();
+                context.response.cookie(Cookie.create("__Host-session", "value").secure());
+
+                await manager.flush(context);
+                await flushTestLogger();
+
+                const header = setCookieHeaderFor(context, "__Host-session");
+                expect(header).toBeDefined();
+                expect(header).toContain("Path=/");
+                expect(header).not.toContain("/app");
+                expect(hostPrefixDefaultDropWarningWasLogged(transport, "__Host-session")).toBe(true);
+            }
+            finally
+            {
+                restore();
+            }
+        });
+
+        test("an explicit .domain() on a __Host- cookie still throws even when defaults.domain is set — the default-drop never masks a deliberate contradiction", async () =>
+        {
+            // The default-drop is scoped to the INHERITED default. An explicit
+            // per-cookie domain is a deliberate contradiction of the prefix and
+            // stays a loud failure — the validator rejects it exactly as before.
+            const manager = CookieManager.fromConfig({ defaults: { domain: "example.com", secure: true } }, true);
+            const context = requestContext();
+            context.response.cookie(Cookie.create("__Host-session", "value").secure().domain("evil.example"));
+
+            let thrown: unknown = null;
+            try { await manager.flush(context); }
+            catch (error) { thrown = error; }
+
+            expect(thrown).toBeInstanceOf(InvalidCookiePrefixError);
+            expect((thrown as InvalidCookiePrefixError).message).toContain("the __Host- prefix forbids a Domain attribute");
+        });
+
+        test("a __Secure- cookie STILL inherits defaults.domain — the default-drop is scoped to __Host- only", async () =>
+        {
+            // Boundary guard: only __Host- forbids a Domain. __Secure- permits one,
+            // so the blanket default must still apply to it. If this regressed, the
+            // fix would have over-reached and stripped a legitimate default.
+            const manager = CookieManager.fromConfig({ defaults: { domain: "example.com", secure: true } }, true);
+            const context = requestContext();
+            context.response.cookie(Cookie.create("__Secure-session", "value").secure());
+
+            await manager.flush(context);
+
+            const header = setCookieHeaderFor(context, "__Secure-session");
+            expect(header).toBeDefined();
+            expect(header).toContain("Domain=example.com");
+            expect(header).toContain("Secure");
         });
     });
 

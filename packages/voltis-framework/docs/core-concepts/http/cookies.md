@@ -234,6 +234,8 @@ Cookies whose names use the browser-enforced security prefixes are validated aga
 
 A cookie that violates its prefix is rejected with `InvalidCookiePrefixError` rather than written in a form the browser would refuse.
 
+The blanket `defaults.domain` / `defaults.path` are **not** applied to a `__Host-` cookie — the prefix forbids a `Domain` and pins `Path=/`, so inheriting a default there would only break the cookie. The default is dropped (with a warning on the `HTTP` channel) so a configured default never makes your `__Host-` cookies fail. An *explicit* `.domain(...)` or non-`/` `.path(...)` set on a `__Host-` cookie is still a deliberate contradiction and is rejected with `InvalidCookiePrefixError`. (`__Secure-` permits a `Domain`, so defaults apply to it normally.)
+
 ### Size guard
 
 A cookie that serialises beyond the per-cookie byte budget (`http.cookies.maxBytes`, default 4096 — the threshold browsers cap at) is caught early. Encryption inflates the payload, so a value that is comfortable in plaintext can blow the limit once encrypted. The default posture is `throw` (fail loud); set `onOversize: "warn"` to log and emit anyway and let the browser decide.
