@@ -249,12 +249,28 @@ If one of these adversarial cases fails, the first hypothesis is "the implementa
 Hazards worth a probe per primitive type (extend for the actual value the code handles):
 
 - **`number`**: IEEE 754 rounding (`0.1 + 0.2 !== 0.3`, `0.3 % 0.1 !== 0`), `NaN`, `±Infinity`, `-0`, negative values where the implementation looks signed-agnostic, very large / very small magnitudes.
-- **`string`**: emoji and surrogate pairs (`"🙂".length === 2`), combining marks (`"é"` vs precomposed `"é"`), normalisation form differences, empty string, very long input.
+- **`string`**: emoji and surrogate pairs (`"🙂".length === 2`), combining marks (`"é"` vs precomposed `"é"`), normalisation form differences, empty string, very long input. Write any non-printable code point (NUL, DEL, separators, lone surrogates) as an escape, never a raw byte — see *Keep test files plain-text* below.
 - **`Date`**: DST transitions, leap years, timezone offsets, year boundaries, `new Date("invalid")`.
 - **arrays / records**: empty, single-element, sparse / holes, duplicates, prototype-polluted keys (`__proto__`, `constructor`).
 - **regex / parsers**: pathological inputs that could trigger catastrophic backtracking; inputs containing the delimiter or escape characters of the parser's own grammar.
 
 The list isn't exhaustive — it's a starting set. The mindset is the thing: pick the type the implementation operates on, list its known footguns, and write a case for each. If the implementation can't handle one, that's the bug the test suite was supposed to find.
+
+### Keep test files plain-text — no accidental git-binary blobs
+
+The adversarial string cases above (NUL, DEL, BOM, line / paragraph separators, lone surrogates) must be written as **escape sequences in source**, never as a raw non-printable byte pasted into a string literal:
+
+```ts
+// ✅ GOOD — plain-text source, byte-identical at runtime
+const nameWithNul = "a\x00b";   // U+0000 NUL
+const nameWithDel = "a\x7Fb";   // U+007F DEL
+
+// ❌ BAD — a raw NUL / DEL byte in the literal turns the whole file binary
+```
+
+A single raw control byte makes git classify the **entire file as binary**: `git diff` shows no hunks, GitHub renders "Binary file not shown", `blame` and normalisation tooling break, and the PR review bot cannot anchor inline comments to it. The escape form (`\x00`, `\x7F`, `\uHHHH`) is byte-for-byte identical at runtime — `charCodeAt(1)).toBe(0)` behaves exactly the same — so always pair it with length / `charCodeAt` assertions that pin the intended byte against silent drift.
+
+This bans only the *accident*, not the technique. Testing control characters is encouraged — it is exactly the kind of type-domain hazard the section above asks for — and a genuinely-needed binary asset committed under `tests/fixtures/` is still fine. The rule is simply that a standard `*.test.ts` file should never silently become a git-binary blob when a plain-text escape would do.
 
 ### Pin the failure path — `.ok === false` is not enough
 
