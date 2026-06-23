@@ -15,6 +15,7 @@ This page is the map of the module. Read it for the shape of the layer, then fol
 - The response is built fluently: `response.json(...)`, `.html(...)`, `.text(...)`, `.xml(...)`, `.redirect(...)`, `.empty()`, with chainable status and header mutators. See [Response](./response.md).
 - Serve multiple representations from one endpoint with `context.respondTo({ json, html, xml })` — it runs the branch matching the client's `Accept` header and raises an automatic `406` when none fit. See [Content Negotiation](./content-negotiation.md).
 - First-class HTTP caching: `ETag` validators, conditional `304 Not Modified` short-circuiting, and a `CacheControl` directive builder. See [Caching and conditional requests](./caching.md).
+- Secure-by-default cookies: encrypted and authenticated by default (with signed and plain modes), read with `request.cookie(...)` and set with `response.cookie(...)`. See [Cookies](./cookies.md).
 - Production edge handling out of the box: proxy-aware client IPs, a trusted-host firewall, CORS, and request-body size caps. See [Trusted proxies](./trusted-proxies.md), [Trusted hosts](./trusted-hosts.md), [CORS](./cors.md), and [Request size limits](./request-size-limits.md).
 
 ---
@@ -111,6 +112,10 @@ For the complete walkthrough — including the per-request DI scope and the thre
 - [Headers](./headers.md) — reading date headers via `request.tryDateHeader`, the bearer-token helper, the auto-stamped `Date` response header, and setting `Last-Modified` / `Expires`.
 - [Caching and conditional requests](./caching.md) — `ETag`, `If-None-Match` / `If-Modified-Since` → `304` via `isNotModified()` / `notModified()`, and the `CacheControl` directive builder.
 - [The Vary header](./vary.md) — the accumulating `response.vary()` / `getVary()`, the values content negotiation and CORS set automatically, and the response-cache correctness it protects.
+
+### Cookies and state
+
+- [Cookies](./cookies.md) — the secure-by-default cookie subsystem: `request.cookie` / `request.signedCookie` reads, `response.cookie` / `expireCookie` writes, the `Cookie` builder, the encrypted / signed / plain protection modes, the `__Host-` / `__Secure-` prefixes, and the `http.cookies` config.
 
 ### Cross-origin and request limits
 

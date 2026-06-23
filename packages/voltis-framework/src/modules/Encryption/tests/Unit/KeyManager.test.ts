@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
 import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
 import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
+import { KeyUsage } from "@voltis/modules/Encryption/Types/KeyUsage";
 import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -526,7 +527,7 @@ describe("KeyManager", () =>
             const currentKey = KeyManager.parseAppKey(TEST_APP_KEY);
             const manager = new KeyManager(currentKey, []);
 
-            const { kid, derivedKey } = manager.deriveCurrent(null, 32);
+            const { kid, derivedKey } = manager.deriveCurrent(KeyUsage.Encryption, null, 32);
 
             expect(kid).toBe(currentKey.kid);
             expect(derivedKey.length).toBe(32);
@@ -536,8 +537,8 @@ describe("KeyManager", () =>
         {
             const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
 
-            const first  = manager.deriveCurrent("purpose-x", 32);
-            const second = manager.deriveCurrent("purpose-x", 32);
+            const first  = manager.deriveCurrent(KeyUsage.Encryption, "purpose-x", 32);
+            const second = manager.deriveCurrent(KeyUsage.Encryption, "purpose-x", 32);
 
             expect(first.derivedKey.equals(second.derivedKey)).toBe(true);
         });
@@ -546,8 +547,8 @@ describe("KeyManager", () =>
         {
             const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
 
-            const purposeAlpha = manager.deriveCurrent("alpha", 32);
-            const purposeBeta  = manager.deriveCurrent("beta", 32);
+            const purposeAlpha = manager.deriveCurrent(KeyUsage.Encryption, "alpha", 32);
+            const purposeBeta  = manager.deriveCurrent(KeyUsage.Encryption, "beta", 32);
 
             expect(purposeAlpha.derivedKey.equals(purposeBeta.derivedKey)).toBe(false);
             // Both reference the same root kid — they are derived
@@ -565,8 +566,8 @@ describe("KeyManager", () =>
             // derivation. Pin this property.
             const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
 
-            const nullPurpose = manager.deriveCurrent(null, 32);
-            const userDefault = manager.deriveCurrent("default", 32);
+            const nullPurpose = manager.deriveCurrent(KeyUsage.Encryption, null, 32);
+            const userDefault = manager.deriveCurrent(KeyUsage.Encryption, "default", 32);
 
             expect(nullPurpose.derivedKey.equals(userDefault.derivedKey)).toBe(false);
         });
@@ -590,8 +591,8 @@ describe("KeyManager", () =>
             // even when both paths are populated.
             const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
 
-            const nullPurpose  = manager.deriveCurrent(null, 32);
-            const emptyPurpose = manager.deriveCurrent("",   32);
+            const nullPurpose  = manager.deriveCurrent(KeyUsage.Encryption, null, 32);
+            const emptyPurpose = manager.deriveCurrent(KeyUsage.Encryption, "",   32);
 
             expect(nullPurpose.derivedKey.equals(emptyPurpose.derivedKey)).toBe(false);
         });
@@ -613,13 +614,13 @@ describe("KeyManager", () =>
 
             // Ordering 1: null first, then ""
             const managerNullFirst = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
-            const nullThenEmptyNull  = managerNullFirst.deriveCurrent(null, 32);
-            const nullThenEmptyEmpty = managerNullFirst.deriveCurrent("",   32);
+            const nullThenEmptyNull  = managerNullFirst.deriveCurrent(KeyUsage.Encryption, null, 32);
+            const nullThenEmptyEmpty = managerNullFirst.deriveCurrent(KeyUsage.Encryption, "",   32);
 
             // Ordering 2: "" first, then null
             const managerEmptyFirst = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
-            const emptyThenNullEmpty = managerEmptyFirst.deriveCurrent("",   32);
-            const emptyThenNullNull  = managerEmptyFirst.deriveCurrent(null, 32);
+            const emptyThenNullEmpty = managerEmptyFirst.deriveCurrent(KeyUsage.Encryption, "",   32);
+            const emptyThenNullNull  = managerEmptyFirst.deriveCurrent(KeyUsage.Encryption, null, 32);
 
             // Across both orderings, the same logical path must
             // produce the same bytes — proving the cache returned
@@ -641,12 +642,12 @@ describe("KeyManager", () =>
             // instance, though that's an implementation detail).
             const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
 
-            const first  = manager.deriveCurrent(null, 32);
-            const second = manager.deriveCurrent(null, 32);
+            const first  = manager.deriveCurrent(KeyUsage.Encryption, null, 32);
+            const second = manager.deriveCurrent(KeyUsage.Encryption, null, 32);
             expect(first.derivedKey.equals(second.derivedKey)).toBe(true);
 
-            const firstEmpty  = manager.deriveCurrent("", 32);
-            const secondEmpty = manager.deriveCurrent("", 32);
+            const firstEmpty  = manager.deriveCurrent(KeyUsage.Encryption, "", 32);
+            const secondEmpty = manager.deriveCurrent(KeyUsage.Encryption, "", 32);
             expect(firstEmpty.derivedKey.equals(secondEmpty.derivedKey)).toBe(true);
         });
 
@@ -670,8 +671,8 @@ describe("KeyManager", () =>
 
             // Canonical pair (32 / 64) — the common HKDF sizes
             // when deriving symmetric keys.
-            const short = manager.deriveCurrent("purpose", 32);
-            const long  = manager.deriveCurrent("purpose", 64);
+            const short = manager.deriveCurrent(KeyUsage.Encryption, "purpose", 32);
+            const long  = manager.deriveCurrent(KeyUsage.Encryption, "purpose", 64);
             expect(short.derivedKey.length).toBe(32);
             expect(long.derivedKey.length).toBe(64);
             expect(long.derivedKey.subarray(0, 32).equals(short.derivedKey)).toBe(true);
@@ -680,8 +681,8 @@ describe("KeyManager", () =>
             // is not specific to the 32/64 case; it's the
             // general stream-truncation contract holding across
             // an order-of-magnitude length ratio.
-            const smaller = manager.deriveCurrent("other-purpose", 16);
-            const larger  = manager.deriveCurrent("other-purpose", 128);
+            const smaller = manager.deriveCurrent(KeyUsage.Encryption, "other-purpose", 16);
+            const larger  = manager.deriveCurrent(KeyUsage.Encryption, "other-purpose", 128);
             expect(smaller.derivedKey.length).toBe(16);
             expect(larger.derivedKey.length).toBe(128);
             expect(larger.derivedKey.subarray(0, 16).equals(smaller.derivedKey)).toBe(true);
@@ -711,7 +712,7 @@ describe("KeyManager", () =>
             const lengths = [1, 16, 24, 32, 48, 64, 96, 128, 200] as const;
             for (const length of lengths)
             {
-                const result = manager.deriveCurrent("length-grid", length);
+                const result = manager.deriveCurrent(KeyUsage.Encryption, "length-grid", length);
                 expect(result.derivedKey.length).toBe(length);
             }
         });
@@ -728,8 +729,8 @@ describe("KeyManager", () =>
 
             // Ordering 1: 32 first, then 64
             const managerShortFirst = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
-            const shortFirst32 = managerShortFirst.deriveCurrent("cache-by-length", 32);
-            const shortFirst64 = managerShortFirst.deriveCurrent("cache-by-length", 64);
+            const shortFirst32 = managerShortFirst.deriveCurrent(KeyUsage.Encryption, "cache-by-length", 32);
+            const shortFirst64 = managerShortFirst.deriveCurrent(KeyUsage.Encryption, "cache-by-length", 64);
             expect(shortFirst32.derivedKey.length).toBe(32);
             expect(shortFirst64.derivedKey.length).toBe(64);
             // The RFC 5869 stream-truncation property must hold
@@ -740,8 +741,8 @@ describe("KeyManager", () =>
 
             // Ordering 2: 64 first, then 32
             const managerLongFirst = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
-            const longFirst64 = managerLongFirst.deriveCurrent("cache-by-length", 64);
-            const longFirst32 = managerLongFirst.deriveCurrent("cache-by-length", 32);
+            const longFirst64 = managerLongFirst.deriveCurrent(KeyUsage.Encryption, "cache-by-length", 64);
+            const longFirst32 = managerLongFirst.deriveCurrent(KeyUsage.Encryption, "cache-by-length", 32);
             expect(longFirst64.derivedKey.length).toBe(64);
             expect(longFirst32.derivedKey.length).toBe(32);
             // Same prefix property, reversed cache-warming order.
@@ -766,10 +767,10 @@ describe("KeyManager", () =>
             // keyed caching) would show up here.
             const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
 
-            const first32  = manager.deriveCurrent("repeat-by-length", 32);
-            const second32 = manager.deriveCurrent("repeat-by-length", 32);
-            const first64  = manager.deriveCurrent("repeat-by-length", 64);
-            const second64 = manager.deriveCurrent("repeat-by-length", 64);
+            const first32  = manager.deriveCurrent(KeyUsage.Encryption, "repeat-by-length", 32);
+            const second32 = manager.deriveCurrent(KeyUsage.Encryption, "repeat-by-length", 32);
+            const first64  = manager.deriveCurrent(KeyUsage.Encryption, "repeat-by-length", 64);
+            const second64 = manager.deriveCurrent(KeyUsage.Encryption, "repeat-by-length", 64);
 
             expect(first32.derivedKey.equals(second32.derivedKey)).toBe(true);
             expect(first64.derivedKey.equals(second64.derivedKey)).toBe(true);
@@ -783,7 +784,7 @@ describe("KeyManager", () =>
             const currentKey = KeyManager.parseAppKey(TEST_APP_KEY);
             const manager = new KeyManager(currentKey, []);
 
-            const result = manager.deriveByKid(currentKey.kid, null, 32);
+            const result = manager.deriveByKid(currentKey.kid, KeyUsage.Encryption, null, 32);
 
             expect(result.derivedKey.length).toBe(32);
             expect(result.wasRotated).toBe(false);
@@ -795,7 +796,7 @@ describe("KeyManager", () =>
             const previousKey = KeyManager.parseAppKey(SECONDARY_TEST_APP_KEY);
             const manager = new KeyManager(currentKey, [previousKey]);
 
-            const result = manager.deriveByKid(previousKey.kid, null, 32);
+            const result = manager.deriveByKid(previousKey.kid, KeyUsage.Encryption, null, 32);
 
             expect(result.derivedKey.length).toBe(32);
             expect(result.wasRotated).toBe(true);
@@ -806,7 +807,7 @@ describe("KeyManager", () =>
             const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
 
             let thrown: unknown = null;
-            try { manager.deriveByKid("000000", null, 32); }
+            try { manager.deriveByKid("000000", KeyUsage.Encryption, null, 32); }
             catch (error) { thrown = error; }
 
             expect(thrown).toBeInstanceOf(KeyNotFoundError);
@@ -821,8 +822,8 @@ describe("KeyManager", () =>
             const currentKey = KeyManager.parseAppKey(TEST_APP_KEY);
             const manager = new KeyManager(currentKey, []);
 
-            const viaCurrent = manager.deriveCurrent("purpose-x", 32);
-            const viaKid     = manager.deriveByKid(currentKey.kid, "purpose-x", 32);
+            const viaCurrent = manager.deriveCurrent(KeyUsage.Encryption, "purpose-x", 32);
+            const viaKid     = manager.deriveByKid(currentKey.kid, KeyUsage.Encryption, "purpose-x", 32);
 
             expect(viaCurrent.derivedKey.equals(viaKid.derivedKey)).toBe(true);
         });
@@ -835,10 +836,114 @@ describe("KeyManager", () =>
             const previousKey = KeyManager.parseAppKey(SECONDARY_TEST_APP_KEY);
             const manager = new KeyManager(currentKey, [previousKey]);
 
-            const viaCurrent  = manager.deriveByKid(currentKey.kid,  "purpose-x", 32);
-            const viaPrevious = manager.deriveByKid(previousKey.kid, "purpose-x", 32);
+            const viaCurrent  = manager.deriveByKid(currentKey.kid, KeyUsage.Encryption, "purpose-x", 32);
+            const viaPrevious = manager.deriveByKid(previousKey.kid, KeyUsage.Encryption, "purpose-x", 32);
 
             expect(viaCurrent.derivedKey.equals(viaPrevious.derivedKey)).toBe(false);
+        });
+    });
+
+    describe("key-usage domain separation — encryption and signing keys never coincide", () =>
+    {
+        // Regression guard for a key-reuse hazard. HKDF-Expand truncates a
+        // single (PRK, info) stream to the requested length, so without a
+        // usage discriminant in the info string, deriveCurrent(purpose, 32)
+        // returns byte-identical material whether it backs an AES-256-GCM
+        // cipher or an HMAC-SHA256 signature — one secret feeding two
+        // primitives, a key-separation violation. The cookie subsystem signs
+        // and encrypts under the SAME purpose at the SAME 32-byte length, so
+        // this is the exact collision that must not exist. KeyUsage selects a
+        // distinct HKDF namespace per primitive ("voltis.encryption:*" vs
+        // "voltis.signing:*") so the two keys stay independent.
+
+        test("same root, same purpose, same length → DIFFERENT bytes for encryption vs signing", () =>
+        {
+            const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
+
+            // 32 bytes is the precise hazard: AES-256-GCM's key length and
+            // the signing key length are both 32, so length alone provides
+            // no separation — only the usage namespace does.
+            const encryptionKey = manager.deriveCurrent(KeyUsage.Encryption, "voltis.http.cookie", 32);
+            const signingKey    = manager.deriveCurrent(KeyUsage.Signing,    "voltis.http.cookie", 32);
+
+            expect(encryptionKey.derivedKey.equals(signingKey.derivedKey)).toBe(false);
+            // Same root key produced both — the difference is purely the
+            // usage namespace, not a different APP_KEY.
+            expect(encryptionKey.kid).toBe(signingKey.kid);
+        });
+
+        test("the separation holds for the default (null) purpose too, not only user purposes", () =>
+        {
+            const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
+
+            const encryptionKey = manager.deriveCurrent(KeyUsage.Encryption, null, 32);
+            const signingKey    = manager.deriveCurrent(KeyUsage.Signing,    null, 32);
+
+            expect(encryptionKey.derivedKey.equals(signingKey.derivedKey)).toBe(false);
+        });
+
+        test("the derived-key cache does not cross-serve between usages at the same (kid, purpose, length), in both warming orders", () =>
+        {
+            // The LRU is keyed by (kid, usage, purpose, length). Drop usage
+            // from that key and the cookie's encryption and signing keys —
+            // identical kid, purpose and length (32) — share one slot, so
+            // whichever was computed first is returned for both. Prove the
+            // usage segment keeps them apart regardless of which warms the
+            // cache first.
+
+            // Order 1: encryption first, then signing.
+            const managerEncryptFirst = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
+            const encFirstEnc = managerEncryptFirst.deriveCurrent(KeyUsage.Encryption, "shared", 32);
+            const encFirstSig = managerEncryptFirst.deriveCurrent(KeyUsage.Signing,    "shared", 32);
+
+            // Order 2: signing first, then encryption.
+            const managerSignFirst = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
+            const sigFirstSig = managerSignFirst.deriveCurrent(KeyUsage.Signing,    "shared", 32);
+            const sigFirstEnc = managerSignFirst.deriveCurrent(KeyUsage.Encryption, "shared", 32);
+
+            // Within each order, the two usages differ — no slot sharing.
+            expect(encFirstEnc.derivedKey.equals(encFirstSig.derivedKey)).toBe(false);
+            expect(sigFirstSig.derivedKey.equals(sigFirstEnc.derivedKey)).toBe(false);
+
+            // Across orders, the same (usage, purpose, length) is stable — a
+            // cross-serving cache would have leaked the first-warmed usage's
+            // bytes into the second call, breaking these.
+            expect(encFirstEnc.derivedKey.equals(sigFirstEnc.derivedKey)).toBe(true);
+            expect(encFirstSig.derivedKey.equals(sigFirstSig.derivedKey)).toBe(true);
+        });
+
+        test("HKDF-Expand stream-truncation cannot bridge the usages: the signing key is NOT a prefix of a longer encryption derivation", () =>
+        {
+            // Belt-and-braces against the specific HKDF footgun. If both
+            // usages shared an info string, the 32-byte signing key would be
+            // the exact 32-byte prefix of a 64-byte encryption derivation
+            // (RFC 5869 §2.3). Distinct namespaces break that relationship.
+            const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
+
+            const signing32    = manager.deriveCurrent(KeyUsage.Signing,    "prefix-probe", 32);
+            const encryption64 = manager.deriveCurrent(KeyUsage.Encryption, "prefix-probe", 64);
+
+            expect(encryption64.derivedKey.subarray(0, 32).equals(signing32.derivedKey)).toBe(false);
+        });
+
+        test("deriveByKid honours usage too — the verify path re-derives a signing key under the signing namespace", () =>
+        {
+            // The verify path re-derives the signing key via deriveByKid (so
+            // a previous key still verifies after rotation). It must select
+            // the signing namespace exactly as deriveCurrent does, or a token
+            // signed under the current key would fail against its own
+            // freshly-derived key.
+            const currentKey = KeyManager.parseAppKey(TEST_APP_KEY);
+            const manager = new KeyManager(currentKey, []);
+
+            const viaCurrentSigning = manager.deriveCurrent(KeyUsage.Signing, "p", 32);
+            const viaKidSigning     = manager.deriveByKid(currentKey.kid, KeyUsage.Signing, "p", 32);
+            // deriveByKid(Signing) reproduces deriveCurrent(Signing) for the current kid.
+            expect(viaKidSigning.derivedKey.equals(viaCurrentSigning.derivedKey)).toBe(true);
+
+            // And it stays distinct from the encryption key for the same kid / purpose / length.
+            const viaKidEncryption = manager.deriveByKid(currentKey.kid, KeyUsage.Encryption, "p", 32);
+            expect(viaKidSigning.derivedKey.equals(viaKidEncryption.derivedKey)).toBe(false);
         });
     });
 
@@ -872,7 +977,7 @@ describe("KeyManager", () =>
             // only performance, so this test pins correctness.
             const manager = new KeyManager(KeyManager.parseAppKey(TEST_APP_KEY), []);
 
-            const outputs = Array.from({ length: 10 }, () => manager.deriveCurrent("hot-purpose", 32).derivedKey);
+            const outputs = Array.from({ length: 10 }, () => manager.deriveCurrent(KeyUsage.Encryption, "hot-purpose", 32).derivedKey);
 
             for (let index = 1; index < outputs.length; index = index + 1)
             {

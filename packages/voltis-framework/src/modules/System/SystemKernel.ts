@@ -5,6 +5,7 @@ import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
@@ -154,6 +155,16 @@ export class SystemKernel
             ? await this.serviceContainer.resolve(resolverConstructor)
             : ForwardedHeaderResolver.disabled();
 
+        // Resolve the cookie manager the same way — registered by
+        // HttpFrameworkModule, threaded into the server like the proxy resolver
+        // so the per-request hot path (inbound decrypt + outbound flush) never
+        // touches the container. A minimal kernel with no HttpFrameworkModule
+        // (headless boot) falls back to the no-crypto plaintext manager.
+        const cookieManagerConstructor = CookieManager as unknown as ServiceConstructor<CookieManager>;
+        const cookieManager = this.serviceContainer.has(cookieManagerConstructor)
+            ? await this.serviceContainer.resolve(cookieManagerConstructor)
+            : CookieManager.plaintext();
+
         // The global request-body cap, threaded into the server like
         // hostname/port. Read from the kernel's own repository (never the
         // global accessor — headless boots may not have it bootstrapped).
@@ -170,6 +181,7 @@ export class SystemKernel
             corsRequestProcessor: this.corsRequestProcessor,
             serviceContainer: this.serviceContainer,
             trustedProxyResolver: trustedProxyResolver,
+            cookieManager: cookieManager,
             hostname: this.hostname,
             port: this.port,
             exceptionHandlers: this.exceptionHandlers,

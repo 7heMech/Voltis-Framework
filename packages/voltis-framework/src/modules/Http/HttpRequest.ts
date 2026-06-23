@@ -4,6 +4,9 @@ import { HttpMethod, isHttpMethod } from "@voltis/modules/Http/Enums/HttpMethod"
 import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { RequestUrl } from "@voltis/modules/Http/RequestUrl";
+import { CookieHeaderParser } from "@voltis/modules/Http/Cookies/CookieHeaderParser";
+import type { CookieResolver } from "@voltis/modules/Http/Cookies/CookieResolver";
+import { PlainCookieResolver } from "@voltis/modules/Http/Cookies/PlainCookieResolver";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import type { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedForwarding";
 import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
@@ -52,6 +55,13 @@ export type RequestConnectionOptions = {
     readonly remoteIp?: string | null;
     readonly scheme?: HttpScheme;
     readonly trustedProxyResolver?: ForwardedHeaderResolver;
+    /**
+     * Resolves inbound cookie values (decrypt / verify) — threaded by the
+     * server from the framework's `CookieManager`, exactly like
+     * {@link trustedProxyResolver}. Defaults to the no-crypto
+     * {@link PlainCookieResolver} when omitted (direct construction in tests).
+     */
+    readonly cookieResolver?: CookieResolver;
 };
 
 export class HttpRequest<RouteParams extends object = RouteParamValues>
@@ -73,6 +83,10 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     private acceptHeaderInstance: AcceptHeader | null;
     private resolvedForwarding: ResolvedForwarding | null;
     private requestUrlInstance: RequestUrl | null;
+    private readonly cookieResolver: CookieResolver;
+    private parsedCookies: ReadonlyMap<string, string> | null;
+    private readonly resolvedCookies: Map<string, string | undefined>;
+    private readonly resolvedSignedCookies: Map<string, string | undefined>;
 
     private constructor(
         method: HttpMethod,
@@ -83,7 +97,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         body: HttpRequestBody,
         remoteIp: string | null,
         serverScheme: HttpScheme,
-        trustedProxyResolver: ForwardedHeaderResolver
+        trustedProxyResolver: ForwardedHeaderResolver,
+        cookieResolver: CookieResolver
     )
     {
         this.requestMethod = method;
@@ -103,6 +118,10 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         this.acceptHeaderInstance = null;
         this.resolvedForwarding = null;
         this.requestUrlInstance = null;
+        this.cookieResolver = cookieResolver;
+        this.parsedCookies = null;
+        this.resolvedCookies = new Map<string, string | undefined>();
+        this.resolvedSignedCookies = new Map<string, string | undefined>();
     }
 
     /**
@@ -132,6 +151,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         const body = new HttpRequestBody(bunRequest);
         const serverScheme = options.scheme ?? HttpRequest.deriveSchemeFromUrl(bunRequest.url);
         const trustedProxyResolver = options.trustedProxyResolver ?? ForwardedHeaderResolver.disabled();
+        const cookieResolver = options.cookieResolver ?? PlainCookieResolver.instance();
 
         return new HttpRequest(
             method,
@@ -142,7 +162,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
             body,
             options.remoteIp ?? null,
             serverScheme,
-            trustedProxyResolver
+            trustedProxyResolver,
+            cookieResolver
         );
     }
 
@@ -460,6 +481,102 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     public hasHeader(name: string): boolean
     {
         return this.requestHeaders.has(name);
+    }
+
+    /**
+     * Read a cookie sent by the client, resolved through the default policy:
+     * an encrypted cookie is decrypted; a plaintext (excepted) cookie is
+     * returned as-is. Returns `undefined` when the cookie is absent OR when a
+     * decrypt fails — a tampered or stale-key value is treated as absent, never
+     * an error, so a single "no usable value" signal is all a caller handles
+     * (and key rotation never logs users out).
+     *
+     * Async because decryption is async. For a signed (readable + tamper-
+     * evident) cookie, use {@link signedCookie}.
+     */
+    public async cookie(name: string): Promise<string | undefined>
+    {
+        if (this.resolvedCookies.has(name) === true)
+        {
+            return this.resolvedCookies.get(name);
+        }
+
+        const rawValue = this.rawCookies().get(name);
+        const resolved = rawValue === undefined
+            ? undefined
+            : await this.cookieResolver.resolve(name, rawValue);
+
+        this.resolvedCookies.set(name, resolved);
+        return resolved;
+    }
+
+    /**
+     * Read a signed cookie — its value is plaintext but carries a MAC. Returns
+     * the verified value, or `undefined` when the cookie is absent or its
+     * signature fails to verify (treated as absent). Pairs with
+     * `Cookie.create(name, value).signed()` on the response side.
+     */
+    public async signedCookie(name: string): Promise<string | undefined>
+    {
+        if (this.resolvedSignedCookies.has(name) === true)
+        {
+            return this.resolvedSignedCookies.get(name);
+        }
+
+        const rawValue = this.rawCookies().get(name);
+        const resolved = rawValue === undefined
+            ? undefined
+            : await this.cookieResolver.resolveSigned(name, rawValue);
+
+        this.resolvedSignedCookies.set(name, resolved);
+        return resolved;
+    }
+
+    /**
+     * Whether the request sent a cookie with this name. Synchronous — it does
+     * not decrypt, so a present-but-undecryptable cookie still reports `true`.
+     */
+    public hasCookie(name: string): boolean
+    {
+        return this.rawCookies().has(name);
+    }
+
+    /**
+     * The names of every cookie the request sent, in header order. Synchronous,
+     * no decryption.
+     */
+    public cookieNames(): readonly string[]
+    {
+        return [...this.rawCookies().keys()];
+    }
+
+    /**
+     * How many cookies the request sent. Synchronous, no decryption.
+     */
+    public cookieCount(): number
+    {
+        return this.rawCookies().size;
+    }
+
+    /**
+     * The total inbound cookie size in bytes — the byte length of the raw
+     * `Cookie` header value. This is the figure that counts against the
+     * browser's ~50-cookie / ~4 KB per-domain budget, so it is the number to
+     * watch when deciding whether to trim what is stored client-side.
+     */
+    public cookieBytes(): number
+    {
+        return Buffer.byteLength(this.requestHeaders.get("Cookie") ?? "", "utf8");
+    }
+
+    private rawCookies(): ReadonlyMap<string, string>
+    {
+        if (this.parsedCookies === null)
+        {
+            this.parsedCookies = CookieHeaderParser.parse(this.requestHeaders.get("Cookie"));
+        }
+
+        return this.parsedCookies;
     }
 
     /**

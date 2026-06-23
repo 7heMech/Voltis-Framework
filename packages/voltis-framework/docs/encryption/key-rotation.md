@@ -176,6 +176,7 @@ Skipping step 2 (forgetting to add the old key to `APP_PREVIOUS_KEYS`) is the mo
 
 - [Configuration](./configuration.md) — `APP_KEY` and `APP_PREVIOUS_KEYS` env vars and config.
 - [The Lockbox facade — `usesCurrentKey`](./lockbox.md#lockboxusescurrentkeytoken) — the rotation sweep helper.
+- [Signing](./signing.md) — signed tokens embed the same `kid` and survive rotation identically; a rotated-out key surfaces as `KeyNotFoundError`.
 - [The Lockbox facade — `inspect`](./lockbox.md#lockboxinspecttoken) — read kid / algorithm / purpose without decrypting.
 - [Errors — `KeyNotFoundError`](./errors.md#keynotfounderror) — recovery patterns when a kid no longer matches.
 - [Wire format — kid](./wire-format.md#kid-key-fingerprint) — how the kid is computed and embedded.

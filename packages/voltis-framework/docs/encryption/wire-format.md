@@ -227,6 +227,39 @@ The `purpose` field is independent — present-or-absent regardless of driver.
 
 ---
 
+## Signed tokens
+
+The signing surface (`Lockbox.sign` / `verify` / `tryVerify`) uses a **distinct, value-preserving** format — the value stays readable, with a MAC appended. It is dot-delimited so it never collides with an encrypted envelope (a single base64url blob, no dots):
+
+```
+signed token = "vs1" "." kid "." base64url(value) "." base64url(mac)
+```
+
+| Segment | Meaning |
+|---|---|
+| `vs1` | Scheme + version marker ("voltis signed v1"). A signed token is dot-delimited; an encrypted envelope is not, so the two are never confused. |
+| `kid` | The same 16-hex-char key fingerprint as the envelope's `kid` — identifies which root key signed the token, for O(1) lookup across `APP_KEY + APP_PREVIOUS_KEYS`. |
+| `base64url(value)` | The signed value, recoverable by any reader (split on `.`, take segment index 2, base64url-decode). **Not confidential** — signing is integrity, not secrecy. An empty value is legitimate and yields an empty segment. |
+| `base64url(mac)` | HMAC-SHA256 over the bound context and the encoded value, keyed by the per-purpose HKDF-derived signing key. |
+
+Every segment after the scheme is dot-free (hex `kid`, base64url `value` and `mac`), so the four-way split is unambiguous. The base64url is the canonical no-padding form.
+
+### MAC input
+
+The MAC covers the same version + purpose + user-AAD binding the encrypted envelope authenticates (see [AAD construction](#aad-construction)), then the encoded value as a final, null-separated segment:
+
+```
+macInput = aadBytes || "\x00" || utf8(base64url(value))
+```
+
+Because the value is base64url (its alphabet contains no `\x00` and no `.`), the separator is unambiguous and the token's `.` delimiters never collide with value bytes. Tampering with the value, the bound purpose, or the AAD all change `macInput` and so fail verification with `InvalidSignatureError`. A structurally malformed token is rejected earlier with `InvalidSignedTokenError`, and a `kid` no longer held raises `KeyNotFoundError`.
+
+### Rotation and verification
+
+`kid` makes signing share the encryption rotation story: a token signed under a previous key still verifies while that key remains in `APP_PREVIOUS_KEYS`. Verification recomputes the MAC under the key the `kid` names and compares in constant time. See [Signing](./signing.md).
+
+---
+
 ## Format-config rotation safety
 
 A foundational invariant for the module: **any config value that affects ciphertext format is embedded in every payload it produces, so changing the config value never breaks data encrypted before the change.**
@@ -241,7 +274,7 @@ A foundational invariant for the module: **any config value that affects ciphert
 What this does **not** cover:
 
 - **Removing a driver entirely while live data uses it** — no decrypt path. Don't drop a driver from the registry without first re-encrypting affected data.
-- **Changing the HKDF info string template** (`"voltis.encryption:..."`) — would silently produce different derived keys for the same APP_KEY + purpose. The templates are hardcoded for exactly this reason; userland cannot override them.
+- **Changing an HKDF info string template** (`"voltis.encryption:..."` for ciphers, `"voltis.signing:..."` for signed tokens) — would silently produce different derived keys for the same APP_KEY + purpose, breaking every existing payload or signed token. The templates are hardcoded for exactly this reason, and the two namespaces are kept deliberately distinct so a cipher key and a signing key are never byte-identical under the same purpose; userland cannot override either.
 - **Changing the kid format** (currently 16 hex chars of SHA-256 over the root APP_KEY) — would break lookup. Also hardcoded.
 
 The rule of thumb when adding any future cipher-format tunable: **if the value affects the ciphertext bytes, also write it into the envelope.** Reading it from config on decrypt is the bug pattern this section exists to prevent.
@@ -305,6 +338,7 @@ Anything that *doesn't* change the bytes the cipher sees can ship under v1. Addi
 ## Related
 
 - [The Lockbox facade — `inspect`](./lockbox.md#lockboxinspecttoken) — read envelope metadata without decrypting.
+- [Signing](./signing.md) — the `vs1.<kid>.<value>.<mac>` signed-token surface documented above.
 - [AAD](./aad.md) — the user-AAD half of the auth-tag binding.
 - [Purposes](./purposes.md) — what the `purpose` field means.
 - [Key rotation](./key-rotation.md) — how `kid` enables transparent rotation.

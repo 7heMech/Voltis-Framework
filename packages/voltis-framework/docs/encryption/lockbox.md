@@ -121,6 +121,12 @@ throw result.error;
 
 ---
 
+## Signing — readable + tamper-evident
+
+`Lockbox` also signs. `sign` / `verify` / `tryVerify` produce a token whose value stays **readable** but carries a MAC, so any change is detectable on verify. Unlike encrypt / decrypt, signing is **synchronous** (no cipher driver runs behind it). Reach for it when a reader must see the value — a signed cookie, an edge-inspected locale, a webhook payload — yet you still need integrity; `encrypt` remains the tool when the value must stay secret. See [Signing](./signing.md) for the full `sign` / `verify` / `tryVerify` surface, the wire format, and rotation behaviour.
+
+---
+
 ## Chainable selectors
 
 Both selectors return a fresh **`BoundLockbox`** that carries the binding and exposes the same encrypt / decrypt / tryDecrypt API. They're immutable — every selector call returns a new instance rather than mutating an existing one, so calling order doesn't matter:
@@ -269,6 +275,7 @@ The full `EncryptionManager` API matches `Lockbox`'s one-to-one (every static fa
 
 ## Related
 
+- [Signing](./signing.md) — the readable, tamper-evident `sign` / `verify` / `tryVerify` counterpart to encrypt / decrypt.
 - [AAD](./aad.md) — binding payloads to their context via the `options.aad` parameter.
 - [Purposes](./purposes.md) — `forPurpose(...)` and derived-key isolation.
 - [Drivers and algorithms](./drivers.md) — what `driver(name)` switches between.

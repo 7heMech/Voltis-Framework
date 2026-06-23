@@ -39,6 +39,7 @@ This documentation covers how to use the framework, understand its architecture,
     - [Trusted hosts](./core-concepts/http/trusted-hosts.md) — the host-allowlist firewall (Host-injection / open-redirect hardening): `trustedHosts`, the `400` rejection, and `request.trustedHost()` for guaranteed-validated absolute URLs
     - [Request size limits](./core-concepts/http/request-size-limits.md) — the request-body cap: `http.maxBodySize`, per-route / per-group `.maxBodySize(...)` overrides, the `ByteSize` helper, the `413` contract, and the Bun transport ceiling
     - [Response](./core-concepts/http/response.md) — the `context.response` builder: JSON / HTML / text / XML helpers, status, headers, redirects, and empty responses
+    - [Cookies](./core-concepts/http/cookies.md) — secure-by-default cookies: encrypted / signed / plain modes, `request.cookie` / `response.cookie`, the `Cookie` builder, the `__Host-` / `__Secure-` prefixes, and the `http.cookies` config
     - [Content Negotiation](./core-concepts/http/content-negotiation.md) — serving JSON / HTML / XML from one endpoint: `accepts` / `prefers` / `wantsJson`, the declarative `respondTo` responder, `.produces(...)` route gating, and negotiated error responses
     - [XML requests and responses](./core-concepts/http/xml.md) — `request.xml()` and `response.xml()`, the attribute / text conventions, and the security-hardened parser for untrusted XML
     - [Context](./core-concepts/http/context.md) — the per-request object that threads the request/response pair and shared state through middleware and handlers
@@ -103,6 +104,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Overview](./encryption/index.md) — the two surfaces (`Lockbox` static facade, `EncryptionManager` engine), the four drivers, and how the module fits together
 - [Configuration](./encryption/configuration.md) — `APP_KEY`, `APP_PREVIOUS_KEYS`, `APP_CIPHER`, generating keys, `config/encryption.ts`, what gets validated at boot
 - [The Lockbox facade](./encryption/lockbox.md) — every encrypt / decrypt / inspect / `tryDecrypt` method, the chainable selectors, the diagnostic API, test utilities
+- [Signing](./encryption/signing.md) — value-preserving authentication: `sign` / `verify` / `tryVerify` for readable, tamper-evident tokens (the synchronous primitive behind signed cookies)
 - [Additional Authenticated Data (AAD)](./encryption/aad.md) — context-binding, the symmetry rule, the stability rule, canonical patterns for sessions / rows / files / users
 - [Per-purpose keys](./encryption/purposes.md) — `forPurpose(...)`, HKDF-derived isolation, combining with AAD, picking purpose names
 - [Key rotation](./encryption/key-rotation.md) — the rotation workflow, `usesCurrentKey`, re-encryption sweeps, recovering from `KeyNotFoundError`

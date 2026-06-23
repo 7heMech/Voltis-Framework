@@ -39,7 +39,7 @@ ControllerExceptionHandler.report() + render() ──crash──▶ log handler 
         │                                                                                         │
         │ render returned null (or no handler declared)                                           │
         ▼ ◀───────────────────────────────────────────────────────────────────────────────────────┘
-HttpExceptionHandler.report() + render() ───────crash──▶ log handler crash + plain 500
+HttpExceptionHandler.report() + render() ───────crash──▶ log handler crash + negotiated 500
         │
         │ render returned null (or no mapping matched)
         ▼

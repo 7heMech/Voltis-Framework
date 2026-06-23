@@ -35,6 +35,8 @@ export { UnsupportedAlgorithmError } from "@voltis/modules/Encryption/Errors/Uns
 export { UnsupportedPayloadVersionError } from "@voltis/modules/Encryption/Errors/UnsupportedPayloadVersionError";
 export { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundError";
 export { TamperedPayloadError } from "@voltis/modules/Encryption/Errors/TamperedPayloadError";
+export { InvalidSignedTokenError } from "@voltis/modules/Encryption/Errors/InvalidSignedTokenError";
+export { InvalidSignatureError } from "@voltis/modules/Encryption/Errors/InvalidSignatureError";
 
 // `as const` unions — both the value reference and the type alias
 // share the same name (matching `HashAlgorithm`, `HttpMethod`

@@ -176,6 +176,7 @@ The builder never hides the underlying primitives:
 ## Related
 
 - [Request](./request.md) — the read side of the request/response pair, accessed through `context.request`.
+- [Cookies](./cookies.md) — the secure-by-default cookie subsystem `response.cookie(...)` / `expireCookie(...)` belong to.
 - [Content Negotiation](./content-negotiation.md) — `respondTo`, `wantsJson()`, and serving the right representation per `Accept`.
 - [XML requests and responses](./xml.md) — `response.xml()` serialisation conventions and the hardened `request.xml()` parser.
 - [Headers](./headers.md) — the date-header helpers (`lastModified` / `expires` / `date`) and the auto-stamped `Date` response header.

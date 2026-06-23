@@ -7,6 +7,7 @@ import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBo
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
+import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 
@@ -85,6 +86,21 @@ export class HttpFrameworkModule extends FrameworkModule
             ForwardedHeaderResolver as unknown as ServiceConstructor<ForwardedHeaderResolver>,
             resolver,
             "ForwardedHeaderResolver"
+        );
+
+        // Build the cookie manager from the (optional) `http.cookies` block and
+        // register it as a framework singleton. The server threads it into
+        // request construction (inbound decrypt / verify) and the kernel
+        // (outbound flush), mirroring the proxy resolver above — no global
+        // accessor. `secure: "auto"` is resolved against the app environment
+        // here, at register time, where it is already known.
+        const isProduction = config<string>("app.environment", "development") === "production";
+        const cookieManager = CookieManager.fromConfig(httpConfig.cookies, isProduction);
+
+        container.registerFrameworkSingleton(
+            CookieManager as unknown as ServiceConstructor<CookieManager>,
+            cookieManager,
+            "CookieManager"
         );
     }
 

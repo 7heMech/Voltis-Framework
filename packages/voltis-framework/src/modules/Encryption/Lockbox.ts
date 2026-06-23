@@ -88,6 +88,38 @@ export abstract class Lockbox
     }
 
     // -------------------------------------------------------------
+    // Sign / verify — value-preserving authentication
+    //
+    // The value stays readable (recoverable from the token by anyone)
+    // while the MAC makes tampering detectable. Synchronous, unlike
+    // encrypt / decrypt — there is no cipher driver to await. Use for
+    // signed URLs, JS-readable cookies, and webhook payloads; use
+    // encrypt when the value itself must stay hidden.
+    //
+    //   ```ts
+    //   const token = Lockbox.sign("locale=en-GB");
+    //   const value = Lockbox.tryVerify(token);     // Result<string, EncryptionError>
+    //
+    //   const scoped = Lockbox.forPurpose("cookie").sign(value, { aad: name });
+    //   ```
+    // -------------------------------------------------------------
+
+    public static sign(value: string | Buffer, options?: EncryptOptions): string
+    {
+        return getGlobalEncryptionManager().sign(value, options);
+    }
+
+    public static verify(token: string, options?: DecryptOptions): string
+    {
+        return getGlobalEncryptionManager().verify(token, options);
+    }
+
+    public static tryVerify(token: string, options?: DecryptOptions): Result<string, EncryptionError>
+    {
+        return getGlobalEncryptionManager().tryVerify(token, options);
+    }
+
+    // -------------------------------------------------------------
     // Chainable selectors
     // -------------------------------------------------------------
 

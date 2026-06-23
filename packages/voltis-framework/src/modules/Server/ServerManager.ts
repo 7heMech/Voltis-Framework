@@ -3,6 +3,7 @@ import { HttpServer } from "@voltis/modules/Server/HttpServer";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -13,6 +14,7 @@ export type ServerManagerOptions = {
     readonly corsRequestProcessor: CorsRequestProcessor | null;
     readonly serviceContainer: ServiceContainer;
     readonly trustedProxyResolver: ForwardedHeaderResolver;
+    readonly cookieManager: CookieManager;
     readonly hostname: string;
     readonly port: number;
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
@@ -29,6 +31,7 @@ export class ServerManager
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
     private readonly serviceContainer: ServiceContainer;
     private readonly trustedProxyResolver: ForwardedHeaderResolver;
+    private readonly cookieManager: CookieManager;
     private readonly hostname: string;
     private readonly port: number;
     private readonly exceptionHandlers: readonly ExceptionHandlerMapping[];
@@ -41,6 +44,7 @@ export class ServerManager
         this.corsRequestProcessor = options.corsRequestProcessor;
         this.serviceContainer = options.serviceContainer;
         this.trustedProxyResolver = options.trustedProxyResolver;
+        this.cookieManager = options.cookieManager;
         this.hostname = options.hostname;
         this.port = options.port;
         this.exceptionHandlers = options.exceptionHandlers ?? [];
@@ -56,6 +60,7 @@ export class ServerManager
             corsRequestProcessor: this.corsRequestProcessor,
             serviceContainer: this.serviceContainer,
             trustedProxyResolver: this.trustedProxyResolver,
+            cookieManager: this.cookieManager,
             exceptionHandlers: this.exceptionHandlers,
             globalMaxBodySize: this.globalMaxBodySize,
         });

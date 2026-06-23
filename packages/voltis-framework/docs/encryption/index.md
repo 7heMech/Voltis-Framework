@@ -27,6 +27,7 @@ The framework's `Security` module is reserved for higher-level concerns (CSRF, r
 - **Key rotation is transparent**. Drop the old key into `APP_PREVIOUS_KEYS`, set the new `APP_KEY`, restart — old data keeps decrypting via embedded `kid` lookup. See [Key rotation](./key-rotation.md).
 - **AAD-bound payloads** stop ciphertext copy/paste between contexts. See [Additional Authenticated Data](./aad.md).
 - **Per-purpose key isolation** via `Lockbox.forPurpose(...)` — each purpose gets its own HKDF-derived key independent of every other purpose. See [Purposes](./purposes.md).
+- **Signing** keeps a value readable but tamper-evident — `Lockbox.sign` / `verify` / `tryVerify`, the synchronous counterpart to encrypt. See [Signing](./signing.md).
 - Every error in the module extends `EncryptionError` — one catch-all handler covers the whole family.
 
 ---
@@ -73,6 +74,17 @@ const userId2 = await Lockbox.forPurpose('email-verification').decrypt(verificat
 ```
 
 Each `forPurpose(...)` value gets its own HKDF-derived key — leaking one purpose's encrypted payload tells an attacker nothing about another purpose's payloads. See [Purposes](./purposes.md).
+
+### Sign a readable value
+
+```typescript
+import { Lockbox } from 'voltis/encryption';
+
+const token = Lockbox.sign('locale=en-GB');   // readable + tamper-evident — synchronous, no await
+const value = Lockbox.verify(token);          // → "locale=en-GB"
+```
+
+Signing leaves the value readable while making any change detectable — for cookies a frontend must read, edge-inspected values, and signed webhook payloads. See [Signing](./signing.md).
 
 ### Pick a non-default cipher
 
@@ -134,6 +146,7 @@ At boot, `EncryptionFrameworkModule` reads `APP_KEY` (mandatory), parses any `AP
 
 - [Configuration](./configuration.md) — env vars, `APP_KEY`, `APP_PREVIOUS_KEYS`, `APP_CIPHER`, generating keys, `config/encryption.ts`.
 - [The Lockbox facade](./lockbox.md) — every encrypt / decrypt / inspect / tryDecrypt method on the static surface, plus chainable selectors.
+- [Signing](./signing.md) — value-preserving authentication: `sign` / `verify` / `tryVerify`, the readable-but-tamper-evident counterpart to encrypt.
 - [Additional Authenticated Data (AAD)](./aad.md) — when to use it, the symmetry rule, the stability rule, examples for sessions / rows / files / users.
 - [Per-purpose keys](./purposes.md) — `forPurpose(...)`, derived-key isolation, what changes vs. user-AAD binding.
 - [Key rotation](./key-rotation.md) — `APP_PREVIOUS_KEYS`, the rotation workflow, `usesCurrentKey`, re-encryption sweeps.

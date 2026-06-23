@@ -1,5 +1,5 @@
 import type { Router } from 'voltis/http';
-import { HttpGroup, MediaType, NotFoundException } from 'voltis/http';
+import { Cookie, HttpGroup, MediaType, NotFoundException } from 'voltis/http';
 import { ByteSize } from 'voltis/utilities';
 import { RequestLoggingMiddleware } from 'voltis/logging';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
@@ -83,6 +83,36 @@ export function registerCalendarRoutes(router: Router): void
 
         return context.response.json({ receivedBytes: bodyText.length });
     }).maxBodySize(ByteSize.kibibytes(1));
+
+    // Cookie showcase — the three secure-by-default protection modes. GET
+    // .../cookie-demo SETS the cookies; GET .../cookie-read reads them back.
+    // On the wire "session" is an opaque encrypted token, yet the handler reads
+    // back the plain value; "theme" is signed (readable by the client but
+    // tamper-evident); "XSRF-TOKEN" is plaintext because it's in
+    // http.cookies.except. Every cookie is HttpOnly + SameSite=Lax by default
+    // (and Secure in production). See docs/core-concepts/http/cookies.md:
+    //   curl -i .../cookie-demo                       -> 3x Set-Cookie
+    //   curl -i -b "$COOKIES_FROM_ABOVE" .../cookie-read  -> values decrypted / verified
+    router.get('/cookie-demo', (context) =>
+    {
+        return context.response
+            .cookie('session', 'user-42')                       // encrypted by default
+            .cookie(Cookie.create('theme', 'dark').signed())    // readable + tamper-evident
+            .cookie('XSRF-TOKEN', 'tok_abc123')                 // plaintext (http.cookies.except)
+            .json({ set: ['session (encrypted)', 'theme (signed)', 'XSRF-TOKEN (plain)'] });
+    });
+
+    router.get('/cookie-read', async (context) =>
+    {
+        const { request } = context;
+
+        return context.response.json({
+            session: (await request.cookie('session')) ?? null,       // decrypted, null if absent/tampered
+            theme:   (await request.signedCookie('theme')) ?? null,   // verified, null if tampered
+            xsrf:    (await request.cookie('XSRF-TOKEN')) ?? null,     // plaintext (excepted name)
+            cookieCount: request.cookieCount(),
+        });
+    });
 
     // Trusted-proxy diagnostics — echoes the request's resolved facts so the
     // e2e build smoke (scripts/e2e-build-smoke-test.ts) can assert proxy-aware

@@ -6,6 +6,7 @@ import { KeyNotFoundError } from "@voltis/modules/Encryption/Errors/KeyNotFoundE
 import { DerivedKeyCache } from "@voltis/modules/Encryption/Internal/DerivedKeyCache";
 import { KeyFingerprint } from "@voltis/modules/Encryption/Internal/KeyFingerprint";
 import { DigestAlgorithm } from "@voltis/modules/Hashing/Types/DigestAlgorithm";
+import { KeyUsage } from "@voltis/modules/Encryption/Types/KeyUsage";
 import type { KeyMaterial } from "@voltis/modules/Encryption/Types/KeyMaterial";
 
 /**
@@ -36,11 +37,17 @@ import type { KeyMaterial } from "@voltis/modules/Encryption/Types/KeyMaterial";
  * the bound protects against pathological "every-message-uses-a-
  * new-purpose-string" abuse.
  *
- * **HKDF info-string namespace**: the default (no-purpose) derivation
- * uses `"voltis.encryption:default"`; user-provided purposes use
- * `"voltis.encryption:purpose:<value>"`. The `purpose:` infix on
- * user-provided values means a user calling `forPurpose("default")`
- * does NOT collide with the default-purpose derivation.
+ * **HKDF info-string namespace**: derivation is keyed on both the
+ * key *usage* and the purpose, so the same root key + purpose yields
+ * independent keys per primitive (see `KeyUsage`). Encryption uses the
+ * `"voltis.encryption:*"` namespace, signing the `"voltis.signing:*"`
+ * one. Within each, the default (no-purpose) derivation is
+ * `"<namespace>:default"` and user purposes are
+ * `"<namespace>:purpose:<value>"`. The `purpose:` infix means a user
+ * calling `forPurpose("default")` does NOT collide with the
+ * default-purpose derivation, and the usage namespaces mean an
+ * encryption key and a signing key never coincide even at the same
+ * purpose and length.
  */
 export class KeyManager
 {
@@ -52,14 +59,23 @@ export class KeyManager
 
     // Wire-format constants — changeable, but only via a v2 migration.
     //
-    // These two strings are the HKDF `info` values mixed into every
+    // These strings are the HKDF `info` values mixed into every
     // per-purpose key derivation. They define the byte-for-byte identity
-    // of every cipher key in the system, so changing either as an
-    // in-place edit silently produces different derived keys: every
-    // previously-encrypted payload would then throw
-    // `TamperedPayloadError` on decrypt with no clue why.
+    // of every cipher and signing key in the system, so changing any of
+    // them as an in-place edit silently produces different derived keys:
+    // every previously-encrypted payload would then throw
+    // `TamperedPayloadError` on decrypt — and every previously-signed
+    // token would fail verification — with no clue why.
     //
-    // To change them safely:
+    // The `voltis.encryption:*` and `voltis.signing:*` namespaces are
+    // **deliberately distinct** so that the same root key + purpose
+    // derive cryptographically independent keys per usage (see
+    // `KeyUsage`): a 32-byte AES-256-GCM key and a 32-byte HMAC-SHA256
+    // signing key are never byte-identical, even though HKDF-Expand
+    // would otherwise truncate the same stream to the same bytes. This
+    // is a key-separation requirement, not an aesthetic choice.
+    //
+    // To change any of them safely:
     //   1. Bump `EnvelopeFields.PAYLOAD_VERSION` (currently 1) to 2.
     //   2. Add `2` to `EnvelopeFields.SUPPORTED_VERSIONS` (alongside 1).
     //   3. Keep the v1 strings here for the v1 decode path; introduce
@@ -71,8 +87,10 @@ export class KeyManager
     // This is the standard pattern for any wire-format change — the
     // PAYLOAD_VERSION machinery exists precisely so changes like this
     // ship additively instead of breaking history.
-    private static readonly DEFAULT_PURPOSE_INFO: string = "voltis.encryption:default";
-    private static readonly USER_PURPOSE_INFO_PREFIX: string = "voltis.encryption:purpose:";
+    private static readonly ENCRYPTION_DEFAULT_PURPOSE_INFO: string = "voltis.encryption:default";
+    private static readonly ENCRYPTION_USER_PURPOSE_INFO_PREFIX: string = "voltis.encryption:purpose:";
+    private static readonly SIGNING_DEFAULT_PURPOSE_INFO: string = "voltis.signing:default";
+    private static readonly SIGNING_USER_PURPOSE_INFO_PREFIX: string = "voltis.signing:purpose:";
 
     private readonly currentKey: KeyMaterial;
     private readonly keysByKid: ReadonlyMap<string, KeyMaterial>;
@@ -116,16 +134,18 @@ export class KeyManager
      * Derive a per-purpose key from the current root APP_KEY.
      * Returns both the derived bytes and the kid of the root key
      * used — the latter is what gets embedded in the payload
-     * envelope.
+     * envelope or signed token.
      *
-     * `purpose === null` selects the default-purpose info string;
-     * any string value goes through the `purpose:`-prefixed
-     * namespace so user-chosen names cannot collide with the
-     * default.
+     * `usage` selects the HKDF namespace (`KeyUsage.Encryption` vs
+     * `KeyUsage.Signing`) so an encryption key and a signing key are
+     * cryptographically independent even at the same purpose and
+     * length. `purpose === null` selects the default-purpose info
+     * string; any string value goes through the `purpose:`-prefixed
+     * namespace so user-chosen names cannot collide with the default.
      */
-    public deriveCurrent(purpose: string | null, length: number): { kid: string; derivedKey: Buffer }
+    public deriveCurrent(usage: KeyUsage, purpose: string | null, length: number): { kid: string; derivedKey: Buffer }
     {
-        const derivedKey = this.deriveForRootKey(this.currentKey, purpose, length);
+        const derivedKey = this.deriveForRootKey(this.currentKey, usage, purpose, length);
 
         return {
             kid:        this.currentKey.kid,
@@ -137,14 +157,20 @@ export class KeyManager
      * Derive a per-purpose key from the root APP_KEY identified by
      * the given kid (current or any APP_PREVIOUS_KEYS entry).
      *
+     * `usage` selects the HKDF namespace exactly as in
+     * `deriveCurrent` — the verifying / decrypting caller must pass
+     * the same usage the producing call used, or the recomputed key
+     * will not match.
+     *
      * Throws `KeyNotFoundError` if no known root key matches. The
-     * payload's auth tag will catch a wrong-but-collision kid match
-     * at the driver layer (surfacing as `TamperedPayloadError`), so
-     * the "found" path here is best-effort lookup — not
-     * authentication.
+     * payload's auth tag (or the signed token's MAC) will catch a
+     * wrong-but-collision kid match downstream (surfacing as
+     * `TamperedPayloadError` / `InvalidSignatureError`), so the
+     * "found" path here is best-effort lookup — not authentication.
      */
     public deriveByKid(
         kid: string,
+        usage: KeyUsage,
         purpose: string | null,
         length: number
     ): { derivedKey: Buffer; wasRotated: boolean }
@@ -155,7 +181,7 @@ export class KeyManager
             throw new KeyNotFoundError(kid);
         }
 
-        const derivedKey = this.deriveForRootKey(root, purpose, length);
+        const derivedKey = this.deriveForRootKey(root, usage, purpose, length);
         const wasRotated = root.kid !== this.currentKey.kid;
 
         return { derivedKey, wasRotated };
@@ -358,32 +384,48 @@ export class KeyManager
         return parsed;
     }
 
-    private deriveForRootKey(root: KeyMaterial, purpose: string | null, length: number): Buffer
+    private deriveForRootKey(root: KeyMaterial, usage: KeyUsage, purpose: string | null, length: number): Buffer
     {
-        const cacheKey = this.buildCacheKey(root.kid, purpose, length);
+        const cacheKey = this.buildCacheKey(root.kid, usage, purpose, length);
         const cached = this.derivedKeyCache.get(cacheKey);
         if (cached !== undefined)
         {
             return cached;
         }
 
-        const info = this.buildInfoString(purpose);
+        const info = this.buildInfoString(usage, purpose);
         const derived = Hasher.hkdf(root.ikm, info, length, { hash: DigestAlgorithm.Sha256 });
         this.derivedKeyCache.set(cacheKey, derived);
         return derived;
     }
 
-    private buildInfoString(purpose: string | null): string
+    private buildInfoString(usage: KeyUsage, purpose: string | null): string
     {
+        // Two frozen namespaces, one per usage. The encryption strings
+        // are wire-format frozen (existing payloads depend on them); the
+        // signing strings were introduced with the vs1 scheme. Kept as
+        // explicit literals rather than constructed from a shared
+        // namespace + suffix so each byte-identity-defining value reads
+        // verbatim at its point of use.
+        if (usage === KeyUsage.Signing)
+        {
+            if (purpose === null)
+            {
+                return KeyManager.SIGNING_DEFAULT_PURPOSE_INFO;
+            }
+
+            return `${KeyManager.SIGNING_USER_PURPOSE_INFO_PREFIX}${purpose}`;
+        }
+
         if (purpose === null)
         {
-            return KeyManager.DEFAULT_PURPOSE_INFO;
+            return KeyManager.ENCRYPTION_DEFAULT_PURPOSE_INFO;
         }
-        
-        return `${KeyManager.USER_PURPOSE_INFO_PREFIX}${purpose}`;
+
+        return `${KeyManager.ENCRYPTION_USER_PURPOSE_INFO_PREFIX}${purpose}`;
     }
 
-    private buildCacheKey(kid: string, purpose: string | null, length: number): string
+    private buildCacheKey(kid: string, usage: KeyUsage, purpose: string | null, length: number): string
     {
         // The purpose segment carries a framework-controlled
         // discriminant prefix so `null` and `""` produce strictly
@@ -413,7 +455,17 @@ export class KeyManager
         // collides with the default-purpose marker (e.g. a caller
         // passing `forPurpose(":")` produces "p::" — distinct from
         // the null marker "n:").
+        //
+        // The `usage` segment carries the same contract for the
+        // encryption-vs-signing split. `buildInfoString` derives those
+        // under distinct namespaces, and signing keys are the SAME
+        // length (32) as the AES-256-GCM key under the SAME purpose —
+        // so without `usage` in the key, `kid|p:voltis.http.cookie|32`
+        // would be one cache slot shared by the cookie's encryption and
+        // signing keys, and the LRU would hand back whichever was
+        // computed first. The usage value is a fixed framework token,
+        // never caller-supplied, so it cannot collide with a purpose.
         const purposeSegment = purpose === null ? "n:" : `p:${purpose}`;
-        return `${kid}|${purposeSegment}|${length}`;
+        return `${kid}|${usage}|${purposeSegment}|${length}`;
     }
 }

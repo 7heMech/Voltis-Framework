@@ -593,6 +593,7 @@ Each has its own page: [The request URL](./url.md) for the full URL surface, [Tr
 - [Content Negotiation](./content-negotiation.md) — `accepts` / `prefers` / `wantsJson`, the `respondTo` responder, and `.produces(...)` route gating.
 - [XML requests and responses](./xml.md) — `request.xml()` and `response.xml()`, and the hardened XML engine's security posture.
 - [Headers](./headers.md) — reading date headers via `request.tryDateHeader`, the bearer token via `request.bearerToken()`, and the response-side header API.
+- [Cookies](./cookies.md) — `request.cookie(...)` / `request.signedCookie(...)` and the cookie inspection accessors, the read side of the secure-by-default cookie subsystem.
 - [CORS](./cors.md) — how cross-origin headers are applied to the response on the way out.
 - [Form Requests](../../validation/form-requests.md) — the class-based whole-payload validation path behind `request.validate()`, and the full `v.*` validator vocabulary.
 - [Routing](../routing.md) — how route parameters (`:id`) are defined and matched before they reach `request.params`.

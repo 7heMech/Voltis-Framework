@@ -19,6 +19,8 @@ The HKDF `info` string namespace:
 
 The `purpose:` infix on user-provided values means a user calling `forPurpose("default")` does **not** collide with the default-purpose derivation — they get a key derived from `"voltis.encryption:purpose:default"`, distinct from the framework's `"voltis.encryption:default"`.
 
+> **Signing uses a parallel namespace.** `Lockbox.sign` (the signing surface) derives through the same machinery but under a distinct `"voltis.signing:*"` namespace, so a signing key and an encryption key are independent even under the same purpose. See [Signing → key separation](./signing.md#signing-keys-are-separate-from-encryption-keys).
+
 HKDF is deterministic — same `APP_KEY` + same `info` always produces the same bytes — so a derived key is repeatable across processes without any coordination.
 
 ---
@@ -270,6 +272,7 @@ This is invisible to userland — the cache only matters if you're writing a str
 ## Related
 
 - [The Lockbox facade](./lockbox.md) — `Lockbox.forPurpose(...)` and the rest of the encrypt/decrypt API.
+- [Signing](./signing.md) — `forPurpose(...)` derives an independent signing key, exactly as it does for encryption.
 - [AAD](./aad.md) — instance-level binding, often combined with purposes.
 - [Key rotation](./key-rotation.md) — how purposes interact with `APP_KEY` rotation.
 - [Wire format](./wire-format.md) — how `purpose` appears in the envelope and what gets bound into the auth tag.

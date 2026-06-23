@@ -274,7 +274,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
     });
 
     describe("safety net: handler crash is logged", () => {
-        test("a handler crash is logged at ERROR level before the plain 500 is returned — not silently swallowed", async () => {
+        test("a handler crash is logged at ERROR level before the fallback 500 is returned — not silently swallowed", async () => {
             // Regression: the inner safety-net catch used to produce a 500
             // response but write nothing to the log, making the failure
             // invisible in production. This test proves the crash is now
@@ -300,7 +300,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 router.get("/crash-log", () => { throw new ForbiddenException(); });
                 router.compile();
 
-                const response = await httpKernel.handle(createRequestContext("/crash-log"));
+                const response = await httpKernel.handle(createJsonRequestContext("/crash-log"));
                 const body = await readJson(response);
 
                 // Request completes with a 500 — no hang.
@@ -310,7 +310,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 // And the handler crash is visible in the log.
                 await flushTestLogger();
                 const crashRecords = installed.transport.records().filter(
-                    (r) => r.message === "Exception handler crashed — falling back to plain 500."
+                    (r) => r.message === "Exception handler crashed — falling back to a negotiated 500."
                 );
                 expect(crashRecords).toHaveLength(1);
                 expect(crashRecords[0]?.level).toBe(LogLevel.ERROR);
@@ -341,7 +341,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             router.get("/admin", () => { throw new ForbiddenException(); });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/admin"));
+            const response = await httpKernel.handle(createJsonRequestContext("/admin"));
             const body = await readJson(response);
 
             // Safety net behaviour preserved — request never hangs and the
@@ -382,7 +382,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             router.get("/async-crash", () => { throw new ForbiddenException(); });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/async-crash"));
+            const response = await httpKernel.handle(createJsonRequestContext("/async-crash"));
             const body = await readJson(response);
 
             expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -419,12 +419,49 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             router.get("/report-crash", () => { throw new ForbiddenException(); });
             router.compile();
 
-            const response = await httpKernel.handle(createRequestContext("/report-crash"));
+            const response = await httpKernel.handle(createJsonRequestContext("/report-crash"));
             const body = await readJson(response);
 
             expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
             expect(body.code).toBe("internal_server_error");
             expect(body.message).toBe("500 Internal Server Error");
+        });
+
+        test("a browser (Accept: text/html) hitting a handler crash gets the negotiated HTML error page, not JSON", async () => {
+            // The negotiation-consistency fix: the crash fallback renders through
+            // the same negotiated path as every other error, so a browser gets the
+            // HTML error page (with Vary: Accept) instead of a JSON body it can't
+            // display. A JSON client still gets the envelope (the tests above).
+            const router = new Router();
+            const mappings: ExceptionHandlerMapping[] = [
+                { exceptions: [ForbiddenException], handler: ThrowingHandler },
+            ];
+            const httpKernel = createTestHttpKernel(
+                router,
+                new MiddlewareGlobalRegistry(),
+                null,
+                {
+                    exceptionHandlers: mappings,
+                    serviceContainer: buildContainerWithHandlers([ThrowingHandler]),
+                }
+            );
+
+            router.get("/admin-html", () => { throw new ForbiddenException(); });
+            router.compile();
+
+            const response = await httpKernel.handle(
+                createRequestContext("/admin-html", { headers: { accept: "text/html" } })
+            );
+            const text = await response.text();
+
+            expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+            expect(response.headers.get("content-type")).toContain("text/html");
+            // Negotiated errors vary on Accept — signal it to caches, like every
+            // other negotiated 5xx.
+            expect(response.headers.get("vary")).toContain("Accept");
+            // The HTML page carries the status message; it is not the JSON envelope.
+            expect(text).toContain("500 Internal Server Error");
+            expect(text.trimStart().startsWith("{")).toBe(false);
         });
     });
 
@@ -543,7 +580,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
         // when a global handler returns `new HttpResponse()...` from
         // render() instead of mutating context.response, the resolver
         // throws, HttpKernel.handle's outer safety net catches it, and the
-        // client sees a plain 500. Never the misbehaving fresh response,
+        // client sees the fallback 500. Never the misbehaving fresh response,
         // never a hang, never a partial state.
         //
         // The render()/report() crash variants are already covered in the
@@ -551,7 +588,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
         // distinct failure mode (no exception from user code — the
         // assertion itself trips), so it warrants its own pin.
 
-        test("a global handler returning a fresh HttpResponse trips the assertion and the outer safety net renders a plain 500", async () => {
+        test("a global handler returning a fresh HttpResponse trips the assertion and the outer safety net renders the fallback 500", async () => {
             class FreshResponseGlobalHandler extends HttpExceptionHandler
             {
                 public static readonly displayName = "FreshResponseGlobalHandler";
@@ -594,12 +631,12 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 router.get("/fresh-from-global", () => { throw new ForbiddenException(); });
                 router.compile();
 
-                const response = await httpKernel.handle(createRequestContext("/fresh-from-global"));
+                const response = await httpKernel.handle(createJsonRequestContext("/fresh-from-global"));
                 const body = await readJson(response);
 
                 await flushTestLogger();
 
-                // Safety net produced a plain 500 — never the handler's
+                // Safety net produced the fallback 500 — never the handler's
                 // fresh-instance payload.
                 expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
                 expect(body.code).toBe("internal_server_error");
@@ -611,7 +648,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 // code path. Asserting on the specific message rules out
                 // the test passing because of an unrelated 500.
                 const crashRecords = installed.transport.records().filter(
-                    (r) => r.message === "Exception handler crashed — falling back to plain 500."
+                    (r) => r.message === "Exception handler crashed — falling back to a negotiated 500."
                 );
                 expect(crashRecords).toHaveLength(1);
                 expect(crashRecords[0]?.level).toBe(LogLevel.ERROR);
