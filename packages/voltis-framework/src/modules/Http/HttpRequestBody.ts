@@ -227,9 +227,10 @@ export class HttpRequestBody
      * The body read stays outside the try so the size cap's
      * PayloadTooLargeException propagates untouched; only a strict-UTF-8
      * decode failure is wrapped as malformed-body (400), with the decoder's
-     * TypeError preserved on `cause` for diagnostics. Form data decodes
-     * separately — multipart bodies legitimately carry non-UTF-8 binary
-     * parts — so it never routes through here.
+     * TypeError preserved on `cause` for diagnostics. Form data (both
+     * multipart and URL-encoded) decodes via the runtime's form parser,
+     * never through here — and multipart parts may legitimately carry
+     * non-UTF-8 binary.
      */
     private async decodeText(): Promise<string>
     {
