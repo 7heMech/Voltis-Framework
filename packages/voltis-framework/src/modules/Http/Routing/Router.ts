@@ -19,6 +19,8 @@ import { createInheritedRouteBodyLimit } from "@voltis/modules/Http/Routing/Type
 import { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
 import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
 import { RouteCompiler } from "@voltis/modules/Http/Routing/RouteCompiler";
+import { NamedRouteRegistry } from "@voltis/modules/Http/Routing/NamedRouteRegistry";
+import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
 import { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
 import { RegexRouteMatcher } from "@voltis/modules/Http/Routing/RegexRouteMatcher";
 import { StaticRouteTable } from "@voltis/modules/Http/Routing/StaticRouteTable";
@@ -171,6 +173,7 @@ export class Router
     private staticRouteTable: StaticRouteTable | null = null;
     private dynamicRouteMatcher: DynamicRouteMatcher | null = null;
     private regexRouteMatcher: RegexRouteMatcher | null = null;
+    private namedRouteRegistryInstance: NamedRouteRegistry | null = null;
     private compiledRouteCount: number = 0;
     private compiled: boolean = false;
 
@@ -300,9 +303,24 @@ export class Router
         this.dynamicRouteMatcher = compiledRouterArtifacts.dynamicRouteMatcher;
         this.regexRouteMatcher = compiledRouterArtifacts.regexRouteMatcher;
         this.compiledRouteCount = compiledRouterArtifacts.compiledRouteCount;
+        this.namedRouteRegistryInstance = NamedRouteRegistry.build(this.routeDefinitions);
         this.compiled = true;
 
         return this;
+    }
+
+    /**
+     * The compiled index of named routes, the lookup half of reverse routing
+     * (`UrlGenerator.route(...)`). Available only after {@link compile}.
+     */
+    public namedRouteRegistry(): NamedRouteRegistry
+    {
+        if (this.namedRouteRegistryInstance === null)
+        {
+            throw new Error("Cannot access named routes before the router has been compiled.");
+        }
+
+        return this.namedRouteRegistryInstance;
     }
 
     public count(): number
@@ -333,10 +351,14 @@ export class Router
             routeResolveResult.compiledRouteRecord
         );
 
+        const matchedRouteMetadata = routeResolveResult.compiledRouteRecord.definition.metadata;
+        const resolvedRouteName = RouteName.merge(matchedRouteMetadata.namePrefix, matchedRouteMetadata.name);
+
         context.request.setMatchedRoute(
             routeResolveResult.compiledRouteRecord.definition.method,
             routeResolveResult.compiledRouteRecord.definition.path,
-            routeParameters
+            routeParameters,
+            resolvedRouteName
         );
 
         return {
@@ -454,7 +476,8 @@ export class Router
             routeDefinitionMetadata.cors,
             produces,
             routeDefinitionMetadata.bodyLimit,
-            this.ensureRoutesAreMutable.bind(this)
+            this.ensureRoutesAreMutable.bind(this),
+            (routeName) => { routeDefinitionMetadata.name = routeName; }
         );
     }
 
@@ -476,7 +499,6 @@ export class Router
             method: method,
             path: normaliseRoutePath(path),
             handler: handler as RouteHandler,
-            name: null,
             metadata: metadata,
         });
 
