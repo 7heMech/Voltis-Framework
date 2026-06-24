@@ -6,6 +6,14 @@ import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Typ
 
 export type RouteDefinitionMetadata = {
     readonly namePrefix: string | null;
+    // This route's OWN name, as set via `.name(...)` on the route builder
+    // (null until set). Mutable until `Router.compile()` freezes the metadata
+    // object — the `produces` / `bodyLimit` pattern, but a scalar, so the
+    // builder reassigns it through a setter closure rather than mutating a
+    // shared handle. The addressable FULL name is `namePrefix` joined to this
+    // via `RouteName.merge` at compile time; a group prefix alone never names
+    // a route.
+    name: string | null;
     readonly domain: string | null;
     readonly subdomain: string | null;
     readonly middleware: RouteMiddlewareDefinition;
@@ -29,6 +37,5 @@ export type RouteDefinition = {
     readonly method: HttpMethod;
     readonly path: string;
     readonly handler: RouteHandler;
-    readonly name: string | null;
     readonly metadata: RouteDefinitionMetadata;
 };
