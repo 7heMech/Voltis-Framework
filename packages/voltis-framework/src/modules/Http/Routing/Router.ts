@@ -20,6 +20,7 @@ import { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefini
 import { normaliseRoutePath } from "@voltis/modules/Http/Routing/RoutePath";
 import { RouteCompiler } from "@voltis/modules/Http/Routing/RouteCompiler";
 import { NamedRouteRegistry } from "@voltis/modules/Http/Routing/NamedRouteRegistry";
+import { ControllerActionRouteIndex } from "@voltis/modules/Http/Routing/ControllerActionRouteIndex";
 import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
 import { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
 import { RegexRouteMatcher } from "@voltis/modules/Http/Routing/RegexRouteMatcher";
@@ -175,6 +176,7 @@ export class Router
     private dynamicRouteMatcher: DynamicRouteMatcher | null = null;
     private regexRouteMatcher: RegexRouteMatcher | null = null;
     private namedRouteRegistryInstance: NamedRouteRegistry | null = null;
+    private controllerActionRouteIndexInstance: ControllerActionRouteIndex | null = null;
     private compiledRouteCount: number = 0;
     private compiled: boolean = false;
 
@@ -305,6 +307,7 @@ export class Router
         this.regexRouteMatcher = compiledRouterArtifacts.regexRouteMatcher;
         this.compiledRouteCount = compiledRouterArtifacts.compiledRouteCount;
         this.namedRouteRegistryInstance = NamedRouteRegistry.build(this.routeDefinitions);
+        this.controllerActionRouteIndexInstance = ControllerActionRouteIndex.build(this.routeDefinitions);
         this.compiled = true;
 
         return this;
@@ -322,6 +325,20 @@ export class Router
         }
 
         return this.namedRouteRegistryInstance;
+    }
+
+    /**
+     * The compiled index of routes by controller action, backing
+     * `UrlGenerator.action(...)`. Available only after {@link compile}.
+     */
+    public controllerActionRouteIndex(): ControllerActionRouteIndex
+    {
+        if (this.controllerActionRouteIndexInstance === null)
+        {
+            throw new Error("Cannot access controller-action routes before the router has been compiled.");
+        }
+
+        return this.controllerActionRouteIndexInstance;
     }
 
     public count(): number
