@@ -134,6 +134,7 @@ function createRootRouteDefinitionMetadata(produces: string[]): RouteDefinitionM
 {
     return {
         namePrefix: null,
+        name: null,
         domain: null,
         subdomain: null,
         middleware: createEmptyRouteMiddlewareDefinition(),
