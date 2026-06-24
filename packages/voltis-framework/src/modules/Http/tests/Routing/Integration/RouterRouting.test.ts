@@ -154,6 +154,7 @@ describe("Router routing integration", () => {
                 method: HttpMethod.GET,
                 path: "/health",
                 params: {},
+                name: null,
             });
         });
 

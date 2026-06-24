@@ -770,7 +770,7 @@ describe("HttpRequest", () => {
             // full kernel for what's really a unit test of the
             // accessor methods.
             const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users/42"));
-            request.setMatchedRoute(HttpMethod.GET, "/users/:id", params);
+            request.setMatchedRoute(HttpMethod.GET, "/users/:id", params, null);
             return request;
         }
 
