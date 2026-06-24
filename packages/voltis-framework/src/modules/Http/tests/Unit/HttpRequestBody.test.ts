@@ -67,6 +67,21 @@ function createJsonRequest(body: string): Request
 }
 
 /**
+ * Build a POST request whose body is raw bytes rather than a string, so a
+ * test can inject deliberately malformed UTF-8 (or a BOM prefix) that a JS
+ * string literal could never hold. `request.bytes()` hands these exact
+ * bytes to the strict decoder under test.
+ */
+function createRawRequest(bodyBytes: Uint8Array, contentType: string): Request
+{
+    return new Request("https://voltis.test/items", {
+        method:  "POST",
+        body:    bodyBytes,
+        headers: { "Content-Type": contentType },
+    });
+}
+
+/**
  * Await a promise that is expected to reject and hand back the thrown
  * value, so a test can assert on the error's class, message, AND
  * `cause` together — `rejects.toThrow` can only see one of those at a
@@ -376,6 +391,163 @@ describe("HttpRequestBody", () =>
 
             expect(await arrayBody.json<number[]>()).toEqual([1, 2, 3]);
             expect(await scalarBody.json<string>()).toBe("hello");
+        });
+    });
+
+    describe("strict UTF-8 decoding (text / json / xml)", () =>
+    {
+        // 0xC3 opens a two-byte sequence, but 0x28 "(" is not a continuation
+        // byte (0x80–0xBF), so these two bytes are not well-formed UTF-8 — the
+        // canonical "invalid UTF-8" example.
+        const invalidUtf8 = new Uint8Array([0xC3, 0x28]);
+
+        test("a well-formed multibyte body still decodes — strict mode accepts valid UTF-8", async () =>
+        {
+            // The guard that the strict decoder does not over-reject: a 2-byte
+            // accent, 3-byte CJK and a 4-byte astral emoji are all valid UTF-8
+            // and must round-trip through json() unchanged.
+            const body = new HttpRequestBody(createJsonRequest("{\"msg\":\"café 世界 🌍\"}"));
+
+            expect(await body.json<{ msg: string }>()).toEqual({ msg: "café 世界 🌍" });
+        });
+
+        test("Regression: a body that is not well-formed UTF-8 throws MalformedBodyException (400) from text(), with the decoder TypeError on cause — not silent U+FFFD repair", async () =>
+        {
+            // The bug class this guards: lenient decoding would turn the bad
+            // bytes into U+FFFD and hand corrupted text to the handler. Strict
+            // decoding rejects it as a typed client error instead — the message
+            // names the UTF-8 reason and the original TypeError stays on cause
+            // for diagnostics without leaking into the response.
+            const caught = await captureRejection(new HttpRequestBody(createRawRequest(invalidUtf8, "text/plain")).text());
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect((caught as MalformedBodyException).statusCode).toBe(400);
+            expect((caught as MalformedBodyException).code).toBe("malformed_body");
+            expect((caught as MalformedBodyException).message).toBe("The request body is not valid UTF-8.");
+            expect((caught as MalformedBodyException).cause).toBeInstanceOf(TypeError);
+        });
+
+        test("json() rejects malformed UTF-8 with the UTF-8 reason, NOT the invalid-JSON reason — the decode fires before JSON.parse", async () =>
+        {
+            // The bad byte sits inside an otherwise-valid JSON string, so under
+            // lenient decoding this body would parse cleanly to { name: U+FFFD }.
+            // Pinning the "not valid UTF-8" message (not "not valid JSON") proves
+            // both that strict decoding is active and that the decode runs before
+            // the JSON parse. If decoding ever reverted to lenient, json() would
+            // resolve instead of reject and this case fails.
+            const prefix = new TextEncoder().encode("{\"name\":\"");
+            const suffix = new TextEncoder().encode("\"}");
+            const malformed = new Uint8Array([...prefix, 0xFF, ...suffix]);
+
+            const caught = await captureRejection(new HttpRequestBody(createRawRequest(malformed, "application/json")).json());
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect((caught as MalformedBodyException).message).toBe("The request body is not valid UTF-8.");
+            expect((caught as MalformedBodyException).message).not.toContain("not valid JSON");
+        });
+
+        test("xml() rejects malformed UTF-8 with the UTF-8 reason, NOT the invalid-XML reason — the decode fires before the XML parser", async () =>
+        {
+            // Mirror of the json() case: a malformed byte between valid XML tags.
+            // The "not valid UTF-8" message pins that the decode rejects before
+            // the hardened XML parser is ever reached.
+            const prefix = new TextEncoder().encode("<root>");
+            const suffix = new TextEncoder().encode("</root>");
+            const malformed = new Uint8Array([...prefix, 0xFF, ...suffix]);
+
+            const caught = await captureRejection(new HttpRequestBody(createRawRequest(malformed, "application/xml")).xml());
+
+            expect(caught).toBeInstanceOf(MalformedBodyException);
+            expect((caught as MalformedBodyException).message).toBe("The request body is not valid UTF-8.");
+            expect((caught as MalformedBodyException).message).not.toContain("not valid XML");
+        });
+
+        test("a leading UTF-8 BOM is accepted and consumed — a BOM-prefixed JSON body parses and the BOM is not treated as malformed", async () =>
+        {
+            // EF BB BF is the UTF-8 BOM: valid UTF-8, so strict mode must not
+            // reject it. The default ignoreBOM:false also consumes it, so the
+            // decoded text is clean JSON. JSON.parse throws on a leading U+FEFF,
+            // so a successful parse proves the BOM was stripped, not left in the
+            // string.
+            const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+            const jsonBytes = new TextEncoder().encode("{\"a\":1}");
+            const withBom = new Uint8Array([...bom, ...jsonBytes]);
+
+            const body = new HttpRequestBody(createRawRequest(withBom, "application/json"));
+
+            expect(await body.json<{ a: number }>()).toEqual({ a: 1 });
+        });
+
+        test("text() strips the leading BOM rather than surfacing it as a U+FEFF character", async () =>
+        {
+            // Pins the consume-the-BOM behaviour precisely at the text layer:
+            // the decoded body starts with the real first character, not U+FEFF
+            // (which would be charCodeAt(0) === 0xFEFF if the BOM leaked through).
+            const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+            const withBom = new Uint8Array([...bom, ...new TextEncoder().encode("hello")]);
+
+            const text = await new HttpRequestBody(createRawRequest(withBom, "text/plain")).text();
+
+            expect(text).toBe("hello");
+            expect(text.charCodeAt(0)).not.toBe(0xFEFF);
+        });
+
+        test("Regression: a strict-decode rejection memoises with the text promise — a second read rethrows the same typed error", async () =>
+        {
+            // The decode rejection is cached on the text promise like the parse
+            // rejections are: a second text() re-awaits the rejected promise and
+            // throws the same MalformedBodyException instance rather than
+            // re-reading the spent stream or resolving to a stale value.
+            const body = new HttpRequestBody(createRawRequest(invalidUtf8, "text/plain"));
+
+            const firstCaught = await captureRejection(body.text());
+            const secondCaught = await captureRejection(body.text());
+
+            expect(firstCaught).toBeInstanceOf(MalformedBodyException);
+            expect(secondCaught).toBe(firstCaught);
+        });
+    });
+
+    describe("raw byte accessors bypass strict decoding (the non-UTF-8 escape hatch)", () =>
+    {
+        // Deliberately not valid UTF-8: an "H", a Latin-1 "é" (0xE9), a
+        // never-valid 0xFF, a NUL, and a lone continuation byte (0x80). The
+        // strict text decoder rejects these, but the raw accessors must hand
+        // them back verbatim — this is the escape hatch that keeps an endpoint
+        // consuming Latin-1, binary, or any non-UTF-8 payload possible.
+        const nonUtf8Bytes = new Uint8Array([0x48, 0xE9, 0xFF, 0x00, 0x80]);
+
+        test("bytes() returns the raw body verbatim for a body that is not valid UTF-8 — no rejection, no U+FFFD substitution", async () =>
+        {
+            const body = new HttpRequestBody(createRawRequest(nonUtf8Bytes, "application/octet-stream"));
+
+            const raw = await body.bytes();
+
+            expect([...raw]).toEqual([...nonUtf8Bytes]);
+        });
+
+        test("arrayBuffer() likewise returns the raw bytes for a non-UTF-8 body, never rejecting", async () =>
+        {
+            const body = new HttpRequestBody(createRawRequest(nonUtf8Bytes, "application/octet-stream"));
+
+            const raw = new Uint8Array(await body.arrayBuffer());
+
+            expect([...raw]).toEqual([...nonUtf8Bytes]);
+        });
+
+        test("a single body rejects through text() yet still yields raw bytes through bytes() — strict decoding governs only the text accessors", async () =>
+        {
+            // Pins that the two paths are independent on one body: text() rejects
+            // the malformed UTF-8, but the buffered bytes are still readable, so
+            // reaching for the escape hatch never requires giving up the typed
+            // accessors elsewhere on the same request.
+            const body = new HttpRequestBody(createRawRequest(nonUtf8Bytes, "application/octet-stream"));
+
+            const textRejection = await captureRejection(body.text());
+            expect(textRejection).toBeInstanceOf(MalformedBodyException);
+
+            const raw = await body.bytes();
+            expect([...raw]).toEqual([...nonUtf8Bytes]);
         });
     });
 

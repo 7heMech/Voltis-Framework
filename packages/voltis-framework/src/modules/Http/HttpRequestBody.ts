@@ -18,7 +18,12 @@ const emptyBodyBytes = new Uint8Array(0);
  * {@link MalformedBodyException} (HTTP 400) when a body of an accepted
  * media type cannot be parsed as the requested format — an unparseable
  * body is the client's error and must never escape as an untyped throw
- * on the default 500 path. The form-data path additionally enforces its
+ * on the default 500 path. Text-based reads (`text`, `json`, `xml`)
+ * first decode the body as **strict UTF-8**: a body that is not
+ * well-formed UTF-8 is rejected as {@link MalformedBodyException} (400)
+ * before any format parse runs, rather than being silently repaired
+ * with U+FFFD replacement characters. A leading UTF-8 BOM is valid and
+ * is consumed, not rejected. The form-data path additionally enforces its
  * media-type contract up front: a missing or non-form `Content-Type` is
  * refused with {@link UnsupportedMediaTypeException} (HTTP 415) before
  * the body is read. The body-size cap fires before any parse runs and
@@ -41,7 +46,14 @@ export class HttpRequestBody
     public constructor(originalRequest: Request)
     {
         this.originalRequest = originalRequest;
-        this.textDecoder = new TextDecoder();
+        // Strict UTF-8. `fatal` makes `decode()` throw on any byte sequence
+        // that is not well-formed UTF-8 instead of silently substituting
+        // U+FFFD replacement characters — a malformed body is the client's
+        // error and must surface as a 400, never flow on as corrupted text
+        // into handlers, validation, or storage. The default `ignoreBOM: false`
+        // is kept deliberately: a leading UTF-8 BOM is itself valid UTF-8 and is
+        // consumed (not left in the decoded string and not treated as malformed).
+        this.textDecoder = new TextDecoder("utf-8", { fatal: true });
         this.maxBytes = null;
         this.bytesPromise = null;
         this.textPromise = null;
@@ -210,11 +222,28 @@ export class HttpRequestBody
         );
     }
 
+    /**
+     * The single text-decode funnel for `text()`, `json()`, and `xml()`.
+     * The body read stays outside the try so the size cap's
+     * PayloadTooLargeException propagates untouched; only a strict-UTF-8
+     * decode failure is wrapped as malformed-body (400), with the decoder's
+     * TypeError preserved on `cause` for diagnostics. Form data (both
+     * multipart and URL-encoded) decodes via the runtime's form parser,
+     * never through here — and multipart parts may legitimately carry
+     * non-UTF-8 binary.
+     */
     private async decodeText(): Promise<string>
     {
         const bodyBytes = await this.readBytes();
 
-        return this.textDecoder.decode(bodyBytes);
+        try
+        {
+            return this.textDecoder.decode(bodyBytes);
+        }
+        catch (error)
+        {
+            throw new MalformedBodyException("The request body is not valid UTF-8.", { cause: error });
+        }
     }
 
     /**

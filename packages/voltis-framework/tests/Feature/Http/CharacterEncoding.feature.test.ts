@@ -91,6 +91,37 @@ describe("HTTP character encoding (feature)", () => {
         expect(echoed.name).not.toBe(precomposed);
     });
 
+    test("POST /echo rejects a body that is not well-formed UTF-8 with a 400 over the wire, not silent U+FFFD repair", async () => {
+        const featureApp = await FeatureApp.serve("http-lifecycle");
+
+        // Valid-looking JSON carrying one invalid UTF-8 byte (0xFF) inside the
+        // string value. Lenient decoding would repair it to U+FFFD and echo
+        // corrupted text back as 200; strict decoding rejects it as a 400. Sent
+        // as raw bytes because a JS string literal cannot hold malformed UTF-8.
+        const prefix = new TextEncoder().encode("{\"name\":\"");
+        const suffix = new TextEncoder().encode("\"}");
+        const malformedBody = new Uint8Array([...prefix, 0xff, ...suffix]);
+
+        // Accept: application/json so the negotiated error renders as the JSON
+        // envelope (the shape a real JSON API client receives), making the
+        // assertion below deterministic rather than dependent on default
+        // content negotiation.
+        const response = await featureApp.fetch("/echo", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
+            body: malformedBody,
+        });
+
+        expect(response.status).toBe(400);
+
+        // The framework's negotiated client-error envelope, proving the typed
+        // MalformedBodyException reached the exception pipeline rather than
+        // escaping as a 500 — and the UTF-8 reason survived to the wire.
+        const error = (await response.json()) as { code: string; message: string };
+        expect(error.code).toBe("malformed_body");
+        expect(error.message).toContain("UTF-8");
+    });
+
     test("GET /resource declares charset=utf-8 on a response that never read a request body", async () => {
         const featureApp = await FeatureApp.serve("http-lifecycle");
 

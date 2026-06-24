@@ -6,12 +6,24 @@ This page explains what that gives you for free, and the one place encoding is g
 
 ## What the framework guarantees
 
-- **Request bodies are read as UTF-8.** `request.json()`, `request.text()`, and form parsing all decode the incoming bytes as UTF-8.
+- **Request bodies are read as strict UTF-8.** `request.json()`, `request.text()`, and `request.xml()` decode the incoming bytes as UTF-8 and **reject** a body that is not well-formed UTF-8 with a `400 Bad Request` (`MalformedBodyException`) — malformed input is a client error, never silently repaired with `U+FFFD` replacement characters. A leading UTF-8 byte-order mark (BOM) is valid and is consumed. (Form data — both multipart and URL-encoded — is exempt: it is decoded by the runtime's form parser rather than this strict path, and multipart parts may legitimately be non-UTF-8 binary such as file uploads.) If you genuinely need a non-UTF-8 body, the raw bytes are always available — see [Reading a non-UTF-8 body](#reading-a-non-utf-8-body).
 - **Responses declare UTF-8.** Every text response sets its charset automatically — `response.json(...)` sends `Content-Type: application/json; charset=utf-8`, and the same for HTML, plain text, and XML. You never add the charset yourself.
 - **Storage and crypto are UTF-8.** File reads/writes, log output, cookie values, and the hashing/encryption modules all convert strings to bytes as UTF-8.
 - **No hidden normalisation.** Voltis never rewrites your text. If a client sends a decomposed `é` (`e` + a combining accent), your handler and your database see exactly those code points — Voltis does not silently fold it to a precomposed `é`. See [the note on normalisation](#a-note-on-normalisation) below.
 
 There is no encoding config and no per-route charset to set. Correct Unicode handling is the default.
+
+## Reading a non-UTF-8 body
+
+Strict decoding applies only to the **text** accessors — `request.json()`, `request.text()`, and `request.xml()`. If you genuinely need to accept a non-UTF-8 payload — a Latin-1 body from a legacy client, raw binary — read the **raw bytes** instead and decode them yourself:
+
+```ts
+// Bytes arrive untouched: no UTF-8 validation, no replacement characters.
+const raw = await request.bytes();                  // Uint8Array
+const text = new TextDecoder("iso-8859-1").decode(raw);
+```
+
+`request.bytes()` and `request.arrayBuffer()` never run the strict decoder, so the escape hatch is always open — the safe UTF-8 default never blocks a deliberate byte-level use case. (Form data bypasses the strict decode too: the runtime's form parser reads it directly, so multipart file parts arrive as raw binary.)
 
 ## Strings in memory are UTF-16 — so `.length` can surprise you
 
