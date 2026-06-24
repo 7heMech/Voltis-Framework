@@ -21,6 +21,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Request Lifecycle](./architecture/request-lifecycle.md) — how a request travels from the socket through the middleware onion, the produces gate, the handler, and the three-layer exception pipeline, with the per-request DI scope around it
 - [Dependency Injection](./architecture/dependency-injection.md) — what makes Voltis's DI unlike InversifyJS / tsyringe / NestJS, the AST-driven dependency map, the four resolution paths, and the mental model contributors need before touching anything in `Container/`
 - [Framework Modules](./architecture/framework-modules.md) — the contributor-facing contract for framework-owned modules: the `register()` / `boot()` hooks, the `registerFramework*` verbs with explicit `typeName`, and how they differ from userland modules
+- [Character encoding](./architecture/character-encoding.md) — why Voltis is UTF-8 end to end, what that guarantees for requests / responses / storage, the UTF-16 `.length` gotcha, and choosing a `LengthUnit` for length limits
 
 ---
 
