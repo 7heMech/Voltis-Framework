@@ -6,7 +6,7 @@ This page explains what that gives you for free, and the one place encoding is g
 
 ## What the framework guarantees
 
-- **Request bodies are read as UTF-8.** `request.json()`, `request.text()`, and form parsing all decode the incoming bytes as UTF-8.
+- **Request bodies are read as strict UTF-8.** `request.json()`, `request.text()`, and `request.xml()` decode the incoming bytes as UTF-8 and **reject** a body that is not well-formed UTF-8 with a `400 Bad Request` (`MalformedBodyException`) — malformed input is a client error, never silently repaired with `U+FFFD` replacement characters. A leading UTF-8 byte-order mark (BOM) is valid and is consumed. (Multipart form data is exempt: its parts may legitimately be non-UTF-8 binary, such as file uploads.)
 - **Responses declare UTF-8.** Every text response sets its charset automatically — `response.json(...)` sends `Content-Type: application/json; charset=utf-8`, and the same for HTML, plain text, and XML. You never add the charset yourself.
 - **Storage and crypto are UTF-8.** File reads/writes, log output, cookie values, and the hashing/encryption modules all convert strings to bytes as UTF-8.
 - **No hidden normalisation.** Voltis never rewrites your text. If a client sends a decomposed `é` (`e` + a combining accent), your handler and your database see exactly those code points — Voltis does not silently fold it to a precomposed `é`. See [the note on normalisation](#a-note-on-normalisation) below.

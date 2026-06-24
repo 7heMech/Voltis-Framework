@@ -14,6 +14,7 @@ So framework code only ever has two jobs: **convert correctly at the edge** (byt
 ## Rules
 
 - **Convert bytes with `TextDecoder` / `TextEncoder`.** They are UTF-8 only by spec — prefer them over manual conversions. When using `Buffer`, pass an explicit `"utf8"`. Never rely on a platform default encoding.
+- **Decoding untrusted inbound bytes uses a *fatal* decoder.** Request-body text/JSON/XML decoding (`HttpRequestBody`) uses `new TextDecoder("utf-8", { fatal: true })`, so a body that is not well-formed UTF-8 is rejected as `MalformedBodyException` (400) rather than silently repaired with `U+FFFD`. Any future site that decodes untrusted bytes to text should do the same — fail loud, never corrupt. (Decoding an *already-authenticated* internal payload — e.g. decrypted ciphertext — is a different trust context and need not be fatal.)
 - **File I/O always passes an explicit `"utf-8"`** (`readFile` / `writeFile` and friends). Bun's `Bun.file().text()` / `.json()` are UTF-8 already.
 - **Text responses must declare `; charset=utf-8`.** `HttpResponse` does this via a single `CHARSET` constant appended to every text-based media type — follow that pattern; never emit a text `Content-Type` without a charset.
 - **`.length` is UTF-16 code units — not characters, not bytes.** `"🙂".length === 2`. Never use it as a character count or a byte budget.
