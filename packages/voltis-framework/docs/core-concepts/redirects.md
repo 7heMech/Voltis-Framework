@@ -43,7 +43,9 @@ return context.redirect.permanent("/new-home");                 // 301 → /new-
 
 ### `away()` is the off-site escape hatch
 
-`to` and `route` are for URLs *within* your application. `away` exists specifically for redirecting *off-site*, and is kept separate so the two intents read distinctly at the call site — `to`/`route` for "somewhere in my app", `away` for "somewhere else entirely". Only pass `away` a URL you trust (e.g. a configured partner URL), never unvalidated user input, to avoid open-redirect vulnerabilities.
+`to` and `route` are for URLs *within* your application. `away` exists specifically for redirecting *off-site*, and is kept separate so the two intents read distinctly at the call site — `to`/`route` for "somewhere in my app", `away` for "somewhere else entirely".
+
+The split is also a security boundary. `to` and `route` are **guaranteed same-origin** — the generator coerces the path so a hostile value such as `//evil.com` or `/\evil.com` can never produce an off-site redirect (see [URL generation → Always same-origin](./url-generation.md#always-same-origin)). That makes them safe to hand a user-supplied path. `away` is the *only* redirector method that can leave your origin, so it does **not** sanitise its argument — pass it a URL you trust (e.g. a configured partner URL), never unvalidated user input, or you reintroduce the open-redirect vulnerability the other methods close.
 
 ### Availability
 

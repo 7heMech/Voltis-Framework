@@ -63,6 +63,20 @@ urls.to("/docs", { page: 2 }, { absolute: false });   // /docs?page=2
 
 Query parameters passed in the second argument are merged over any already present in the path (a passed key replaces an existing one) and serialised in a deterministic, sorted order.
 
+### Always same-origin
+
+Every URL `to()` produces is guaranteed to stay on your application's own origin — including the relative form under `{ absolute: false }`. A hostile path can never become an off-site URL: the generator coerces the input first, so the classic open-redirect vectors are neutralised automatically.
+
+```typescript
+urls.to("//evil.com", undefined, { absolute: false });   // /evil.com      (not //evil.com)
+urls.to("/\\evil.com", undefined, { absolute: false });  // /evil.com      (backslash variant)
+urls.to("https://evil.com", undefined, { absolute: false }); // /https://evil.com  (scheme neutralised)
+```
+
+`//evil.com` is a *protocol-relative* URL — placed in a `Location` header or `href` verbatim, a browser would send the user to `https://evil.com`. Backslash and tab-spliced variants (`/\evil.com`, `/<tab>/evil.com`) collapse to the same trick. Because of this guarantee you can pass a user-supplied path to `to()` (and to `route()` / `action()`, which share it) without it ever escaping your site.
+
+This is why you can hand `context.redirect.to(userSuppliedPath)` untrusted input safely. To redirect somewhere *off-site* on purpose, that is a separate, explicit choice — use [`context.redirect.away(...)`](./redirects.md#away-is-the-off-site-escape-hatch), the one method that does not sanitise its argument.
+
 ---
 
 ## Generating URLs to named routes — `route()`
