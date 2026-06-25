@@ -75,7 +75,28 @@ urls.to("https://evil.com", undefined, { absolute: false }); // /https://evil.co
 
 `//evil.com` is a *protocol-relative* URL — placed in a `Location` header or `href` verbatim, a browser would send the user to `https://evil.com`. Backslash and tab-spliced variants (`/\evil.com`, `/<tab>/evil.com`) collapse to the same trick. Because of this guarantee you can pass a user-supplied path to `to()` (and to `route()` / `action()`, which share it) without it ever escaping your site.
 
-This is why you can hand `context.redirect.to(userSuppliedPath)` untrusted input safely. To redirect somewhere *off-site* on purpose, that is a separate, explicit choice — use [`context.redirect.away(...)`](./redirects.md#away-is-the-off-site-escape-hatch), the one method that does not sanitise its argument.
+This is why you can hand `context.redirect.to(userSuppliedPath)` untrusted input safely. Going off-site is a separate, explicit choice — see [Deliberately going off-site](#deliberately-going-off-site) below.
+
+### Deliberately going off-site
+
+`to()`, `route()`, and `action()` only ever produce same-origin URLs — there is no off-site mode on them, by design. When you genuinely need to reach another host, use the explicit tool for the job:
+
+- **An off-site redirect** — [`context.redirect.away(url)`](./redirects.md#away-is-the-off-site-escape-hatch), or the lower-level [`context.response.redirect(url)`](./redirects.md#the-primitive--responseredirect) primitive when you already hold the URL string. Both write the `Location` header verbatim — neither coerces it.
+- **An off-site URL string** — a plain string literal you control, or the fluent [`Uri`](#the-fluent-uri) builder, which wraps the platform `URL` and does **not** coerce, so it can address any host:
+
+```typescript
+import { Uri } from "voltis/http";
+
+// A constant you control needs no generator at all.
+const callbackUrl = "https://partner.example.com/oauth/callback";
+
+// Or assemble one fluently — Uri never applies same-origin coercion.
+const authoriseUrl = Uri.of("https://accounts.example.com/authorize")
+    .withQuery({ client_id: "voltis-app", redirect_uri: callbackUrl })
+    .toString();
+```
+
+Both paths intentionally skip the same-origin coercion, so the safety contract flips: **never pass them unvalidated user input** — that is the very open-redirect hole `to()` / `route()` close. Treat an off-site target as trusted configuration, not request data.
 
 ---
 

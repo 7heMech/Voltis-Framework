@@ -18,6 +18,8 @@ return context.response.redirect("/login", HttpStatus.SEE_OTHER);        // 303
 
 Use the primitive when you already have a URL string in hand. To redirect to a *named route*, the redirector below is more convenient.
 
+Like [`away()`](#away-is-the-off-site-escape-hatch), the primitive writes the `Location` **verbatim** — it does not coerce the URL to your origin, so it can target any host. That makes it an off-site escape hatch too: pass it only a URL you trust, never unvalidated user input (the same open-redirect caution that `context.redirect.to` / `route` are built to avoid).
+
 ---
 
 ## The fluent redirector — `context.redirect`
