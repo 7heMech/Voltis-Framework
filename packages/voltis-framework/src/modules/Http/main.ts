@@ -107,3 +107,20 @@ export type { MiddlewareRegistrationContext } from "@voltis/modules/Http/Middlew
 export type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 export type { RouteContext } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 export type { RouteGroupOptions } from "@voltis/modules/Http/Routing/Types/RouteGroupOptions";
+
+// URL generation — inject UrlGenerator anywhere a URL is needed (controllers,
+// jobs, commands, mailers). Uri is the fluent URI value object; Redirector is
+// reached via `context.redirect` (type export only — instances come from there).
+export { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+export { Uri } from "@voltis/modules/Http/Url/Uri";
+export type { UrlGenerationOptions } from "@voltis/modules/Http/Url/Types/UrlGenerationOptions";
+export type {
+    RouteParameterMap,
+    RouteParameterValue,
+} from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
+export type { Redirector } from "@voltis/modules/Http/Redirector";
+
+// Signed URLs — the `signed` route guard and the 403 it raises (render a custom
+// "link expired" page by registering a handler for InvalidSignatureException).
+export { ValidateSignatureMiddleware } from "@voltis/modules/Http/Middleware/ValidateSignatureMiddleware";
+export { InvalidSignatureException } from "@voltis/modules/Http/Exceptions/InvalidSignatureException";
