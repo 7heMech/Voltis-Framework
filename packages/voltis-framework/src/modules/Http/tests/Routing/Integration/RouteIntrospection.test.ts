@@ -261,27 +261,6 @@ describe("Request route introspection: resolve() → context.request", () => {
             // matched name before comparison.
             expect(context.request.routeIs("audit.ab")).toBe(false);
         });
-
-        test("an empty-string route name is matched as an addressable (if unusual) name, distinct from an unnamed route", () => {
-            const router = new Router();
-
-            // An empty string is NOT null: the route IS named (with ""), so its
-            // resolved name is "" and routeIs("") matches it. This pins the
-            // null-vs-empty-string distinction the null-name guard turns on.
-            router.get("/blank", noopHandler).name("");
-            router.compile();
-
-            const context = createRequestContext("/blank");
-            const result = router.resolve(context);
-
-            expect(result.status).toBe("matched");
-            expect(context.request.route?.name).toBe("");
-            // routeIs("") matches the empty resolved name; "*" also matches a
-            // non-null (empty) name. Both must be true here — contrast the
-            // unnamed-route case above, where the same patterns are false.
-            expect(context.request.routeIs("")).toBe(true);
-            expect(context.request.routeIs("*")).toBe(true);
-        });
     });
 
     describe("request.uri() returns a Uri whose toString() is the request's full URL", () => {

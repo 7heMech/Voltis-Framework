@@ -221,6 +221,14 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             childGroupMiddlewareDefinition.before.push(...groupOptions.middleware);
         }
 
+        // A group's `name` prefix is a route name too — reject a malformed one
+        // (an empty segment / stray dot, e.g. a trailing-dot `admin.`) here at
+        // registration, before it is merged into the accumulated namePrefix.
+        if (groupOptions.name !== undefined)
+        {
+            RouteName.assertValid(groupOptions.name);
+        }
+
         return {
             prefix: joinRoutePaths(this.metadata.prefix, groupOptions.prefix ?? "/"),
             namePrefix: RouteName.merge(this.metadata.namePrefix, groupOptions.name ?? null),

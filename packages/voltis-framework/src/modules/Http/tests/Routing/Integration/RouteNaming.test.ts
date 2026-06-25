@@ -3,6 +3,7 @@ import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import { UnknownRouteNameError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
+import { InvalidRouteNameError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteNameError";
 import type { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
@@ -354,17 +355,54 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
             expect(router.namedRouteRegistry().has("audit.ab")).toBe(false);
         });
 
-        test("an empty-string name is still registered as an addressable (if unusual) key, distinct from an unnamed route", () => {
-            const router = new Router();
+        test("an empty-string name is rejected at registration with InvalidRouteNameError", () => {
+            // An empty name has no addressable segment. The builder's .name()
+            // validates eagerly, so this throws when the route is declared rather
+            // than silently registering an unreachable "" key. Pinned to the
+            // specific error so this is the name-validation path, not another throw.
+            expect(() => new Router().get("/blank", noopHandler).name(""))
+                .toThrow(InvalidRouteNameError);
+        });
 
-            // An empty string is NOT null — the builder's assignRouteName runs,
-            // so the route IS named (with ""). This pins the null-vs-empty-string
-            // distinction the registry's addressability check turns on.
-            router.get("/blank", noopHandler).name("");
+        test("a name with consecutive dots (an empty interior segment) is rejected at registration", () => {
+            let caught: unknown;
+
+            try
+            {
+                new Router().get("/x", noopHandler).name("admin..show");
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(InvalidRouteNameError);
+            expect((caught as InvalidRouteNameError).routeName).toBe("admin..show");
+            expect((caught as InvalidRouteNameError).code).toBe("invalid-route-name");
+        });
+
+        test("a leading or trailing dot in a route name is rejected at registration", () => {
+            expect(() => new Router().get("/a", noopHandler).name(".show"))
+                .toThrow(InvalidRouteNameError);
+            expect(() => new Router().get("/b", noopHandler).name("admin."))
+                .toThrow(InvalidRouteNameError);
+        });
+
+        test("a group name written with a trailing dot is rejected — the framework adds the separator", () => {
+            // Writing `name: "admin."` is the common habit the guard catches: the
+            // trailing dot would create an empty segment once merged.
+            expect(() => new Router().group({ name: "admin." }, (group) => {
+                group.get("/dashboard", noopHandler).name("dashboard");
+            })).toThrow(InvalidRouteNameError);
+        });
+
+        test("a well-formed name with an emoji segment is accepted — validation guards structure, not characters", () => {
+            // "🙂".length === 2; it is a non-empty segment, so the name registers.
+            const router = new Router();
+            router.get("/r", noopHandler).name("reports.🙂.export");
             router.compile();
 
-            expect(router.namedRouteRegistry().has("")).toBe(true);
-            expect(router.namedRouteRegistry().requireByName("").path).toBe("/blank");
+            expect(router.namedRouteRegistry().has("reports.🙂.export")).toBe(true);
         });
 
         test("a very long name round-trips intact through compile without truncation", () => {

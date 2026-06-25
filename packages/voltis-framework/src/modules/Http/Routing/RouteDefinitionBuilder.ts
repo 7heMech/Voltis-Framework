@@ -2,6 +2,7 @@ import {
     RouteMiddlewareConfigurator,
     type RouteMutationGuard,
 } from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
+import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
 import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import type { RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
@@ -39,6 +40,7 @@ export class RouteDefinitionBuilder extends RouteMiddlewareConfigurator
     public name(routeName: string): this
     {
         this.routeMutationGuard();
+        RouteName.assertValid(routeName);
         this.assignRouteName(routeName);
         return this;
     }
