@@ -58,8 +58,13 @@ export class RouteUrlMaterialiser
                     if (segment.optional === true)
                     {
                         // Trailing optional with no value: drop it and every
-                        // (also-trailing-optional) segment after it. The parser
-                        // guarantees optionals are trailing, enforced at compile.
+                        // segment after it (all also trailing optionals).
+                        // DynamicRoutePatternCompiler enforces at compile time
+                        // (Router.compile) that optionals form a trailing suffix,
+                        // so nothing required can follow an optional on a route
+                        // that survived compilation — this break can never drop a
+                        // required segment. This class trusts that upstream
+                        // guarantee rather than re-checking it per call.
                         break;
                     }
 

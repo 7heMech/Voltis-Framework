@@ -284,7 +284,7 @@ describe("RouteUrlMaterialiser.materialise", () => {
             // The materialiser breaks on the first missing optional and stops —
             // so a later supplied optional after an omitted one does NOT render
             // in the path. This pins the documented break-and-stop behaviour
-            // (the parser guarantees optionals trail, so a gap means the caller
+            // (the compiler guarantees optionals trail, so a gap means the caller
             // omitted an earlier one). The 'month' value instead lands in the
             // query string as a leftover, unconsumed parameter.
             expect(materialise("/archive/:year?/:month?", { month: "06" }))
@@ -293,6 +293,38 @@ describe("RouteUrlMaterialiser.materialise", () => {
 
         test("an omitted optional with a leftover non-path param appends only the query, no empty path segment", () => {
             expect(materialise("/posts/:slug?", { page: 2 })).toBe("/posts?page=2");
+        });
+    });
+
+    describe("trust boundary: optionals being trailing is a compiler guarantee, not re-checked here", () => {
+        // The break-on-omitted-optional logic assumes optional params form a
+        // trailing suffix. That invariant is enforced upstream by
+        // DynamicRoutePatternCompiler at Router.compile() time — a non-trailing
+        // optional such as "/a/:opt?/b" is rejected at boot (owned by the
+        // DynamicRoutePatternCompiler suite). So a malformed entry can never reach
+        // this class in production. These tests deliberately feed it one anyway —
+        // the RoutePatternParser does NOT check ordering, so it parses
+        // "/a/:opt?/b" without complaint — to document that the materialiser
+        // TRUSTS that upstream guarantee and does not re-validate it per call.
+
+        test("a non-trailing optional, when omitted, silently truncates the path instead of erroring — the trusted-upstream contract made visible", () => {
+            // Fed "/a/:opt?/b" with `opt` omitted, the break drops `:opt?` AND the
+            // required trailing `/b`, yielding "/a" rather than throwing
+            // MissingRouteParameterError for `b`. If this assertion ever flips to a
+            // throw, the class has started re-checking what the compiler already
+            // guarantees — a deliberate behaviour change, not an incidental one.
+            const malformedEntry = namedRouteEntry("malformed.route", "/a/:opt?/b");
+
+            expect(materialiser.materialise(malformedEntry, {})).toBe("/a");
+        });
+
+        test("the same non-trailing optional, when supplied, renders through so the required tail survives — pinning the truncation to the omitted-optional break, not a parse failure", () => {
+            // Supplying `opt` means the break never fires, so the required `/b`
+            // still renders. This isolates the truncation above as specifically the
+            // break-on-omitted-optional path.
+            const malformedEntry = namedRouteEntry("malformed.route", "/a/:opt?/b");
+
+            expect(materialiser.materialise(malformedEntry, { opt: "x" })).toBe("/a/x/b");
         });
     });
 
