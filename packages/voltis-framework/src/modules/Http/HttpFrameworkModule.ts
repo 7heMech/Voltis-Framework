@@ -6,6 +6,7 @@ import { Router } from "@voltis/modules/Http/Routing/Router";
 import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
 import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
+import { ValidateSignatureMiddleware } from "@voltis/modules/Http/Middleware/ValidateSignatureMiddleware";
 import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
@@ -137,6 +138,17 @@ export class HttpFrameworkModule extends FrameworkModule
                 );
             },
             "UrlGenerator"
+        );
+
+        // The `signed` route guard. Registered as a framework service so the
+        // container threads the UrlGenerator into it when a route references the
+        // class — framework middleware are not AST-scanned, so without this the
+        // container could not satisfy its dependency.
+        container.registerFrameworkSingletonFactory(
+            ValidateSignatureMiddleware,
+            async (context: FactoryResolutionContext) =>
+                new ValidateSignatureMiddleware(await context.resolve(UrlGenerator)),
+            "ValidateSignatureMiddleware"
         );
     }
 
