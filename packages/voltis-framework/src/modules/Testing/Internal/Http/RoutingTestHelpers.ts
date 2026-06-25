@@ -25,6 +25,7 @@ import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/Route
 // helper-built route.
 export const defaultRouteDefinitionMetadata: RouteDefinitionMetadata = Object.freeze({
     namePrefix: null,
+    name: null,
     domain: null,
     subdomain: null,
     middleware: createEmptyRouteMiddlewareDefinition(),
