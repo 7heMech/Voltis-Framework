@@ -84,6 +84,12 @@ function buildCompiledRouter(): Router
     router.get("/users/:id", inertHandler).name("users.show");
     router.get("/files/:id?", inertHandler).name("files.show");
 
+    // A root-level greedy catch-all: its `**` capture is the FIRST path segment,
+    // so a supplied value beginning with "/" would materialise to "//evil.com"
+    // (a protocol-relative URL) without the same-origin coercion. Used to prove
+    // the greedy-capture open-redirect vector is closed.
+    router.get("/**", inertHandler).name("catch.all");
+
     // Single-binding controller actions (action() resolves these unambiguously).
     router.get("/controller/users/:id", UrlGeneratorTestController.show).name("controller.users.show");
     router.get("/controller/users", UrlGeneratorTestController.list).name("controller.users.list");
@@ -124,8 +130,9 @@ describe("UrlGenerator (non-signing generation)", () => {
         });
 
         test("adds a leading slash to a slash-less path before prefixing the base URL", () => {
-            // ensureLeadingSlash means a bare path still produces a well-formed
-            // absolute URL rather than gluing onto the host with no separator.
+            // SameOriginPath.coerce gives a bare path its leading slash, so it
+            // still produces a well-formed absolute URL rather than gluing onto
+            // the host with no separator.
             const urls = buildUrlGenerator();
 
             expect(urls.to("docs")).toBe("https://app.test/docs");
@@ -501,6 +508,98 @@ describe("UrlGenerator (non-signing generation)", () => {
                     expect(thrown.code).toBe("ambiguous-route-action");
                     expect(thrown.message).toContain("is registered on 2 routes");
                 }
+            });
+        });
+    });
+
+    describe("same-origin guarantee — open-redirect prevention", () => {
+
+        // How a browser resolves a Location/href value: the second argument is the
+        // application's own origin. A returned host of "evil.com" means the value
+        // escaped our origin; "app.test" means it stayed put.
+        function resolvedHost(generated: string): string
+        {
+            return new URL(generated, APPLICATION_BASE_URL).host;
+        }
+
+        test("CANARY: a raw protocol-relative // value genuinely escapes the origin — the threat this guards against", () => {
+            // Documents WHY coercion exists: used verbatim in a Location header,
+            // "//evil.com" resolves to evil.com, an open redirect. The generator
+            // must never emit this shape.
+            expect(resolvedHost("//evil.com")).toBe("evil.com");
+        });
+
+        describe("to() coerces a hostile path to the application origin", () => {
+
+            test("protocol-relative //evil.com under { absolute: false } collapses to same-origin /evil.com", () => {
+                // The headline review case: relative output must not be a
+                // protocol-relative URL a browser would send off-site.
+                const urls = buildUrlGenerator();
+                const generated = urls.to("//evil.com", undefined, { absolute: false });
+
+                expect(generated).toBe("/evil.com");
+                expect(resolvedHost(generated)).toBe("app.test");
+            });
+
+            test("protocol-relative //evil.com under absolute (default) stays on the configured host", () => {
+                const urls = buildUrlGenerator();
+                const generated = urls.to("//evil.com");
+
+                expect(generated).toBe("https://app.test/evil.com");
+                expect(new URL(generated).host).toBe("app.test");
+            });
+
+            test("backslash variant /\\evil.com collapses to /evil.com under { absolute: false }", () => {
+                const urls = buildUrlGenerator();
+                const generated = urls.to("/\\evil.com", undefined, { absolute: false });
+
+                expect(generated).toBe("/evil.com");
+                expect(resolvedHost(generated)).toBe("app.test");
+            });
+
+            test("a TAB spliced between leading slashes is stripped and collapsed (browsers strip TAB before parsing)", () => {
+                const hostilePath = "/\t/evil.com";
+                expect(hostilePath.charCodeAt(1)).toBe(9); // U+0009 TAB
+
+                const urls = buildUrlGenerator();
+                const generated = urls.to(hostilePath, undefined, { absolute: false });
+
+                expect(generated).toBe("/evil.com");
+                expect(resolvedHost(generated)).toBe("app.test");
+            });
+
+            test("a leading-collapsed path keeps its query string", () => {
+                const urls = buildUrlGenerator();
+
+                expect(urls.to("//evil.com?ref=1", undefined, { absolute: false })).toBe("/evil.com?ref=1");
+            });
+
+            test("a legitimate INTERNAL double slash is left untouched — only the leading run is fixed", () => {
+                const urls = buildUrlGenerator();
+
+                expect(urls.to("/foo//bar", undefined, { absolute: false })).toBe("/foo//bar");
+            });
+        });
+
+        describe("route() coerces a greedy ** capture whose value begins with '/'", () => {
+
+            test("a root-level catch-all greedy value '/evil.com' cannot materialise into protocol-relative //evil.com (relative)", () => {
+                // catch.all is "/**": the greedy capture is the FIRST segment, so a
+                // value beginning with "/" would join to "//evil.com" without the
+                // guard. This is the route()-side open-redirect vector.
+                const urls = buildUrlGenerator();
+                const generated = urls.route("catch.all", { greedyWildcard: "/evil.com" }, { absolute: false });
+
+                expect(generated).toBe("/evil.com");
+                expect(resolvedHost(generated)).toBe("app.test");
+            });
+
+            test("the same greedy value under absolute stays on the configured host", () => {
+                const urls = buildUrlGenerator();
+                const generated = urls.route("catch.all", { greedyWildcard: "/evil.com" });
+
+                expect(generated).toBe("https://app.test/evil.com");
+                expect(new URL(generated).host).toBe("app.test");
             });
         });
     });

@@ -1,8 +1,10 @@
 import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
 import { RouteQueryString } from "@voltis/modules/Http/Routing/RouteQueryString";
+import { SameOriginPath } from "@voltis/modules/Http/Url/SameOriginPath";
 import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
 import { Uri } from "@voltis/modules/Http/Url/Uri";
 import type { NamedRouteRegistry } from "@voltis/modules/Http/Routing/NamedRouteRegistry";
+import type { NamedRouteEntry } from "@voltis/modules/Http/Routing/Types/NamedRouteEntry";
 import type { ControllerActionRouteIndex } from "@voltis/modules/Http/Routing/ControllerActionRouteIndex";
 import type { RouteParameterMap } from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
 import type { UrlGenerationOptions } from "@voltis/modules/Http/Url/Types/UrlGenerationOptions";
@@ -64,10 +66,15 @@ export class UrlGenerator
      * over any already present in the path. Absolute by default.
      *
      *     urls.to("/docs", { page: 2 });   // https://app.test/docs?page=2
+     *
+     * The path is always coerced to a SAME-ORIGIN reference: a hostile value
+     * such as `//evil.com` or `/\evil.com` can never produce an off-site URL
+     * (see {@link SameOriginPath}). To redirect off-site deliberately, use
+     * `context.redirect.away(...)` — the explicit escape hatch.
      */
     public to(path: string, query?: RouteParameterMap, options?: UrlGenerationOptions): string
     {
-        const relativeUrl = this.appendQueryString(this.ensureLeadingSlash(path), query);
+        const relativeUrl = this.appendQueryString(SameOriginPath.coerce(path), query);
         return this.applyBase(relativeUrl, options);
     }
 
@@ -82,8 +89,7 @@ export class UrlGenerator
     public route(name: string, parameters?: RouteParameterMap, options?: UrlGenerationOptions): string
     {
         const entry = this.namedRouteRegistry.requireByName(name);
-        const relativeUrl = this.routeUrlMaterialiser.materialise(entry, parameters);
-        return this.applyBase(relativeUrl, options);
+        return this.applyBase(this.materialiseRelativeUrl(entry, parameters), options);
     }
 
     /**
@@ -101,8 +107,7 @@ export class UrlGenerator
     ): string
     {
         const entry = this.controllerActionRouteIndex.requireByAction(action.controllerClass, action.methodName);
-        const relativeUrl = this.routeUrlMaterialiser.materialise(entry, parameters);
-        return this.applyBase(relativeUrl, options);
+        return this.applyBase(this.materialiseRelativeUrl(entry, parameters), options);
     }
 
     /**
@@ -196,11 +201,22 @@ export class UrlGenerator
     ): string
     {
         const entry = this.namedRouteRegistry.requireByName(name);
-        const relativeUrl = this.routeUrlMaterialiser.materialise(entry, parameters);
+        const relativeUrl = this.materialiseRelativeUrl(entry, parameters);
         const canonicalString = this.canonicalSigningString(name, relativeUrl);
         const token = this.urlSigner.createSignature(canonicalString, expiresAt);
 
         return this.applyBase(this.appendSignatureParameter(relativeUrl, token), options);
+    }
+
+    // Materialise a route entry to a relative path-and-query, then coerce it to a
+    // guaranteed same-origin reference. The coercion is a no-op for ordinary
+    // routes (segment joining already yields a single leading slash) and only
+    // bites the pathological case of a greedy `**` capture whose supplied value
+    // begins with `/` — which would otherwise materialise to `//evil.com`. Done
+    // BEFORE the signing canonical string is built so sign and verify agree.
+    private materialiseRelativeUrl(entry: NamedRouteEntry, parameters?: RouteParameterMap): string
+    {
+        return SameOriginPath.coerce(this.routeUrlMaterialiser.materialise(entry, parameters));
     }
 
     private verifyRequestSignature(request: HttpRequest, ignoredParameters: readonly string[]): boolean
@@ -276,11 +292,6 @@ export class UrlGenerator
         }
 
         return this.applicationUrlCache;
-    }
-
-    private ensureLeadingSlash(path: string): string
-    {
-        return path.startsWith("/") ? path : `/${path}`;
     }
 
     private appendQueryString(pathWithOptionalQuery: string, query?: RouteParameterMap): string
