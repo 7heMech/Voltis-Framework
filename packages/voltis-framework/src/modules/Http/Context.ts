@@ -3,6 +3,7 @@ import type { RequestConnectionOptions } from "@voltis/modules/Http/HttpRequest"
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
+import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 
 /**
  * A single representation callback for {@link Context.respondTo}. Returns the
@@ -35,12 +36,14 @@ export class Context
     private readonly requestInstance: HttpRequest;
     private readonly responseInstance: HttpResponse;
     private readonly stateMap: Map<string, unknown>;
+    private readonly urlGenerator: UrlGenerator | undefined;
 
-    private constructor(request: HttpRequest, response: HttpResponse)
+    private constructor(request: HttpRequest, response: HttpResponse, urlGenerator: UrlGenerator | undefined)
     {
         this.requestInstance = request;
         this.responseInstance = response;
         this.stateMap = new Map<string, unknown>();
+        this.urlGenerator = urlGenerator;
     }
 
     /**
@@ -51,12 +54,12 @@ export class Context
      * server supplies them on real traffic; tests omit them and each
      * field defaults to its correct value.
      */
-    public static create(bunRequest: Request, options: RequestConnectionOptions = {}): Context
+    public static create(bunRequest: Request, options: ContextOptions = {}): Context
     {
         const request = HttpRequest.fromBunRequest(bunRequest, options);
         const response = new HttpResponse();
 
-        return new Context(request, response);
+        return new Context(request, response, options.urlGenerator);
     }
 
     /**
