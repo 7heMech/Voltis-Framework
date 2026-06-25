@@ -221,45 +221,25 @@ describe("Request route introspection: resolve() → context.request", () => {
         });
     });
 
-    describe("request.routeIs over resolved names that survive verbatim through resolve()", () => {
-        test("a wildcard pattern matches a resolved name containing an emoji (surrogate pair) segment", () => {
+    describe("request.routeIs over a resolved name using the full [A-Za-z0-9_-] charset", () => {
+        test("a name with hyphens, underscores, and digits matches exact and wildcard patterns — hyphens are compared literally, not as a regex range", () => {
             const router = new Router();
 
-            // "🙂".length === 2 — the name carries a surrogate pair. The router
-            // must key and match the exact UTF-16 string, never a stripped form.
-            expect("🙂".length).toBe(2);
-            router.get("/reports/export", noopHandler).name("reports.🙂.export");
+            // A hyphen is special inside a regex character class; RouteNamePattern
+            // must treat the hyphens, underscores, and digits here as literal in
+            // both the resolved name and the pattern.
+            router.get("/api/users", noopHandler).name("api-v2.user_42.show-all");
             router.compile();
 
-            const context = createRequestContext("/reports/export");
+            const context = createRequestContext("/api/users");
             router.resolve(context);
 
-            expect(context.request.route?.name).toBe("reports.🙂.export");
-            // The `*` wildcard spans the surrogate pair, so a prefix glob matches.
-            expect(context.request.routeIs("reports.*")).toBe(true);
-            // A near-miss pattern that drops the emoji must NOT match, proving
-            // the surrogate pair is part of the compared name.
-            expect(context.request.routeIs("reports..export")).toBe(false);
-        });
-
-        test("an exact pattern matches a resolved name containing a control character (DEL), distinct from its stripped form", () => {
-            const router = new Router();
-
-            // U+007F DEL written as an escape so the source file stays plain text.
-            const nameWithDel = "audit.a\x7Fb";
-            expect(nameWithDel.charCodeAt(7)).toBe(0x7F);
-
-            router.get("/audit", noopHandler).name(nameWithDel);
-            router.compile();
-
-            const context = createRequestContext("/audit");
-            router.resolve(context);
-
-            expect(context.request.route?.name).toBe(nameWithDel);
-            expect(context.request.routeIs(nameWithDel)).toBe(true);
-            // The stripped variant must miss — no silent sanitisation of the
-            // matched name before comparison.
-            expect(context.request.routeIs("audit.ab")).toBe(false);
+            expect(context.request.route?.name).toBe("api-v2.user_42.show-all");
+            expect(context.request.routeIs("api-v2.user_42.show-all")).toBe(true);
+            expect(context.request.routeIs("api-v2.*")).toBe(true);
+            // A near-miss on a literal character must NOT match, proving the
+            // segment chars are compared literally rather than as a pattern range.
+            expect(context.request.routeIs("api-v3.*")).toBe(false);
         });
     });
 

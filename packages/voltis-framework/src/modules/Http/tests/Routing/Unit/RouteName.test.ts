@@ -124,8 +124,8 @@ describe("RouteName.merge", () => {
         });
     });
 
-    describe("unusual but valid string inputs", () => {
-        test("whitespace-only names are real values and join normally", () => {
+    describe("arbitrary string inputs — merge composes any strings and never validates (that is assertValid's job)", () => {
+        test("whitespace-only strings are composed verbatim — merge does not treat them as empty or reject them", () => {
             expect(RouteName.merge(" ", "show")).toBe(" .show");
             expect(RouteName.merge("admin", "   ")).toBe("admin.   ");
         });
@@ -223,10 +223,13 @@ describe("RouteName.merge", () => {
 
 /**
  * `RouteName.assertValid(name)` is the registration-time gate that rejects a
- * malformed route name — one with an empty segment (an empty string, or a
- * leading / trailing / consecutive dot). It validates STRUCTURE only, never the
- * character set, so a name is rejected solely for degenerate dotting. The route
- * builder and group `name` option call it so a bad name fails loud at boot.
+ * malformed route name. A valid name is one or more dot-separated segments, each
+ * matching `[A-Za-z0-9_-]+` — so it rejects both bad STRUCTURE (an empty string,
+ * or a leading / trailing / consecutive dot) AND any character outside that set
+ * (spaces, other punctuation, emoji, control bytes). Route names are
+ * developer-controlled lookup keys, so they are constrained to a clean charset
+ * rather than allowed to be free text. The route builder and group `name` option
+ * call it so a bad name fails loud at boot.
  */
 describe("RouteName.assertValid", () => {
     describe("well-formed names pass without throwing", () => {
@@ -238,15 +241,9 @@ describe("RouteName.assertValid", () => {
             expect(() => RouteName.assertValid("admin.users.index")).not.toThrow();
         });
 
-        test("validation guards structure, not the character set — an emoji segment is accepted", () => {
-            // "🙂".length === 2, but it is a non-empty segment, so the name passes.
-            expect("🙂".length).toBe(2);
-            expect(() => RouteName.assertValid("reports.🙂.export")).not.toThrow();
-        });
-
-        test("hyphens, underscores, digits, and whitespace within a non-empty segment are accepted", () => {
+        test("hyphens, underscores, and digits within segments are accepted — the full [A-Za-z0-9_-] charset", () => {
             expect(() => RouteName.assertValid("api-v2_routes.user_42")).not.toThrow();
-            expect(() => RouteName.assertValid("admin panel.edit")).not.toThrow();
+            expect(() => RouteName.assertValid("UPPER.lower.Mixed_Case-9")).not.toThrow();
         });
     });
 
@@ -289,8 +286,33 @@ describe("RouteName.assertValid", () => {
             expect(expectRejected(".").routeName).toBe(".");
         });
 
-        test("the error message names the offending value for diagnosis", () => {
-            expect(expectRejected("a..b").message).toContain("a..b");
+        test("a space in a segment is rejected — names are a clean charset, not free text", () => {
+            expect(expectRejected("admin panel.edit").routeName).toBe("admin panel.edit");
+        });
+
+        test("an emoji (surrogate pair) segment is rejected — it is outside [A-Za-z0-9_-]", () => {
+            expect("🙂".length).toBe(2);
+            expect(expectRejected("reports.🙂.export").routeName).toBe("reports.🙂.export");
+        });
+
+        test("a control byte (DEL) in a segment is rejected (written as the \\x7F escape)", () => {
+            // "users.a\x7Fb" — DEL at index 7; the escape keeps this file plain-text.
+            const nameWithDel = "users.a\x7Fb";
+            expect(nameWithDel.charCodeAt(7)).toBe(0x7F);
+            expect(() => RouteName.assertValid(nameWithDel)).toThrow(InvalidRouteNameError);
+        });
+
+        test("punctuation other than the dot separator (/, @, !, :) is rejected", () => {
+            expect(() => RouteName.assertValid("users/show")).toThrow(InvalidRouteNameError);
+            expect(() => RouteName.assertValid("users@show")).toThrow(InvalidRouteNameError);
+            expect(() => RouteName.assertValid("users.show!")).toThrow(InvalidRouteNameError);
+            expect(() => RouteName.assertValid("users:show")).toThrow(InvalidRouteNameError);
+        });
+
+        test("the error message names the offending value AND states the allowed charset for diagnosis", () => {
+            const error = expectRejected("a..b");
+            expect(error.message).toContain("a..b");
+            expect(error.message).toContain("[A-Za-z0-9_-]");
         });
     });
 });

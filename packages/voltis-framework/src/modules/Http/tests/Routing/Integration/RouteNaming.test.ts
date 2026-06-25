@@ -319,40 +319,57 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
         });
     });
 
-    describe("name string edge cases survive the builder → registry round-trip verbatim", () => {
-        test("an emoji-bearing name is keyed by its exact UTF-16 string, not a truncated or normalised form", () => {
+    describe("route-name charset + structure are validated at registration", () => {
+        test("a valid name (hyphens, underscores, digits, mixed case) round-trips through the builder → registry verbatim", () => {
             const router = new Router();
 
-            // "🙂".length === 2 (surrogate pair). The registry keys by the raw
-            // string, so the lookup key must be byte-for-byte the same value.
-            const emojiName = "reports.🙂.export";
-            expect("🙂".length).toBe(2);
-
-            router.get("/reports/export", noopHandler).name(emojiName);
+            // The full [A-Za-z0-9_-] charset across several dotted segments — the
+            // registry keys by the raw string, so the lookup must match exactly.
+            const name = "api-v2.Users_42.show-all";
+            router.get("/api/users", noopHandler).name(name);
             router.compile();
 
-            const entry = router.namedRouteRegistry().requireByName(emojiName);
-
-            expect(entry.name).toBe(emojiName);
-            // A near-miss key differing only by the emoji must NOT resolve,
-            // confirming the surrogate pair is part of the key and not stripped.
-            expect(router.namedRouteRegistry().has("reports..export")).toBe(false);
+            expect(router.namedRouteRegistry().requireByName(name).name).toBe(name);
         });
 
-        test("a name containing a control character (DEL) is preserved exactly and is distinct from its stripped form", () => {
-            const router = new Router();
+        test("a name with a space is rejected at registration — names are a clean charset, not free text", () => {
+            let caught: unknown;
 
+            try
+            {
+                new Router().get("/x", noopHandler).name("user dashboard");
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(InvalidRouteNameError);
+            expect((caught as InvalidRouteNameError).routeName).toBe("user dashboard");
+        });
+
+        test("a name with an emoji segment (surrogate pair) is rejected at registration — outside [A-Za-z0-9_-]", () => {
+            // "🙂".length === 2; the builder's .name() validates the charset, so a
+            // name carrying it throws when the route is declared, never registers.
+            expect("🙂".length).toBe(2);
+
+            expect(() => new Router().get("/reports/export", noopHandler).name("reports.🙂.export"))
+                .toThrow(InvalidRouteNameError);
+        });
+
+        test("a name containing a control byte (DEL) is rejected at registration (written as the \\x7F escape)", () => {
             // U+007F DEL written as an escape so the source stays plain text.
             const nameWithDel = "audit.a\x7Fb";
             expect(nameWithDel.charCodeAt(7)).toBe(0x7F);
 
-            router.get("/audit", noopHandler).name(nameWithDel);
-            router.compile();
+            expect(() => new Router().get("/audit", noopHandler).name(nameWithDel))
+                .toThrow(InvalidRouteNameError);
+        });
 
-            expect(router.namedRouteRegistry().requireByName(nameWithDel).name).toBe(nameWithDel);
-            // The control character is part of the key: the stripped variant
-            // must miss, proving no silent sanitisation occurred.
-            expect(router.namedRouteRegistry().has("audit.ab")).toBe(false);
+        test("a group name with a disallowed character (space) is rejected at registration", () => {
+            expect(() => new Router().group({ name: "admin panel" }, (group) => {
+                group.get("/dashboard", noopHandler).name("dashboard");
+            })).toThrow(InvalidRouteNameError);
         });
 
         test("an empty-string name is rejected at registration with InvalidRouteNameError", () => {
@@ -394,15 +411,6 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
             expect(() => new Router().group({ name: "admin." }, (group) => {
                 group.get("/dashboard", noopHandler).name("dashboard");
             })).toThrow(InvalidRouteNameError);
-        });
-
-        test("a well-formed name with an emoji segment is accepted — validation guards structure, not characters", () => {
-            // "🙂".length === 2; it is a non-empty segment, so the name registers.
-            const router = new Router();
-            router.get("/r", noopHandler).name("reports.🙂.export");
-            router.compile();
-
-            expect(router.namedRouteRegistry().has("reports.🙂.export")).toBe(true);
         });
 
         test("a very long name round-trips intact through compile without truncation", () => {

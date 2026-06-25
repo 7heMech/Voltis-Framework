@@ -1,5 +1,10 @@
 import { InvalidRouteNameError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteNameError";
 
+// A valid route name is one or more dot-separated segments, each matching
+// [A-Za-z0-9_-]+ (letters, digits, underscores, hyphens). No spaces, no other
+// punctuation, and no empty segments (leading/trailing/consecutive dots).
+const ROUTE_NAME_PATTERN = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
+
 /**
  * Helpers for route names — dot-separated identifiers used as reverse-routing
  * lookup keys.
@@ -34,15 +39,16 @@ export class RouteName
 
     /**
      * Reject a malformed route name at the point it is declared (`.name(...)` or a
-     * group's `name` option). A name must be one or more dot-separated segments,
-     * each non-empty — so an empty string, a leading or trailing dot, or
-     * consecutive dots (an empty segment) all throw {@link InvalidRouteNameError}.
+     * group's `name` option). A valid name is one or more dot-separated segments,
+     * each matching `[A-Za-z0-9_-]+` (letters, digits, underscores, hyphens). So a
+     * space, any other punctuation, an empty string, or an empty segment from a
+     * leading, trailing, or consecutive dot all throw {@link InvalidRouteNameError}.
      * Validating here means a bad name fails loud at boot rather than silently
      * becoming a key nothing can address.
      */
     public static assertValid(name: string): void
     {
-        if (name.split(".").some((segment) => segment.length === 0))
+        if (ROUTE_NAME_PATTERN.test(name) === false)
         {
             throw new InvalidRouteNameError(name);
         }
