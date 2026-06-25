@@ -8,6 +8,7 @@ import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
 export type HttpServerOptions = {
@@ -17,6 +18,10 @@ export type HttpServerOptions = {
     readonly serviceContainer: ServiceContainer;
     readonly trustedProxyResolver: ForwardedHeaderResolver;
     readonly cookieManager: CookieManager;
+    // Resolved once at boot and threaded so each per-request Context can build
+    // its Redirector synchronously. Absent on a headless boot with no
+    // HttpFrameworkModule — `context.redirect` then throws if used.
+    readonly urlGenerator?: UrlGenerator | undefined;
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
     // The global `http.maxBodySize` in bytes, threaded from the merged
     // config by SystemKernel (like hostname/port). `null` / omitted —
@@ -31,6 +36,7 @@ export class HttpServer
     private readonly router: Router;
     private readonly trustedProxyResolver: ForwardedHeaderResolver;
     private readonly cookieManager: CookieManager;
+    private readonly urlGenerator: UrlGenerator | undefined;
     private readonly globalMaxBodySize: number | null;
     private server: ReturnType<typeof Bun.serve> | null = null;
 
@@ -44,6 +50,7 @@ export class HttpServer
         this.router = options.router;
         this.trustedProxyResolver = options.trustedProxyResolver;
         this.cookieManager = options.cookieManager;
+        this.urlGenerator = options.urlGenerator;
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
 
         this.httpKernel = new HttpKernel({
@@ -73,6 +80,7 @@ export class HttpServer
                     scheme: this.boundScheme,
                     trustedProxyResolver: this.trustedProxyResolver,
                     cookieResolver: this.cookieManager,
+                    urlGenerator: this.urlGenerator,
                 });
                 return await this.httpKernel.handle(context);
             },
