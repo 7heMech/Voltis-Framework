@@ -53,7 +53,7 @@ const link = this.urls.temporarySignedRoute(
 
 The expiry is bound into the signature, so it cannot be moved later without invalidating the link, and verification rejects the URL once the instant has elapsed.
 
-Both methods accept the same `{ absolute }` option as `route(...)`, and both have `Uri`-returning companions (`signedRouteUri`).
+Both methods accept the same `{ absolute }` option as `route(...)`, and each has a `Uri`-returning companion — `signedRouteUri(name, parameters?)` and `temporarySignedRouteUri(name, expiresAt, parameters?)` respectively.
 
 ---
 

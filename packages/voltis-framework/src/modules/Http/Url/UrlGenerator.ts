@@ -186,6 +186,15 @@ export class UrlGenerator
     }
 
     /**
+     * The {@link Uri} form of {@link temporarySignedRoute} — carries the same
+     * expiry-bound signature, returned as an absolute, fluently-adaptable URI.
+     */
+    public temporarySignedRouteUri(name: string, expiresAt: Instant, parameters?: RouteParameterMap): Uri
+    {
+        return Uri.of(this.temporarySignedRoute(name, expiresAt, parameters));
+    }
+
+    /**
      * The {@link Uri} form of {@link action}.
      */
     public actionUri(action: ControllerActionReference, parameters?: RouteParameterMap): Uri

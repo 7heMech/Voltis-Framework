@@ -190,7 +190,7 @@ urls.routeUri("users.show", { id: 1 }).withFragment("bio").toString();
 // https://app.example.com/users/1#bio
 ```
 
-The companions are `toUri`, `routeUri`, `signedRouteUri`, and `actionUri` — each mirrors the string method of the same root name and returns an absolute `Uri`.
+The companions are `toUri`, `routeUri`, `signedRouteUri`, `temporarySignedRouteUri`, and `actionUri` — each mirrors the string method of the same root name and returns an absolute `Uri`.
 
 ### From the current request
 

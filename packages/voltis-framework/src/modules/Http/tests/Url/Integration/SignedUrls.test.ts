@@ -20,9 +20,10 @@ import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encrypti
  *
  *   (b) {@link UrlGenerator}'s signed methods — `signedRoute`,
  *       `temporarySignedRoute`, `hasValidSignature`,
- *       `hasValidSignatureWhileIgnoring`, `signedRouteUri`. These build the
- *       canonical string ("name\nrelative-url"), drive the signer, and append /
- *       read the `signature` query parameter.
+ *       `hasValidSignatureWhileIgnoring`, and the `Uri`-returning companions
+ *       `signedRouteUri` / `temporarySignedRouteUri`. These build the canonical
+ *       string ("name\nrelative-url"), drive the signer, and append / read the
+ *       `signature` query parameter.
  *
  * Both layers run against a REAL {@link EncryptionManager} (via
  * {@link makeEncryptionManager}) — the genuine purpose-bound HMAC, not a stub —
@@ -444,6 +445,36 @@ describe("Signed URLs", () => {
                 expect(uri.toString().startsWith(`${APPLICATION_BASE_URL}/unsubscribe`)).toBe(true);
                 expect(new URL(uri.toString()).searchParams.get("signature")).not.toBeNull();
                 expect(urls.hasValidSignature(request)).toBe(true);
+            });
+        });
+
+        describe("temporarySignedRouteUri", () => {
+            test("returns a Uri whose string form is a temporary signed URL that verifies true while unexpired", () => {
+                // temporarySignedRouteUri is the Uri-returning companion to
+                // temporarySignedRoute — the produced URI string must itself be a
+                // valid, unexpired signed URL.
+                const futureExpiry = Clock.now().plus({ minutes: 30 });
+                const uri = urls.temporarySignedRouteUri("download", futureExpiry, { file: "5" });
+                const { request } = inboundRequestFromSignedUrl(uri.toString());
+
+                expect(uri.toString().startsWith(`${APPLICATION_BASE_URL}/download/5`)).toBe(true);
+                expect(new URL(uri.toString()).searchParams.get("signature")).not.toBeNull();
+                expect(urls.hasValidSignature(request)).toBe(true);
+            });
+
+            test("the Uri form of an EXPIRED temporary signed route verifies false — the companion carries the expiry binding, not just signedRouteUri's permanent signature", () => {
+                // This is what distinguishes temporarySignedRouteUri from
+                // signedRouteUri: the expiry must be bound into the signature the
+                // companion produces. A past expiry, with the URL left byte-for-byte
+                // intact, can only be rejected by the elapsed-expiry branch — proving
+                // the companion routes through temporarySignedRoute, not signedRoute.
+                const pastExpiry = Clock.now().minus({ minutes: 30 });
+                const uri = urls.temporarySignedRouteUri("download", pastExpiry, { file: "5" });
+                const { request, resolveResult } = inboundRequestFromSignedUrl(uri.toString());
+
+                expect(resolveResult.status).toBe("matched");
+                expect(request.route?.name).toBe("download");
+                expect(urls.hasValidSignature(request)).toBe(false);
             });
         });
 
