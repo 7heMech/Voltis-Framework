@@ -1,6 +1,12 @@
 import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { FactoryResolutionContext } from "@voltis/modules/Container/Types/ServiceFactory";
+import { Router } from "@voltis/modules/Http/Routing/Router";
+import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
+import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
@@ -101,6 +107,36 @@ export class HttpFrameworkModule extends FrameworkModule
             CookieManager as unknown as ServiceConstructor<CookieManager>,
             cookieManager,
             "CookieManager"
+        );
+
+        // URL generation is request-independent — its base is the configured
+        // `app.url`. This is registered as a LAZY factory deliberately: the
+        // generator needs the COMPILED Router (the named-route index only exists
+        // after `Router.compile()`, which runs in `SystemKernel.boot` AFTER every
+        // framework `register()`), so eager construction here is impossible. A
+        // lazy singleton factory resolves on first use (post-boot), the correct
+        // exception to the usual eager-construction preference. The container's
+        // StructuralGraphValidator treats framework factories as opaque leaves,
+        // so resolving Router inside the body does not affect boot validation.
+        container.registerFrameworkSingletonFactory(
+            UrlGenerator,
+            async (context: FactoryResolutionContext) => {
+
+                const router = await context.resolve(Router);
+                const encryptionManager = await context.resolve(EncryptionManager);
+
+                return new UrlGenerator(
+                    router.namedRouteRegistry(),
+                    router.controllerActionRouteIndex(),
+                    new RouteUrlMaterialiser(),
+                    new UrlSigner(encryptionManager),
+                    // `app.url` read lazily on first absolute URL — fail-loud on
+                    // use, never at boot, so an app that builds no absolute URLs
+                    // (or a minimal fixture) boots without requiring it.
+                    () => config.getOrFail<string>("app.url")
+                );
+            },
+            "UrlGenerator"
         );
     }
 
