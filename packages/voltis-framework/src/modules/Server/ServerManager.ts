@@ -6,6 +6,7 @@ import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/Forwa
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 
 export type ServerManagerOptions = {
@@ -15,6 +16,9 @@ export type ServerManagerOptions = {
     readonly serviceContainer: ServiceContainer;
     readonly trustedProxyResolver: ForwardedHeaderResolver;
     readonly cookieManager: CookieManager;
+    // Threaded through to the per-request Context for `context.redirect`.
+    // Optional — a headless boot with no HttpFrameworkModule has none.
+    readonly urlGenerator?: UrlGenerator | undefined;
     readonly hostname: string;
     readonly port: number;
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
@@ -32,6 +36,7 @@ export class ServerManager
     private readonly serviceContainer: ServiceContainer;
     private readonly trustedProxyResolver: ForwardedHeaderResolver;
     private readonly cookieManager: CookieManager;
+    private readonly urlGenerator: UrlGenerator | undefined;
     private readonly hostname: string;
     private readonly port: number;
     private readonly exceptionHandlers: readonly ExceptionHandlerMapping[];
@@ -45,6 +50,7 @@ export class ServerManager
         this.serviceContainer = options.serviceContainer;
         this.trustedProxyResolver = options.trustedProxyResolver;
         this.cookieManager = options.cookieManager;
+        this.urlGenerator = options.urlGenerator;
         this.hostname = options.hostname;
         this.port = options.port;
         this.exceptionHandlers = options.exceptionHandlers ?? [];
@@ -61,6 +67,7 @@ export class ServerManager
             serviceContainer: this.serviceContainer,
             trustedProxyResolver: this.trustedProxyResolver,
             cookieManager: this.cookieManager,
+            urlGenerator: this.urlGenerator,
             exceptionHandlers: this.exceptionHandlers,
             globalMaxBodySize: this.globalMaxBodySize,
         });
