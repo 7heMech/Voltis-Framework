@@ -11,6 +11,8 @@ export { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionRepo
 export { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 export { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
 export { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
+export { MalformedRouteParameterException } from "@voltis/modules/Http/Exceptions/MalformedRouteParameterException";
+export { UnsafeRouteParameterException } from "@voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
 export { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 export { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 export { UnauthorisedException } from "@voltis/modules/Http/Exceptions/UnauthorisedException";

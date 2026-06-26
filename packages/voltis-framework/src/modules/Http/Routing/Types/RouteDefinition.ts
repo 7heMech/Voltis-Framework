@@ -31,6 +31,15 @@ export type RouteDefinitionMetadata = {
     // a separate `string[]` handle to the same array before compilation; once
     // frozen, the type and the runtime agree it is immutable.
     readonly produces: readonly string[];
+    // Opt-in (default `false`): allow percent-encoded path separators (`%2F`,
+    // `%5C`) to survive decoding into this route's parameter values. Off by
+    // default — encoded slashes are rejected as unsafe (the path-traversal
+    // vector), matching the secure default of Apache / Tomcat / nginx. Set via
+    // `.allowEncodedSlashes()` on the route builder, or the group option of the
+    // same name (closest-wins inheritance, like `domain`). Mutable until
+    // `Router.compile()` freezes the metadata, like `name`. Control characters
+    // are ALWAYS rejected regardless of this flag — there is no opt-in for them.
+    allowEncodedSlashes: boolean;
 };
 
 export type RouteDefinition = {

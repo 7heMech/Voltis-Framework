@@ -77,6 +77,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             cors: createInheritedRouteCorsDefinition(),
             produces: [],
             bodyLimit: createInheritedRouteBodyLimit(),
+            allowEncodedSlashes: false,
         });
     }
 
@@ -187,7 +188,8 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             produces,
             routeDefinitionMetadata.bodyLimit,
             this.routeMutationGuard,
-            (routeName) => { routeDefinitionMetadata.name = routeName; }
+            (routeName) => { routeDefinitionMetadata.name = routeName; },
+            () => { routeDefinitionMetadata.allowEncodedSlashes = true; }
         );
     }
 
@@ -206,6 +208,9 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             // Cloned so a route's own `.maxBodySize(...)` cannot leak into
             // its siblings — the produces/cors isolation rule.
             bodyLimit: cloneRouteBodyLimit(this.metadata.bodyLimit),
+            // Inherited from the group; a route's own `.allowEncodedSlashes()`
+            // flips its copy without touching siblings.
+            allowEncodedSlashes: this.metadata.allowEncodedSlashes,
         };
     }
 
@@ -243,6 +248,10 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             // middleware inheritance.
             produces: [...this.metadata.produces, ...(groupOptions.produces ?? [])],
             bodyLimit: this.createChildRouteBodyLimit(groupOptions),
+            // Closest-wins (like `domain`): the group option overrides the
+            // inherited value when present; routes inside can still opt in via
+            // `.allowEncodedSlashes()`.
+            allowEncodedSlashes: groupOptions.allowEncodedSlashes ?? this.metadata.allowEncodedSlashes,
         };
     }
 

@@ -449,6 +449,67 @@ const directSmokeTests: readonly SmokeTest[] = [
         },
     },
 
+    // Path params are URL-decoded before the handler sees them: "caf%C3%A9" on
+    // the wire must reach the controller as "café". Proves the decode survives
+    // the compiled/minified build end-to-end.
+    {
+        description: "GET /api/calendar/:id URL-decodes the path param (caf%C3%A9 → café)",
+        method: "GET",
+        path: "/api/calendar/caf%C3%A9",
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            return record["route"] === "calendar.show" && record["id"] === "café";
+        },
+    },
+
+    // A malformed percent-escape in a path param is bad client input: it must
+    // fail loud as a framework 400 (malformed_route_parameter), never crash as an
+    // opaque 500 from an uncaught URIError, and never be silently repaired.
+    {
+        description: "GET /api/calendar/%ZZ (malformed encoding) returns 400 malformed_route_parameter, not a 500",
+        method: "GET",
+        path: "/api/calendar/%ZZ",
+        // Ask for JSON so the framework's content-negotiated error renderer emits
+        // the machine-readable body rather than the HTML fallback error page.
+        headers: { Accept: "application/json" },
+        expectedStatus: 400,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            return record["code"] === "malformed_route_parameter";
+        },
+    },
+
+    // An encoded path separator (%2F) in a single-segment param is rejected by
+    // default — the decoded "/" is the traversal vector. Proves the secure
+    // default and the UnsafeRouteParameterException render survive minification.
+    {
+        description: "GET /api/calendar/a%2Fb (encoded slash) returns 400 unsafe_route_parameter by default",
+        method: "GET",
+        path: "/api/calendar/a%2Fb",
+        headers: { Accept: "application/json" },
+        expectedStatus: 400,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            return record["code"] === "unsafe_route_parameter";
+        },
+    },
+
     // Proves constructor-identity DI registration survives minification:
     // the controller's injected `GetEventsHandler` must actually resolve and
     // run for the deterministic stub events to surface in the response. If

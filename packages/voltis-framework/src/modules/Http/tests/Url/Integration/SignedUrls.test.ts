@@ -8,6 +8,7 @@ import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMater
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { UnsafeRouteParameterException } from "@voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
 
 /**
  * Integration tests for the signed-URL machinery — the two collaborating layers
@@ -630,10 +631,13 @@ describe("Signed URLs", () => {
             });
 
             test("reserved URL characters in a path parameter are escaped at sign time and verify true round-trip", () => {
-                // A value carrying "/", "?", "#", "&" and a space must be encoded so
-                // it cannot forge extra path/query structure — and the encoded form
+                // A value carrying "?", "#", "&" and a space must be encoded so it
+                // cannot forge extra path/query structure — and the encoded form
                 // must still verify, proving sign and verify agree on the encoding.
-                const hostileValue = "a/b?c#d&e f";
+                // ("/" is deliberately excluded: an encoded slash is rejected by the
+                // router unless the route opts in — covered by the path-param
+                // decoding suite, not here.)
+                const hostileValue = "a-b?c#d&e f";
 
                 const signedUrl = urls.signedRoute("download", { file: hostileValue });
                 const { request } = inboundRequestFromSignedUrl(signedUrl);
@@ -641,19 +645,19 @@ describe("Signed URLs", () => {
                 expect(urls.hasValidSignature(request)).toBe(true);
             });
 
-            test("a NUL control character in a path parameter survives the round-trip as %00 and verifies true", () => {
-                // U+0000 written as \x00 keeps the source plain-text. The pinned
-                // charCodeAt proves the intended byte; it is encoded as %00 in the
-                // signed URL and verifies consistently.
+            test("a signed route param that decodes to a NUL is rejected at resolve, before signature verification — routing security applies even to validly-signed URLs", () => {
+                // The materialiser still escapes the NUL into the signed URL (%00),
+                // but the router now refuses an encoded control character on the way
+                // in: resolve() throws UnsafeRouteParameterException (400) before
+                // hasValidSignature is ever consulted. Defense in depth — a valid
+                // signature does not buy a dangerous param past the boundary.
                 const valueWithNul = "a\x00b";
                 expect(valueWithNul.charCodeAt(1)).toBe(0);
 
                 const signedUrl = urls.signedRoute("download", { file: valueWithNul });
-
                 expect(signedUrl).toContain("%00");
 
-                const { request } = inboundRequestFromSignedUrl(signedUrl);
-                expect(urls.hasValidSignature(request)).toBe(true);
+                expect(() => inboundRequestFromSignedUrl(signedUrl)).toThrow(UnsafeRouteParameterException);
             });
 
             test("a very long path parameter is signed and verifies true without truncation", () => {

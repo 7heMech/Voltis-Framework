@@ -271,6 +271,8 @@ router.get("/articles/:slug([a-z0-9-]+)", (context) => {
 });
 ```
 
+> **Constraints match the URL-encoded segment.** The pattern is tested against the raw, percent-encoded path segment (the form on the wire), not the decoded value — so an ASCII pattern like `\d+` or `[a-z0-9-]+` behaves exactly as written, while a pattern intended to allow reserved or non-ASCII characters must account for their `%XX` encoding. The value exposed on `context.request.params` is still decoded — see [Parameter Values Are URL-Decoded](#parameter-values-are-url-decoded).
+
 > **Static routes take priority.** A static path like `/users/settings` will always win over `/users/:id` or `/users/:id(\d+)`, regardless of registration order.
 
 ### Single Wildcard
@@ -301,6 +303,41 @@ router.get("/files/**", (context) => {
 The greedy wildcard must be the **last segment** of the route pattern. Only one `**` is permitted per route pattern.
 
 When the path ends immediately before the `**` segment (e.g. `/files` matching `/files/**`), the `greedyWildcard` value is an empty string.
+
+### Parameter Values Are URL-Decoded
+
+Captured parameter values — named, wildcard, and greedy alike — are **URL-decoded** before they reach `context.request.params`, so your handler sees the logical value, not the percent-encoded wire form:
+
+```typescript
+// Request: GET /users/Jos%C3%A9
+router.get("/users/:id", (context) => {
+    context.request.params.id; // "José", not "Jos%C3%A9"
+});
+```
+
+A greedy `**` capture decodes its `%XX` escapes while leaving the real slashes that separate its segments intact.
+
+Values are decoded **exactly once** — do not call `decodeURIComponent` on them again. A double-encoded `%252F` arrives as the literal text `"%2F"`, never a real `/`; re-decoding it yourself would turn it back into a slash (the classic double-decoding footgun).
+
+Two boundaries are enforced before a value reaches your handler, so dangerous input never gets there — security by default, not a warning to remember:
+
+- **Malformed encoding** — a raw value that is not valid percent-encoded UTF-8 (a lone `%`, `%ZZ`, a truncated escape, an invalid byte sequence) is rejected with a **`400 Bad Request`** (`MalformedRouteParameterException`), never silently repaired to `U+FFFD` or surfaced as an opaque `500`.
+- **Unsafe characters** — an **encoded path separator** (`%2F` → `/`, `%5C` → `\`) or a **control character** (`%00` NUL, `%0A` newline, …) is rejected with a **`400`** (`UnsafeRouteParameterException`). A decoded slash is the classic path-traversal / sink-confusion vector (`..%2F..%2Fetc%2Fpasswd` → `../../etc/passwd`), so it is refused at the boundary — the same secure default as Apache / Tomcat / nginx. Literal `..` segments are already collapsed by URL normalisation, so this closes the traversal vector that survives it.
+
+#### Allowing encoded slashes (the escape hatch)
+
+A route that genuinely needs slash-bearing parameter values (e.g. an opaque hierarchical key) opts in with `.allowEncodedSlashes()` — or the `allowEncodedSlashes` group option for a whole group:
+
+```typescript
+// Now /cache/a%2Fb resolves with params.key === "a/b"
+router.get("/cache/:key", CacheController.show).allowEncodedSlashes();
+
+router.group({ prefix: "/proxy", allowEncodedSlashes: true }, (group) => {
+    group.get("/:target", ProxyController.forward);
+});
+```
+
+The opt-in is deliberately narrow: it permits encoded **slashes** only — control characters are *always* rejected, with no opt-in. Prefer the per-route method over the group option so the exception stays as small as the need, and treat an opted-in value as untrusted at any filesystem or URL sink.
 
 ---
 

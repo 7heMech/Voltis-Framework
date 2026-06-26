@@ -142,6 +142,7 @@ function createRootRouteDefinitionMetadata(produces: string[]): RouteDefinitionM
         cors: createInheritedRouteCorsDefinition(),
         produces: produces,
         bodyLimit: createInheritedRouteBodyLimit(),
+        allowEncodedSlashes: false,
     };
 }
 
@@ -495,7 +496,8 @@ export class Router
             produces,
             routeDefinitionMetadata.bodyLimit,
             this.ensureRoutesAreMutable.bind(this),
-            (routeName) => { routeDefinitionMetadata.name = routeName; }
+            (routeName) => { routeDefinitionMetadata.name = routeName; },
+            () => { routeDefinitionMetadata.allowEncodedSlashes = true; }
         );
     }
 

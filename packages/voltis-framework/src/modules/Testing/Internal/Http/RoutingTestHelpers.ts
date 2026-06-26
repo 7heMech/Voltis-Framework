@@ -32,6 +32,7 @@ export const defaultRouteDefinitionMetadata: RouteDefinitionMetadata = Object.fr
     cors: createInheritedRouteCorsDefinition(),
     produces: [],
     bodyLimit: createInheritedRouteBodyLimit(),
+    allowEncodedSlashes: false,
 });
 
 const noopRouteHandler: RoutePlainHandler = (context) => context.response.empty();

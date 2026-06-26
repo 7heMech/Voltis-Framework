@@ -7,6 +7,8 @@ import { NotFoundException } from "@voltis/modules/Http/Exceptions/NotFoundExcep
 import { ConflictException } from "@voltis/modules/Http/Exceptions/ConflictException";
 import { GoneException } from "@voltis/modules/Http/Exceptions/GoneException";
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
+import { MalformedRouteParameterException } from "@voltis/modules/Http/Exceptions/MalformedRouteParameterException";
+import { UnsafeRouteParameterException } from "@voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 import { TooManyRequestsException } from "@voltis/modules/Http/Exceptions/TooManyRequestsException";
 import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
@@ -269,6 +271,77 @@ describe("PayloadTooLargeException (413)", () => {
     });
 });
 
+describe("MalformedRouteParameterException (400)", () => {
+    test("has 400 status code — a malformed path param is bad CLIENT input, not a server fault", () => {
+        expect(new MalformedRouteParameterException("id").statusCode).toBe(HttpStatus.BAD_REQUEST);
+    });
+
+    test("has machine-readable code 'malformed_route_parameter'", () => {
+        expect(new MalformedRouteParameterException("id").code).toBe("malformed_route_parameter");
+    });
+
+    test("exposes the offending parameter name for programmatic handling", () => {
+        expect(new MalformedRouteParameterException("slug").parameterName).toBe("slug");
+    });
+
+    test("names the parameter in the message but does NOT echo the raw (unvalidated) bytes", () => {
+        const exception = new MalformedRouteParameterException("id");
+
+        expect(exception.message).toContain("'id'");
+        expect(exception.message).toContain("percent-encoded UTF-8");
+    });
+
+    test("preserves the original decode error as cause for server-side diagnostics", () => {
+        const root = new Error("URI malformed");
+        expect(new MalformedRouteParameterException("id", { cause: root }).cause).toBe(root);
+    });
+
+    test("sets name to MalformedRouteParameterException", () => {
+        expect(new MalformedRouteParameterException("id").name).toBe("MalformedRouteParameterException");
+    });
+
+    test("carries the minification-safe displayName", () => {
+        expect(MalformedRouteParameterException.displayName).toBe("MalformedRouteParameterException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new MalformedRouteParameterException("id")).toBeInstanceOf(HttpException);
+    });
+});
+
+describe("UnsafeRouteParameterException (400)", () => {
+    test("has 400 status code — a forbidden character in a path param is bad CLIENT input", () => {
+        expect(new UnsafeRouteParameterException("id", "an encoded path separator").statusCode).toBe(HttpStatus.BAD_REQUEST);
+    });
+
+    test("has machine-readable code 'unsafe_route_parameter' — distinct from 'malformed_route_parameter'", () => {
+        expect(new UnsafeRouteParameterException("id", "a control character").code).toBe("unsafe_route_parameter");
+    });
+
+    test("exposes the offending parameter name", () => {
+        expect(new UnsafeRouteParameterException("slug", "an encoded path separator").parameterName).toBe("slug");
+    });
+
+    test("names the parameter and the reason category in the message, but NOT the raw bytes", () => {
+        const exception = new UnsafeRouteParameterException("id", "an encoded path separator (%2F or %5C)");
+
+        expect(exception.message).toContain("'id'");
+        expect(exception.message).toContain("encoded path separator");
+    });
+
+    test("sets name to UnsafeRouteParameterException", () => {
+        expect(new UnsafeRouteParameterException("id", "a control character").name).toBe("UnsafeRouteParameterException");
+    });
+
+    test("carries the minification-safe displayName", () => {
+        expect(UnsafeRouteParameterException.displayName).toBe("UnsafeRouteParameterException");
+    });
+
+    test("is an instanceof HttpException", () => {
+        expect(new UnsafeRouteParameterException("id", "a control character")).toBeInstanceOf(HttpException);
+    });
+});
+
 describe("NotAcceptableException (406)", () => {
     test("has 406 status code", () => {
         expect(new NotAcceptableException().statusCode).toBe(HttpStatus.NOT_ACCEPTABLE);
@@ -491,6 +564,8 @@ describe("instanceof hierarchy", () => {
             new ConflictException(),
             new GoneException(),
             new PayloadTooLargeException(),
+            new MalformedRouteParameterException("id"),
+            new UnsafeRouteParameterException("id", "a control character"),
             new NotAcceptableException(),
             new TooManyRequestsException(),
             new InternalServerErrorException(),
@@ -547,5 +622,19 @@ describe("Http public export surface (main.ts)", () => {
 
         expect(httpPublicApi.PayloadTooLargeException).toBe(PayloadTooLargeException);
         expect(new httpPublicApi.PayloadTooLargeException().statusCode).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+    });
+
+    test("re-exports the MalformedRouteParameterException class so userland can catch malformed-path-param rejections", async () => {
+        const httpPublicApi = await import("@voltis/modules/Http/main");
+
+        expect(httpPublicApi.MalformedRouteParameterException).toBe(MalformedRouteParameterException);
+        expect(new httpPublicApi.MalformedRouteParameterException("id").statusCode).toBe(HttpStatus.BAD_REQUEST);
+    });
+
+    test("re-exports the UnsafeRouteParameterException class so userland can catch unsafe-path-param rejections", async () => {
+        const httpPublicApi = await import("@voltis/modules/Http/main");
+
+        expect(httpPublicApi.UnsafeRouteParameterException).toBe(UnsafeRouteParameterException);
+        expect(new httpPublicApi.UnsafeRouteParameterException("id", "a control character").statusCode).toBe(HttpStatus.BAD_REQUEST);
     });
 });
