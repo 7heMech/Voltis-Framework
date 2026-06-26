@@ -106,6 +106,20 @@ describe("Path parameter URL-decoding (request.params)", () => {
             expect(params.year).toBe("2024");
             expect(params.slug).toBe("hello world");
         });
+
+        test("decodes EXACTLY ONCE — a double-encoded slash (%252F) becomes the literal text '%2F', never an actual '/'", () => {
+            // %252F → one decodeURIComponent → "%2F" (percent, '2', 'F'), NOT a
+            // slash. The framework decodes once and never again, so a double-encoded
+            // separator cannot smuggle a real '/' past the encoded-separator guard.
+            // If this returned "a/b", the framework would be double-decoding — a
+            // path-traversal regression. (A handler that re-decodes this value is
+            // the classic double-decoding bug, but that is userland's to avoid.)
+            expect(resolveParams("/users/a%252Fb").id).toBe("a%2Fb");
+        });
+
+        test("a triple-encoded slash (%25252F) likewise peels exactly one layer to '%252F', not a slash", () => {
+            expect(resolveParams("/users/a%25252Fb").id).toBe("a%252Fb");
+        });
     });
 
     describe("wildcard and greedy captures are decoded too", () => {

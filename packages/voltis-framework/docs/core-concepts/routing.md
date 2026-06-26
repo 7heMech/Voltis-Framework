@@ -317,6 +317,8 @@ router.get("/users/:id", (context) => {
 
 A greedy `**` capture decodes its `%XX` escapes while leaving the real slashes that separate its segments intact.
 
+Values are decoded **exactly once** — do not call `decodeURIComponent` on them again. A double-encoded `%252F` arrives as the literal text `"%2F"`, never a real `/`; re-decoding it yourself would turn it back into a slash (the classic double-decoding footgun).
+
 Two boundaries are enforced before a value reaches your handler, so dangerous input never gets there — security by default, not a warning to remember:
 
 - **Malformed encoding** — a raw value that is not valid percent-encoded UTF-8 (a lone `%`, `%ZZ`, a truncated escape, an invalid byte sequence) is rejected with a **`400 Bad Request`** (`MalformedRouteParameterException`), never silently repaired to `U+FFFD` or surfaced as an opaque `500`.
