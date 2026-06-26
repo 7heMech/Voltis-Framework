@@ -14,6 +14,10 @@ export class RouteDefinitionBuilder extends RouteMiddlewareConfigurator
     // "things to mutate + a guard" — it never gains the ability to touch
     // `namePrefix`, `domain`, etc. it has no business changing.
     private readonly assignRouteName: (routeName: string) => void;
+    // Setter closure (like assignRouteName) that flips this route's
+    // `allowEncodedSlashes` metadata flag — keeps the builder to "things to
+    // mutate + a guard" without handing it the whole metadata object.
+    private readonly enableEncodedSlashes: () => void;
 
     public constructor(
         routeMiddlewareDefinition: RouteMiddlewareDefinition,
@@ -21,11 +25,13 @@ export class RouteDefinitionBuilder extends RouteMiddlewareConfigurator
         routeProduces: string[],
         routeBodyLimit: RouteBodyLimit,
         routeMutationGuard: RouteMutationGuard,
-        assignRouteName: (routeName: string) => void
+        assignRouteName: (routeName: string) => void,
+        enableEncodedSlashes: () => void
     )
     {
         super(routeMiddlewareDefinition, routeCorsDefinition, routeProduces, routeBodyLimit, routeMutationGuard);
         this.assignRouteName = assignRouteName;
+        this.enableEncodedSlashes = enableEncodedSlashes;
     }
 
     /**
@@ -42,6 +48,28 @@ export class RouteDefinitionBuilder extends RouteMiddlewareConfigurator
         this.routeMutationGuard();
         RouteName.assertValid(routeName);
         this.assignRouteName(routeName);
+        return this;
+    }
+
+    /**
+     * Opt this route OUT of the default encoded-slash rejection, allowing
+     * percent-encoded path separators (`%2F` → `/`, `%5C` → `\`) to survive into
+     * its parameter values.
+     *
+     * By default Voltis rejects a path parameter whose raw value contains `%2F`
+     * or `%5C` with a `400` ({@link UnsafeRouteParameterException}) — a decoded
+     * slash is the classic path-traversal / sink-confusion vector, so it is
+     * refused at the boundary exactly as Apache / Tomcat / nginx do. Call this
+     * only on a route that genuinely needs slash-bearing parameter values (e.g.
+     * an opaque hierarchical key), and treat the resulting value as untrusted at
+     * any filesystem or URL sink. Control characters remain rejected regardless.
+     *
+     *     router.get("/cache/:key", CacheController.show).allowEncodedSlashes();
+     */
+    public allowEncodedSlashes(): this
+    {
+        this.routeMutationGuard();
+        this.enableEncodedSlashes();
         return this;
     }
 }

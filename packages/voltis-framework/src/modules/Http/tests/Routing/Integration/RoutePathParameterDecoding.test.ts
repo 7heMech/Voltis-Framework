@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { MalformedRouteParameterException } from "@voltis/modules/Http/Exceptions/MalformedRouteParameterException";
+import { UnsafeRouteParameterException } from "@voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 
 /**
@@ -34,7 +35,31 @@ function buildCompiledRouter(): Router
     router.get("/assets/*", noopHandler).name("assets.show");
     router.get("/files/**", noopHandler).name("files.show");
 
+    // Escape-hatch routes for the encoded-slash opt-in: one via the per-route
+    // builder method, one via the group option.
+    router.get("/raw/:key", noopHandler).name("raw.show").allowEncodedSlashes();
+    router.group({ prefix: "/proxy", allowEncodedSlashes: true }, (group) => {
+        group.get("/:target", noopHandler).name("proxy.show");
+    });
+
     return router.compile();
+}
+
+function resolveExpectingThrow(path: string): unknown
+{
+    const router = buildCompiledRouter();
+    const context = Context.create(new Request(`https://voltis.test${path}`));
+
+    try
+    {
+        router.resolve(context);
+    }
+    catch (error)
+    {
+        return error;
+    }
+
+    throw new Error(`expected '${path}' to be rejected, but resolve() did not throw`);
 }
 
 function resolveParams(path: string): Record<string, string>
@@ -69,12 +94,6 @@ describe("Path parameter URL-decoding (request.params)", () => {
             expect(smile.length).toBe(2);
 
             expect(resolveParams(`/users/${encodeURIComponent(smile)}`).id).toBe(smile);
-        });
-
-        test("a percent-encoded slash (%2F) decodes to a literal slash inside the single segment", () => {
-            // %2F stays one segment for matching (no fake boundary), then decodes
-            // to "/" for the handler — a literal slash within the id value.
-            expect(resolveParams("/users/a%2Fb").id).toBe("a/b");
         });
 
         test("an already-decoded ASCII value is returned unchanged (the no-% fast path)", () => {
@@ -157,6 +176,74 @@ describe("Path parameter URL-decoding (request.params)", () => {
 
             expect(caught).toBeInstanceOf(MalformedRouteParameterException);
             expect((caught as MalformedRouteParameterException).parameterName).toBe("greedyWildcard");
+        });
+    });
+
+    describe("encoded path separators and control characters are rejected by default (security)", () => {
+
+        test("a percent-encoded slash (%2F) in a single segment is rejected — the decoded '/' is the traversal / sink-confusion vector", () => {
+            const caught = resolveExpectingThrow("/users/a%2Fb");
+
+            expect(caught).toBeInstanceOf(UnsafeRouteParameterException);
+            const unsafe = caught as UnsafeRouteParameterException;
+            expect(unsafe.statusCode).toBe(400);
+            expect(unsafe.code).toBe("unsafe_route_parameter");
+            expect(unsafe.parameterName).toBe("id");
+            // Names the reason category, not the raw bytes.
+            expect(unsafe.message).toContain("encoded path separator");
+        });
+
+        test("an encoded backslash (%5C) is rejected the same way", () => {
+            expect(resolveExpectingThrow("/users/a%5Cb")).toBeInstanceOf(UnsafeRouteParameterException);
+        });
+
+        test("an encoded traversal sequence (..%2F..%2F) is rejected — the headline footgun is closed at the boundary", () => {
+            // "..%2F..%2Fetc%2Fpasswd" would decode to "../../etc/passwd"; it never
+            // reaches a handler because the %2F is refused first.
+            expect(resolveExpectingThrow("/files/..%2F..%2Fetc%2Fpasswd")).toBeInstanceOf(UnsafeRouteParameterException);
+        });
+
+        test("an encoded slash inside a greedy capture is rejected too, naming the greedyWildcard parameter", () => {
+            const caught = resolveExpectingThrow("/files/ok/a%2Fb");
+
+            expect(caught).toBeInstanceOf(UnsafeRouteParameterException);
+            expect((caught as UnsafeRouteParameterException).parameterName).toBe("greedyWildcard");
+        });
+
+        test("a NUL (%00) in the decoded value is rejected as a control character — a distinct reason from the encoded-separator branch", () => {
+            const caught = resolveExpectingThrow("/users/a%00b");
+
+            expect(caught).toBeInstanceOf(UnsafeRouteParameterException);
+            const unsafe = caught as UnsafeRouteParameterException;
+            expect(unsafe.code).toBe("unsafe_route_parameter");
+            expect(unsafe.parameterName).toBe("id");
+            // Pins the control-character branch, not the encoded-separator one.
+            expect(unsafe.message).toContain("control character");
+        });
+
+        test("an encoded newline (%0A) is rejected as a control character — closes log / response-splitting via a reflected param", () => {
+            expect(resolveExpectingThrow("/users/a%0Ab")).toBeInstanceOf(UnsafeRouteParameterException);
+        });
+    });
+
+    describe("the encoded-slash opt-in (.allowEncodedSlashes() route method / group option)", () => {
+
+        test("a route that opted in via .allowEncodedSlashes() decodes %2F to a literal slash", () => {
+            expect(resolveParams("/raw/a%2Fb").key).toBe("a/b");
+        });
+
+        test("a route inheriting its group's allowEncodedSlashes option also decodes %2F", () => {
+            expect(resolveParams("/proxy/a%2Fb").target).toBe("a/b");
+        });
+
+        test("the opt-in allows encoded slashes ONLY — a control character is STILL rejected on an opted-in route", () => {
+            // The escape hatch is deliberately narrow: opting into encoded slashes
+            // never opens the door to NUL / control characters, which have no
+            // legitimate use in a path segment.
+            const caught = resolveExpectingThrow("/raw/a%00b");
+
+            expect(caught).toBeInstanceOf(UnsafeRouteParameterException);
+            expect((caught as UnsafeRouteParameterException).message).toContain("control character");
         });
     });
 });

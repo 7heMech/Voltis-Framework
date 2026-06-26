@@ -297,7 +297,7 @@ Files and string fields coexist in one body view — the accessor hands you the 
 
 Route parameters — the `:id` segments matched by the router — have **three coexisting access patterns**. They are additive: using one never disturbs the others.
 
-> Values are **URL-decoded** before you read them, so `request.params` / `request.param()` give you the logical value (`"José"`, not `"Jos%C3%A9"`); a segment that is not valid percent-encoded UTF-8 is rejected with a `400` (`MalformedRouteParameterException`) before your handler runs. See [Routing — Parameter Values Are URL-Decoded](../routing.md#parameter-values-are-url-decoded).
+> Values are **URL-decoded** before you read them, so `request.params` / `request.param()` give you the logical value (`"José"`, not `"Jos%C3%A9"`). Dangerous input is rejected with a `400` before your handler runs: malformed percent-encoding (`MalformedRouteParameterException`), and encoded path separators (`%2F`/`%5C`) or control characters (`UnsafeRouteParameterException`) — the latter is the secure default, with `.allowEncodedSlashes()` to opt a route into encoded slashes. See [Routing — Parameter Values Are URL-Decoded](../routing.md#parameter-values-are-url-decoded).
 
 ### Three ways to access route params
 

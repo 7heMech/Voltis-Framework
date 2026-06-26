@@ -315,9 +315,27 @@ router.get("/users/:id", (context) => {
 });
 ```
 
-A `%2F` inside a single segment decodes to a literal `/` in that parameter's value; a greedy `**` capture decodes its `%XX` escapes while leaving the slashes that separate its segments intact.
+A greedy `**` capture decodes its `%XX` escapes while leaving the real slashes that separate its segments intact.
 
-If a parameter's raw value is not valid percent-encoded UTF-8 (a lone `%`, `%ZZ`, a truncated escape, or an invalid byte sequence), the request is rejected with a **`400 Bad Request`** (`MalformedRouteParameterException`) — malformed input fails loud rather than being silently repaired to `U+FFFD` or surfacing as an opaque `500`.
+Two boundaries are enforced before a value reaches your handler, so dangerous input never gets there — security by default, not a warning to remember:
+
+- **Malformed encoding** — a raw value that is not valid percent-encoded UTF-8 (a lone `%`, `%ZZ`, a truncated escape, an invalid byte sequence) is rejected with a **`400 Bad Request`** (`MalformedRouteParameterException`), never silently repaired to `U+FFFD` or surfaced as an opaque `500`.
+- **Unsafe characters** — an **encoded path separator** (`%2F` → `/`, `%5C` → `\`) or a **control character** (`%00` NUL, `%0A` newline, …) is rejected with a **`400`** (`UnsafeRouteParameterException`). A decoded slash is the classic path-traversal / sink-confusion vector (`..%2F..%2Fetc%2Fpasswd` → `../../etc/passwd`), so it is refused at the boundary — the same secure default as Apache / Tomcat / nginx. Literal `..` segments are already collapsed by URL normalisation, so this closes the traversal vector that survives it.
+
+#### Allowing encoded slashes (the escape hatch)
+
+A route that genuinely needs slash-bearing parameter values (e.g. an opaque hierarchical key) opts in with `.allowEncodedSlashes()` — or the `allowEncodedSlashes` group option for a whole group:
+
+```typescript
+// Now /cache/a%2Fb resolves with params.key === "a/b"
+router.get("/cache/:key", CacheController.show).allowEncodedSlashes();
+
+router.group({ prefix: "/proxy", allowEncodedSlashes: true }, (group) => {
+    group.get("/:target", ProxyController.forward);
+});
+```
+
+The opt-in is deliberately narrow: it permits encoded **slashes** only — control characters are *always* rejected, with no opt-in. Prefer the per-route method over the group option so the exception stays as small as the need, and treat an opted-in value as untrusted at any filesystem or URL sink.
 
 ---
 

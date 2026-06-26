@@ -490,6 +490,26 @@ const directSmokeTests: readonly SmokeTest[] = [
         },
     },
 
+    // An encoded path separator (%2F) in a single-segment param is rejected by
+    // default — the decoded "/" is the traversal vector. Proves the secure
+    // default and the UnsafeRouteParameterException render survive minification.
+    {
+        description: "GET /api/calendar/a%2Fb (encoded slash) returns 400 unsafe_route_parameter by default",
+        method: "GET",
+        path: "/api/calendar/a%2Fb",
+        headers: { Accept: "application/json" },
+        expectedStatus: 400,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            return record["code"] === "unsafe_route_parameter";
+        },
+    },
+
     // Proves constructor-identity DI registration survives minification:
     // the controller's injected `GetEventsHandler` must actually resolve and
     // run for the deterministic stub events to surface in the response. If
