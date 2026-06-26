@@ -81,9 +81,9 @@ describe("Redirector", () => {
         });
 
         test("prefixes a path missing its leading slash with the application base URL", () => {
-            // The generator's ensureLeadingSlash means a slash-less path still
-            // produces a well-formed absolute URL rather than concatenating onto
-            // the host with no separator.
+            // The generator's SameOriginPath coercion gives a slash-less path its
+            // leading slash, so it still produces a well-formed absolute URL rather
+            // than concatenating onto the host with no separator.
             const result = redirector.to("dashboard");
 
             expect(result.status).toBe(HttpStatus.FOUND);
@@ -133,6 +133,56 @@ describe("Redirector", () => {
             redirector.to("/users/1");
 
             expect(response.headers.get("Location")).toBe("http://app.test/users/1");
+        });
+    });
+
+    describe("to(path) cannot be coerced into an off-site redirect (open-redirect prevention)", () => {
+        // The security property context.redirect.to() relies on: it resolves
+        // through UrlGenerator.to(), which coerces the path to the application's
+        // own origin, so a hostile value can never produce an off-site Location.
+        // The full coercion vector matrix is owned by the SameOriginPath and
+        // UrlGenerator suites; here we pin that redirect.to() actually delivers a
+        // SAME-ORIGIN Location header — the guarantee a browser ultimately sees.
+
+        function locationHost(redirectResult: HttpResponse): string
+        {
+            return new URL(redirectResult.headers.get("Location") ?? "").host;
+        }
+
+        test("a protocol-relative //evil.com collapses to a same-origin path, never a host jump", () => {
+            // Used verbatim in a Location header, "//evil.com" would send the
+            // browser to evil.com. Coercion collapses the "//" to a single "/", so
+            // the redirect target is a path on app.test, not a foreign host.
+            const result = redirector.to("//evil.com");
+
+            expect(result.headers.get("Location")).toBe("http://app.test/evil.com");
+            expect(locationHost(result)).toBe("app.test");
+        });
+
+        test("a backslash variant /\\evil.com (which browsers read as //) is also collapsed to a same-origin path", () => {
+            const result = redirector.to("/\\evil.com");
+
+            expect(result.headers.get("Location")).toBe("http://app.test/evil.com");
+            expect(locationHost(result)).toBe("app.test");
+        });
+
+        test("a scheme-bearing http://evil.com is neutralised into a path segment, never an off-site jump", () => {
+            // Prefixing "/" forces path context, so the foreign scheme+host can no
+            // longer be parsed as an authority — it becomes an on-site path.
+            const result = redirector.to("http://evil.com");
+
+            expect(result.headers.get("Location")).toBe("http://app.test/http://evil.com");
+            expect(locationHost(result)).toBe("app.test");
+        });
+
+        test("permanent() inherits the same coercion — a hostile path still yields a same-origin 301 Location", () => {
+            // permanent() delegates to to(), so the open-redirect guarantee must
+            // hold for it too, not only for the 302 path.
+            const result = redirector.permanent("//evil.com");
+
+            expect(result.status).toBe(HttpStatus.MOVED_PERMANENTLY);
+            expect(result.headers.get("Location")).toBe("http://app.test/evil.com");
+            expect(locationHost(result)).toBe("app.test");
         });
     });
 
