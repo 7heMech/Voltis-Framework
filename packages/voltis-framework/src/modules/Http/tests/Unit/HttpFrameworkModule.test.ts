@@ -3,6 +3,7 @@ import type { ServiceConstructor } from "@voltis/modules/Container/Types/Service
 import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
 import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
+import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import {
@@ -91,6 +92,73 @@ describe("HttpFrameworkModule.register() — http.maxBodySize validation", () =>
 
         test("a 1-byte limit is valid — the floor is 'positive', not a framework-imposed minimum", () => {
             expect(() => registerWithHttpConfig({ maxBodySize: 1 })).not.toThrow();
+        });
+    });
+});
+
+/**
+ * Boot-time validation of `app.url` — the request-independent base every
+ * absolute URL is built against. `boot()` validates it eagerly so a missing or
+ * malformed value fails at boot, not later on the first redirect / signed-URL
+ * request. The empty string is the explicit opt-out for an app that builds no
+ * absolute URLs. These pin three distinct outcomes — unset, malformed, and
+ * accepted — each with its own actionable message.
+ *
+ * `boot()` validates app.url BEFORE its trusted-proxy warnings, and those
+ * warnings are guarded by a register()-populated field that is null here, so
+ * these tests drive `boot()` directly with only the `app` namespace configured.
+ */
+function bootWithAppConfig(appConfig: unknown): void
+{
+    const repository = new ConfigRepository();
+
+    if (appConfig !== undefined)
+    {
+        repository.set("app", appConfig);
+    }
+
+    installTestConfigRepository(repository);
+    new HttpFrameworkModule().boot(createTestServiceContainer());
+}
+
+describe("HttpFrameworkModule.boot() — app.url validation", () => {
+    describe("rejections", () => {
+        test("a present app namespace WITHOUT a url throws InvalidApplicationUrlError as unset — the missing-key path, distinct from the malformed path", () => {
+            expect(() => bootWithAppConfig({ name: "x" })).toThrow(InvalidApplicationUrlError);
+            expect(() => bootWithAppConfig({ name: "x" })).toThrow("'app.url' is not set");
+        });
+
+        test("an entirely absent app namespace also throws the unset error", () => {
+            expect(() => bootWithAppConfig(undefined)).toThrow(InvalidApplicationUrlError);
+            expect(() => bootWithAppConfig(undefined)).toThrow("'app.url' is not set");
+        });
+
+        test.each([
+            ["a host with no scheme", "example.com"],
+            ["a typo'd scheme", "htp://example.com"],
+            ["a non-http(s) scheme", "ftp://example.com"],
+            ["a scheme with no host", "https:"],
+            ["a relative path", "/dashboard"],
+            ["arbitrary text", "not a url"],
+        ])("rejects %s with InvalidApplicationUrlError — the malformed path, naming it as not a valid absolute URL (not the unset path)", (_label, malformedUrl) => {
+            // Pins WHICH branch fired: the format check (message "not a valid
+            // absolute URL"), not the presence check (message "is not set").
+            expect(() => bootWithAppConfig({ url: malformedUrl })).toThrow(InvalidApplicationUrlError);
+            expect(() => bootWithAppConfig({ url: malformedUrl })).toThrow("is not a valid absolute URL");
+        });
+    });
+
+    describe("acceptance", () => {
+        test("the empty string is the explicit opt-out and boots cleanly", () => {
+            expect(() => bootWithAppConfig({ url: "" })).not.toThrow();
+        });
+
+        test.each([
+            ["a plain https URL", "https://example.com"],
+            ["an http URL with a port", "http://127.0.0.1:80"],
+            ["a URL carrying a base path", "https://example.com/app"],
+        ])("accepts %s", (_label, validUrl) => {
+            expect(() => bootWithAppConfig({ url: validUrl })).not.toThrow();
         });
     });
 });

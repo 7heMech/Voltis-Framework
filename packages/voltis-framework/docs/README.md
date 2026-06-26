@@ -29,6 +29,10 @@ This documentation covers how to use the framework, understand its architecture,
 
 - [Routing](./core-concepts/routing.md)
     - [Advanced Routing](./core-concepts/advanced-routing.md)
+    - [Named routes](./core-concepts/routing.md#named-routes) — `.name(...)`, group name prefixes, naming rules, and `request.routeIs(...)` introspection
+- [URL generation](./core-concepts/url-generation.md) — building URLs from named routes, controller actions, and arbitrary paths (`route` / `action` / `to`), absolute vs relative, and the fluent `Uri`
+- [Signed URLs](./core-concepts/signed-urls.md) — tamper-proof links (`signedRoute` / `temporarySignedRoute`), the `ValidateSignatureMiddleware` guard, and how it builds on the Encryption signing primitive
+- [Redirects](./core-concepts/redirects.md) — `context.redirect.to` / `route` / `away` / `permanent`, and the `response.redirect(...)` primitive
 - [Middleware](./core-concepts/middleware.md)
     - [Middleware Groups and Aliases](./core-concepts/middleware-groups.md)
     - [Middleware Parameters](./core-concepts/middleware-params.md)

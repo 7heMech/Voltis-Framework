@@ -25,6 +25,7 @@ import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/Route
 // helper-built route.
 export const defaultRouteDefinitionMetadata: RouteDefinitionMetadata = Object.freeze({
     namePrefix: null,
+    name: null,
     domain: null,
     subdomain: null,
     middleware: createEmptyRouteMiddlewareDefinition(),
@@ -38,7 +39,8 @@ const noopRouteHandler: RoutePlainHandler = (context) => context.response.empty(
 export function createRouteDefinition(
     method: HttpMethod,
     path: string,
-    metadata: Partial<RouteDefinitionMetadata> = {}
+    metadata: Partial<RouteDefinitionMetadata> = {},
+    handler: RouteDefinition["handler"] = noopRouteHandler
 ): RouteDefinition
 {
     const routeDefinitionMetadata: RouteDefinitionMetadata = Object.freeze({
@@ -58,8 +60,7 @@ export function createRouteDefinition(
     return Object.freeze({
         method: method,
         path: normaliseRoutePath(path),
-        handler: noopRouteHandler,
-        name: null,
+        handler: handler,
         metadata: routeDefinitionMetadata,
     });
 }

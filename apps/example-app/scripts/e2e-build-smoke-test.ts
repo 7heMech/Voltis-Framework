@@ -56,6 +56,14 @@
  *      kernel effective-limit resolution, and `PayloadTooLargeException`
  *      dispatch all post-mangle), while an under-cap POST reads the body
  *      normally.
+ *  12. URL generation, signed URLs, and redirects survive minification (the
+ *      `Links` showcase module). Named-route / controller-action / signed-URL
+ *      generation produce the pinned absolute URLs; `context.redirect.route()`
+ *      issues a working redirect to a named route; and a full signed-URL
+ *      round-trip proves a freshly-generated signature VERIFIES through the
+ *      `signed` middleware (200) while a tampered or unsigned request is
+ *      rejected (403) — exercising the reverse-route registry, the materialiser,
+ *      the DI-resolved UrlGenerator, and HMAC verification end-to-end.
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
@@ -315,6 +323,71 @@ async function runSmokeBatch(
             console.error(`  FAIL [${smokeTest.description}]: ${error instanceof Error ? error.message : String(error)}`);
             allPassed = false;
         }
+    }
+
+    return allPassed;
+}
+
+/**
+ * Signed-URL round-trip against the minified bundle — the headline guarantee of
+ * the signed-URL feature, which the single-request declarative tests cannot
+ * express. Fetches a freshly-generated signed URL from the showcase index, then
+ * proves the full generate → sign → verify cycle:
+ *   - the valid signed URL passes the `signed` middleware (200),
+ *   - a tampered signature is rejected (403),
+ *   - an unsigned request to the same route is rejected (403).
+ */
+async function runSignedUrlRoundTrip(port: number): Promise<boolean>
+{
+    log("Step 3b — signed-URL round-trip (generate -> verify -> reject)");
+
+    const index = await httpRequest(port, "GET", "/links");
+    const signedUrl = (index.body as Record<string, unknown> | undefined)?.["signedDownload"];
+
+    if (typeof signedUrl !== "string")
+    {
+        console.error("  FAIL [signed round-trip]: the index did not return a signedDownload URL");
+        return false;
+    }
+
+    // httpRequest takes a path; strip the origin. The signature is
+    // host-independent, so the path + query verifies regardless of host/port.
+    const signedPath = signedUrl.slice(`http://127.0.0.1:${port}`.length);
+
+    const valid = await httpRequest(port, "GET", signedPath);
+    const tampered = await httpRequest(port, "GET", `${signedPath}TAMPERED`);
+    const unsigned = await httpRequest(port, "GET", "/links/download/report.pdf");
+
+    let allPassed = true;
+
+    if (valid.status === 200 && (valid.body as Record<string, unknown> | undefined)?.["file"] === "report.pdf")
+    {
+        log("  PASS — a valid signed URL passes the `signed` middleware (200)");
+    }
+    else
+    {
+        console.error(`  FAIL [signed valid]: expected 200 with file report.pdf, got ${valid.status}. Body: ${JSON.stringify(valid.body)}`);
+        allPassed = false;
+    }
+
+    if (tampered.status === 403)
+    {
+        log("  PASS — a tampered signature is rejected (403)");
+    }
+    else
+    {
+        console.error(`  FAIL [signed tampered]: expected 403, got ${tampered.status}`);
+        allPassed = false;
+    }
+
+    if (unsigned.status === 403)
+    {
+        log("  PASS — an unsigned request to the signed route is rejected (403)");
+    }
+    else
+    {
+        console.error(`  FAIL [signed unsigned]: expected 403, got ${unsigned.status}`);
+        allPassed = false;
     }
 
     return allPassed;
@@ -730,6 +803,54 @@ const directSmokeTests: readonly SmokeTest[] = [
                 && record["host"] !== "evil.example.com";    // spoofed X-Forwarded-Host ignored
         },
     },
+
+    // Proves URL generation survives minification (the `Links` showcase module).
+    // The base is this process's APP_URL (set by bootBundle to the direct port),
+    // so the absolute URLs are pinned exactly: named-route generation
+    // (`route`/`relative`), a controller-action URL (`action`, resolved from the
+    // action reference — its method-name lookup must survive mangling), and a
+    // signed URL carrying a `vs1.` token. If the reverse-route registry, the
+    // materialiser, or the action index keyed off mangled identifiers, these
+    // would be wrong or missing.
+    {
+        description: "GET /links generates named-route, controller-action, and signed URLs",
+        method: "GET",
+        path: "/links",
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+            const base = `http://127.0.0.1:${directPort}`;
+            return record["route"] === `${base}/links/profile/42`
+                && record["relative"] === "/links/profile/42"
+                && record["action"] === `${base}/links/profile/7`
+                && typeof record["signedDownload"] === "string"
+                && (record["signedDownload"] as string).startsWith(`${base}/links/download/report.pdf?signature=vs1.`);
+        },
+    },
+
+    // Proves `context.redirect.route(...)` works through the minified bundle: the
+    // UrlGenerator is threaded into the per-request Context, materialises the
+    // named route, and the 302 `Location` resolves to it (the fetch client
+    // follows the redirect to the dashboard handler's 200 response).
+    {
+        description: "GET /links/go redirects to the named links.dashboard route",
+        method: "GET",
+        path: "/links/go",
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            return (body as Record<string, unknown>)["route"] === "links.dashboard";
+        },
+    },
 ];
 
 // Trusted-proxy smoke tests run against a SEPARATE bundle process booted with
@@ -816,11 +937,15 @@ const directServer = await bootBundle(
 
 log("Step 2 PASSED — bundle booted");
 
-const directPassed = await runSmokeBatch(
+const directBatchPassed = await runSmokeBatch(
     "Step 3 — running HTTP smoke tests (direct connection)",
     directSmokeTests,
     directPort
 );
+
+const signedRoundTripPassed = await runSignedUrlRoundTrip(directPort);
+
+const directPassed = directBatchPassed && signedRoundTripPassed;
 
 directServer.kill();
 

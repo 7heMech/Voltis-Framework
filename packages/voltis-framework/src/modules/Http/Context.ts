@@ -3,6 +3,18 @@ import type { RequestConnectionOptions } from "@voltis/modules/Http/HttpRequest"
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
+import { Redirector } from "@voltis/modules/Http/Redirector";
+import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+
+/**
+ * Options for {@link Context.create}: the request-connection facts threaded into
+ * request construction, plus the optional {@link UrlGenerator} the server resolves
+ * once and threads in so the per-request {@link Redirector} (`context.redirect`)
+ * can build URLs synchronously. Omitted in tests and headless boots.
+ */
+export type ContextOptions = RequestConnectionOptions & {
+    readonly urlGenerator?: UrlGenerator | undefined;
+};
 
 /**
  * A single representation callback for {@link Context.respondTo}. Returns the
@@ -35,12 +47,15 @@ export class Context
     private readonly requestInstance: HttpRequest;
     private readonly responseInstance: HttpResponse;
     private readonly stateMap: Map<string, unknown>;
+    private readonly urlGenerator: UrlGenerator | undefined;
+    private redirectorInstance: Redirector | null = null;
 
-    private constructor(request: HttpRequest, response: HttpResponse)
+    private constructor(request: HttpRequest, response: HttpResponse, urlGenerator: UrlGenerator | undefined)
     {
         this.requestInstance = request;
         this.responseInstance = response;
         this.stateMap = new Map<string, unknown>();
+        this.urlGenerator = urlGenerator;
     }
 
     /**
@@ -51,12 +66,12 @@ export class Context
      * server supplies them on real traffic; tests omit them and each
      * field defaults to its correct value.
      */
-    public static create(bunRequest: Request, options: RequestConnectionOptions = {}): Context
+    public static create(bunRequest: Request, options: ContextOptions = {}): Context
     {
         const request = HttpRequest.fromBunRequest(bunRequest, options);
         const response = new HttpResponse();
 
-        return new Context(request, response);
+        return new Context(request, response, options.urlGenerator);
     }
 
     /**
@@ -81,6 +96,34 @@ export class Context
     public get state(): Map<string, unknown>
     {
         return this.stateMap;
+    }
+
+    /**
+     * Fluent redirect builder for this request — `context.redirect.route(...)`,
+     * `.to(...)`, `.away(...)`, `.permanent(...)`. Lazily constructed, so a
+     * request that never redirects pays nothing.
+     *
+     * Requires a {@link UrlGenerator}, which the server threads in during normal
+     * request handling. It is absent only in a headless boot or a hand-built
+     * test Context — calling `redirect` there throws a clear error rather than
+     * silently producing broken URLs.
+     */
+    public get redirect(): Redirector
+    {
+        if (this.urlGenerator === undefined)
+        {
+            throw new Error(
+                "context.redirect is unavailable because no UrlGenerator was provided to this Context " +
+                "(headless boot or a hand-built test Context). Resolve UrlGenerator from the container instead."
+            );
+        }
+
+        if (this.redirectorInstance === null)
+        {
+            this.redirectorInstance = new Redirector(this.responseInstance, this.urlGenerator);
+        }
+
+        return this.redirectorInstance;
     }
 
     /**

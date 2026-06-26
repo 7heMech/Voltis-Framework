@@ -4,6 +4,7 @@ import {
     type RouteMutationGuard,
 } from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
 import { joinRoutePaths } from "@voltis/modules/Http/Routing/RoutePath";
+import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
 import { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefinitionBuilder";
 import {
     cloneRouteCorsDefinition,
@@ -69,6 +70,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         return new RouteGroupRegistrar(routeDefinitionRegistrar, routeMutationGuard, {
             prefix: "/",
             namePrefix: null,
+            name: null,
             domain: null,
             subdomain: null,
             middleware: createEmptyRouteMiddlewareDefinition(),
@@ -184,7 +186,8 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             routeDefinitionMetadata.cors,
             produces,
             routeDefinitionMetadata.bodyLimit,
-            this.routeMutationGuard
+            this.routeMutationGuard,
+            (routeName) => { routeDefinitionMetadata.name = routeName; }
         );
     }
 
@@ -192,6 +195,9 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
     {
         return {
             namePrefix: this.metadata.namePrefix,
+            // A route's own name is set per-route via `.name(...)` on its
+            // builder; the group only contributes the accumulated `namePrefix`.
+            name: null,
             domain: this.metadata.domain,
             subdomain: this.metadata.subdomain,
             middleware: cloneRouteMiddlewareDefinition(this.metadata.middleware),
@@ -215,9 +221,20 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             childGroupMiddlewareDefinition.before.push(...groupOptions.middleware);
         }
 
+        // A group's `name` prefix is a route name too — reject a malformed one
+        // (an empty segment / stray dot, e.g. a trailing-dot `admin.`) here at
+        // registration, before it is merged into the accumulated namePrefix.
+        if (groupOptions.name !== undefined)
+        {
+            RouteName.assertValid(groupOptions.name);
+        }
+
         return {
             prefix: joinRoutePaths(this.metadata.prefix, groupOptions.prefix ?? "/"),
-            namePrefix: this.mergeRouteNamePrefixes(this.metadata.namePrefix, groupOptions.name ?? null),
+            namePrefix: RouteName.merge(this.metadata.namePrefix, groupOptions.name ?? null),
+            // Group metadata never carries an own route name — only the
+            // accumulated `namePrefix`. Each route sets its own name.
+            name: null,
             domain: groupOptions.domain ?? this.metadata.domain,
             subdomain: groupOptions.subdomain ?? this.metadata.subdomain,
             middleware: childGroupMiddlewareDefinition,
@@ -267,23 +284,5 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         }
 
         return prefixOrOptions;
-    }
-
-    private mergeRouteNamePrefixes(
-        parentNamePrefix: string | null,
-        childNamePrefix: string | null
-    ): string | null
-    {
-        if (parentNamePrefix === null)
-        {
-            return childNamePrefix;
-        }
-
-        if (childNamePrefix === null)
-        {
-            return parentNamePrefix;
-        }
-
-        return `${parentNamePrefix}.${childNamePrefix}`;
     }
 }

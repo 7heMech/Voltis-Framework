@@ -414,6 +414,61 @@ router.group({ prefix: "/", domain: "api.example.com" }, (group) => {
 
 ---
 
+## Named Routes
+
+Give a route a name with `.name(...)` so you can generate a URL to it — or check which route matched — without hardcoding its path. Names are the lookup keys for [URL generation](./url-generation.md).
+
+```typescript
+router.get("/users/:id", UserController.show).name("users.show");
+```
+
+`.name(...)` chains on the route builder alongside `.middleware(...)` and friends, and is order-independent — `.middleware(AuthMiddleware).name("users.show")` and `.name("users.show").middleware(AuthMiddleware)` are equivalent. Like all builder methods, it must be called before the router compiles.
+
+### Group Name Prefixes
+
+The `name` option on a route group is prepended (with a `.` separator) to every route name inside it, and accumulates down nested groups:
+
+```typescript
+router.group({ prefix: "/admin", name: "admin" }, (admin) => {
+    admin.group({ prefix: "/users", name: "users" }, (users) => {
+        users.get("/:id", handler).name("show");   // resolved name: admin.users.show
+    });
+});
+```
+
+A group `name` prefix alone does **not** name a route — only routes given their own `.name(...)` are addressable. A route inside a named group that has no `.name(...)` of its own is unreachable by name.
+
+### Naming Rules
+
+A route name is one or more dot-separated segments, each matching `[A-Za-z0-9_-]+` (letters, digits, underscores, hyphens). Spaces, other punctuation, an empty name, and an empty segment (a leading, trailing, or doubled dot) are rejected with `InvalidRouteNameError` at registration — so a malformed name fails loud at boot rather than silently becoming a key nothing can address.
+
+```typescript
+router.get("/x", handler).name("users.show");   // ok
+router.get("/y", handler).name("users..show");  // throws InvalidRouteNameError (empty segment)
+router.get("/z", handler).name("users show");   // throws InvalidRouteNameError (space)
+```
+
+### Inspecting the Matched Route
+
+Inside a handler or middleware, the matched route's resolved name is on `request.route`:
+
+```typescript
+const name = context.request.route?.name;   // "users.show", or null for an unnamed route
+```
+
+`request.routeIs(...patterns)` tests that name against one or more glob patterns, where `*` matches any sequence of characters (including the `.` separator):
+
+```typescript
+context.request.routeIs("users.*");               // true for users.show, users.index, ...
+context.request.routeIs("admin.*", "billing.*");  // true if the name matches either pattern
+```
+
+`routeIs(...)` returns `false` for an unnamed matched route and before any route has matched.
+
+Generating URLs from these names — `route("users.show", { id })`, signed links, redirects — is covered in [URL generation](./url-generation.md).
+
+---
+
 ## Route Compilation
 
 Before the application starts serving requests, all registered routes are compiled into an optimised matching structure. This happens automatically when you call `app.boot()`.
@@ -609,3 +664,14 @@ app.routes((router) => {
 app.boot();
 app.run();
 ```
+
+---
+
+## Related
+
+- [Advanced Routing](./advanced-routing.md) — how the compiled router matches: the static table, dynamic trie, regex fallback, and route specificity.
+- [URL generation](./url-generation.md) — building URLs from the route names declared here (`route(...)`, `action(...)`, and the fluent `Uri`).
+- [Signed URLs](./signed-urls.md) — naming a route is the prerequisite for `signedRoute(...)` tamper-proof links.
+- [Redirects](./redirects.md) — `context.redirect.route(...)` redirects to a named route.
+- [Middleware](./middleware.md) — `.middleware(...)` on routes and groups, ordering, and exclusions.
+- [Controllers](./controllers.md) — controller action references as route handlers, and the action-based URL generation they enable.

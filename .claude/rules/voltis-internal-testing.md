@@ -431,3 +431,16 @@ Do not weaken assertions, remove coverage, or rewrite tests purely to force a pa
 If diagnosing the failure reveals that the right fix involves judgement — a behavioural trade-off, multiple valid approaches, a change to documented semantics, or a question about intent — surface the options to the user and ask which way to go before implementing. Reflexively patching code without that check is how subtle regressions and unwanted behaviour changes ship.
 
 A passing test suite is only valuable if the tests still verify the correct behaviour.
+
+## Building a test suite with a Claude workflow (ultracode)
+
+When a suite is built by fanning work out to multiple agents (e.g. an ultra code work flow), the orchestrator must produce ONE coherent suite, not N overlapping ones. Every agent still follows all the rules above; in addition:
+
+- **One owner per area — no duplicated coverage.** Give each agent a distinct component/file with explicit exclusions at shared boundaries ("X is owned by another agent — do not test it"). Comprehensive means each area is covered *once*; the same case tested two or three times across agents is waste, not thoroughness.
+- **No coverage gaps.** A missing area is as bad as a duplicated one — between them the agents must cover the whole change (happy paths, error paths, and edge cases for every new component), at the right tier.
+- **Correct tiers.** Choose unit / integration / feature per the definitions here and in the feature-testing rules; feature tests stay opt-in-by-necessity (assembled-surface only), never a re-run of unit/integration matrices over the wire.
+- **Quality holds per agent.** *Pin the failure path*, *try to break it*, durable names, and plain-text escapes apply to each agent's file individually — fanning out is no excuse for shallow assertions.
+- **Helpers at the top.** Declare test helpers above the test cases, never at the bottom of the file (hoisting works but reads poorly).
+- **Agents never touch git.** No `git add`, `git commit`, or staging of any kind — the developer owns all git writes. Agents only write and run their own test files.
+- **Surface every bug found.** An agent that uncovers an implementation bug while writing tests may fix it ONLY when the fix is unambiguous (and still reports it); anything needing a judgement call — a behavioural trade-off, more than one valid fix, or a change to documented semantics — is left untouched, not patched on a guess. Either way the finding goes in the agent's return so the orchestrator can relay every bug (fixed or open) back to the developer to decide on. A green suite must never quietly hide a bug an agent worked around.
+- **Verify the suite as a whole.** Per-file self-checks miss cross-file / global-state interactions: after the fan-out, run the full suite together, confirm no implementation files were modified beyond any explicitly-reported obvious fixes, and audit the points above before reporting done.

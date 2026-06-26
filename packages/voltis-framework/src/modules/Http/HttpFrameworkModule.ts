@@ -1,6 +1,14 @@
 import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { FactoryResolutionContext } from "@voltis/modules/Container/Types/ServiceFactory";
+import { Router } from "@voltis/modules/Http/Routing/Router";
+import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
+import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
+import { ValidateSignatureMiddleware } from "@voltis/modules/Http/Middleware/ValidateSignatureMiddleware";
+import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
@@ -102,10 +110,55 @@ export class HttpFrameworkModule extends FrameworkModule
             cookieManager,
             "CookieManager"
         );
+
+        // URL generation is request-independent — its base is the configured
+        // `app.url`. This is registered as a LAZY factory deliberately: the
+        // generator needs the COMPILED Router (the named-route index only exists
+        // after `Router.compile()`, which runs in `SystemKernel.boot` AFTER every
+        // framework `register()`), so eager construction here is impossible. A
+        // lazy singleton factory resolves on first use (post-boot), the correct
+        // exception to the usual eager-construction preference. The container's
+        // StructuralGraphValidator treats framework factories as opaque leaves,
+        // so resolving Router inside the body does not affect boot validation.
+        container.registerFrameworkSingletonFactory(
+            UrlGenerator,
+            async (context: FactoryResolutionContext) => {
+
+                const router = await context.resolve(Router);
+                const encryptionManager = await context.resolve(EncryptionManager);
+
+                return new UrlGenerator(
+                    router.namedRouteRegistry(),
+                    router.controllerActionRouteIndex(),
+                    new RouteUrlMaterialiser(),
+                    new UrlSigner(encryptionManager),
+                    // `app.url` is validated eagerly at boot (presence + format)
+                    // in boot() below; it is READ lazily here only so the
+                    // generator stays constructible at boot to thread into every
+                    // Context. An app that opts out (app.url = "") builds no
+                    // absolute URLs — attempting one throws InvalidApplicationUrlError.
+                    () => config.getOrFail<string>("app.url")
+                );
+            },
+            "UrlGenerator"
+        );
+
+        // The `signed` route guard. Registered as a framework service so the
+        // container threads the UrlGenerator into it when a route references the
+        // class — framework middleware are not AST-scanned, so without this the
+        // container could not satisfy its dependency.
+        container.registerFrameworkSingletonFactory(
+            ValidateSignatureMiddleware,
+            async (context: FactoryResolutionContext) =>
+                new ValidateSignatureMiddleware(await context.resolve(UrlGenerator)),
+            "ValidateSignatureMiddleware"
+        );
     }
 
     public override boot(_container: ServiceContainer): void
     {
+        this.validateApplicationUrl();
+
         if (this.configuration === null)
         {
             return;
@@ -129,6 +182,50 @@ export class HttpFrameworkModule extends FrameworkModule
                 "EVERY request with 400 untrusted_host. Use '*.example.com' to allow subdomains, or list your exact " +
                 "public hosts (e.g. 'shop.example.com')."
             );
+        }
+    }
+
+    // `app.url` is the request-independent base every absolute URL is built
+    // against. It is validated here at boot — fail-loud the moment it is missing
+    // or malformed — rather than deferring a misconfiguration to the first
+    // redirect / signed-URL request. The empty string is the explicit opt-out
+    // for an app that builds no absolute URLs; the matching use-time guard lives
+    // in UrlGenerator (an absolute build on an empty base throws).
+    private validateApplicationUrl(): void
+    {
+        if (config.has("app.url") === false)
+        {
+            throw new InvalidApplicationUrlError(
+                "'app.url' is not set. Add it to config/app.ts as your application's public URL " +
+                "(e.g. 'https://example.com'), or set it to '' to opt out of absolute URL generation."
+            );
+        }
+
+        const applicationUrl = config.getOrFail<string>("app.url");
+
+        if (applicationUrl !== "" && this.isWellFormedApplicationUrl(applicationUrl) === false)
+        {
+            throw new InvalidApplicationUrlError(
+                `'app.url' is set to '${applicationUrl}', which is not a valid absolute URL. ` +
+                "Use a full http(s) URL such as 'https://example.com', or '' to opt out of absolute URL generation."
+            );
+        }
+    }
+
+    private isWellFormedApplicationUrl(value: string): boolean
+    {
+        try
+        {
+            const parsed = new URL(value);
+
+            // A usable base must carry an http(s) scheme AND a host — `new URL`
+            // accepts schemeful-but-hostless strings like 'https:' or
+            // 'http://' that could never anchor an absolute link.
+            return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.host !== "";
+        }
+        catch
+        {
+            return false;
         }
     }
 }

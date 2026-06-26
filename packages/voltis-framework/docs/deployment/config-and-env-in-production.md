@@ -6,7 +6,7 @@ When you deploy a `voltis build` bundle, your config files and environment varia
 
 ## The short answer
 
-**Config files (`config/*.ts`) and `env.schema.ts`) are NOT bundled into `dist/`.**
+**Config files (`config/*.ts` and `env.schema.ts`) are NOT bundled into `dist/`.**
 
 They remain on disk and are loaded at runtime using the same mechanism as development. You must deploy them alongside your bundle.
 
@@ -117,7 +117,10 @@ A missing config file is a **deployment error to fix**, never a supported mode �
 
 This is uniform: every required config file — `config/app.ts` included — fails the boot the moment it is missing, and none fall back to a built-in default. An empty or absent `config/` directory does not start a half-configured server; it stops at the first missing file with the matching error above. Ship all of `config/` and treat each file as mandatory.
 
-The same posture applies at the **value** level where a key is load-bearing: a `config/http.ts` that is present but whose required `maxBodySize` is missing or malformed fails the boot with `InvalidBodySizeLimitError` — the server never starts on a request-body cap you did not choose. See [Request size limits](../core-concepts/http/request-size-limits.md).
+The same posture applies at the **value** level where a key is load-bearing:
+
+- A `config/http.ts` that is present but whose required `maxBodySize` is missing or malformed fails the boot with `InvalidBodySizeLimitError` — the server never starts on a request-body cap you did not choose. See [Request size limits](../core-concepts/http/request-size-limits.md).
+- A `config/app.ts` whose `app.url` is absent, or is a non-empty value that is not a valid absolute `http(s)` URL, fails the boot with `InvalidApplicationUrlError` — so a typo'd base is caught at boot, not on the first redirect or signed-URL request. Set `app.url` to your public URL, or to `""` to explicitly opt out of absolute URL generation (an app that never builds absolute links); building an absolute URL while opted out then fails loud at the call. See [URL generation](../core-concepts/url-generation.md).
 
 > `config/database.ts` is also part of the deploy contract above. Its boot-time enforcement arrives with the Database module (not yet built); until then it is required to deploy but not yet validated at boot like the files in the table.
 
@@ -141,6 +144,7 @@ Before going live, confirm the following:
 - [ ] **Secrets are not committed to source control.**
 - [ ] If the app runs behind a reverse proxy or load balancer, **`TRUSTED_PROXIES` is set** to the proxy's address(es) — otherwise client IP, scheme, and host reflect the proxy, not the client. See [Trusted proxies](../core-concepts/http/trusted-proxies.md).
 - [ ] If the app builds absolute URLs from the request host (password-reset / confirmation links, redirects), **`TRUSTED_HOSTS` is set** to your public host(s) — the host firewall then rejects a spoofed `Host` with `400`. See [Trusted hosts](../core-concepts/http/trusted-hosts.md).
+- [ ] **`APP_URL` is your real public URL** (e.g. `https://app.example.com`) — [URL generation](../core-concepts/url-generation.md), [signed URLs](../core-concepts/signed-urls.md), and [redirects](../core-concepts/redirects.md) build absolute links against it (request-independent, by design), so a stale value sends every generated link — including signed verification / reset links — to the wrong host. It is validated at boot: a malformed value fails with `InvalidApplicationUrlError` rather than shipping broken links, and `""` is the explicit opt-out for an app that builds no absolute URLs.
 - [ ] **`APP_ENV=production` is set** so cookies are marked `Secure` (HTTPS-only) — the default `secure: "auto"` resolves to off in any non-production environment, so a misset `APP_ENV` silently ships cookies without `Secure`. See [Cookies](../core-concepts/http/cookies.md).
 - [ ] **`HTTP_MAX_BODY_SIZE` is sized for your real payloads** (16 MiB default) — oversized requests are rejected with `413` before handlers or validation run, and routes that genuinely accept more declare their own `.maxBodySize(...)`. See [Request size limits](../core-concepts/http/request-size-limits.md).
 - [ ] Start the bundle with `bun dist/main.compiled.js` from the application root, or set `cwd` explicitly.

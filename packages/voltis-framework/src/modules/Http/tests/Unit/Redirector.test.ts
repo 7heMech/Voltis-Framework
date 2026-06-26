@@ -1,0 +1,468 @@
+import { describe, expect, test, beforeEach } from "bun:test";
+import { Redirector } from "@voltis/modules/Http/Redirector";
+import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
+import { Router } from "@voltis/modules/Http/Routing/Router";
+import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
+import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
+import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
+import { UnknownRouteNameError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
+import { MissingRouteParameterError } from "@voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
+import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+
+/**
+ * Unit tests for {@link Redirector} — the fluent redirect builder reached via
+ * `context.redirect`. The Redirector is a thin orchestrator over two
+ * collaborators: it asks the {@link UrlGenerator} to resolve a target URL (for
+ * `to` / `route` / `permanent`) and then writes it onto the request's
+ * {@link HttpResponse} via `response.redirect(url, status)`.
+ *
+ * These tests construct a REAL Redirector against a REAL UrlGenerator (backed by
+ * a compiled {@link Router} carrying a couple of named routes), so they exercise
+ * the genuine wiring rather than a stubbed generator. The Context getter and
+ * server threading are out of scope here — a Feature test owns the assembled
+ * Context wiring, and the generation internals (path encoding, query merging,
+ * signing) are owned by the UrlGenerator's own suite. This file pins only the
+ * behaviour the Redirector itself contributes: the chosen redirect STATUS, the
+ * `Location` header it sets, and that the configured HttpResponse is the value
+ * handed back.
+ *
+ * The application base URL is `http://app.test` throughout, so an absolute,
+ * same-origin redirect is expected to read `http://app.test<path>`.
+ */
+
+const APPLICATION_BASE_URL = "http://app.test";
+
+/**
+ * Build a compiled router carrying the named routes the Redirector tests need.
+ * Handlers are inert — reverse routing only reads route metadata (name, path,
+ * parsed segments), never executes the handler.
+ */
+function buildCompiledRouter(): Router
+{
+    const router = new Router();
+    const inertHandler = (): HttpResponse => new HttpResponse();
+
+    router.get("/dashboard", inertHandler).name("dashboard");
+    router.get("/users/:id", inertHandler).name("users.show");
+
+    return router.compile();
+}
+
+function buildUrlGenerator(router: Router): UrlGenerator
+{
+    return new UrlGenerator(
+        router.namedRouteRegistry(),
+        router.controllerActionRouteIndex(),
+        new RouteUrlMaterialiser(),
+        new UrlSigner(makeEncryptionManager()),
+        () => APPLICATION_BASE_URL
+    );
+}
+
+describe("Redirector", () => {
+    let response: HttpResponse;
+    let redirector: Redirector;
+
+    beforeEach(() => {
+        response = new HttpResponse();
+        redirector = new Redirector(response, buildUrlGenerator(buildCompiledRouter()));
+    });
+
+    describe("to(path)", () => {
+        test("defaults to a 302 Found redirect with an absolute, same-origin Location", () => {
+            // `to` resolves through the UrlGenerator against `app.url`, so the
+            // emitted Location is the absolute on-site URL, not the bare path.
+            const result = redirector.to("/dashboard");
+
+            expect(result.status).toBe(HttpStatus.FOUND);
+            expect(result.status).toBe(302);
+            expect(result.headers.get("Location")).toBe("http://app.test/dashboard");
+        });
+
+        test("prefixes a path missing its leading slash with the application base URL", () => {
+            // The generator's SameOriginPath coercion gives a slash-less path its
+            // leading slash, so it still produces a well-formed absolute URL rather
+            // than concatenating onto the host with no separator.
+            const result = redirector.to("dashboard");
+
+            expect(result.status).toBe(HttpStatus.FOUND);
+            expect(result.headers.get("Location")).toBe("http://app.test/dashboard");
+        });
+
+        test("preserves a query string already present on the path", () => {
+            const result = redirector.to("/search?term=voltis");
+
+            expect(result.status).toBe(HttpStatus.FOUND);
+            expect(result.headers.get("Location")).toBe("http://app.test/search?term=voltis");
+        });
+
+        test("honours an explicit status override (303 See Other) in place of the default 302", () => {
+            // `to` accepts a second status argument; a POST/Redirect/GET flow
+            // wants 303 so the browser re-issues the follow-up as a GET.
+            const result = redirector.to("/dashboard", HttpStatus.SEE_OTHER);
+
+            expect(result.status).toBe(HttpStatus.SEE_OTHER);
+            expect(result.status).toBe(303);
+            expect(result.headers.get("Location")).toBe("http://app.test/dashboard");
+        });
+
+        test("returns the very same HttpResponse instance it was constructed with", () => {
+            // The Redirector mutates and returns the request's response so a
+            // handler can `return context.redirect.to(...)` directly — it must
+            // never hand back a fresh response that loses queued handler state.
+            const result = redirector.to("/dashboard");
+
+            expect(result).toBe(response);
+        });
+
+        test("clears any pre-existing response body so a redirect carries no payload", () => {
+            // response.redirect() nulls the body; a redirect must not ship a body
+            // alongside its Location header.
+            response.json({ partial: "handler state" });
+
+            const result = redirector.to("/dashboard");
+
+            expect(result.body).toBeNull();
+        });
+
+        test("a later redirect overwrites the Location of an earlier one on the same response", () => {
+            // Last-write-wins: redirect() sets (not appends) the Location header,
+            // so a second call must not leave two Location values behind.
+            redirector.to("/dashboard");
+            redirector.to("/users/1");
+
+            expect(response.headers.get("Location")).toBe("http://app.test/users/1");
+        });
+    });
+
+    describe("to(path) cannot be coerced into an off-site redirect (open-redirect prevention)", () => {
+        // The security property context.redirect.to() relies on: it resolves
+        // through UrlGenerator.to(), which coerces the path to the application's
+        // own origin, so a hostile value can never produce an off-site Location.
+        // The full coercion vector matrix is owned by the SameOriginPath and
+        // UrlGenerator suites; here we pin that redirect.to() actually delivers a
+        // SAME-ORIGIN Location header — the guarantee a browser ultimately sees.
+
+        function locationHost(redirectResult: HttpResponse): string
+        {
+            return new URL(redirectResult.headers.get("Location") ?? "").host;
+        }
+
+        test("a protocol-relative //evil.com collapses to a same-origin path, never a host jump", () => {
+            // Used verbatim in a Location header, "//evil.com" would send the
+            // browser to evil.com. Coercion collapses the "//" to a single "/", so
+            // the redirect target is a path on app.test, not a foreign host.
+            const result = redirector.to("//evil.com");
+
+            expect(result.headers.get("Location")).toBe("http://app.test/evil.com");
+            expect(locationHost(result)).toBe("app.test");
+        });
+
+        test("a backslash variant /\\evil.com (which browsers read as //) is also collapsed to a same-origin path", () => {
+            const result = redirector.to("/\\evil.com");
+
+            expect(result.headers.get("Location")).toBe("http://app.test/evil.com");
+            expect(locationHost(result)).toBe("app.test");
+        });
+
+        test("a scheme-bearing http://evil.com is neutralised into a path segment, never an off-site jump", () => {
+            // Prefixing "/" forces path context, so the foreign scheme+host can no
+            // longer be parsed as an authority — it becomes an on-site path.
+            const result = redirector.to("http://evil.com");
+
+            expect(result.headers.get("Location")).toBe("http://app.test/http://evil.com");
+            expect(locationHost(result)).toBe("app.test");
+        });
+
+        test("permanent() inherits the same coercion — a hostile path still yields a same-origin 301 Location", () => {
+            // permanent() delegates to to(), so the open-redirect guarantee must
+            // hold for it too, not only for the 302 path.
+            const result = redirector.permanent("//evil.com");
+
+            expect(result.status).toBe(HttpStatus.MOVED_PERMANENTLY);
+            expect(result.headers.get("Location")).toBe("http://app.test/evil.com");
+            expect(locationHost(result)).toBe("app.test");
+        });
+    });
+
+    describe("route(name, parameters)", () => {
+        test("resolves a parameterless named route to a 302 with the route's absolute URL", () => {
+            const result = redirector.route("dashboard");
+
+            expect(result.status).toBe(HttpStatus.FOUND);
+            expect(result.headers.get("Location")).toBe("http://app.test/dashboard");
+        });
+
+        test("substitutes a path parameter into the named route's Location", () => {
+            // users.show is "/users/:id" — the id is interpolated into the path,
+            // proving route() drives the materialiser, not a literal lookup.
+            const result = redirector.route("users.show", { id: 42 });
+
+            expect(result.status).toBe(HttpStatus.FOUND);
+            expect(result.headers.get("Location")).toBe("http://app.test/users/42");
+        });
+
+        test("appends a leftover (non-path) parameter as a query string on the Location", () => {
+            // `id` is consumed by the path; `tab` has no matching segment, so it
+            // is appended as a sorted query parameter.
+            const result = redirector.route("users.show", { id: 7, tab: "billing" });
+
+            expect(result.headers.get("Location")).toBe("http://app.test/users/7?tab=billing");
+        });
+
+        test("honours an explicit status override on a named-route redirect", () => {
+            const result = redirector.route("dashboard", undefined, HttpStatus.MOVED_PERMANENTLY);
+
+            expect(result.status).toBe(HttpStatus.MOVED_PERMANENTLY);
+            expect(result.status).toBe(301);
+            expect(result.headers.get("Location")).toBe("http://app.test/dashboard");
+        });
+
+        test("returns the same HttpResponse instance for a named-route redirect", () => {
+            const result = redirector.route("dashboard");
+
+            expect(result).toBe(response);
+        });
+
+        describe("when the route name is not registered", () => {
+            test("propagates UnknownRouteNameError — and the failure is the unknown-name path, not a parameter error", () => {
+                // Pin the SPECIFIC rejection: an unregistered name must surface
+                // UnknownRouteNameError from the registry's requireByName, never a
+                // MissingRouteParameterError or a silent empty Location. The name
+                // in the message proves which lookup failed.
+                expect(() => redirector.route("nope.missing")).toThrow(UnknownRouteNameError);
+
+                try
+                {
+                    redirector.route("nope.missing");
+                    throw new Error("unreachable — route() should have thrown UnknownRouteNameError");
+                }
+                catch (error)
+                {
+                    expect(error).toBeInstanceOf(UnknownRouteNameError);
+                    expect((error as UnknownRouteNameError).routeName).toBe("nope.missing");
+                    expect((error as Error).message).toContain("nope.missing");
+                    expect((error as Error).message).toContain("No route is registered with the name");
+                }
+            });
+
+            test("leaves the response untouched (no Location, status unchanged) when the name is unknown", () => {
+                // The throw happens during URL resolution, before response.redirect
+                // runs — so a failed lookup must not half-mutate the response.
+                expect(() => redirector.route("nope.missing")).toThrow(UnknownRouteNameError);
+
+                expect(response.headers.get("Location")).toBeNull();
+                expect(response.status).toBe(HttpStatus.OK);
+            });
+        });
+
+        describe("when a required path parameter is missing", () => {
+            test("propagates MissingRouteParameterError naming the missing parameter — not the unknown-name path", () => {
+                // users.show needs `id`. Omitting it must surface the
+                // MissingRouteParameterError branch (from the materialiser), and
+                // crucially NOT the UnknownRouteNameError branch — the route name
+                // itself is perfectly valid here.
+                expect(() => redirector.route("users.show")).toThrow(MissingRouteParameterError);
+
+                try
+                {
+                    redirector.route("users.show");
+                    throw new Error("unreachable — route() should have thrown MissingRouteParameterError");
+                }
+                catch (error)
+                {
+                    expect(error).toBeInstanceOf(MissingRouteParameterError);
+                    expect(error).not.toBeInstanceOf(UnknownRouteNameError);
+                    expect((error as MissingRouteParameterError).routeName).toBe("users.show");
+                    expect((error as MissingRouteParameterError).parameterName).toBe("id");
+                    expect((error as Error).message).toContain("'id' parameter");
+                }
+            });
+        });
+    });
+
+    describe("away(url)", () => {
+        test("sets the Location to the verbatim off-site URL with a 302, never prefixing app.url", () => {
+            // away is the explicit off-site escape hatch: the URL is written
+            // byte-for-byte, NOT routed through the UrlGenerator. The presence of
+            // the foreign scheme+host in the Location, with no "http://app.test"
+            // prefix, is the whole point of the method.
+            const result = redirector.away("https://external.example.com/oauth/callback");
+
+            expect(result.status).toBe(HttpStatus.FOUND);
+            expect(result.headers.get("Location")).toBe("https://external.example.com/oauth/callback");
+            expect(result.headers.get("Location")).not.toContain("app.test");
+        });
+
+        test("does not prefix an absolute off-site URL even when it looks path-like after the host", () => {
+            // Regression guard: away must not accidentally treat the off-site URL
+            // as a relative path and prepend the application base.
+            const offsiteUrl = "https://payments.example.org/checkout/session/abc123";
+
+            const result = redirector.away(offsiteUrl);
+
+            expect(result.headers.get("Location")).toBe(offsiteUrl);
+        });
+
+        test("preserves an off-site URL's own query string and fragment verbatim", () => {
+            const offsiteUrl = "https://auth.example.net/login?return=%2Fhome&state=xyz#section";
+
+            const result = redirector.away(offsiteUrl);
+
+            expect(result.headers.get("Location")).toBe(offsiteUrl);
+        });
+
+        test("honours an explicit status override on an off-site redirect", () => {
+            const result = redirector.away("https://external.example.com/", HttpStatus.SEE_OTHER);
+
+            expect(result.status).toBe(HttpStatus.SEE_OTHER);
+            expect(result.headers.get("Location")).toBe("https://external.example.com/");
+        });
+
+        test("returns the same HttpResponse instance for an off-site redirect", () => {
+            const result = redirector.away("https://external.example.com/");
+
+            expect(result).toBe(response);
+        });
+
+        test("writes an empty string Location verbatim without throwing", () => {
+            // away does zero validation — it is a pass-through. An empty string is
+            // a degenerate but accepted input; the Redirector must not invent a
+            // base URL for it the way `to` would for a relative path.
+            const result = redirector.away("");
+
+            expect(result.status).toBe(HttpStatus.FOUND);
+            expect(result.headers.get("Location")).toBe("");
+        });
+    });
+
+    describe("permanent(path)", () => {
+        test("issues a 301 Moved Permanently with an absolute, same-origin Location", () => {
+            // permanent delegates to to() with MOVED_PERMANENTLY, so it inherits
+            // the same UrlGenerator resolution — absolute, app.url-based.
+            const result = redirector.permanent("/dashboard");
+
+            expect(result.status).toBe(HttpStatus.MOVED_PERMANENTLY);
+            expect(result.status).toBe(301);
+            expect(result.headers.get("Location")).toBe("http://app.test/dashboard");
+        });
+
+        test("is a 301, distinct from the 302 that to() defaults to for the same path", () => {
+            // Guards the only behavioural difference between permanent() and to():
+            // the status code. Same path → same Location, different status.
+            const permanentResult = redirector.permanent("/dashboard");
+            const permanentLocation = permanentResult.headers.get("Location");
+            const permanentStatus = permanentResult.status;
+
+            const temporaryResponse = new HttpResponse();
+            const temporaryRedirector = new Redirector(
+                temporaryResponse,
+                buildUrlGenerator(buildCompiledRouter())
+            );
+            const temporaryResult = temporaryRedirector.to("/dashboard");
+
+            expect(permanentLocation).toBe(temporaryResult.headers.get("Location"));
+            expect(permanentStatus).toBe(HttpStatus.MOVED_PERMANENTLY);
+            expect(temporaryResult.status).toBe(HttpStatus.FOUND);
+        });
+
+        test("prefixes a slash-less path with the application base URL like to() does", () => {
+            const result = redirector.permanent("users/1");
+
+            expect(result.status).toBe(HttpStatus.MOVED_PERMANENTLY);
+            expect(result.headers.get("Location")).toBe("http://app.test/users/1");
+        });
+
+        test("returns the same HttpResponse instance for a permanent redirect", () => {
+            const result = redirector.permanent("/dashboard");
+
+            expect(result).toBe(response);
+        });
+    });
+
+    describe("type-domain edge cases on the resolved Location", () => {
+        test("percent-encodes an emoji route parameter (a surrogate pair) into the Location", () => {
+            // "🙂".length === 2 (surrogate pair). The generator must percent-encode
+            // the value into a valid path segment; the Redirector then carries that
+            // encoded URL on Location unchanged.
+            const smile = "🙂"; // U+1F642 SLIGHTLY SMILING FACE
+            expect(smile.length).toBe(2);
+
+            const result = redirector.route("users.show", { id: smile });
+
+            expect(result.status).toBe(HttpStatus.FOUND);
+            expect(result.headers.get("Location")).toBe(
+                `http://app.test/users/${encodeURIComponent(smile)}`
+            );
+            // Sanity: the raw, unescaped surrogate pair must never appear on the wire.
+            expect(result.headers.get("Location")).not.toContain(smile);
+        });
+
+        test("percent-encodes a route parameter containing a combining mark", () => {
+            // "e" + U+0301 COMBINING ACUTE ACCENT — a decomposed "é". The
+            // combining code point must be encoded, not emitted raw.
+            const decomposedAccent = "é";
+            expect(decomposedAccent.length).toBe(2);
+
+            const result = redirector.route("users.show", { id: decomposedAccent });
+
+            expect(result.headers.get("Location")).toBe(
+                `http://app.test/users/${encodeURIComponent(decomposedAccent)}`
+            );
+        });
+
+        test("percent-encodes reserved URL characters in a route parameter so they cannot break the path", () => {
+            // A parameter value carrying "/", "?", "#", "&" and a space must be
+            // escaped — otherwise it could forge extra path or query structure in
+            // the redirect target.
+            const hostileValue = "a/b?c#d&e f";
+
+            const result = redirector.route("users.show", { id: hostileValue });
+
+            expect(result.headers.get("Location")).toBe(
+                `http://app.test/users/${encodeURIComponent(hostileValue)}`
+            );
+            // The encoded form contains none of the raw structural characters.
+            expect(result.headers.get("Location")).not.toContain("?");
+            expect(result.headers.get("Location")).not.toContain("#");
+        });
+
+        test("carries a NUL control character in a route parameter as its escape, never as a raw byte", () => {
+            // U+0000 NUL written as \x00 keeps the source plain-text. The pinned
+            // charCodeAt proves the intended byte; encodeURIComponent renders it
+            // as %00 in the Location.
+            const valueWithNul = "a\x00b";
+            expect(valueWithNul.charCodeAt(1)).toBe(0);
+
+            const result = redirector.route("users.show", { id: valueWithNul });
+
+            expect(result.headers.get("Location")).toBe("http://app.test/users/a%00b");
+        });
+
+        test("handles a very long route parameter without truncating the Location", () => {
+            const longValue = "x".repeat(4096);
+
+            const result = redirector.route("users.show", { id: longValue });
+
+            expect(result.headers.get("Location")).toBe(`http://app.test/users/${longValue}`);
+            expect(result.headers.get("Location")?.length).toBe(
+                `http://app.test/users/`.length + 4096
+            );
+        });
+
+        test("coerces a numeric zero route parameter to '0' rather than dropping it as falsy", () => {
+            // Regression: a falsy-but-present value (0) must still be substituted —
+            // it is a legitimate id, not an absent parameter.
+            const result = redirector.route("users.show", { id: 0 });
+
+            expect(result.headers.get("Location")).toBe("http://app.test/users/0");
+        });
+
+        test("coerces a boolean false route parameter to 'false' rather than dropping it", () => {
+            const result = redirector.route("users.show", { id: false });
+
+            expect(result.headers.get("Location")).toBe("http://app.test/users/false");
+        });
+    });
+});

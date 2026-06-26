@@ -6,6 +6,7 @@ import type { ServiceConstructor } from "@voltis/modules/Container/Types/Service
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { Router } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
@@ -165,6 +166,15 @@ export class SystemKernel
             ? await this.serviceContainer.resolve(cookieManagerConstructor)
             : CookieManager.plaintext();
 
+        // Resolve the URL generator once and thread it into the server so each
+        // per-request Context can build its Redirector (`context.redirect`)
+        // synchronously. Registered (lazily) by HttpFrameworkModule and depends
+        // on the now-compiled router; a minimal kernel with no HttpFrameworkModule
+        // has none, leaving `context.redirect` unavailable (it throws if used).
+        const urlGenerator = this.serviceContainer.has(UrlGenerator)
+            ? await this.serviceContainer.resolve(UrlGenerator)
+            : undefined;
+
         // The global request-body cap, threaded into the server like
         // hostname/port. Read from the kernel's own repository (never the
         // global accessor — headless boots may not have it bootstrapped).
@@ -182,6 +192,7 @@ export class SystemKernel
             serviceContainer: this.serviceContainer,
             trustedProxyResolver: trustedProxyResolver,
             cookieManager: cookieManager,
+            urlGenerator: urlGenerator,
             hostname: this.hostname,
             port: this.port,
             exceptionHandlers: this.exceptionHandlers,

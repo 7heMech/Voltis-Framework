@@ -26,6 +26,8 @@ import {
     normaliseRoutePath,
 } from "@voltis/modules/Http/Routing/RoutePath";
 import { emptyRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
+import { RouteNamePattern } from "@voltis/modules/Http/Routing/RouteNamePattern";
+import { Uri } from "@voltis/modules/Http/Url/Uri";
 import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
@@ -37,6 +39,9 @@ type MatchedRoute<RouteParams extends object> = {
     method: HttpMethod;
     path: string;
     params: RouteParams;
+    // Resolved full name of the matched route (group prefix + own name), or
+    // null for an unnamed route. Powers `request.route?.name` and `routeIs(...)`.
+    name: string | null;
 };
 
 /**
@@ -286,6 +291,34 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     public get params(): RouteParams
     {
         return (this.matchedRoute?.params ?? emptyRouteParameters) as RouteParams;
+    }
+
+    /**
+     * Whether the matched route's name matches ANY of the given patterns,
+     * where `*` is a wildcard (e.g. `request.routeIs("users.*")`). Always
+     * `false` for an unnamed route or before a route has matched. See
+     * {@link RouteNamePattern} for the matching semantics.
+     */
+    public routeIs(...patterns: string[]): boolean
+    {
+        const routeName = this.matchedRoute?.name ?? null;
+
+        if (routeName === null)
+        {
+            return false;
+        }
+
+        return patterns.some((pattern) => RouteNamePattern.matches(pattern, routeName));
+    }
+
+    /**
+     * The current request's effective URL as a fluent {@link Uri} — a convenient
+     * starting point for deriving a related link (e.g. the same URL with an extra
+     * query parameter). Built from the proxy-aware public URL ({@link RequestUrl.full}).
+     */
+    public uri(): Uri
+    {
+        return Uri.of(this.url.full());
     }
 
     /**
@@ -1181,13 +1214,15 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     public setMatchedRoute(
         method: HttpMethod,
         path: string,
-        params: RouteParamValues
+        params: RouteParamValues,
+        name: string | null
     ): void
     {
         this.matchedRoute = {
             method: method,
             path: path,
             params: params,
+            name: name,
         };
     }
 
