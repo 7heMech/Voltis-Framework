@@ -56,6 +56,11 @@ function buildCompiledRouter(): Router
     router.get("/unsubscribe", inertHandler).name("unsubscribe");
     router.get("/download/:file", inertHandler).name("download");
 
+    // An UNNAMED route (no .name()): a request matching it has request.route set
+    // but request.route.name === null, which exercises the empty route-name
+    // branch of signature verification (`request.route?.name ?? ""`).
+    router.get("/public/:asset", inertHandler);
+
     return router.compile();
 }
 
@@ -385,6 +390,64 @@ describe("Signed URLs", () => {
                 expect(resolveResult.status).toBe("matched");
                 expect(request.route?.name).toBe("unsubscribe");
                 expect(request.url.searchParams.get("signature")).toBeNull();
+                expect(urls.hasValidSignature(request)).toBe(false);
+            });
+        });
+
+        describe("verifying against an unmatched or unnamed route — the empty route-name branch", () => {
+            // verifyRequestSignature derives the route name as
+            // `request.route?.name ?? ""`. A signature is minted over
+            // "name\npath?query"; when the inbound request resolves to NO named
+            // route the name half rebuilds as "", which can never reconstruct the
+            // signed "name\n…" canonical. These pin the security property that a
+            // valid token, lifted verbatim from a genuinely-signed URL, cannot be
+            // replayed onto an endpoint that resolves to no name — covering both
+            // ways the fallback fires: request.route === null (unmatched) and
+            // request.route.name === null (matched but unnamed).
+
+            function liftSignatureToken(signedUrl: string): string
+            {
+                const token = new URL(signedUrl).searchParams.get("signature");
+
+                if (token === null)
+                {
+                    throw new Error("expected the signed URL to carry a signature token");
+                }
+
+                return token;
+            }
+
+            test("a request that matched NO route (request.route is null) rejects a lifted signature token", () => {
+                // Mint a genuine signature for the named "unsubscribe" route, then
+                // replay its token on a path no route matches. request.route is
+                // null, so the name half is "" and the canonical cannot match.
+                const signedUrl = urls.signedRoute("unsubscribe", { user: 42 });
+                const liftedToken = liftSignatureToken(signedUrl);
+                const replayUrl = `${APPLICATION_BASE_URL}/no-such-route?user=42&signature=${liftedToken}`;
+
+                const { request, resolveResult } = inboundRequestFromSignedUrl(replayUrl);
+
+                expect(resolveResult.status).not.toBe("matched");
+                expect(request.route).toBeNull();
+                expect(request.url.searchParams.get("signature")).toBe(liftedToken);
+                expect(urls.hasValidSignature(request)).toBe(false);
+            });
+
+            test("a request that matched an UNNAMED route (request.route.name is null) rejects a lifted signature token", () => {
+                // "/public/:asset" is registered without a name. A token minted for
+                // the named "unsubscribe" route, replayed onto it, still rebuilds
+                // the name half as "" (route present, name null), so verification
+                // fails — pinning that an unnamed route cannot satisfy a
+                // signed-route signature either.
+                const signedUrl = urls.signedRoute("unsubscribe", { user: 42 });
+                const liftedToken = liftSignatureToken(signedUrl);
+                const replayUrl = `${APPLICATION_BASE_URL}/public/logo.png?signature=${liftedToken}`;
+
+                const { request, resolveResult } = inboundRequestFromSignedUrl(replayUrl);
+
+                expect(resolveResult.status).toBe("matched");
+                expect(request.route).not.toBeNull();
+                expect(request.route?.name).toBeNull();
                 expect(urls.hasValidSignature(request)).toBe(false);
             });
         });
