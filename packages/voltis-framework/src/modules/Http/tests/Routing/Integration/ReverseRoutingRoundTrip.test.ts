@@ -90,16 +90,23 @@ describe("Reverse-routing round-trip (generate → match) parity", () => {
             expect(resolveRouteName(generated)).toBe("files.show");
         });
 
-        test("a value needing percent-encoding round-trips on an UNCONSTRAINED route — the generated URL matches its route", () => {
-            // "a b" → "/docs/a%20b" on the wire; the unconstrained route still
-            // matches it. (How the matched param is exposed — encoded vs decoded —
-            // is a separate concern owned elsewhere; here we pin only that the
-            // generated URL resolves back to its originating route.)
+        test("a value needing percent-encoding round-trips FULLY — generate then match yields the original DECODED value", () => {
+            // The complete inverse property: route({ slug: "a b" }) encodes to
+            // "/docs/a%20b"; resolving that URL matches docs.show AND exposes the
+            // param decoded back to "a b". Generation and matching are exact
+            // inverses — encode on the way out, decode on the way in.
             const urls = buildUrlGenerator(buildCompiledRouter());
             const generated = urls.route("docs.show", { slug: "a b" }, { absolute: false });
 
             expect(generated).toBe("/docs/a%20b");
-            expect(resolveRouteName(generated)).toBe("docs.show");
+
+            const router = buildCompiledRouter();
+            const context = Context.create(new Request(`${RESOLVE_HOST}${generated}`));
+            const resolveResult = router.resolve(context);
+
+            expect(resolveResult.status).toBe("matched");
+            expect(context.request.route?.name).toBe("docs.show");
+            expect(context.request.params.slug).toBe("a b");
         });
     });
 
