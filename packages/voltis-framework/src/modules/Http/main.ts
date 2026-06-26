@@ -120,6 +120,20 @@ export type {
 } from "@voltis/modules/Http/Routing/Types/RouteParameterMap";
 export type { Redirector } from "@voltis/modules/Http/Redirector";
 
+// Reverse-routing errors — thrown by UrlGenerator's route() / action() (and at
+// boot for duplicate / invalid route names). Catch the whole family with one
+// handler via `{ exceptions: [RouteUrlGenerationError], handler }` (prototype-
+// chain dispatch matches every subclass), or map a specific subclass for a
+// tailored response.
+export { RouteUrlGenerationError } from "@voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
+export { UnknownRouteNameError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
+export { MissingRouteParameterError } from "@voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
+export { InvalidRouteParameterError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteParameterError";
+export { UnknownRouteActionError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteActionError";
+export { AmbiguousRouteActionError } from "@voltis/modules/Http/Routing/Errors/AmbiguousRouteActionError";
+export { DuplicateRouteNameError } from "@voltis/modules/Http/Routing/Errors/DuplicateRouteNameError";
+export { InvalidRouteNameError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteNameError";
+
 // Signed URLs — the `signed` route guard and the 403 it raises (render a custom
 // "link expired" page by registering a handler for InvalidSignatureException).
 export { ValidateSignatureMiddleware } from "@voltis/modules/Http/Middleware/ValidateSignatureMiddleware";

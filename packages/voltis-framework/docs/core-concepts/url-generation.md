@@ -216,6 +216,20 @@ URL generation failures are programmer errors — a wrong route name, a missing 
 
 They surface through the standard [exception pipeline](./exception-handling.md) (a `500` by default — they signal a bug in your URL-building call, not a client error).
 
+### Catching them
+
+All of these share a base class, `RouteUrlGenerationError`. The base **and** every subclass are exported from `voltis/http`, so you can register one handler for the whole family — dispatch walks the prototype chain, so the closest registered match wins — or a specific subclass for a tailored response:
+
+```typescript
+import { RouteUrlGenerationError, UnknownRouteNameError } from "voltis/http";
+
+// In bootstrap/HttpKernel.ts, on the `exceptionHandlers` field:
+{ exceptions: [UnknownRouteNameError], handler: UnknownRouteExceptionHandler }   // just this one
+{ exceptions: [RouteUrlGenerationError], handler: ReverseRoutingExceptionHandler } // the whole family
+```
+
+`DuplicateRouteNameError` and `InvalidRouteNameError` are part of the same family but are raised at boot (during route registration / compilation), not while generating a URL — so they fail the boot loudly rather than reaching a request-time handler.
+
 ---
 
 ## Related
