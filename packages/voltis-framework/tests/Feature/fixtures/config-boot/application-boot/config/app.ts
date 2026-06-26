@@ -3,6 +3,7 @@ import type { ApplicationEnvironment } from "@voltis/modules/Config/Types/Applic
 
 export const appConfig = {
     name: env<string>("APP_NAME", "AppBootFixture"),
+    url: "http://127.0.0.1",
     environment: env<ApplicationEnvironment>("APP_ENV", "development"),
     hostname: env<string>("APP_HOSTNAME", "127.0.0.1"),
     port: env<number>("APP_PORT", 0),

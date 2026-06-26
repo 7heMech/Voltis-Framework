@@ -4,6 +4,8 @@ Voltis generates URLs to your application's routes from a single service, the `U
 
 URL generation is **request-independent**: absolute URLs are built against the application URL you configure (`app.url`), never the incoming request's `Host` header. This is deterministic (the same call produces the same URL whether it runs inside a request or in a background job) and removes the Host-header spoofing surface that request-host-based generation carries — a signed password-reset link can never be minted pointing at an attacker-controlled host.
 
+`app.url` is validated at boot: a malformed value fails loud with `InvalidApplicationUrlError` rather than shipping broken links. An app that builds no absolute URLs can set it to `""` to opt out — then any absolute build (the default) throws at the call, while `{ absolute: false }` relative URLs keep working.
+
 > This page covers building URLs. To give a route a name in the first place, see [Named routes](./routing.md#named-routes). For tamper-proof links, see [Signed URLs](./signed-urls.md); for redirect responses, see [Redirects](./redirects.md).
 
 ---

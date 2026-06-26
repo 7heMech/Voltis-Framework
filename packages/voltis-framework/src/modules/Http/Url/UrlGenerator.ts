@@ -1,6 +1,7 @@
 import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
 import { RouteQueryString } from "@voltis/modules/Http/Routing/RouteQueryString";
 import { SameOriginPath } from "@voltis/modules/Http/Url/SameOriginPath";
+import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
 import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
 import { Uri } from "@voltis/modules/Http/Url/Uri";
 import type { NamedRouteRegistry } from "@voltis/modules/Http/Routing/NamedRouteRegistry";
@@ -298,6 +299,18 @@ export class UrlGenerator
         if (this.applicationUrlCache === null)
         {
             this.applicationUrlCache = this.normaliseApplicationUrl(this.applicationUrlResolver());
+        }
+
+        if (this.applicationUrlCache === "")
+        {
+            // `app.url` is the empty-string opt-out, yet an absolute URL was
+            // requested. Fail loud rather than emit a silently relative URL where
+            // the caller asked for an absolute one. (Boot validation already
+            // accepts "" as the opt-out; this is its matching use-time guard.)
+            throw new InvalidApplicationUrlError(
+                "Cannot build an absolute URL: 'app.url' is empty (the opt-out value). " +
+                "Set 'app.url' to your public URL, or pass { absolute: false } for a relative URL."
+            );
         }
 
         return this.applicationUrlCache;

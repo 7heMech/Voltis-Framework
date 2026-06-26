@@ -14,6 +14,8 @@ import { env } from "@voltis/modules/Config/Helpers/env";
 // withheld over http) while every other secure-by-default attribute stays on.
 export const appConfig = {
     name: env<string>("APP_NAME", "CookieFixtureApp"),
+    // Required at boot — HttpFrameworkModule validates app.url (present + format).
+    url: "http://127.0.0.1",
     hostname: env<string>("APP_HOSTNAME", "127.0.0.1"),
     port: env<number>("APP_PORT", 0),
     key: env<string>("APP_KEY", "base64:JH/wAIkOeWJU69NBrV3wz3O+vVrsvttkjGK5XtMVrLw="),

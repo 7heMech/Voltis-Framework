@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { Uri } from "@voltis/modules/Http/Url/Uri";
+import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
 import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
 import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
@@ -750,6 +751,37 @@ describe("UrlGenerator (non-signing generation)", () => {
             // If the resolver were called again, this would read https://second.test.
             expect(urls.to("/two")).toBe("https://first.test/two");
             expect(resolverCallCount).toBe(1);
+        });
+    });
+
+    describe("empty app.url (the opt-out) at use time", () => {
+
+        test("building an ABSOLUTE URL throws InvalidApplicationUrlError when app.url resolved to the empty-string opt-out", () => {
+            // Boot accepts app.url = "" as the explicit opt-out; at use, an absolute
+            // build on that empty base must fail loud rather than silently emit a
+            // relative URL where the caller asked for an absolute one.
+            const urls = buildUrlGenerator(() => "");
+
+            expect(() => urls.to("/dashboard")).toThrow(InvalidApplicationUrlError);
+            expect(() => urls.to("/dashboard")).toThrow("'app.url' is empty");
+        });
+
+        test("a relative ({ absolute: false }) URL still works on the empty opt-out base — no throw", () => {
+            // The opt-out only blocks ABSOLUTE builds; relative URLs never resolve
+            // the base, so they stay available to an opted-out app.
+            const urls = buildUrlGenerator(() => "");
+
+            expect(urls.to("/dashboard", undefined, { absolute: false })).toBe("/dashboard");
+            expect(urls.route("users.show", { id: 1 }, { absolute: false })).toBe("/users/1");
+        });
+
+        test("route() and action() absolute builds also throw on the empty opt-out base", () => {
+            // Every absolute exit funnels through the same base resolution, so the
+            // empty-base guard fires uniformly — not just for to().
+            const urls = buildUrlGenerator(() => "");
+
+            expect(() => urls.route("users.show", { id: 1 })).toThrow(InvalidApplicationUrlError);
+            expect(() => urls.action(UrlGeneratorTestController.show, { id: 1 })).toThrow(InvalidApplicationUrlError);
         });
     });
 });
