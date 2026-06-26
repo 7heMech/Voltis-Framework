@@ -39,7 +39,8 @@ const noopRouteHandler: RoutePlainHandler = (context) => context.response.empty(
 export function createRouteDefinition(
     method: HttpMethod,
     path: string,
-    metadata: Partial<RouteDefinitionMetadata> = {}
+    metadata: Partial<RouteDefinitionMetadata> = {},
+    handler: RouteDefinition["handler"] = noopRouteHandler
 ): RouteDefinition
 {
     const routeDefinitionMetadata: RouteDefinitionMetadata = Object.freeze({
@@ -59,7 +60,7 @@ export function createRouteDefinition(
     return Object.freeze({
         method: method,
         path: normaliseRoutePath(path),
-        handler: noopRouteHandler,
+        handler: handler,
         name: null,
         metadata: routeDefinitionMetadata,
     });
