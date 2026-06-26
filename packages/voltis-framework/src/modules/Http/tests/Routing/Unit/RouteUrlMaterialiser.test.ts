@@ -189,6 +189,51 @@ describe("RouteUrlMaterialiser.materialise", () => {
             expect((caught as InvalidRouteParameterError).routeName).toBe("users.show");
             expect((caught as InvalidRouteParameterError).message).toContain("users.show");
         });
+
+        describe("constraint is validated against the ENCODED value (round-trip parity with the inbound matcher)", () => {
+            // DynamicRouteMatcher tests a route's inline constraint against the
+            // RAW, percent-encoded path segment, never the decoded value. The
+            // materialiser must validate that same encoded form, so any URL it
+            // emits is guaranteed to satisfy its own route's constraint when the
+            // matcher re-checks it inbound — never a generated link that 404s
+            // against the very route it was built for.
+
+            test("rejects a value whose RAW form satisfies the constraint but whose percent-encoded form does NOT", () => {
+                // "a b" satisfies the raw constraint [a-z ]+, but on the wire the
+                // segment is "a%20b" — which the matcher tests against the same
+                // constraint and rejects. Validating the raw form would emit
+                // "/files/a%20b", a URL that 404s against its own route; validating
+                // the encoded form (as the matcher does) rejects it up front.
+                let caught: unknown;
+
+                try
+                {
+                    materialise("/files/:name([a-z ]+)", { name: "a b" });
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(InvalidRouteParameterError);
+                expect((caught as InvalidRouteParameterError).value).toBe("a b");
+                expect((caught as InvalidRouteParameterError).constraintSource).toBe("[a-z ]+");
+            });
+
+            test("accepts a value whose percent-encoded form satisfies a constraint written to admit it, emitting the encoded segment", () => {
+                // [a-z0-9%]+ admits the percent-encoding, so "a b" → "a%20b"
+                // satisfies it and is emitted verbatim. The matcher takes the same
+                // view inbound, so this URL matches its route.
+                expect(materialise("/files/:name([a-z0-9%]+)", { name: "a b" })).toBe("/files/a%20b");
+            });
+
+            test("an ASCII-safe value is unaffected — its encoded and raw forms are identical, so a digit constraint still passes", () => {
+                // Pins that the encoded-form check is a no-op for the common case:
+                // encodeURIComponent("1234") === "1234", so the \d+ route behaves
+                // exactly as before.
+                expect(materialise("/users/:id(\\d+)", { id: "1234" })).toBe("/users/1234");
+            });
+        });
     });
 
     describe("missing required parameters", () => {

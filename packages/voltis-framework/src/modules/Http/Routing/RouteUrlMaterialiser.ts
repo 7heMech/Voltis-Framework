@@ -94,8 +94,18 @@ export class RouteUrlMaterialiser
     ): string
     {
         const stringValue = String(value);
+        const encodedValue = encodeURIComponent(stringValue);
 
-        if (segment.constraint !== null && segment.constraint.test(stringValue) === false)
+        // Validate the constraint against the ENCODED value, the exact form the
+        // inbound matcher tests it against — DynamicRouteMatcher runs the
+        // constraint over the raw, percent-encoded path segment, never the decoded
+        // value. Matching that here is the reverse-routing round-trip guarantee: a
+        // URL this materialiser emits is certain to satisfy its own route's
+        // constraint when the matcher re-checks it on the way in, so generation can
+        // never produce a link that 404s against the very route it was built for.
+        // For an ASCII-safe value the encoded and raw forms are identical, so the
+        // overwhelmingly common case is unaffected.
+        if (segment.constraint !== null && segment.constraint.test(encodedValue) === false)
         {
             throw new InvalidRouteParameterError(
                 entry.name,
@@ -106,7 +116,7 @@ export class RouteUrlMaterialiser
         }
 
         consumedParameterNames.add(segment.name);
-        return encodeURIComponent(stringValue);
+        return encodedValue;
     }
 
     private renderRequiredCapture(
