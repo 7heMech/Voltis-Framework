@@ -297,6 +297,8 @@ Files and string fields coexist in one body view — the accessor hands you the 
 
 Route parameters — the `:id` segments matched by the router — have **three coexisting access patterns**. They are additive: using one never disturbs the others.
 
+> Values are **URL-decoded** before you read them, so `request.params` / `request.param()` give you the logical value (`"José"`, not `"Jos%C3%A9"`); a segment that is not valid percent-encoded UTF-8 is rejected with a `400` (`MalformedRouteParameterException`) before your handler runs. See [Routing — Parameter Values Are URL-Decoded](../routing.md#parameter-values-are-url-decoded).
+
 ### Three ways to access route params
 
 ```typescript
