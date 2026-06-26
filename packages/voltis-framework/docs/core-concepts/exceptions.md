@@ -74,13 +74,14 @@ A second family of `HttpException` subclasses is raised by the framework itself 
 | Class | Status | Code | Raised when |
 |---|---|---|---|
 | `MalformedBodyException` | 400 | `malformed_body` | A body of an accepted media type cannot be parsed as that format — malformed JSON, XML, or form data, an empty body where a document was expected, or a multipart payload with a broken boundary. See [Requests — body input](./http/request.md#body-input). |
+| `MalformedRouteParameterException` | 400 | `malformed_route_parameter` | A matched route's path parameter is not valid percent-encoded UTF-8 — a lone `%`, `%ZZ`, a truncated escape, or an invalid byte sequence. Carries the offending `parameterName`. See [Routing — Parameter Values Are URL-Decoded](./routing.md#parameter-values-are-url-decoded). |
 | `UnsupportedMediaTypeException` | 415 | `unsupported_media_type` | The declared `Content-Type` is not one the endpoint consumes — a non-JSON type on `request.validate(...)`, a non-XML type on `request.xml()`, or a missing/non-form type on `request.formData()`. Thrown before the body is read; carries the offending type on its `mediaType` property. |
 | `PayloadTooLargeException` | 413 | `payload_too_large` | The request body exceeds the route's effective size limit — enforced on both the declared `Content-Length` and the actual bytes read. See [Request size limits](./http/request-size-limits.md). |
 | `NotAcceptableException` | 406 | `not_acceptable` | Content negotiation fails — the route cannot produce any representation the request's `Accept` header allows. See [Content negotiation](./http/content-negotiation.md). |
 | `UntrustedHostException` | 400 | `untrusted_host` | The request's effective host is not in the configured trusted-hosts allowlist. See [Trusted hosts](./http/trusted-hosts.md). |
 | `ConflictingForwardedHeadersException` | 400 | `conflicting_forwarded_headers` | A request carries both the RFC 7239 `Forwarded` header and legacy `X-Forwarded-*` headers while RFC 7239 mode is enabled. See [Trusted proxies](./http/trusted-proxies.md). |
 
-The framework raises each of these with a specific, actionable message (the offending `Content-Type`, the actual byte count, the rejected host), so the constructor defaults rarely appear on the wire. The `Code` values are the stable contract — API clients and log pipelines can branch on them without parsing message text.
+The framework raises each of these with a specific, actionable message (the offending `Content-Type`, the actual byte count, the rejected host, the malformed parameter's name), so the constructor defaults rarely appear on the wire. The `Code` values are the stable contract — API clients and log pipelines can branch on them without parsing message text.
 
 ---
 
