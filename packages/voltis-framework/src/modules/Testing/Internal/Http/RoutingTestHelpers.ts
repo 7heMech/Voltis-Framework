@@ -61,7 +61,6 @@ export function createRouteDefinition(
         method: method,
         path: normaliseRoutePath(path),
         handler: handler,
-        name: null,
         metadata: routeDefinitionMetadata,
     });
 }

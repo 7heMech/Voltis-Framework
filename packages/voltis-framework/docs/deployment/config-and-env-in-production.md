@@ -6,7 +6,7 @@ When you deploy a `voltis build` bundle, your config files and environment varia
 
 ## The short answer
 
-**Config files (`config/*.ts`) and `env.schema.ts`) are NOT bundled into `dist/`.**
+**Config files (`config/*.ts` and `env.schema.ts`) are NOT bundled into `dist/`.**
 
 They remain on disk and are loaded at runtime using the same mechanism as development. You must deploy them alongside your bundle.
 

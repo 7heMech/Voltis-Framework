@@ -181,6 +181,57 @@ describe("SameOriginPath.coerce", () => {
         });
     });
 
+    describe("characters browsers do NOT strip (space, form feed, vertical tab) are preserved but stay same-origin", () => {
+        // The WHATWG URL Standard removes ONLY tab / LF / CR before parsing — not
+        // space, form feed (U+000C) or vertical tab (U+000B). coerce leaves those
+        // in place; the prepended (or collapsed-to-single) leading "/" still makes
+        // the result path-absolute, because the surviving character is not itself a
+        // slash and so cannot re-form a "//" authority.
+
+        test("a LEADING space is not stripped, but the prepended slash turns it into a harmless interior space", () => {
+            // The shape this guards: " //evil.com" used raw would have its leading
+            // space trimmed as HTTP OWS, re-exposing "//evil.com". Prepending "/"
+            // makes the space interior, so it can never lead the emitted value.
+            const coerced = SameOriginPath.coerce(" //evil.com");
+
+            expect(coerced).toBe("/ //evil.com");
+            assertSameOriginInvariant(coerced);
+        });
+
+        test("a form feed between slashes is preserved (NOT stripped like a tab) and the result stays same-origin", () => {
+            // Contrast the tab case, which collapses "/<TAB>/evil.com" to
+            // "/evil.com": a form feed is not in the browser strip set, so it stays
+            // — and because it is not a slash it breaks the "//", keeping it safe.
+            const input = "/\f/evil.com";
+            expect(input.charCodeAt(1)).toBe(0x0C); // U+000C FORM FEED
+
+            const coerced = SameOriginPath.coerce(input);
+
+            expect(coerced).toBe("/\f/evil.com");
+            assertSameOriginInvariant(coerced);
+        });
+
+        test("a vertical tab between slashes is likewise preserved and stays same-origin", () => {
+            const input = "/\v/evil.com";
+            expect(input.charCodeAt(1)).toBe(0x0B); // U+000B VERTICAL TAB
+
+            const coerced = SameOriginPath.coerce(input);
+
+            expect(coerced).toBe("/\v/evil.com");
+            assertSameOriginInvariant(coerced);
+        });
+
+        test("a LEADING form feed before // does not let the // escape — the prepended slash keeps it path-absolute", () => {
+            const input = "\f//evil.com";
+            expect(input.charCodeAt(0)).toBe(0x0C);
+
+            const coerced = SameOriginPath.coerce(input);
+
+            expect(coerced).toBe("/\f//evil.com");
+            assertSameOriginInvariant(coerced);
+        });
+    });
+
     describe("the same-origin invariant holds across an adversarial input sweep", () => {
 
         // A property-style catch-all: whatever hostile shape goes in, the output
@@ -198,6 +249,11 @@ describe("SameOriginPath.coerce", () => {
             "/\t/evil.com",
             "/\r\n/evil.com",
             "\n\n//evil.com",
+            " //evil.com",
+            "/\f/evil.com",
+            "\f//evil.com",
+            "/\v/evil.com",
+            "\v//evil.com",
             "https://evil.com",
             "//evil.com/@victim",
             "//evil.com\\@victim",
