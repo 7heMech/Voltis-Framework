@@ -6,10 +6,16 @@ import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionMan
 // every other signing/encryption use of APP_KEY (cookies, etc.).
 const URL_SIGNATURE_PURPOSE = "voltis.url-signature";
 
-// The signed value when a link never expires — distinguishes "no expiry" from
-// a real timestamp while still being bound into the MAC, so it cannot be
-// swapped for an expiry (or vice versa) without breaking verification.
-const NON_EXPIRING_SENTINEL = "0";
+// The signed expiry payload is a TAGGED string, never a bare number, so the
+// permanent case can never collide with a real timestamp: a numeric sentinel
+// such as "0" would be indistinguishable from a link expiring at epoch 0. The
+// tag makes the kind (permanent vs expiring) explicit instead of inferring it
+// from the value space. Expiring links carry epoch MILLISECONDS — Instant's
+// full internal precision — so the expiry is honoured to the millisecond rather
+// than floored to a whole second. Both forms are bound into the MAC, so neither
+// can be swapped or edited without breaking verification.
+const PERMANENT_PAYLOAD = "permanent";
+const EXPIRY_PAYLOAD_PREFIX = "expires-at-epoch-ms:";
 
 /**
  * The cryptographic half of signed URLs. Produces and verifies the opaque
@@ -43,8 +49,8 @@ export class UrlSigner
     public createSignature(canonicalString: string, expiresAt: Instant | null): string
     {
         const expiryPayload = expiresAt === null
-            ? NON_EXPIRING_SENTINEL
-            : String(Math.floor(expiresAt.toEpochSeconds()));
+            ? PERMANENT_PAYLOAD
+            : `${EXPIRY_PAYLOAD_PREFIX}${expiresAt.toEpochMilliseconds()}`;
 
         return this.encryptionManager
             .forPurpose(URL_SIGNATURE_PURPOSE)
@@ -73,18 +79,30 @@ export class UrlSigner
 
     private isWithinExpiry(expiryPayload: string): boolean
     {
-        if (expiryPayload === NON_EXPIRING_SENTINEL)
+        // `expiryPayload` is recovered from inside the MAC (tryVerify already
+        // passed), so it is byte-identical to what createSignature produced and
+        // is never attacker-controlled — the tag classification and Number()
+        // parse below operate on a trusted, well-formed value.
+        if (expiryPayload === PERMANENT_PAYLOAD)
         {
             return true;
         }
 
-        const epochSeconds = Number(expiryPayload);
+        if (expiryPayload.startsWith(EXPIRY_PAYLOAD_PREFIX) === false)
+        {
+            // An unrecognised payload shape is impossible for a token this class
+            // produced; fail closed (treat as invalid) rather than ever falling
+            // through to "permanent".
+            return false;
+        }
 
-        if (Number.isFinite(epochSeconds) === false)
+        const epochMilliseconds = Number(expiryPayload.slice(EXPIRY_PAYLOAD_PREFIX.length));
+
+        if (Number.isFinite(epochMilliseconds) === false)
         {
             return false;
         }
 
-        return Clock.now().isAfter(Instant.fromEpochSeconds(epochSeconds)) === false;
+        return Clock.now().isAfter(Instant.fromEpochMilliseconds(epochMilliseconds)) === false;
     }
 }

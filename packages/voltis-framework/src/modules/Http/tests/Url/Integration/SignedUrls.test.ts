@@ -200,11 +200,38 @@ describe("Signed URLs", () => {
             });
 
             test("a non-expiring token never expires — it verifies true even far past any wall-clock instant", () => {
-                // The NON_EXPIRING sentinel must short-circuit the expiry check so a
-                // permanent link is not accidentally treated as expired at epoch 0.
+                // A permanent link must short-circuit the expiry check entirely and
+                // never be treated as expired, regardless of the current instant.
                 const token = signer.createSignature(canonical, null);
 
                 expect(signer.verifySignature(canonical, token)).toBe(true);
+            });
+
+            test("an expiry at epoch 0 is treated as a real (long-elapsed) expiry, NOT as permanent", () => {
+                // Regression guard: a bare numeric "0" sentinel collided with an
+                // expiry at epoch 0 (String(Math.floor(0)) === "0"), silently turning
+                // a time-limited link permanent. The tagged payload makes the kind
+                // explicit, so epoch 0 is just a 1970 timestamp — long expired.
+                const token = signer.createSignature(canonical, Instant.fromEpochSeconds(0));
+
+                expect(signer.verifySignature(canonical, token)).toBe(false);
+            });
+
+            test("an expiry anywhere in the first second of 1970 (epoch 500ms) is still treated as expired", () => {
+                // Regression guard: flooring to whole seconds widened the collision to
+                // the entire [0, 1000)ms window — every instant in it floored to "0".
+                // The tagged millis payload treats each as a distinct elapsed expiry.
+                const token = signer.createSignature(canonical, Instant.fromEpochMilliseconds(500));
+
+                expect(signer.verifySignature(canonical, token)).toBe(false);
+            });
+
+            test("a negative-epoch expiry (before 1970) verifies false — expired, never permanent", () => {
+                // Pre-1970 instants were always handled correctly; this pins that the
+                // tagged-payload change preserves it (a negative epoch is expired).
+                const token = signer.createSignature(canonical, Instant.fromEpochSeconds(-100));
+
+                expect(signer.verifySignature(canonical, token)).toBe(false);
             });
         });
 
@@ -237,6 +264,27 @@ describe("Signed URLs", () => {
 
                 Clock.freeze(expiry.plus({ seconds: 1 }));
                 expect(signer.verifySignature(canonical, token)).toBe(false);
+            });
+
+            test("expiry is honoured to the MILLISECOND, not floored to the whole second", () => {
+                // Regression guard: signing through epoch SECONDS floored sub-second
+                // expiries, so a link could expire up to ~1s early. Millisecond
+                // precision makes the boundary exact — 1ms after now is valid, 1ms
+                // before now is expired.
+                const frozenNow = Instant.fromEpochMilliseconds(1_700_000_000_500);
+                Clock.freeze(frozenNow);
+
+                const expiringOneMsLater = signer.createSignature(
+                    canonical,
+                    Instant.fromEpochMilliseconds(frozenNow.toEpochMilliseconds() + 1)
+                );
+                const expiringOneMsEarlier = signer.createSignature(
+                    canonical,
+                    Instant.fromEpochMilliseconds(frozenNow.toEpochMilliseconds() - 1)
+                );
+
+                expect(signer.verifySignature(canonical, expiringOneMsLater)).toBe(true);
+                expect(signer.verifySignature(canonical, expiringOneMsEarlier)).toBe(false);
             });
         });
     });
@@ -377,6 +425,18 @@ describe("Signed URLs", () => {
 
                 const { request } = inboundRequestFromSignedUrl(tamperedUrl);
 
+                expect(urls.hasValidSignature(request)).toBe(false);
+            });
+
+            test("a temporary signed route expiring at epoch 0 is rejected as expired end-to-end, not treated as permanent", () => {
+                // The public-API manifestation of the sentinel-collision bug: a
+                // developer passing Instant.fromEpochSeconds(0) must get an already-
+                // expired link, never a permanent one. Routed and verified end-to-end.
+                const signedUrl = urls.temporarySignedRoute("download", Instant.fromEpochSeconds(0), { file: "5" });
+                const { request, resolveResult } = inboundRequestFromSignedUrl(signedUrl);
+
+                expect(resolveResult.status).toBe("matched");
+                expect(request.route?.name).toBe("download");
                 expect(urls.hasValidSignature(request)).toBe(false);
             });
         });
