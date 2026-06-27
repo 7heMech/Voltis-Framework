@@ -9,6 +9,10 @@ import {
     createEmptyRouteMiddlewareDefinition,
 } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import {
+    cloneRouteInputTransformsDefinition,
+    createEmptyRouteInputTransformsDefinition,
+} from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
+import {
     cloneRouteCorsDefinition,
     createInheritedRouteCorsDefinition,
 } from "@voltis/modules/Http/Cors/Types/RouteCors";
@@ -29,6 +33,7 @@ export const defaultRouteDefinitionMetadata: RouteDefinitionMetadata = Object.fr
     domain: null,
     subdomain: null,
     middleware: createEmptyRouteMiddlewareDefinition(),
+    inputTransforms: createEmptyRouteInputTransformsDefinition(),
     cors: createInheritedRouteCorsDefinition(),
     produces: [],
     bodyLimit: createInheritedRouteBodyLimit(),
@@ -49,6 +54,9 @@ export function createRouteDefinition(
         ...metadata,
         middleware: cloneRouteMiddlewareDefinition(
             metadata.middleware ?? defaultRouteDefinitionMetadata.middleware
+        ),
+        inputTransforms: cloneRouteInputTransformsDefinition(
+            metadata.inputTransforms ?? defaultRouteDefinitionMetadata.inputTransforms
         ),
         cors: cloneRouteCorsDefinition(
             metadata.cors ?? defaultRouteDefinitionMetadata.cors
