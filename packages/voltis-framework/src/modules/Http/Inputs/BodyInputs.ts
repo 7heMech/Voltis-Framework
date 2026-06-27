@@ -367,11 +367,23 @@ export class BodyInputs
     private async buildFormView(): Promise<Readonly<Record<string, unknown>>>
     {
         const formData = await this.bodyInstance.formData();
-        const view = BodyInputs.createEmptyView();
+        let view = BodyInputs.createEmptyView();
 
         for (const [key, value] of formData.entries())
         {
             view[key] = value;
+        }
+
+        // Apply the same input-transform runner the JSON path uses, read back
+        // from the body instance so there is a single source of truth. JSON is
+        // transformed inside `HttpRequestBody.json()`, so it is deliberately NOT
+        // re-applied in `buildJsonView()` — applying it here, on the form path
+        // only, keeps every parsed body normalised exactly once.
+        const runner = this.bodyInstance.inputTransformRunnerOrNull();
+
+        if (runner !== null)
+        {
+            view = runner(view) as Record<string, unknown>;
         }
 
         return Object.freeze(view);

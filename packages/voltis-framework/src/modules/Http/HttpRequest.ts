@@ -16,6 +16,7 @@ import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeade
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 import { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
+import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
 import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
@@ -981,6 +982,22 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     public applyBodyLimit(maxBodyBytes: number): void
     {
         this.bodyInstance.applyMaxBytes(maxBodyBytes);
+    }
+
+    /**
+     * Arm the composed input-transform runner for this request. The kernel
+     * calls this once, before the handler runs, with the runner it composed
+     * from the active transforms. Forwarding the runner to the body instance
+     * makes it the single source of truth: the JSON parse path applies it once
+     * (covering both `request.json()` and `request.body.*`), and the form-body
+     * view reads the same runner from the body instance. Unarmed (the default,
+     * e.g. requests constructed directly in tests), no transform runs and the
+     * parsed body is exactly what the client sent. Framework wiring; handlers
+     * never need to call it.
+     */
+    public applyInputTransforms(runner: InputTransformRunner): void
+    {
+        this.bodyInstance.applyInputTransformRunner(runner);
     }
 
     /**
