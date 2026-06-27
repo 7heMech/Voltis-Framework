@@ -9,6 +9,7 @@ import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { Router } from "@voltis/modules/Http/main";
+import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
 import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
@@ -29,6 +30,13 @@ export type SystemKernelOptions = {
     readonly configRepository: ConfigRepository;
     readonly router: Router;
     readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
+    /**
+     * The application-wide input-transform registry, collected from the HTTP
+     * kernel definition's `inputTransforms` field. Threaded down to the server
+     * alongside {@link middlewareGlobalRegistry}. Optional — omitted by a
+     * headless boot that declares no transforms; defaults to an empty registry.
+     */
+    readonly inputTransformGlobalRegistry?: InputTransformGlobalRegistry;
     readonly corsRequestProcessor: CorsRequestProcessor | null;
     readonly hostname: string;
     readonly port: number;
@@ -60,6 +68,7 @@ export class SystemKernel
     private readonly configRepository: ConfigRepository;
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
+    private readonly inputTransformGlobalRegistry: InputTransformGlobalRegistry;
     private readonly middlewareGroupRegistry: MiddlewareGroupRegistry;
     private readonly middlewareAliasRegistry: MiddlewareAliasRegistry;
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
@@ -77,6 +86,7 @@ export class SystemKernel
         this.configRepository = options.configRepository;
         this.router = options.router;
         this.middlewareGlobalRegistry = options.middlewareGlobalRegistry;
+        this.inputTransformGlobalRegistry = options.inputTransformGlobalRegistry ?? new InputTransformGlobalRegistry();
         this.middlewareGroupRegistry = new MiddlewareGroupRegistry();
         this.middlewareAliasRegistry = new MiddlewareAliasRegistry();
         this.corsRequestProcessor = options.corsRequestProcessor;
@@ -188,6 +198,7 @@ export class SystemKernel
         this.serverManager = new ServerManager({
             router: this.router,
             middlewareGlobalRegistry: this.middlewareGlobalRegistry,
+            inputTransformGlobalRegistry: this.inputTransformGlobalRegistry,
             corsRequestProcessor: this.corsRequestProcessor,
             serviceContainer: this.serviceContainer,
             trustedProxyResolver: trustedProxyResolver,
