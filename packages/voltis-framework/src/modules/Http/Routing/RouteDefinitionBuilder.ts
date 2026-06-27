@@ -6,6 +6,7 @@ import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
 import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import type { RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
+import type { RouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
 
 export class RouteDefinitionBuilder extends RouteMiddlewareConfigurator
 {
@@ -21,6 +22,7 @@ export class RouteDefinitionBuilder extends RouteMiddlewareConfigurator
 
     public constructor(
         routeMiddlewareDefinition: RouteMiddlewareDefinition,
+        routeInputTransformsDefinition: RouteInputTransformsDefinition,
         routeCorsDefinition: RouteCorsDefinition,
         routeProduces: string[],
         routeBodyLimit: RouteBodyLimit,
@@ -29,7 +31,14 @@ export class RouteDefinitionBuilder extends RouteMiddlewareConfigurator
         enableEncodedSlashes: () => void
     )
     {
-        super(routeMiddlewareDefinition, routeCorsDefinition, routeProduces, routeBodyLimit, routeMutationGuard);
+        super(
+            routeMiddlewareDefinition,
+            routeInputTransformsDefinition,
+            routeCorsDefinition,
+            routeProduces,
+            routeBodyLimit,
+            routeMutationGuard
+        );
         this.assignRouteName = assignRouteName;
         this.enableEncodedSlashes = enableEncodedSlashes;
     }
