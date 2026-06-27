@@ -10,7 +10,7 @@ This page explains what that gives you for free, and the one place encoding is g
 - **Route parameters are URL-decoded as UTF-8.** Path segments the router captures (`:id`, `*`, `**`) are percent-decoded before they reach `context.request.params`, so handlers see the logical value (`"José"`, not `"Jos%C3%A9"`). A value that is not valid percent-encoded UTF-8 is **rejected** with a `400 Bad Request` (`MalformedRouteParameterException`) — the same fail-loud posture as request bodies, never a silently-repaired `U+FFFD`. Encoded path separators (`%2F`/`%5C`) and control characters are likewise rejected (`UnsafeRouteParameterException`), closing the path-traversal / NUL-injection vectors at the boundary. See [Routing — Parameter Values Are URL-Decoded](../core-concepts/routing.md#parameter-values-are-url-decoded).
 - **Responses declare UTF-8.** Every text response sets its charset automatically — `response.json(...)` sends `Content-Type: application/json; charset=utf-8`, and the same for HTML, plain text, and XML. You never add the charset yourself.
 - **Storage and crypto are UTF-8.** File reads/writes, log output, cookie values, and the hashing/encryption modules all convert strings to bytes as UTF-8.
-- **No hidden normalisation.** Voltis never rewrites your text. If a client sends a decomposed `é` (`e` + a combining accent), your handler and your database see exactly those code points — Voltis does not silently fold it to a precomposed `é`. See [the note on normalisation](#a-note-on-normalisation) below.
+- **No *silent* normalisation of your content.** Voltis won't quietly rewrite the text you send. If a client sends a decomposed `é` (`e` + a combining accent), your handler and your database see exactly those code points — Voltis does not fold it to a precomposed `é` behind your back. Where the framework *does* normalise (for data safety, security, or to spare you a cumbersome manual step), it is deliberate and documented — never a hidden surprise. See [the note on normalisation](#a-note-on-normalisation) below.
 
 There is no encoding config and no per-route charset to set. Correct Unicode handling is the default.
 
@@ -58,21 +58,24 @@ Reach for `LengthUnit.Bytes` when the limit is really about storage or payload s
 
 ## A note on normalisation
 
-Two strings can look identical but differ in bytes — `é` as one precomposed code point versus `e` followed by a combining accent. Voltis deliberately does **not** normalise for you, because normalisation is lossy and the right form depends on your use case.
+Voltis aims for **smart** normalisation: it transforms your data only when that makes it safer, more secure, or spares you a cumbersome manual step — and always transparently, never behind your back.
 
-For most fields this never matters. It does matter for **identity and security-sensitive values** — usernames, lookup keys, anything you compare or deduplicate — where two visually identical inputs should be treated as equal. There, normalise explicitly at your application boundary before comparing or storing:
+Two strings can look identical but differ in bytes — `é` as one precomposed code point versus `e` followed by a combining accent. Voltis does **not** silently fold your content into one form, because Unicode normalisation is lossy and the right form depends on your use case — so the text you send is the text your handlers and storage see.
+
+For most fields this never matters. It does matter for **identity and security-sensitive values** — usernames, lookup keys, anything you compare or deduplicate — where two visually identical inputs should be treated as equal. Normalise those explicitly — either at your application boundary or in a form request's `prepare()` step — before comparing or storing:
 
 ```ts
 const canonicalUsername = rawUsername.normalize("NFC");
 ```
 
-Keeping this at the application layer, out of the framework, means it never surprises you by silently changing stored data.
+In practice that's **no _surprising_ transforms, not zero transforms**: the framework itself normalises where it helps — URL-decoding route parameters, stripping a trailing slash, accepting a base64url key — always transparently and documented.
 
 ---
 
 ## Related
 
 - [Validation — Rules reference (length)](../validation/rules.md#length) — the four `LengthUnit` units in full, with the counting semantics of each.
+- [Validation — Form requests](../validation/form-requests.md) — `prepare()` and the `normalise()` chain helper: the blessed place to reshape or canonicalise input before validation.
 - [HTTP — Request](../core-concepts/http/request.md) — `request.json()` / `request.text()` body reads that decode incoming UTF-8.
 - [HTTP — Response](../core-concepts/http/response.md) — the JSON / HTML / text / XML builders that stamp `charset=utf-8`.
 - [HTTP — Request size limits](../core-concepts/http/request-size-limits.md) — byte-budget caps, where UTF-8 byte length (not `.length`) is the unit that matters.

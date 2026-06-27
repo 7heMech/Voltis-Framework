@@ -275,8 +275,9 @@ describe("RoutePatternParser", () => {
 
     describe("parse — Unicode and type-domain edge cases in segments", () => {
         test("keeps a non-ASCII static literal byte-for-byte without normalising it", () => {
-            // The framework never silently normalises user data on the wire, so
-            // a precomposed accented literal must survive untouched. The segment
+            // Route pattern literals are matched byte-for-byte, so the parser must
+            // preserve a precomposed accented literal untouched — folding Unicode
+            // forms would silently merge two distinct routes. The segment
             // "caf\u00e9" uses the single precomposed code point U+00E9 (length 4);
             // written as an escape so the assertion never depends on stored bytes.
             const precomposedSegment = "caf\u00e9";

@@ -66,7 +66,7 @@ The following rule files are automatically loaded and apply to all work in this 
 **Architecture** — Module structure, boundaries, responsibility rules, and Config module usage.
 @.claude/rules/voltis-architecture.md
 
-**Character encoding** — UTF-8 at every boundary, UTF-16 in memory: the length-measure rules, the no-silent-normalisation rule, and what new boundary-owning modules (e.g. Database) must negotiate.
+**Character encoding** — UTF-8 at every boundary, UTF-16 in memory: the length-measure rules, the smart-normalisation rule, and what new boundary-owning modules (e.g. Database) must negotiate.
 @.claude/rules/voltis-character-encoding.md
 
 **Coding style** — General style, Laravel-inspired conventions, object literals, and reference-first wiring.
