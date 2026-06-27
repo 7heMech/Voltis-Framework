@@ -2,6 +2,7 @@ import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeade
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
+import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 import { XmlBodyParser } from "@voltis/modules/Http/Xml/XmlBodyParser";
 
 interface RequestWithBytes extends Request
@@ -37,6 +38,11 @@ export class HttpRequestBody
     private readonly originalRequest: Request;
     private readonly textDecoder: TextDecoder;
     private maxBytes: number | null;
+    // The composed input-transform runner armed by the kernel before the handler
+    // runs, or null when none is armed (the default — e.g. requests constructed
+    // directly in tests). When set, it is applied once in the JSON parse path so
+    // both `request.json()` and the body view reflect the transformed input.
+    private inputTransformRunner: InputTransformRunner | null;
     private bytesPromise: Promise<Uint8Array> | null;
     private textPromise: Promise<string> | null;
     private jsonPromise: Promise<unknown> | null;
@@ -55,6 +61,7 @@ export class HttpRequestBody
         // consumed (not left in the decoded string and not treated as malformed).
         this.textDecoder = new TextDecoder("utf-8", { fatal: true });
         this.maxBytes = null;
+        this.inputTransformRunner = null;
         this.bytesPromise = null;
         this.textPromise = null;
         this.jsonPromise = null;
@@ -72,6 +79,32 @@ export class HttpRequestBody
     public applyMaxBytes(maxBytes: number): void
     {
         this.maxBytes = maxBytes;
+    }
+
+    /**
+     * Arm the composed input-transform runner for this body. The kernel calls
+     * this once, before any body read, so the parsed body is normalised exactly
+     * once at the parse layer. The JSON parse path applies it directly (covering
+     * `json()` and the JSON body view); the form body view reads it back via
+     * {@link inputTransformRunnerOrNull} and applies it itself, so JSON is never
+     * double-transformed.
+     */
+    public applyInputTransformRunner(runner: InputTransformRunner): void
+    {
+        this.inputTransformRunner = runner;
+    }
+
+    /**
+     * The armed input-transform runner, or null when none is armed. Read by the
+     * form body view ({@link BodyInputs.buildFormView}) so the form record is
+     * transformed by the same runner the JSON path uses — without re-arming or
+     * re-deriving it. Native `formData()` deliberately does NOT consult this:
+     * a `FormData` cannot hold `null`, so the empty-string-to-null conversion is
+     * intentionally absent there.
+     */
+    public inputTransformRunnerOrNull(): InputTransformRunner | null
+    {
+        return this.inputTransformRunner;
     }
 
     /**
@@ -261,14 +294,29 @@ export class HttpRequestBody
             throw new MalformedBodyException("Cannot parse request body as JSON because the body is empty.");
         }
 
+        let parsed: unknown;
+
         try
         {
-            return JSON.parse(bodyText) as unknown;
+            parsed = JSON.parse(bodyText) as unknown;
         }
         catch (error)
         {
             throw new MalformedBodyException("The request body is not valid JSON.", { cause: error });
         }
+
+        // Apply the composed input transforms once, here, before the result is
+        // memoised — so `request.json()` and the JSON body view (which copies
+        // from this same parsed object) both see the transformed value and JSON
+        // is never transformed twice. A transform failure is a programmer error
+        // in the transform, not a malformed body, so it is deliberately NOT
+        // wrapped as a 400 — it propagates to the kernel's exception pipeline.
+        if (this.inputTransformRunner !== null)
+        {
+            return this.inputTransformRunner(parsed);
+        }
+
+        return parsed;
     }
 
     /**
