@@ -10,6 +10,8 @@ import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
 import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import { isRouteMiddlewareKey } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
+import type { RouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
+import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 import type { MiddlewareRouteReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
 
 // A guard callback injected by the router to block mutations after route compilation.
@@ -20,6 +22,7 @@ const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
 export abstract class RouteMiddlewareConfigurator
 {
     protected readonly routeMiddlewareDefinition: RouteMiddlewareDefinition;
+    protected readonly routeInputTransformsDefinition: RouteInputTransformsDefinition;
     protected readonly routeCorsDefinition: RouteCorsDefinition;
     protected readonly routeProduces: string[];
     protected readonly routeBodyLimit: RouteBodyLimit;
@@ -27,6 +30,7 @@ export abstract class RouteMiddlewareConfigurator
 
     protected constructor(
         routeMiddlewareDefinition: RouteMiddlewareDefinition,
+        routeInputTransformsDefinition: RouteInputTransformsDefinition,
         routeCorsDefinition: RouteCorsDefinition,
         routeProduces: string[],
         routeBodyLimit: RouteBodyLimit,
@@ -34,6 +38,7 @@ export abstract class RouteMiddlewareConfigurator
     )
     {
         this.routeMiddlewareDefinition = routeMiddlewareDefinition;
+        this.routeInputTransformsDefinition = routeInputTransformsDefinition;
         this.routeCorsDefinition = routeCorsDefinition;
         this.routeProduces = routeProduces;
         this.routeBodyLimit = routeBodyLimit;
@@ -112,6 +117,29 @@ export abstract class RouteMiddlewareConfigurator
             }
         }
 
+        return this;
+    }
+
+    /**
+     * Exclude one or more global input transforms from this route (or group).
+     * The transforms still run for every other route — only this route's parsed
+     * input skips them. The opposite of `.withoutMiddleware(...)` but at the
+     * parse layer: where middleware is request/response behaviour, a transform
+     * reshapes parsed input one lifecycle phase earlier.
+     *
+     * Identity is the class reference itself — pass the built-in (or userland)
+     * transform CLASS, exactly as it appears on the kernel's `inputTransforms`
+     * list. No string keys, aliases, or instances: a transform reference is
+     * always a class, so exclusion is a direct reference match with no
+     * compile-time expansion (unlike `withoutMiddleware`, which also resolves
+     * groups, aliases, and bound instances).
+     *
+     *     router.post("/raw", RawController.store).withoutInputTransform(ConvertEmptyStringsToNull);
+     */
+    public withoutInputTransform(...transformReferences: InputTransformReference[]): this
+    {
+        this.routeMutationGuard();
+        this.routeInputTransformsDefinition.excluded.push(...transformReferences);
         return this;
     }
 
