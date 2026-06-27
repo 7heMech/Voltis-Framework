@@ -7,6 +7,8 @@ import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProce
 import { Router } from "@voltis/modules/Http/main";
 import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
+import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
+import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import type { MiddlewareReference } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -46,6 +48,7 @@ export class Application
     private readonly basePath: string;
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
+    private readonly inputTransformGlobalRegistry = new InputTransformGlobalRegistry();
     private readonly corsRequestProcessor: CorsRequestProcessor;
     private readonly fatalBootErrorReporter: FatalBootErrorReporter;
     private readonly configBootstrapper: ConfigBootstrapper;
@@ -259,6 +262,28 @@ export class Application
     }
 
     /**
+     * Register one or more application-wide input transforms. Each transform is
+     * applied, in declaration order, to the parsed body of every request before
+     * the handler runs. The HTTP kernel definition funnels its declared
+     * `inputTransforms` field through here, so userland declares transforms on
+     * the kernel rather than calling this method directly.
+     *
+     * Distinct from middleware: a transform reshapes parsed input at the parse
+     * layer, one lifecycle phase earlier than request/response middleware.
+     */
+    public inputTransforms(...inputTransformReferences: InputTransformReference[]): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register input transforms after the application has booted.");
+        }
+
+        this.inputTransformGlobalRegistry.registerInputTransforms(...inputTransformReferences);
+
+        return this;
+    }
+
+    /**
      * Register one or more global exception handler mappings. Each mapping
      * binds a set of exception classes to a handler that will be given a
      * first chance to render or report the exception before the framework
@@ -325,6 +350,7 @@ export class Application
                 configRepository: this.configRepository,
                 router: this.router,
                 middlewareGlobalRegistry: this.middlewareGlobalRegistry,
+                inputTransformGlobalRegistry: this.inputTransformGlobalRegistry,
                 corsRequestProcessor: this.corsRequestProcessor,
                 hostname: hostname,
                 port: port,
