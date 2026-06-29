@@ -11,6 +11,7 @@ export { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionRepo
 export { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 export { BadRequestException } from "@voltis/modules/Http/Exceptions/BadRequestException";
 export { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
+export { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
 export { MalformedRouteParameterException } from "@voltis/modules/Http/Exceptions/MalformedRouteParameterException";
 export { UnsafeRouteParameterException } from "@voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
 export { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
@@ -51,6 +52,7 @@ export { RouteDefinitionBuilder } from "@voltis/modules/Http/Routing/RouteDefini
 // Request input accessors — typed query / body / route-param
 // coercion against the `v.*` validator vocabulary
 export { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
+export type { QueryValue } from "@voltis/modules/Http/Inputs/QueryInputs";
 export { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
 export type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 

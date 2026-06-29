@@ -26,6 +26,7 @@ import type {
 } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import { InputTransformResolver } from "@voltis/modules/Http/Inputs/Transforms/InputTransformResolver";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander";
 import { InputTransformStackBuilder } from "@voltis/modules/Http/Inputs/Transforms/InputTransformStackBuilder";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -106,6 +107,10 @@ export class HttpKernel
     private readonly globalMaxBodySize: number | null;
     private readonly cookieManager: CookieManager;
 
+    // Resolved once from the container on the first request (the configured framework expander, or
+    // `null` for a headless kernel with no `config/http.ts`). `undefined` means "not yet resolved".
+    private inputExpander: BracketKeyExpander | null | undefined = undefined;
+
     public constructor(options: HttpKernelOptions)
     {
         this.router = options.router;
@@ -173,6 +178,11 @@ export class HttpKernel
                 ? routeResolveResult.handle.definition.metadata.inputTransforms.excluded
                 : [];
             await this.applyInputTransforms(context, routeTransformExclusions);
+
+            // Arm the bracket-key expander (resolved once) so the form-body and query views nest
+            // bracket keys. Runs for every route — query expansion applies even when no route
+            // matches and the body is never read.
+            await this.applyInputExpansion(context);
 
             // The middleware runner now returns the HttpResponse produced at the end of
             // the chain, so we can simply await the result. For matched routes the
@@ -327,6 +337,29 @@ export class HttpKernel
             transformInstances.reduce((accumulated, transform) => transform.apply(accumulated), input);
 
         context.request.applyInputTransforms(runner);
+    }
+
+    /**
+     * Resolve the configured bracket-key expander once and arm it on the request — the form-body
+     * view and the query view expand bracket keys (`user[name]`, `tags[]`) into nested objects /
+     * arrays when it is armed. Mirrors {@link applyInputTransforms}'s seam; resolution is memoised,
+     * so the framework singleton is fetched from the container on the first request only. A headless
+     * kernel without `config/http.ts` registers no expander, so this caches `null` and input stays
+     * flat.
+     */
+    private async applyInputExpansion(context: Context): Promise<void>
+    {
+        if (this.inputExpander === undefined)
+        {
+            this.inputExpander = this.serviceContainer.has(BracketKeyExpander)
+                ? await this.serviceContainer.resolve(BracketKeyExpander)
+                : null;
+        }
+
+        if (this.inputExpander !== null)
+        {
+            context.request.applyInputExpansion(this.inputExpander);
+        }
     }
 
     /**

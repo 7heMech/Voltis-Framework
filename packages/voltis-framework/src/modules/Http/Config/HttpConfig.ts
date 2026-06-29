@@ -166,6 +166,21 @@ export type HttpConfigShape = {
      * production). See {@link HttpCookieConfigShape}.
      */
     readonly cookies?: HttpCookieConfigShape;
+
+    /**
+     * Bracket-notation expansion limits for form bodies and query strings — the two
+     * denial-of-service guards for the nested-input parser (`user[name]` → `{ user: { name } }`,
+     * `tags[]` → an array). OPTIONAL: when the block (or a key) is absent, secure defaults apply
+     * (`maxDepth` 16, `maxFields` 1000). Expansion itself is always on; these only bound it. A
+     * breach is rejected with `400 malformed_input`. A non-positive / non-integer value fails the
+     * boot with `InvalidExpansionLimitError`.
+     */
+    readonly bracketExpansion?: {
+        /** Maximum nesting depth per key (`a[b][c]` = 3). Default 16. */
+        readonly maxDepth?: number;
+        /** Maximum number of input entries (fields) processed. Default 1000. */
+        readonly maxFields?: number;
+    };
 };
 
 /**

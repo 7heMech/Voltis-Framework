@@ -6,6 +6,9 @@ import { Result } from "@voltis/modules/Utilities/Result";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
 import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander";
+import { KeyExpansionError } from "@voltis/modules/Utilities/KeyExpansionError";
+import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
 
 /**
  * Async accessor for parsed request body fields. Sits on top of
@@ -29,10 +32,11 @@ import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
  *   would be misleading. Userland wanting raw access to those
  *   shapes still has `request.json()`.
  * - `application/x-www-form-urlencoded` or `multipart/form-data` →
- *   parsed as `FormData`, then flattened to a flat object with
- *   last-value-wins for repeated keys. File parts pass through
- *   unchanged as `File` values; a richer `UploadedFile` abstraction
- *   is not part of this surface.
+ *   parsed as `FormData`, then expanded from bracket-notation keys
+ *   (`user[name]`, `tags[]`) into a nested object / array view when an
+ *   expander is armed (the framework default), or a flat last-value-wins
+ *   object otherwise. File parts pass through unchanged as `File` values;
+ *   a richer `UploadedFile` abstraction is not part of this surface.
  * - Missing Content-Type → treated as JSON, matching the existing
  *   convention in `HttpRequest.parseJsonBody`.
  * - Anything else → empty view. Body data of that shape isn't
@@ -48,12 +52,18 @@ export class BodyInputs
 {
     private readonly bodyInstance: HttpRequestBody;
     private readonly contentTypeHeader: string | null;
+    private readonly expander: BracketKeyExpander | null;
     private parsedViewPromise: Promise<Readonly<Record<string, unknown>>> | null;
 
-    public constructor(bodyInstance: HttpRequestBody, contentTypeHeader: string | null)
+    public constructor(
+        bodyInstance: HttpRequestBody,
+        contentTypeHeader: string | null,
+        expander: BracketKeyExpander | null = null
+    )
     {
         this.bodyInstance = bodyInstance;
         this.contentTypeHeader = contentTypeHeader;
+        this.expander = expander;
         this.parsedViewPromise = null;
     }
 
@@ -367,18 +377,15 @@ export class BodyInputs
     private async buildFormView(): Promise<Readonly<Record<string, unknown>>>
     {
         const formData = await this.bodyInstance.formData();
-        let view = BodyInputs.createEmptyView();
-
-        for (const [key, value] of formData.entries())
-        {
-            view[key] = value;
-        }
+        let view = this.expandFormData(formData);
 
         // Apply the same input-transform runner the JSON path uses, read back
         // from the body instance so there is a single source of truth. JSON is
         // transformed inside `HttpRequestBody.json()`, so it is deliberately NOT
         // re-applied in `buildJsonView()` — applying it here, on the form path
-        // only, keeps every parsed body normalised exactly once.
+        // only, keeps every parsed body normalised exactly once. The runner walks
+        // the (possibly nested) view recursively, so expanded leaves are trimmed /
+        // null-converted for free.
         const runner = this.bodyInstance.inputTransformRunnerOrNull();
 
         if (runner !== null)
@@ -387,5 +394,40 @@ export class BodyInputs
         }
 
         return Object.freeze(view);
+    }
+
+    /**
+     * Build the form view from the parsed `FormData`: bracket-notation expansion when an expander
+     * is armed (the framework default — `user[name]` → `{ user: { name } }`, `tags[]` → an array),
+     * or a flat last-value-wins copy otherwise. A structural-limit breach (too deep / too many
+     * fields) surfaces as a 400 {@link MalformedInputException}.
+     */
+    private expandFormData(formData: FormData): Record<string, unknown>
+    {
+        if (this.expander !== null)
+        {
+            try
+            {
+                return this.expander.expand(formData.entries());
+            }
+            catch (error)
+            {
+                if (error instanceof KeyExpansionError)
+                {
+                    throw MalformedInputException.fromExpansionError(error, "body");
+                }
+
+                throw error;
+            }
+        }
+
+        const view = BodyInputs.createEmptyView();
+
+        for (const [key, value] of formData.entries())
+        {
+            view[key] = value;
+        }
+
+        return view;
     }
 }

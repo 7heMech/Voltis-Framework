@@ -9,8 +9,18 @@
 // `docs/utilities/byte-size.md`. `StringLeafWalker` applies a per-leaf
 // function to every string in a nested plain-object / array structure
 // (prototype-pollution safe, skips File / Date) — see
-// `docs/utilities/string-leaf-walker.md`.
+// `docs/utilities/string-leaf-walker.md`. `BracketKeyExpander` expands flat
+// bracket-notation keys (`user[name]`, `tags[]`) into a nested object / array
+// structure — prototype-pollution safe, with fail-loud depth / field limits —
+// see `docs/utilities/bracket-key-expander.md`.
 
 export { Result, OkResult, ErrorResult } from "@voltis/modules/Utilities/Result";
 export { ByteSize } from "@voltis/modules/Utilities/ByteSize";
 export { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker";
+export { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander";
+export type { BracketKeyExpanderOptions } from "@voltis/modules/Utilities/BracketKeyExpander";
+export {
+    KeyExpansionError,
+    MaxNestingDepthExceededError,
+    MaxFieldCountExceededError,
+} from "@voltis/modules/Utilities/KeyExpansionError";

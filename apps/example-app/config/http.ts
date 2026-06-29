@@ -80,4 +80,18 @@ export const httpConfig: HttpConfigShape = {
         maxBytes: 4096,
         onOversize: 'throw',
     },
+
+    // Bracket-notation input expansion — form bodies and query strings expand keys like
+    // user[name] / tags[] into nested objects / arrays (read via request.body.get('user') /
+    // request.query.get('filter')). OPTIONAL: omit the block (or a key) and these secure defaults
+    // apply. Expansion is always on; these limits only bound it. A request that breaches a limit is
+    // rejected with 400; a non-positive / non-integer value fails the boot.
+    bracketExpansion: {
+        // Max nesting depth per key (a[b][c] = 3) — guards against deeply-nested payloads. Default 16.
+        maxDepth: 16,
+
+        // Max number of input fields (entries) parsed — bounds payload breadth and total array
+        // elements. Default 1000.
+        maxFields: 1000,
+    },
 };

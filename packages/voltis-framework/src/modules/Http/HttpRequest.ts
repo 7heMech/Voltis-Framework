@@ -20,6 +20,7 @@ import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transform
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
 import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander";
 import { Result } from "@voltis/modules/Utilities/Result";
 import {
     extractRequestPathDetails,
@@ -86,6 +87,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     private matchedRoute: MatchedRoute<RouteParamValues> | null;
     private queryInputsInstance: QueryInputs | null;
     private bodyInputsInstance: BodyInputs | null;
+    private inputExpander: BracketKeyExpander | null;
     private acceptHeaderInstance: AcceptHeader | null;
     private resolvedForwarding: ResolvedForwarding | null;
     private requestUrlInstance: RequestUrl | null;
@@ -121,6 +123,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         this.matchedRoute = null;
         this.queryInputsInstance = null;
         this.bodyInputsInstance = null;
+        this.inputExpander = null;
         this.acceptHeaderInstance = null;
         this.resolvedForwarding = null;
         this.requestUrlInstance = null;
@@ -238,7 +241,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     {
         if (this.queryInputsInstance === null)
         {
-            this.queryInputsInstance = new QueryInputs(this.ensureParsedRequestUrl().searchParams);
+            this.queryInputsInstance = new QueryInputs(this.ensureParsedRequestUrl().searchParams, this.inputExpander);
         }
 
         return this.queryInputsInstance;
@@ -264,7 +267,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     {
         if (this.bodyInputsInstance === null)
         {
-            this.bodyInputsInstance = new BodyInputs(this.bodyInstance, this.requestHeaders.get("Content-Type"));
+            this.bodyInputsInstance = new BodyInputs(this.bodyInstance, this.requestHeaders.get("Content-Type"), this.inputExpander);
         }
 
         return this.bodyInputsInstance;
@@ -998,6 +1001,18 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     public applyInputTransforms(runner: InputTransformRunner): void
     {
         this.bodyInstance.applyInputTransformRunner(runner);
+    }
+
+    /**
+     * Arm the bracket-notation input expander for this request. The kernel calls this once, before
+     * the handler runs, with the configured framework expander. When armed, the form-body view and
+     * the query view expand bracket keys (`user[name]`, `tags[]`) into nested objects / arrays;
+     * unarmed (the default, e.g. requests constructed directly in tests), input stays flat.
+     * Framework wiring; handlers never need to call it.
+     */
+    public applyInputExpansion(expander: BracketKeyExpander): void
+    {
+        this.inputExpander = expander;
     }
 
     /**
