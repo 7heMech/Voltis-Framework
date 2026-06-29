@@ -1,5 +1,3 @@
-# Voltis-Framework
-
 <p align="center">
   <img src=".github/assets/voltis-framework-logo-v2.png" alt="Voltis Framework" width="880"/>
 </p>
