@@ -76,7 +76,7 @@ function multipartRequest(formData: FormData): HttpRequest
     }));
 }
 
-// The headline sentinel runner: a NON-IDEMPOTENT transform that appends "!" to every
+// The anti-double-transform sentinel runner: a NON-IDEMPOTENT transform that appends "!" to every
 // string leaf. Idempotent runners (e.g. trim) cannot distinguish one application from
 // two — this one makes a double-apply visible in the value itself: "x" → "x!" once, but
 // "x!!" if applied twice. Built on the framework's own StringLeafWalker so nested
@@ -156,7 +156,7 @@ describe("BodyInputTransforms — input-transform runner applied at body parse t
 
         test("Regression (anti-double-transform): json() then body.all() on one request — both yield \"x!\", proving the runner runs ONCE not once-per-accessor", async () =>
         {
-            // The integration headline. If the JSON path applied the runner and the JSON
+            // The anti-double-transform contract. If the JSON path applied the runner and the JSON
             // VIEW applied it again (the bug the design avoids), the field view would read
             // "x!!". Both surfaces are asserted on a single request so a per-accessor
             // double-apply cannot hide behind a fresh parse.
@@ -287,7 +287,7 @@ describe("BodyInputTransforms — input-transform runner applied at body parse t
 
         test("both surfaces on ONE urlencoded request: body.all() is transformed, formData() is raw — pinning the asymmetry on a single request", async () =>
         {
-            // The headline form pin. The same armed request exposes a transformed field
+            // The form-surface asymmetry. The same armed request exposes a transformed field
             // view and a raw native FormData simultaneously, so the divergence is a
             // genuine per-surface contract, not an artefact of two separate requests.
             const request = urlencodedRequest("name=x");

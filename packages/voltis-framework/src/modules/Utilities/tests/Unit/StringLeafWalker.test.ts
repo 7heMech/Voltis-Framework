@@ -204,7 +204,7 @@ describe("StringLeafWalker.walk", () => {
 
     describe("non-plain objects pass through untouched (a multipart File is never walked)", () => {
         test("a File instance is returned by identity and its string-bearing fields are left intact", () => {
-            // The headline safety case: a `File` part must never be recursed into.
+            // The File-safety case: a `File` part must never be recursed into.
             const file = new File(["body bytes"], "  report.txt  ", { type: "text/plain" });
 
             const result = StringLeafWalker.walk(file, markVisited);

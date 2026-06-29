@@ -137,7 +137,7 @@ describe("Input transforms over the wire (feature)", () =>
         {
             const app = await FeatureApp.serve("input-transforms", { kernels: kernelsWithInputTransforms() });
 
-            // Same payload as the headline JSON case, but this route declares
+            // Same payload as the full-pipeline JSON case above, but this route declares
             // `.withoutInputTransform(ConvertEmptyStringsToNull)`. The exclusion is
             // pinned by `note` staying "" (NOT null) — that is the unique signal
             // the opt-out reached the parsed body. `name` still being trimmed
@@ -181,7 +181,7 @@ describe("Input transforms over the wire (feature)", () =>
 
     describe("a userland transform's constructor dependency is injected by the container", () =>
     {
-        // The DI headline. PrefixMarkedField (in the AST-scanned fixture module)
+        // The constructor-injection case. PrefixMarkedField (in the AST-scanned fixture module)
         // declares a REQUIRED MarkerService constructor parameter. Listing it on a
         // kernel and booting proves the whole DI path end to end: the transform is
         // resolved through the container via the dependency-map path (like a
