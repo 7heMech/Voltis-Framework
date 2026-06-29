@@ -39,6 +39,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Controllers](./core-concepts/controllers.md)
 - [HTTP](./core-concepts/http/index.md) — the request/response layer: the `Context` that threads each request, the typed `HttpRequest`, and the `HttpResponse` builder, with the focused topics below hanging off them
     - [Request](./core-concepts/http/request.md) — the typed `context.request`: query/body/route-parameter accessors, content-negotiation reads, plus raw access to the underlying values
+    - [Input transforms](./core-concepts/http/input-transforms.md) — kernel-declared normalisation of the parsed body before the handler: the built-in `TrimStrings` / `ConvertEmptyStringsToNull`, apply order, per-route / per-group `.withoutInputTransform(...)`, the `formData()` asymmetry, and writing your own
     - [The request URL](./core-concepts/http/url.md) — `request.url`: proxy-aware host / scheme / secure / port, positional path segments, `is(...)` pattern matching, and full-URL building
     - [Trusted proxies and forwarded headers](./core-concepts/http/trusted-proxies.md) — running behind a reverse proxy / load balancer: `request.clientIp()`, the `X-Forwarded-*` / RFC 7239 `Forwarded` trust gate, `X-Forwarded-Prefix` base path, `X-Real-IP`, the chain-length cap, and `config/http.ts`
     - [Trusted hosts](./core-concepts/http/trusted-hosts.md) — the host-allowlist firewall (Host-injection / open-redirect hardening): `trustedHosts`, the `400` rejection, and `request.trustedHost()` for guaranteed-validated absolute URLs

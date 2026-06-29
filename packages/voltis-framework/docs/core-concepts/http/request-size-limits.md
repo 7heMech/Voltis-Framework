@@ -185,6 +185,7 @@ There is no framework-side fallback value: a missing or malformed cap stops the 
 ## Related
 
 - [Request](./request.md) — the body accessors (`request.json()`, `request.body.*`, `request.validate(...)`) that the body-read layer protects.
+- [Input transforms](./input-transforms.md) — the other body-layer step: kernel-declared normalisation of the parsed body, applied after this `413` cap and before the handler.
 - [Trusted proxies and forwarded headers](./trusted-proxies.md) — the other settings living in the same `config/http.ts`, and the same fail-loud boot posture.
 - [Form Requests](../../validation/form-requests.md) — whole-payload validation via `request.validate()`; oversized bodies are rejected `413` before any rule runs.
 - [HTTP server](../../servers/http.md) — the Bun runtime the transport ceiling is applied to at `app.run()`.
