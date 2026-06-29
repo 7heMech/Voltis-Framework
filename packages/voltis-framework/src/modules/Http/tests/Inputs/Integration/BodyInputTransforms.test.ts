@@ -102,6 +102,16 @@ const throwingRunner: InputTransformRunner = (): unknown =>
     throw new Error(TRANSFORM_FAILURE_MESSAGE);
 };
 
+// A NON-MUTATING runner: returns a BRAND-NEW object and never touches the input. Unlike the
+// mutating runners above (which reshape in place via StringLeafWalker), this is the only
+// shape that proves the parse path memoises the runner's RETURN value, not the object it
+// was handed. A regression to `runner(x); return x` would drop this output and echo the
+// untouched input instead.
+const replaceWithNewObjectRunner: InputTransformRunner = (): unknown =>
+{
+    return { replaced: true };
+};
+
 // Compose the two REAL built-in transforms into a single runner, in their canonical
 // kernel order: TrimStrings first, then ConvertEmptyStringsToNull. This is the
 // `(input) => convert.apply(trim.apply(input))` shape the kernel ultimately produces,
@@ -762,6 +772,49 @@ describe("BodyInputTransforms — input-transform runner applied at body parse t
             expect(rejection).toBeInstanceOf(Error);
             expect((rejection as Error).message).toContain(TRANSFORM_FAILURE_MESSAGE);
             expect(rejection).not.toBeInstanceOf(MalformedBodyException);
+        });
+    });
+
+    describe("the runner's RETURN value is what is used — a non-mutating transform's new object survives", () =>
+    {
+        // The contract `parseJson` and `buildFormView` rely on: each uses the runner's
+        // RETURN value, not the object it was handed. A NON-MUTATING transform (returns a
+        // brand-new object, never touches the input) is the only shape that distinguishes
+        // `return runner(x)` from a maintainer's "tidy" to `runner(x); return x` — every
+        // other runner in this suite mutates in place via StringLeafWalker, which masks the
+        // difference. These guard exactly the regression that would otherwise ship green.
+
+        test("JSON: request.json() reflects the runner's new object, not the original parsed body", async () =>
+        {
+            const request = jsonRequest({ original: "value" });
+            request.applyInputTransforms(replaceWithNewObjectRunner);
+
+            const parsed = await request.json();
+
+            // parseJson returns the runner's return value, so the replacement object — not
+            // the input `parsed` — is memoised. A regression to `runner(parsed); return
+            // parsed` would echo { original: "value" } and fail here.
+            expect(parsed).toEqual({ replaced: true });
+        });
+
+        test("JSON: request.body.all() inherits the same returned object — the field view reads parseJson's result", async () =>
+        {
+            const request = jsonRequest({ original: "value" });
+            request.applyInputTransforms(replaceWithNewObjectRunner);
+
+            const all = await request.body.all();
+
+            expect(all).toEqual({ replaced: true });
+        });
+
+        test("Form: request.body.all() reflects the runner's new object — buildFormView uses the runner's return, not the view it built", async () =>
+        {
+            const request = urlencodedRequest("original=value");
+            request.applyInputTransforms(replaceWithNewObjectRunner);
+
+            const all = await request.body.all();
+
+            expect(all).toEqual({ replaced: true });
         });
     });
 });

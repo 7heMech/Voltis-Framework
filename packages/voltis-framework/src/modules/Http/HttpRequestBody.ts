@@ -308,9 +308,14 @@ export class HttpRequestBody
         // Apply the composed input transforms once, here, before the result is
         // memoised — so `request.json()` and the JSON body view (which copies
         // from this same parsed object) both see the transformed value and JSON
-        // is never transformed twice. A transform failure is a programmer error
-        // in the transform, not a malformed body, so it is deliberately NOT
-        // wrapped as a 400 — it propagates to the kernel's exception pipeline.
+        // is never transformed twice. The runner's RETURN value (not `parsed`) is
+        // what is returned and memoised, so a non-mutating transform that returns a
+        // brand-new reference is honoured just as much as the built-ins that mutate
+        // `parsed` in place — do NOT "tidy" this to `runner(parsed); return parsed`,
+        // which would silently drop a non-mutating runner's output. A transform
+        // failure is a programmer error in the transform, not a malformed body, so it
+        // is deliberately NOT wrapped as a 400 — it propagates to the kernel's
+        // exception pipeline.
         if (this.inputTransformRunner !== null)
         {
             return this.inputTransformRunner(parsed);
