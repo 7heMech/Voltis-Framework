@@ -6,8 +6,8 @@ import { Result } from "@voltis/modules/Utilities/Result";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
 import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander";
-import { KeyExpansionError } from "@voltis/modules/Utilities/KeyExpansionError";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { KeyExpansionError } from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
 import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
 
 /**

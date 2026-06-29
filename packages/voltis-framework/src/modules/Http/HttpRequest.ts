@@ -20,7 +20,7 @@ import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transform
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
 import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { Result } from "@voltis/modules/Utilities/Result";
 import {
     extractRequestPathDetails,

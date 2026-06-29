@@ -1,8 +1,8 @@
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
 import { Result } from "@voltis/modules/Utilities/Result";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander";
-import { KeyExpansionError } from "@voltis/modules/Utilities/KeyExpansionError";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { KeyExpansionError } from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
 import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";

@@ -26,7 +26,7 @@ import type {
 } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import { InputTransformResolver } from "@voltis/modules/Http/Inputs/Transforms/InputTransformResolver";
-import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { InputTransformStackBuilder } from "@voltis/modules/Http/Inputs/Transforms/InputTransformStackBuilder";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
