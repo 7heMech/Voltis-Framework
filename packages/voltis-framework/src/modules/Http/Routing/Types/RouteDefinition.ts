@@ -3,6 +3,7 @@ import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBod
 import type { RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
+import type { RouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
 
 export type RouteDefinitionMetadata = {
     readonly namePrefix: string | null;
@@ -17,6 +18,12 @@ export type RouteDefinitionMetadata = {
     readonly domain: string | null;
     readonly subdomain: string | null;
     readonly middleware: RouteMiddlewareDefinition;
+    // Per-route input-transform opt-outs, populated via `.withoutInputTransform(...)`.
+    // The global transform list and its apply order are owned by the HTTP kernel's
+    // `inputTransforms` declaration; a route can only EXCLUDE entries, never add or
+    // reorder — so this carries just an `excluded` list (the parallel to
+    // `middleware.excluded`). Inherited/cloned alongside `middleware` for group support.
+    readonly inputTransforms: RouteInputTransformsDefinition;
     readonly cors: RouteCorsDefinition;
     // Per-route body-size override holder (null maxBytes = inherit the
     // global `http.maxBodySize`). The route builder mutates this same

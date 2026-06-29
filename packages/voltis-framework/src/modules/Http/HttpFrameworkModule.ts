@@ -8,6 +8,8 @@ import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
 import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
 import { ValidateSignatureMiddleware } from "@voltis/modules/Http/Middleware/ValidateSignatureMiddleware";
+import { TrimStrings } from "@voltis/modules/Http/Inputs/Transforms/TrimStrings";
+import { ConvertEmptyStringsToNull } from "@voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
 import { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
@@ -152,6 +154,22 @@ export class HttpFrameworkModule extends FrameworkModule
             async (context: FactoryResolutionContext) =>
                 new ValidateSignatureMiddleware(await context.resolve(UrlGenerator)),
             "ValidateSignatureMiddleware"
+        );
+
+        // The built-in input transforms. They are framework-owned classes, so
+        // they are NOT in the userland AST scan / compiled class registry — the
+        // kernel's InputTransformResolver resolves every transform through the
+        // container, so register them here as identity-keyed framework singletons
+        // (explicit `typeName` for minification safety) or a production build
+        // could not resolve them. Stateless and dependency-free, so eager
+        // construction is correct. Userland-authored transforms, by contrast, ARE
+        // AST-scanned and resolve via the dependency-map path with their injected
+        // dependencies — no registration here required for them.
+        container.registerFrameworkSingleton(TrimStrings, new TrimStrings(), "TrimStrings");
+        container.registerFrameworkSingleton(
+            ConvertEmptyStringsToNull,
+            new ConvertEmptyStringsToNull(),
+            "ConvertEmptyStringsToNull"
         );
     }
 

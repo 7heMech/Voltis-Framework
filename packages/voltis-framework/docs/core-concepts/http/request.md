@@ -591,6 +591,7 @@ Each has its own page: [The request URL](./url.md) for the full URL surface, [Tr
 - [Trusted proxies and forwarded headers](./trusted-proxies.md) — `request.clientIp()` and the `X-Forwarded-*` trust model for apps behind a proxy or load balancer.
 - [Trusted hosts](./trusted-hosts.md) — the host-allowlist firewall and `request.trustedHost()` for building safe absolute URLs.
 - [Request size limits](./request-size-limits.md) — the body-size cap every body accessor on this page enforces: `http.maxBodySize`, per-route `.maxBodySize(...)`, and the `413` contract.
+- [Input transforms](./input-transforms.md) — why `request.body.*` and `request.json()` return normalised values (trimmed strings, empty-string → null) while `request.formData()` and `request.bytes()` return the raw body.
 - [Context](./context.md) — how `request` reaches your handler, plus the per-request state map for sharing data across middleware.
 - [Content Negotiation](./content-negotiation.md) — `accepts` / `prefers` / `wantsJson`, the `respondTo` responder, and `.produces(...)` route gating.
 - [XML requests and responses](./xml.md) — `request.xml()` and `response.xml()`, and the hardened XML engine's security posture.

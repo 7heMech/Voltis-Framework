@@ -54,6 +54,20 @@ export { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
 export { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
 export type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 
+// Input transforms — declared on the HTTP kernel's `inputTransforms` field to
+// normalise every request's parsed body at the parse layer. `InputTransform` is
+// the contract userland implements to write its own; `InputTransformReference` is
+// the type of each `inputTransforms` entry (the container-constructible class
+// reference, so a transform may carry injected constructor dependencies); the two
+// built-ins are listed by reference. The registry, stack builder, and resolver are
+// framework internals and are deliberately NOT exported.
+export type {
+    InputTransform,
+    InputTransformReference,
+} from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
+export { TrimStrings } from "@voltis/modules/Http/Inputs/Transforms/TrimStrings";
+export { ConvertEmptyStringsToNull } from "@voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
+
 // Controllers
 export { Controller } from "@voltis/modules/Http/Controllers/Controller";
 export {

@@ -6,7 +6,11 @@
 // when to reach for it versus when to throw. `ByteSize` turns IEC binary
 // units into plain byte counts for any size setting (`http.maxBodySize`,
 // route `.maxBodySize(...)`, log-rotation thresholds) — see
-// `docs/utilities/byte-size.md`.
+// `docs/utilities/byte-size.md`. `StringLeafWalker` applies a per-leaf
+// function to every string in a nested plain-object / array structure
+// (prototype-pollution safe, skips File / Date) — see
+// `docs/utilities/string-leaf-walker.md`.
 
 export { Result, OkResult, ErrorResult } from "@voltis/modules/Utilities/Result";
 export { ByteSize } from "@voltis/modules/Utilities/ByteSize";
+export { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker";

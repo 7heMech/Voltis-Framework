@@ -24,6 +24,10 @@ import {
     createEmptyRouteMiddlewareDefinition,
 } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import {
+    cloneRouteInputTransformsDefinition,
+    createEmptyRouteInputTransformsDefinition,
+} from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
+import {
     type InferRoutePathParams,
     type JoinRoutePaths,
 } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
@@ -57,7 +61,14 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         metadata: RouteGroupMetadata
     )
     {
-        super(metadata.middleware, metadata.cors, metadata.produces, metadata.bodyLimit, routeMutationGuard);
+        super(
+            metadata.middleware,
+            metadata.inputTransforms,
+            metadata.cors,
+            metadata.produces,
+            metadata.bodyLimit,
+            routeMutationGuard
+        );
         this.routeDefinitionRegistrar = routeDefinitionRegistrar;
         this.metadata = metadata;
     }
@@ -74,6 +85,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             domain: null,
             subdomain: null,
             middleware: createEmptyRouteMiddlewareDefinition(),
+            inputTransforms: createEmptyRouteInputTransformsDefinition(),
             cors: createInheritedRouteCorsDefinition(),
             produces: [],
             bodyLimit: createInheritedRouteBodyLimit(),
@@ -184,6 +196,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
 
         return new RouteDefinitionBuilder(
             routeDefinitionMetadata.middleware,
+            routeDefinitionMetadata.inputTransforms,
             routeDefinitionMetadata.cors,
             produces,
             routeDefinitionMetadata.bodyLimit,
@@ -203,6 +216,11 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             domain: this.metadata.domain,
             subdomain: this.metadata.subdomain,
             middleware: cloneRouteMiddlewareDefinition(this.metadata.middleware),
+            // Cloned from the group accumulator so the group's
+            // `.withoutInputTransform(...)` exclusions are inherited by every
+            // route in the group, while a route's own exclusions cannot leak
+            // into its siblings — mirrors the middleware clone above.
+            inputTransforms: cloneRouteInputTransformsDefinition(this.metadata.inputTransforms),
             cors: cloneRouteCorsDefinition(this.metadata.cors),
             produces: produces,
             // Cloned so a route's own `.maxBodySize(...)` cannot leak into
@@ -217,6 +235,13 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
     private createChildRouteGroupMetadata(groupOptions: RouteGroupOptions): RouteGroupMetadata
     {
         const childGroupMiddlewareDefinition = cloneRouteMiddlewareDefinition(this.metadata.middleware);
+        // Inherit the parent's input-transform exclusions so a nested group keeps
+        // excluding what its parent excluded; the child group (or a route inside)
+        // can add more via `.withoutInputTransform(...)`. Cloned so the child's own
+        // exclusions never mutate the parent — the middleware clone above is the
+        // parallel. There is no group-OPTION equivalent (input transforms have no
+        // ADD option to mirror `groupOptions.middleware`), so exclusions flow purely
+        // through this clone, exactly like a `.withoutMiddleware(...)` call on a group.
 
         // Options-level middleware is applied to the child group before any middleware
         // registered inside the callback, preserving the ordering: parent inherited →
@@ -243,6 +268,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             domain: groupOptions.domain ?? this.metadata.domain,
             subdomain: groupOptions.subdomain ?? this.metadata.subdomain,
             middleware: childGroupMiddlewareDefinition,
+            inputTransforms: cloneRouteInputTransformsDefinition(this.metadata.inputTransforms),
             cors: cloneRouteCorsDefinition(this.metadata.cors),
             // Child groups accumulate produced types from the parent, mirroring
             // middleware inheritance.

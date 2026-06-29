@@ -79,3 +79,4 @@ In practice that's **no _surprising_ transforms, not zero transforms**: the fram
 - [HTTP — Request](../core-concepts/http/request.md) — `request.json()` / `request.text()` body reads that decode incoming UTF-8.
 - [HTTP — Response](../core-concepts/http/response.md) — the JSON / HTML / text / XML builders that stamp `charset=utf-8`.
 - [HTTP — Request size limits](../core-concepts/http/request-size-limits.md) — byte-budget caps, where UTF-8 byte length (not `.length`) is the unit that matters.
+- [HTTP — Input transforms](../core-concepts/http/input-transforms.md) — `ConvertEmptyStringsToNull` is the canonical smart normalisation: deliberate, visible on the kernel, and opt-out-able per route.

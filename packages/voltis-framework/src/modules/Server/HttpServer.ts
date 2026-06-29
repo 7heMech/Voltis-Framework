@@ -7,6 +7,7 @@ import { Context } from "@voltis/modules/Http/Context";
 import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -14,6 +15,10 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 export type HttpServerOptions = {
     readonly router: Router;
     readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
+    // The application-wide input-transform registry, forwarded to the kernel
+    // alongside the middleware registry. Optional — a headless boot with no
+    // declared transforms omits it and the kernel uses an empty registry.
+    readonly inputTransformGlobalRegistry?: InputTransformGlobalRegistry;
     readonly corsRequestProcessor: CorsRequestProcessor | null;
     readonly serviceContainer: ServiceContainer;
     readonly trustedProxyResolver: ForwardedHeaderResolver;
@@ -56,6 +61,7 @@ export class HttpServer
         this.httpKernel = new HttpKernel({
             router: options.router,
             middlewareGlobalRegistry: options.middlewareGlobalRegistry,
+            inputTransformGlobalRegistry: options.inputTransformGlobalRegistry ?? new InputTransformGlobalRegistry(),
             corsRequestProcessor: options.corsRequestProcessor,
             serviceContainer: options.serviceContainer,
             trustedProxyResolver: options.trustedProxyResolver,

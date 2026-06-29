@@ -5,6 +5,7 @@ import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHand
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { Router } from "@voltis/modules/Http/main";
+import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -12,6 +13,10 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 export type ServerManagerOptions = {
     readonly router: Router;
     readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
+    // The application-wide input-transform registry, threaded down to the kernel
+    // alongside the middleware registry. Optional — a headless boot with no
+    // declared transforms omits it and the kernel uses an empty registry.
+    readonly inputTransformGlobalRegistry?: InputTransformGlobalRegistry;
     readonly corsRequestProcessor: CorsRequestProcessor | null;
     readonly serviceContainer: ServiceContainer;
     readonly trustedProxyResolver: ForwardedHeaderResolver;
@@ -32,6 +37,7 @@ export class ServerManager
     private httpServer!: HttpServer;
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
+    private readonly inputTransformGlobalRegistry: InputTransformGlobalRegistry;
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
     private readonly serviceContainer: ServiceContainer;
     private readonly trustedProxyResolver: ForwardedHeaderResolver;
@@ -46,6 +52,7 @@ export class ServerManager
     {
         this.router = options.router;
         this.middlewareGlobalRegistry = options.middlewareGlobalRegistry;
+        this.inputTransformGlobalRegistry = options.inputTransformGlobalRegistry ?? new InputTransformGlobalRegistry();
         this.corsRequestProcessor = options.corsRequestProcessor;
         this.serviceContainer = options.serviceContainer;
         this.trustedProxyResolver = options.trustedProxyResolver;
@@ -63,6 +70,7 @@ export class ServerManager
         this.httpServer = new HttpServer({
             router: this.router,
             middlewareGlobalRegistry: this.middlewareGlobalRegistry,
+            inputTransformGlobalRegistry: this.inputTransformGlobalRegistry,
             corsRequestProcessor: this.corsRequestProcessor,
             serviceContainer: this.serviceContainer,
             trustedProxyResolver: this.trustedProxyResolver,

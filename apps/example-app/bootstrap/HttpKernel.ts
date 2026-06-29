@@ -1,5 +1,5 @@
-import type { ExceptionHandlerMapping, MiddlewareReference } from 'voltis/http';
-import { HttpKernelDefinition } from 'voltis/http';
+import type { ExceptionHandlerMapping, InputTransformReference, MiddlewareReference } from 'voltis/http';
+import { ConvertEmptyStringsToNull, HttpKernelDefinition, TrimStrings } from 'voltis/http';
 import { RequestLoggingMiddleware } from 'voltis/logging';
 import { ValidationException } from 'voltis/validation';
 import { ValidationExceptionHandler } from '@shared/Interface/Exceptions/ValidationExceptionHandler';
@@ -11,6 +11,23 @@ export class HttpKernel extends HttpKernelDefinition
         // channel and threads a request id through async context. Remove if you
         // prefer a different request log format or none at all.
         RequestLoggingMiddleware,
+    ];
+
+    /**
+     * Application-wide input transforms, applied in order to the parsed body of
+     * every request before the handler runs. Remove an entry (or the whole
+     * field) to opt out. Order matters: TrimStrings runs first so a
+     * whitespace-only field collapses to "" and is then converted to null.
+     *
+     * To add your own: implement the `InputTransform` contract and list the
+     * class here. Put app-wide transforms in `shared/Interface/InputTransforms/`
+     * and module-owned ones in `modules/<Module>/Interface/InputTransforms/` —
+     * the inbound counterpart to `Interface/Middleware/`, distinct from
+     * `Interface/Resources/` (which shapes outgoing responses).
+     */
+    protected override readonly inputTransforms: readonly InputTransformReference[] = [
+        TrimStrings,
+        ConvertEmptyStringsToNull,
     ];
 
     protected override readonly globalAfterMiddleware: readonly MiddlewareReference[] = [

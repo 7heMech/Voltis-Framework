@@ -19,6 +19,14 @@ import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareRe
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
 import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type {
+    InputTransform,
+    InputTransformReference,
+    InputTransformRunner,
+} from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
+import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
+import { InputTransformResolver } from "@voltis/modules/Http/Inputs/Transforms/InputTransformResolver";
+import { InputTransformStackBuilder } from "@voltis/modules/Http/Inputs/Transforms/InputTransformStackBuilder";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { Router } from "@voltis/modules/Http/Routing/Router";
@@ -32,6 +40,10 @@ import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 export type HttpKernelOptions = {
     readonly router: Router;
     readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
+    // The application-wide input-transform registry. Omitted by headless/test
+    // kernels (no transforms declared); the real server always supplies the one
+    // collected from the HTTP kernel definition's `inputTransforms` field.
+    readonly inputTransformGlobalRegistry?: InputTransformGlobalRegistry;
     readonly corsRequestProcessor: CorsRequestProcessor | null;
     readonly serviceContainer: ServiceContainer;
     readonly trustedProxyResolver: ForwardedHeaderResolver;
@@ -80,6 +92,9 @@ export class HttpKernel
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
     private readonly middlewareRunner: MiddlewareRunner;
     private readonly middlewareStackBuilder: MiddlewareStackBuilder;
+    private readonly inputTransformGlobalRegistry: InputTransformGlobalRegistry;
+    private readonly inputTransformStackBuilder: InputTransformStackBuilder;
+    private readonly inputTransformResolver: InputTransformResolver;
     private readonly corsRequestProcessor: CorsRequestProcessor | null;
     private readonly serviceContainer: ServiceContainer;
     private readonly trustedProxyResolver: ForwardedHeaderResolver;
@@ -97,6 +112,9 @@ export class HttpKernel
         this.middlewareGlobalRegistry = options.middlewareGlobalRegistry;
         this.middlewareRunner = new MiddlewareRunner(new MiddlewareResolver(options.serviceContainer));
         this.middlewareStackBuilder = new MiddlewareStackBuilder();
+        this.inputTransformGlobalRegistry = options.inputTransformGlobalRegistry ?? new InputTransformGlobalRegistry();
+        this.inputTransformStackBuilder = new InputTransformStackBuilder();
+        this.inputTransformResolver = new InputTransformResolver(options.serviceContainer);
         this.corsRequestProcessor = options.corsRequestProcessor;
         this.serviceContainer = options.serviceContainer;
         this.trustedProxyResolver = options.trustedProxyResolver;
@@ -143,6 +161,18 @@ export class HttpKernel
                 this.middlewareGlobalRegistry,
                 routeExclusions
             );
+
+            // Compose the active input transforms and arm the request with them
+            // before any middleware or handler reads the body. Resolution is
+            // eager (and cheap — transforms are cached singletons); the composed
+            // runner itself runs lazily, at body-parse time. A matched route's
+            // `.withoutInputTransform(...)` exclusions are removed here; an
+            // unmatched route passes none (its body is not typically read, and
+            // the full global list is the correct default).
+            const routeTransformExclusions = routeResolveResult.status === "matched"
+                ? routeResolveResult.handle.definition.metadata.inputTransforms.excluded
+                : [];
+            await this.applyInputTransforms(context, routeTransformExclusions);
 
             // The middleware runner now returns the HttpResponse produced at the end of
             // the chain, so we can simply await the result. For matched routes the
@@ -235,6 +265,68 @@ export class HttpKernel
         {
             requestScopedInstanceStore.dispose();
         }
+    }
+
+    /**
+     * Resolve the active input transforms and arm the request with a single
+     * composed runner, before any middleware or handler reads the body. The
+     * runner applies each transform in declaration order over the parsed input;
+     * the request invokes it once, lazily, at body-parse time. When no transforms
+     * are active (none declared, or all excluded) the method returns early without
+     * arming a runner — the body parser treats an unarmed request as identity, so it
+     * behaves exactly as if untouched, with nothing allocated on that hot path.
+     *
+     * Transform instances are resolved through the container (so userland
+     * transforms may carry injected dependencies) and cached across requests by
+     * the resolver, making this per-request step a cheap Map lookup once warm.
+     *
+     * TODO (post-MVP): transform references are collected from the kernel's
+     * `inputTransforms` field but are not `bind()`-ed, so they are not among the
+     * roots `StructuralGraphValidator` walks at boot. A userland transform whose
+     * constructor dependency is unsatisfiable therefore passes boot and only
+     * throws on the first request that resolves it — a per-request 500, diverging
+     * from the "errors surface at boot, never at first request" guarantee. Global
+     * userland middleware shares this exact gap (also collected from a kernel
+     * field, not bound). Planned fix: seed these kernel-collected DI references
+     * into the structural-validation roots so an unsatisfiable dependency fails the
+     * boot loudly. Tracked as a post-MVP ticket.
+     *
+     * `excludedTransforms` carries the matched route's
+     * `.withoutInputTransform(...)` opt-outs; the stack builder filters them out
+     * of the global order by reference. An empty list (the common case, and
+     * every unmatched route) leaves the full global stack intact.
+     */
+    private async applyInputTransforms(
+        context: Context,
+        excludedTransforms: readonly InputTransformReference[]
+    ): Promise<void>
+    {
+        const transformReferences = this.inputTransformStackBuilder.buildGlobalTransformStack(
+            this.inputTransformGlobalRegistry,
+            excludedTransforms
+        );
+
+        // Empty stack — no transforms declared, or all excluded for this route, and
+        // every unmatched route — is the common case. Return without arming a runner:
+        // an unarmed request is identity at the body parser, so this skips the closure
+        // allocation and the `applyInputTransforms(runner)` call on the hot path,
+        // mirroring MiddlewareRunner's empty-stack short-circuit.
+        if (transformReferences.length === 0)
+        {
+            return;
+        }
+
+        const transformInstances: InputTransform[] = [];
+
+        for (const transformReference of transformReferences)
+        {
+            transformInstances.push(await this.inputTransformResolver.resolve(transformReference));
+        }
+
+        const runner: InputTransformRunner = (input) =>
+            transformInstances.reduce((accumulated, transform) => transform.apply(accumulated), input);
+
+        context.request.applyInputTransforms(runner);
     }
 
     /**
