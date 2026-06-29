@@ -212,7 +212,8 @@ describe("Input transforms over the wire (feature)", () =>
             // the transform: the container can only construct PrefixMarkedField by
             // first resolving and injecting MarkerService, so a correctly-prefixed
             // value is direct evidence the injection happened. Were DI not wired,
-            // boot/resolution would fail rather than echo an unprefixed value — so
+            // the transform's resolution would fail at request time rather than echo
+            // an unprefixed value — so
             // a 200 with the prefix is the affirmative proof, not a coincidence.
             const response = await app.fetch("/echo/marked", {
                 method: "POST",

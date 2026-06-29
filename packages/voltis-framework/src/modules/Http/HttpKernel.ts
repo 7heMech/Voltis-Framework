@@ -279,6 +279,17 @@ export class HttpKernel
      * transforms may carry injected dependencies) and cached across requests by
      * the resolver, making this per-request step a cheap Map lookup once warm.
      *
+     * TODO (post-MVP): transform references are collected from the kernel's
+     * `inputTransforms` field but are not `bind()`-ed, so they are not among the
+     * roots `StructuralGraphValidator` walks at boot. A userland transform whose
+     * constructor dependency is unsatisfiable therefore passes boot and only
+     * throws on the first request that resolves it — a per-request 500, diverging
+     * from the "errors surface at boot, never at first request" guarantee. Global
+     * userland middleware shares this exact gap (also collected from a kernel
+     * field, not bound). Planned fix: seed these kernel-collected DI references
+     * into the structural-validation roots so an unsatisfiable dependency fails the
+     * boot loudly. Tracked as a post-MVP ticket.
+     *
      * `excludedTransforms` carries the matched route's
      * `.withoutInputTransform(...)` opt-outs; the stack builder filters them out
      * of the global order by reference. An empty list (the common case, and

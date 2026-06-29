@@ -273,6 +273,8 @@ export class HttpKernel extends HttpKernelDefinition
 
 Most transforms stay self-contained — a pure body-reshaping step. Reach for an injected dependency only when the reshaping genuinely needs a collaborator (a lookup table, a policy service); for a simple tuneable value, read it from `config(...)` inside `apply` rather than introducing a constructor parameter.
 
+> **Injected dependencies are validated at first request, not at boot.** A transform's constructor dependencies are resolved — and therefore checked — the first time the transform runs, so an unsatisfiable dependency surfaces on that first request rather than at startup. Boot-time validation of transform references is a planned enhancement; for now this matches how global middleware is validated.
+
 ### Where userland transforms live
 
 Input transforms are the **inbound counterpart to middleware**, so they live alongside the other interface concerns:
