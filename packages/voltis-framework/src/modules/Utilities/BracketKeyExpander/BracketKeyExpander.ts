@@ -1,7 +1,7 @@
 import {
     MaxFieldCountExceededError,
     MaxNestingDepthExceededError,
-} from "@voltis/modules/Utilities/KeyExpansionError";
+} from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
 
 /**
  * Tuning for {@link BracketKeyExpander}. Both are denial-of-service guards; sane defaults apply
