@@ -817,4 +817,54 @@ describe("BodyInputTransforms — input-transform runner applied at body parse t
             expect(all).toEqual({ replaced: true });
         });
     });
+
+    describe("transforms touch only the input view — other accessors are untransformed, and only request.body.* is frozen", () =>
+    {
+        // Completes the "where transforms apply" contract and pins the freeze boundary: the
+        // runner runs only on the JSON and form parse paths, and only the BodyInputs field
+        // view is Object.freeze'd. request.json() hands back the live, unfrozen parsed object.
+
+        test("request.json() returns an UNFROZEN parsed value, while request.body.all() is frozen", async () =>
+        {
+            const request = jsonRequest({ name: "x" });
+            request.applyInputTransforms(identityRunner);
+
+            const json = await request.json<Record<string, unknown>>();
+            const all = await request.body.all();
+
+            // Only the field view is frozen; json() must return the live parsed object so the
+            // JSON path can transform it in place once and memoise it.
+            expect(Object.isFrozen(json)).toBe(false);
+            expect(Object.isFrozen(all)).toBe(true);
+        });
+
+        test("request.text() is not transformed — it returns the raw body unchanged with a runner armed", async () =>
+        {
+            const request = jsonRequest({ name: "ada" });
+            request.applyInputTransforms(appendBangRunner);
+
+            const text = await request.text();
+
+            // The runner runs only on the JSON/form paths; text() returns the raw body string,
+            // so the "!" the runner would append to a string leaf never appears.
+            expect(text).toBe('{"name":"ada"}');
+        });
+
+        test("request.xml() is not transformed — the runner never runs on the XML parse path", async () =>
+        {
+            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+                method:  "POST",
+                headers: { "Content-Type": "application/xml" },
+                body:    "<root><name>ada</name></root>",
+            }));
+            request.applyInputTransforms(appendBangRunner);
+
+            const parsed = await request.xml();
+
+            // If XML were transformed, the string leaf "ada" would become "ada!".
+            const serialised = JSON.stringify(parsed);
+            expect(serialised).toContain("ada");
+            expect(serialised).not.toContain("ada!");
+        });
+    });
 });

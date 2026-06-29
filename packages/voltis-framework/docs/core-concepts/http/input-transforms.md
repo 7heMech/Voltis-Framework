@@ -97,6 +97,7 @@ A transform runs over the **parsed body view**, once, before your handler. That 
 | `request.formData()` | **No** | Native form parse — see [the asymmetry](#form-bodies-the-formdata-asymmetry) |
 | `request.bytes()` / `request.arrayBuffer()` / `request.rawBody()` | **No** | Raw bytes, exactly as sent |
 | `request.text()` | **No** | Raw whole-body text |
+| `request.xml()` | **No** | Parsed XML — not part of the input view |
 
 For a JSON body, the rule is simple — every key-addressable read sees the normalised input:
 
@@ -305,8 +306,8 @@ A transform sidesteps both problems by running at exactly the right moment: **at
 
 The framework keeps two distinct views of the body, and transforms only ever touch one:
 
-- **The raw accessors** — `request.bytes()`, `request.arrayBuffer()`, `request.rawBody()`, and the native `request.formData()` — are the exactly-as-sent bytes. Transforms never run on these.
-- **The input view** — `request.body.*` and `request.json()` — is the normalised, transformed input. The transform runner is applied here, once, and memoised.
+- **The untransformed accessors** — `request.bytes()`, `request.arrayBuffer()`, `request.rawBody()`, and the native `request.formData()` hand back the exactly-as-sent bytes; `request.text()` and `request.xml()` decode or parse the body but are likewise **not transformed**. The runner never runs on any of these.
+- **The input view** — `request.body.*` and `request.json()` — is where the transform runner is applied, once, and memoised. One nuance about freezing: only the `request.body.*` field view is **frozen** (`Object.freeze`d when it is built); `request.json()` returns the transformed parsed value **live and unfrozen** — it must hand back the parsed object itself — so don't treat its result as immutable.
 
 So a transform can never corrupt the original payload: if you need the bytes as they arrived (signature verification, a raw passthrough, a non-UTF-8 body), the raw accessors are always untouched. (Reading a non-UTF-8 body is covered in [Character encoding](../../architecture/character-encoding.md#reading-a-non-utf-8-body).)
 
