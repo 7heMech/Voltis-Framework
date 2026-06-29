@@ -7,6 +7,8 @@ import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionRepo
 import { HttpException } from "@voltis/modules/Http/Exceptions/HttpException";
 import { HttpKernelDefinition } from "@voltis/modules/Http/HttpKernelDefinition";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import type { InputTransform } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
+import type { InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
@@ -14,13 +16,14 @@ import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/
 /**
  * Minimal Application stub that records every fluent registration call. We do
  * not need a full Application — the contract `HttpKernelDefinition.register()`
- * exercises is exactly the three fluent methods this stub captures.
+ * exercises is exactly the four fluent methods this stub captures.
  */
 class ApplicationCallRecorder
 {
     public middlewareCalls: readonly MiddlewareReference[][] = [];
     public afterMiddlewareCalls: readonly MiddlewareReference[][] = [];
     public exceptionHandlerCalls: readonly ExceptionHandlerMapping[][] = [];
+    public inputTransformCalls: readonly InputTransformReference[][] = [];
 
     public middleware(...references: MiddlewareReference[]): this
     {
@@ -37,6 +40,12 @@ class ApplicationCallRecorder
     public exceptionHandlers(...mappings: ExceptionHandlerMapping[]): this
     {
         this.exceptionHandlerCalls = [...this.exceptionHandlerCalls, mappings];
+        return this;
+    }
+
+    public inputTransforms(...references: InputTransformReference[]): this
+    {
+        this.inputTransformCalls = [...this.inputTransformCalls, references];
         return this;
     }
 
@@ -70,6 +79,22 @@ class StubExceptionHandler extends HttpExceptionHandler
     }
 }
 
+class FirstStubInputTransform implements InputTransform
+{
+    public apply(input: unknown): unknown
+    {
+        return input;
+    }
+}
+
+class SecondStubInputTransform implements InputTransform
+{
+    public apply(input: unknown): unknown
+    {
+        return input;
+    }
+}
+
 class EmptyHttpKernel extends HttpKernelDefinition
 {
     // Inherits all default empty arrays — used to verify register() is a
@@ -93,6 +118,11 @@ class FullyPopulatedHttpKernel extends HttpKernelDefinition
             handler: StubExceptionHandler,
         },
     ];
+
+    protected override readonly inputTransforms: readonly InputTransformReference[] = [
+        FirstStubInputTransform,
+        SecondStubInputTransform,
+    ];
 }
 
 class OnlyBeforeMiddlewareHttpKernel extends HttpKernelDefinition
@@ -101,9 +131,20 @@ class OnlyBeforeMiddlewareHttpKernel extends HttpKernelDefinition
         FirstStubMiddleware,
     ];
 
-    // The other two arrays remain at their inherited empty defaults — the
+    // The other three arrays remain at their inherited empty defaults — the
     // expectation is that register() leaves the corresponding fluent methods
     // untouched.
+}
+
+class OnlyInputTransformsHttpKernel extends HttpKernelDefinition
+{
+    protected override readonly inputTransforms: readonly InputTransformReference[] = [
+        FirstStubInputTransform,
+    ];
+
+    // Every other field remains at its inherited empty default — register()
+    // must forward only the input transforms and leave the middleware /
+    // exception-handler fluent methods entirely untouched.
 }
 
 describe("HttpKernelDefinition", () => {
@@ -134,9 +175,22 @@ describe("HttpKernelDefinition", () => {
 
             expect(recorder.exceptionHandlerCalls).toHaveLength(0);
         });
+
+        test("does not call inputTransforms() when inputTransforms is left at its empty default", () => {
+            // A kernel that declares no `inputTransforms` override inherits the
+            // base `[]`. register()'s `length > 0` guard must therefore skip
+            // the fluent call entirely — a kernel that declares nothing
+            // normalises nothing.
+            const recorder = new ApplicationCallRecorder();
+            const kernel = new EmptyHttpKernel();
+
+            kernel.register(recorder.asApplication());
+
+            expect(recorder.inputTransformCalls).toHaveLength(0);
+        });
     });
 
-    describe("register() with all three fields populated", () => {
+    describe("register() with all four fields populated", () => {
         test("calls middleware() exactly once with every declared global before middleware reference", () => {
             const recorder = new ApplicationCallRecorder();
             const kernel = new FullyPopulatedHttpKernel();
@@ -178,6 +232,25 @@ describe("HttpKernelDefinition", () => {
             expect(firstMapping).toBeDefined();
             expect(firstMapping!.handler).toBe(StubExceptionHandler);
         });
+
+        test("calls inputTransforms() exactly once with every declared transform reference, preserving declaration order", () => {
+            // Order is load-bearing: input transforms apply in declaration
+            // order, so register() must spread the field into a single
+            // `inputTransforms(First, Second)` call with the references in the
+            // exact sequence the kernel declared them — not reordered, not
+            // split across two calls.
+            const recorder = new ApplicationCallRecorder();
+            const kernel = new FullyPopulatedHttpKernel();
+
+            kernel.register(recorder.asApplication());
+
+            expect(recorder.inputTransformCalls).toHaveLength(1);
+            const firstCall = recorder.inputTransformCalls[0];
+            expect(firstCall).toBeDefined();
+            expect(firstCall).toHaveLength(2);
+            expect(firstCall![0]).toBe(FirstStubInputTransform);
+            expect(firstCall![1]).toBe(SecondStubInputTransform);
+        });
     });
 
     describe("partial override (only one field populated)", () => {
@@ -192,6 +265,28 @@ describe("HttpKernelDefinition", () => {
             expect(firstCall).toBeDefined();
             expect(firstCall).toHaveLength(1);
             expect(firstCall![0]).toBe(FirstStubMiddleware);
+            expect(recorder.afterMiddlewareCalls).toHaveLength(0);
+            expect(recorder.exceptionHandlerCalls).toHaveLength(0);
+            expect(recorder.inputTransformCalls).toHaveLength(0);
+        });
+
+        test("a kernel declaring only inputTransforms forwards them and leaves middleware / exception-handler methods untouched", () => {
+            // The mirror of the case above: declaring only the newest field
+            // must drive only its fluent call. This pins that `inputTransforms`
+            // is wired independently of the three older fields — none of the
+            // other guards fire, so no middleware or exception-handler call is
+            // made.
+            const recorder = new ApplicationCallRecorder();
+            const kernel = new OnlyInputTransformsHttpKernel();
+
+            kernel.register(recorder.asApplication());
+
+            expect(recorder.inputTransformCalls).toHaveLength(1);
+            const firstCall = recorder.inputTransformCalls[0];
+            expect(firstCall).toBeDefined();
+            expect(firstCall).toHaveLength(1);
+            expect(firstCall![0]).toBe(FirstStubInputTransform);
+            expect(recorder.middlewareCalls).toHaveLength(0);
             expect(recorder.afterMiddlewareCalls).toHaveLength(0);
             expect(recorder.exceptionHandlerCalls).toHaveLength(0);
         });
@@ -213,6 +308,7 @@ describe("HttpKernelDefinition", () => {
             expect(recorder.middlewareCalls).toHaveLength(2);
             expect(recorder.afterMiddlewareCalls).toHaveLength(2);
             expect(recorder.exceptionHandlerCalls).toHaveLength(2);
+            expect(recorder.inputTransformCalls).toHaveLength(2);
         });
     });
 });
