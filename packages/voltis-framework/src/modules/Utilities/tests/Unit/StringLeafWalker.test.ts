@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { StringLeafWalker } from "@voltis/modules/Http/Inputs/Transforms/StringLeafWalker";
+import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker";
 
-// `StringLeafWalker.walk(value, transformLeaf)` is the single safe traversal that every
-// built-in input transform (`TrimStrings`, `ConvertEmptyStringsToNull`) rides on. It
-// recurses only into plain objects and arrays, applies `transformLeaf` to every string
-// leaf, mutates the structure in place, and returns its root. It is also the framework's
-// prototype-pollution boundary for parsed request input: `JSON.parse` can surface
-// `__proto__` / `constructor` / `prototype` as own data keys, and the walker must write
-// those back without ever reaching `Object.prototype`'s setter.
+// `StringLeafWalker.walk(value, transformLeaf)` is the module-agnostic traversal primitive
+// that applies a per-leaf function to every string within a nested plain-object / array
+// structure. It recurses only into plain objects and arrays, applies `transformLeaf` to
+// every string leaf, mutates the structure in place, and returns its root. The built-in
+// HTTP input transforms (`TrimStrings`, `ConvertEmptyStringsToNull`) are its canonical
+// consumer. It is also a prototype-pollution boundary for parsed input: `JSON.parse` can
+// surface `__proto__` / `constructor` / `prototype` as own data keys, and the walker must
+// write those back without ever reaching `Object.prototype`'s setter.
 //
 // These tests pin three things precisely: WHAT gets walked (plain objects/arrays and
 // null-prototype records — never a File/Date/class instance), the in-place mutation

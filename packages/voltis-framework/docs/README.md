@@ -138,6 +138,7 @@ This documentation covers how to use the framework, understand its architecture,
 
 - [Result](./utilities/result.md) — Rust-inspired `Result<OkType, ErrorType>` for functions where failure is part of the API surface (opt-in, complements the exception system)
 - [ByteSize](./utilities/byte-size.md) — IEC binary units to plain byte counts (`ByteSize.mebibytes(16)` → `16777216`) for size settings like `http.maxBodySize`, plus the `isPositiveByteCount()` predicate
+- [StringLeafWalker](./utilities/string-leaf-walker.md) — applies a per-leaf function to every string in a nested plain-object / array structure (`StringLeafWalker.walk(value, leaf => …)`); prototype-pollution safe, skips File / Date, the primitive behind the built-in input transforms
 
 ---
 

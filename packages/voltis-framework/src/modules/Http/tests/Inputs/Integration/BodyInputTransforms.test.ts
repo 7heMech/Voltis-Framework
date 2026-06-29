@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { ConvertEmptyStringsToNull } from "@voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
-import { StringLeafWalker } from "@voltis/modules/Http/Inputs/Transforms/StringLeafWalker";
+import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker";
 import { TrimStrings } from "@voltis/modules/Http/Inputs/Transforms/TrimStrings";
 import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 

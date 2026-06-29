@@ -1,5 +1,5 @@
 import type { InputTransform } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import { StringLeafWalker } from "@voltis/modules/Http/Inputs/Transforms/StringLeafWalker";
+import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker";
 
 // Built-in input transform: converts every empty-string value in the parsed request
 // input to `null` — a deliberate, opt-out-able smart normalisation (see the

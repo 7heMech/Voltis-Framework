@@ -201,7 +201,25 @@ protected override readonly inputTransforms: readonly InputTransformReference[] 
 ];
 ```
 
-`apply` receives `unknown` because a body can be any parsed JSON value — an object, an array, a scalar, or `null`. Guard before you reshape, exactly as the example does, and return the (possibly mutated) input. The built-ins keep it to one line each by walking the structure with the framework's [leaf walker](#the-leaf-walker); reach for the same pattern when your transform is really "do X to every string".
+`apply` receives `unknown` because a body can be any parsed JSON value — an object, an array, a scalar, or `null`. Guard before you reshape, exactly as the example does, and return the (possibly mutated) input.
+
+When your transform is really "do X to every string", you do not have to hand-roll the recursion. The built-ins keep it to one line each with [`StringLeafWalker`](../../utilities/string-leaf-walker.md) — a public `voltis/utilities` primitive that applies a per-leaf function to every string in a nested structure, skipping `File` / `Date` and staying prototype-pollution safe. Your transform can use the exact same primitive:
+
+```typescript
+import type { InputTransform } from "voltis/http";
+import { StringLeafWalker } from "voltis/utilities";
+
+// "Do X to every string" — one walk, exactly like TrimStrings.
+export class UppercaseStrings implements InputTransform
+{
+    public apply(input: unknown): unknown
+    {
+        return StringLeafWalker.walk(input, (leaf) => leaf.toUpperCase());
+    }
+}
+```
+
+Reach for the per-key guard pattern above only when your transform cares about *specific* fields rather than every string.
 
 ### Construction and dependency injection
 
@@ -294,7 +312,7 @@ Every transform is resolved through the service container from the class you lis
 
 ### The leaf walker
 
-The built-ins share one recursive traversal, `StringLeafWalker`, and its safety contract is worth knowing because it shapes what a transform sees:
+The built-ins share one recursive traversal, [`StringLeafWalker`](../../utilities/string-leaf-walker.md) — a public `voltis/utilities` primitive your own transforms can use too (see [Writing your own transform](#writing-your-own-transform)). Its safety contract is worth knowing because it shapes what a transform sees:
 
 - **Only plain objects and arrays are recursed into.** A `File` part, a `Date`, or any other non-plain object is returned untouched — so a **multipart file is never walked**, and a class instance in a JSON-derived structure is left alone.
 - **Prototype-pollution safe.** `JSON.parse` can surface `__proto__` as an own key; the walker writes the dangerous keys (`__proto__`, `constructor`, `prototype`) with an own-property definition rather than a plain assignment, so a malicious body can never reach `Object.prototype`.
@@ -326,3 +344,4 @@ Input transforms run first, at the parse layer, on every request's body. `prepar
 - [Request size limits](./request-size-limits.md) — the other body-layer guard: the `413` cap that fires before a transform ever runs.
 - [Form Requests](../../validation/form-requests.md) — `prepare()` and `normalise()`, the per-endpoint reshaping that runs after the kernel's transforms.
 - [Character encoding](../../architecture/character-encoding.md) — the UTF-8 boundary and the smart-normalisation rule that `ConvertEmptyStringsToNull` is an instance of.
+- [StringLeafWalker](../../utilities/string-leaf-walker.md) — the `voltis/utilities` primitive the built-ins ride on; reach for it when your own transform is "do X to every string".

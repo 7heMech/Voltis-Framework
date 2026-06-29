@@ -325,4 +325,5 @@ const result = inner.mapError((cause) => new BookingPreconditionException("Event
 
 - [Exceptions](../core-concepts/exceptions.md) — the framework's primary error handling mechanism, which `Result` complements.
 - [Domain and Application Exceptions](../core-concepts/domain-exceptions.md) — the `DomainException` / `AppException` bases for the first two failure categories; module-level `Error` subclasses (e.g. `ConfigKeyMissingError`) cover the third.
-- [ByteSize](./byte-size.md) — the other `voltis/utilities` primitive: IEC binary units to plain byte counts for size settings.
+- [ByteSize](./byte-size.md) — another `voltis/utilities` primitive: IEC binary units to plain byte counts for size settings.
+- [StringLeafWalker](./string-leaf-walker.md) — another `voltis/utilities` primitive: applies a per-leaf function to every string in a nested plain-object / array structure.
