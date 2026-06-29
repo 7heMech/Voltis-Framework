@@ -8,6 +8,20 @@ import type { ServiceConstructor } from "@voltis/modules/Container/Types/Service
 // a transform reshapes parsed input one lifecycle phase earlier, at the parse layer.
 export interface InputTransform
 {
+    /**
+     * Transform the parsed input and **return the result** — the framework
+     * composes transforms by threading each return value into the next and reads
+     * the returned value back, so `apply` must never mutate-and-forget.
+     *
+     * The contract is deliberately asymmetric, because the input is the
+     * freshly-parsed body (not yet shared with anything):
+     *  - an **object or array** root may be mutated in place and returned by
+     *    identity — the built-ins do this via `StringLeafWalker`, so composing
+     *    transforms re-mutate one reference and the JSON path memoises a single
+     *    object; no defensive copy is needed;
+     *  - a **primitive** root (string, number) must be returned as a NEW value,
+     *    since a primitive cannot be mutated in place.
+     */
     apply(input: unknown): unknown;
 }
 
