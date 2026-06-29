@@ -5,6 +5,7 @@ import { ConvertEmptyStringsToNull } from "@voltis/modules/Http/Inputs/Transform
 import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker";
 import { TrimStrings } from "@voltis/modules/Http/Inputs/Transforms/TrimStrings";
 import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
+import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 
 // ---------------------------------------------------------------------------
 // Integration: how the request body applies an input-transform RUNNER at parse
@@ -89,6 +90,17 @@ const appendBangRunner: InputTransformRunner = (input: unknown): unknown =>
 // A pure identity runner. Used to prove that arming a runner does not, by itself, alter
 // values — only the runner's own logic does.
 const identityRunner: InputTransformRunner = (input: unknown): unknown => input;
+
+// A runner that THROWS. A transform failure is a programmer error, so it must propagate as
+// the thrown error (a 500 through the kernel's exception pipeline), NOT be masked as a 400
+// MalformedBodyException. The message is path-unique so the assertions pin THIS error,
+// not any incidental parse failure.
+const TRANSFORM_FAILURE_MESSAGE = "input transform blew up — programmer error, must propagate";
+
+const throwingRunner: InputTransformRunner = (): unknown =>
+{
+    throw new Error(TRANSFORM_FAILURE_MESSAGE);
+};
 
 // Compose the two REAL built-in transforms into a single runner, in their canonical
 // kernel order: TrimStrings first, then ConvertEmptyStringsToNull. This is the
@@ -700,6 +712,56 @@ describe("BodyInputTransforms — input-transform runner applied at body parse t
             const value = await request.body.get("name");
 
             expect(value).toBe("x!");
+        });
+    });
+
+    describe("a throwing transform propagates as-is — never masked as a 400 MalformedBodyException", () =>
+    {
+        // Load-bearing contract: the runner is applied OUTSIDE the JSON-parse try/catch in
+        // `HttpRequestBody.parseJson` (and outside any 400-producing path in `buildFormView`).
+        // A transform failure is a programmer error, so it must surface as the thrown error —
+        // a 500 at the kernel — NOT be wrapped as a 400. Were the runner moved INSIDE the
+        // parse try/catch, transform bugs would silently become MalformedBodyException 400s
+        // and this suite would stay green; these tests fail loudly if that regression lands.
+
+        test("request.json() rejects with the transform's own error, not a 400 MalformedBodyException", async () =>
+        {
+            // The body is VALID JSON, so the ONLY possible error source is the runner.
+            const request = jsonRequest({ name: "ok" });
+            request.applyInputTransforms(throwingRunner);
+
+            const rejection = await request.json().then(() => null, (error: unknown) => error);
+
+            expect(rejection).toBeInstanceOf(Error);
+            expect((rejection as Error).message).toContain(TRANSFORM_FAILURE_MESSAGE);
+            // The contract being pinned: a transform failure is NOT a malformed-body (400).
+            expect(rejection).not.toBeInstanceOf(MalformedBodyException);
+        });
+
+        test("request.body.all() on a JSON body propagates the same error, not a 400", async () =>
+        {
+            const request = jsonRequest({ name: "ok" });
+            request.applyInputTransforms(throwingRunner);
+
+            const rejection = await request.body.all().then(() => null, (error: unknown) => error);
+
+            expect(rejection).toBeInstanceOf(Error);
+            expect((rejection as Error).message).toContain(TRANSFORM_FAILURE_MESSAGE);
+            expect(rejection).not.toBeInstanceOf(MalformedBodyException);
+        });
+
+        test("the urlencoded form path propagates a throwing runner too — buildFormView does not mask it as a 400", async () =>
+        {
+            // The form view applies the runner itself; a throw there must propagate exactly
+            // like the JSON path, not become a MalformedBodyException.
+            const request = urlencodedRequest("name=ok&note=value");
+            request.applyInputTransforms(throwingRunner);
+
+            const rejection = await request.body.all().then(() => null, (error: unknown) => error);
+
+            expect(rejection).toBeInstanceOf(Error);
+            expect((rejection as Error).message).toContain(TRANSFORM_FAILURE_MESSAGE);
+            expect(rejection).not.toBeInstanceOf(MalformedBodyException);
         });
     });
 });
