@@ -5,6 +5,7 @@ import { TrimStrings } from "@voltis/modules/Http/Inputs/Transforms/TrimStrings"
 import type { ApplicationKernels } from "@voltis/modules/System/main";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
+import { PrefixMarkedField } from "../fixtures/input-transforms/modules/Echo/Interface/InputTransforms/PrefixMarkedField";
 
 /**
  * Black-box coverage of the assembled input-transform pipeline, driven over a
@@ -175,6 +176,52 @@ describe("Input transforms over the wire (feature)", () =>
 
             expect(await defaultResponse.json()).toEqual({ note: null });
             expect(await optOutResponse.json()).toEqual({ note: "" });
+        });
+    });
+
+    describe("a userland transform's constructor dependency is injected by the container", () =>
+    {
+        // The DI headline. PrefixMarkedField (in the AST-scanned fixture module)
+        // declares a REQUIRED MarkerService constructor parameter. Listing it on a
+        // kernel and booting proves the whole DI path end to end: the transform is
+        // resolved through the container via the dependency-map path (like a
+        // controller, NOT a framework singleton), its dependency is satisfied, and
+        // the injected service's effect reaches the parsed body over a real socket.
+        class MarkerInjectionHttpKernel extends HttpKernelDefinition
+        {
+            // A DI'd transform (constructor takes a service) is assignable to the
+            // kernel's `inputTransforms` field — the field types each entry as
+            // `InputTransformReference`, the container-constructible class shape.
+            // This declaration would not compile if the reference type still
+            // required a no-arg constructor, so the suite compiling is itself the
+            // type-level proof.
+            protected override readonly inputTransforms = [PrefixMarkedField];
+        }
+
+        function kernelsWithMarkerInjection(): ApplicationKernels
+        {
+            return { http: new MarkerInjectionHttpKernel() };
+        }
+
+        test("POST /echo/marked — the echoed `marked` field carries the injected service's marker, proving the dependency was constructor-injected", async () =>
+        {
+            const app = await FeatureApp.serve("input-transforms", { kernels: kernelsWithMarkerInjection() });
+
+            // PrefixMarkedField prepends MarkerService.marker() to the `marked`
+            // field. The marker appearing is the unique signal the service reached
+            // the transform: the container can only construct PrefixMarkedField by
+            // first resolving and injecting MarkerService, so a correctly-prefixed
+            // value is direct evidence the injection happened. Were DI not wired,
+            // boot/resolution would fail rather than echo an unprefixed value — so
+            // a 200 with the prefix is the affirmative proof, not a coincidence.
+            const response = await app.fetch("/echo/marked", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ marked: "hello" }),
+            });
+
+            expect(response.status).toBe(200);
+            expect(await response.json()).toEqual({ marked: "marked-by-service:hello" });
         });
     });
 });

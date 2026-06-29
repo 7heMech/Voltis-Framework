@@ -1,3 +1,5 @@
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+
 // The contract every input transform implements. A transform receives the fully
 // parsed request input — a JSON value, or the record built from a form body — and
 // returns the transformed input. Transforms run at body-view build time, in the order
@@ -9,14 +11,14 @@ export interface InputTransform
     apply(input: unknown): unknown;
 }
 
-// An input transform class reference: a class the container can construct into an
-// `InputTransform`. The no-argument shape is the list/registry type only — the real
-// constructor may declare injected dependencies, which the service container supplies
-// when it resolves the reference.
-export type InputTransformClass<TransformType extends InputTransform = InputTransform> =
-    new () => TransformType;
-
-export type InputTransformReference = InputTransformClass;
+// An input transform class reference: any class the service container can construct
+// into an `InputTransform`. It is the framework's canonical DI token shape
+// (`ServiceConstructor`), so a transform may declare injected constructor
+// dependencies — the no-argument built-ins and a userland transform that takes a
+// service are both assignable. The container supplies the dependencies when it
+// resolves the reference (built-ins via framework-singleton registration; userland
+// transforms via the AST dependency-map path, exactly like controllers and middleware).
+export type InputTransformReference = ServiceConstructor<InputTransform>;
 
 // A composed, ordered application of the active transforms for a single request: takes
 // the parsed input and returns it transformed. The HTTP kernel composes this from the

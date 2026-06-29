@@ -1,5 +1,4 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import type { InputTransform, InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 
 // Resolves an input-transform class reference to a concrete instance through the
@@ -29,9 +28,7 @@ export class InputTransformResolver
             return cachedTransform;
         }
 
-        const transform = await this.serviceContainer.resolve(
-            reference as unknown as ServiceConstructor<InputTransform>
-        );
+        const transform = await this.serviceContainer.resolve(reference);
 
         this.resolvedTransforms.set(reference, transform);
 

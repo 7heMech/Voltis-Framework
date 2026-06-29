@@ -26,7 +26,7 @@ await context.request.body.get("age");       // "30"   — untouched
 - **The raw bytes are never touched.** `request.bytes()` / `request.arrayBuffer()` always return the body exactly as sent.
 - **Form bodies have one deliberate asymmetry.** `request.body.*` reflects the transforms; native `request.formData()` returns the raw `FormData` unchanged — covered in detail [below](#form-bodies-the-formdata-asymmetry).
 - **Opt out per route or group** with `.withoutInputTransform(...)` — the parse-layer mirror of `.withoutMiddleware(...)`.
-- **Write your own** by implementing the one-method `InputTransform` contract and adding the class to the list — the framework constructs it for you and reuses a single instance.
+- **Write your own** by implementing the one-method `InputTransform` contract and adding the class to the list — the framework resolves it through the service container (so it may declare injected constructor dependencies) and reuses a single instance.
 
 ---
 
@@ -35,7 +35,7 @@ await context.request.body.get("age");       // "30"   — untouched
 A new app's `bootstrap/HttpKernel.ts` declares the two built-ins on the `inputTransforms` field. Both are imported from `voltis/http`:
 
 ```typescript
-import type { InputTransform, MiddlewareReference } from "voltis/http";
+import type { InputTransformReference, MiddlewareReference } from "voltis/http";
 import { ConvertEmptyStringsToNull, HttpKernelDefinition, TrimStrings } from "voltis/http";
 
 export class HttpKernel extends HttpKernelDefinition
@@ -43,7 +43,7 @@ export class HttpKernel extends HttpKernelDefinition
     // Applied in order to the parsed body of every request, before the handler.
     // Order matters: TrimStrings runs first, so a whitespace-only field
     // collapses to "" and is then converted to null.
-    protected override readonly inputTransforms: readonly (new () => InputTransform)[] = [
+    protected override readonly inputTransforms: readonly InputTransformReference[] = [
         TrimStrings,
         ConvertEmptyStringsToNull,
     ];
@@ -194,7 +194,7 @@ export class LowercaseEmails implements InputTransform
 Add the class to the kernel's `inputTransforms` list, in the position you want it to run:
 
 ```typescript
-protected override readonly inputTransforms: readonly (new () => InputTransform)[] = [
+protected override readonly inputTransforms: readonly InputTransformReference[] = [
     TrimStrings,
     ConvertEmptyStringsToNull,
     LowercaseEmails,
@@ -203,9 +203,55 @@ protected override readonly inputTransforms: readonly (new () => InputTransform)
 
 `apply` receives `unknown` because a body can be any parsed JSON value — an object, an array, a scalar, or `null`. Guard before you reshape, exactly as the example does, and return the (possibly mutated) input. The built-ins keep it to one line each by walking the structure with the framework's [leaf walker](#the-leaf-walker); reach for the same pattern when your transform is really "do X to every string".
 
-### Construction
+### Construction and dependency injection
 
-You list the **class**, never an instance — the framework resolves the transform through the service container and reuses a single instance across requests. The kernel field types each entry as `new () => InputTransform` (the shape `InputTransformReference` resolves to), so **a transform is constructed with no arguments**. Keep a transform self-contained: it is a pure body-reshaping step, not a place for injected collaborators. When one needs a configurable setting, read it from `config(...)` inside `apply` rather than a constructor parameter.
+You list the **class**, never an instance — the framework resolves each transform through the service container and reuses a single instance across requests. Because resolution goes through the container, **a transform may declare constructor dependencies and they are injected**, exactly like a controller or middleware. A userland transform's dependencies are wired automatically from the type AST; the two built-ins, being framework classes, are registered as framework singletons instead, but to your transform that distinction is invisible.
+
+The kernel field types each entry as `InputTransformReference` — the container-constructible class shape (`ServiceConstructor<InputTransform>`) — so both a no-argument transform and one with injected collaborators are valid list entries:
+
+```typescript
+import type { InputTransform, InputTransformReference } from "voltis/http";
+import { HttpKernelDefinition, TrimStrings } from "voltis/http";
+import { ProfanityList } from "@modules/Moderation/Infrastructure/Services/ProfanityList";
+
+// A transform that depends on a userland service. The container resolves
+// `ProfanityList` and injects it when it constructs the transform.
+export class StripProfanity implements InputTransform
+{
+    private readonly profanityList: ProfanityList;
+
+    public constructor(profanityList: ProfanityList)
+    {
+        this.profanityList = profanityList;
+    }
+
+    public apply(input: unknown): unknown
+    {
+        if (input !== null && typeof input === "object" && "comment" in input)
+        {
+            const record = input as Record<string, unknown>;
+
+            if (typeof record.comment === "string")
+            {
+                record.comment = this.profanityList.redact(record.comment);
+            }
+        }
+
+        return input;
+    }
+}
+
+export class HttpKernel extends HttpKernelDefinition
+{
+    // A DI'd transform sits in the same list as the no-arg built-ins.
+    protected override readonly inputTransforms: readonly InputTransformReference[] = [
+        TrimStrings,
+        StripProfanity,
+    ];
+}
+```
+
+Most transforms stay self-contained — a pure body-reshaping step. Reach for an injected dependency only when the reshaping genuinely needs a collaborator (a lookup table, a policy service); for a simple tuneable value, read it from `config(...)` inside `apply` rather than introducing a constructor parameter.
 
 ### Where userland transforms live
 
@@ -244,7 +290,7 @@ So a transform can never corrupt the original payload: if you need the bytes as 
 
 ### Resolved through the container
 
-Both built-ins are registered as framework singletons; a userland transform is resolved through the container from the class you list (constructed with no arguments) and cached. The kernel composes the active transforms for each request into a single runner and threads that onto the request — so the request value object invokes one opaque function and never resolves transforms itself.
+Every transform is resolved through the service container from the class you list, then cached. The two built-ins are registered as framework singletons (framework classes are not in the userland type scan); a userland transform resolves via the dependency-map path, which is why **it may declare injected constructor dependencies** — the container satisfies them just as it does for a controller. The kernel composes the active transforms for each request into a single runner and threads that onto the request — so the request value object invokes one opaque function and never resolves transforms itself.
 
 ### The leaf walker
 

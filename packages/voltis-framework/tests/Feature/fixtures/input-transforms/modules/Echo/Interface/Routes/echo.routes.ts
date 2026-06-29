@@ -18,4 +18,11 @@ export function registerEchoRoutes(router: Router): void
     router
         .post("/echo/keep-empty", EchoController.echoWithoutEmptyToNull)
         .withoutInputTransform(ConvertEmptyStringsToNull);
+
+    // POST /echo/marked — used by the DI feature case. The kernel under test
+    // lists PrefixMarkedField, a transform with a required MarkerService
+    // constructor dependency; the echoed body's `marked` field carries the
+    // service's marker iff the dependency was injected at resolve time. Reuses
+    // the body-agnostic `echo` action — only the kernel's transform list differs.
+    router.post("/echo/marked", EchoController.echo);
 }

@@ -1,4 +1,4 @@
-import type { ExceptionHandlerMapping, InputTransform, MiddlewareReference } from 'voltis/http';
+import type { ExceptionHandlerMapping, InputTransformReference, MiddlewareReference } from 'voltis/http';
 import { ConvertEmptyStringsToNull, HttpKernelDefinition, TrimStrings } from 'voltis/http';
 import { RequestLoggingMiddleware } from 'voltis/logging';
 import { ValidationException } from 'voltis/validation';
@@ -25,7 +25,7 @@ export class HttpKernel extends HttpKernelDefinition
      * the inbound counterpart to `Interface/Middleware/`, distinct from
      * `Interface/Resources/` (which shapes outgoing responses).
      */
-    protected override readonly inputTransforms: readonly (new () => InputTransform)[] = [
+    protected override readonly inputTransforms: readonly InputTransformReference[] = [
         TrimStrings,
         ConvertEmptyStringsToNull,
     ];

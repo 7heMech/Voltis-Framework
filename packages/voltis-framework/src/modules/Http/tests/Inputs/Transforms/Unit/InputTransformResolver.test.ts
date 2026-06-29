@@ -28,6 +28,41 @@ class EmptyToNullTransform implements InputTransform
     }
 }
 
+// A dependency a DI'd transform requires. Stands in for any userland service the
+// container would inject; the transform reflects it so an injected value is observable.
+class MarkerDependency
+{
+    public marker(): string
+    {
+        return "injected";
+    }
+}
+
+// A transform with a REQUIRED constructor dependency. The existence of this class
+// in an `InputTransformReference[]` (see the assignability describe block below) is
+// the type-level proof that the reference type accepts constructors with arguments;
+// the runtime cases prove the resolver hands such a reference to the container
+// unchanged, so the container's normal injection supplies the dependency.
+class MarkerPrefixTransform implements InputTransform
+{
+    private readonly dependency: MarkerDependency;
+
+    public constructor(dependency: MarkerDependency)
+    {
+        this.dependency = dependency;
+    }
+
+    public apply(input: unknown): unknown
+    {
+        if (typeof input === "string")
+        {
+            return `${this.dependency.marker()}:${input}`;
+        }
+
+        return input;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Minimal fake container.
 //
@@ -286,6 +321,54 @@ describe("InputTransformResolver", () => {
             // Both calls reached the container because undefined never satisfies
             // the cache-hit guard.
             expect(container.resolveCalls).toHaveLength(2);
+        });
+    });
+
+    describe("transforms with injected constructor dependencies", () => {
+        test("a DI'd transform class (constructor with a required dependency) is assignable to readonly InputTransformReference[], alongside no-arg transforms", () => {
+            // The type-level contract. `InputTransformReference` is the
+            // framework's `ServiceConstructor<InputTransform>` token, deliberately
+            // bivariant in its constructor parameters, so a transform whose
+            // constructor takes a service belongs in the same kernel list as the
+            // no-arg built-ins. This block exists to FAIL TO COMPILE if the
+            // reference type ever narrows back to `new () => InputTransform` — the
+            // assignment below is the assertion; `bunx tsc --noEmit` is the gate.
+            // (At runtime it is a trivial length/identity check so the case still
+            // reports as a passing test.)
+            const references: readonly InputTransformReference[] = [
+                TrimTransform,            // no-arg
+                EmptyToNullTransform,     // no-arg
+                MarkerPrefixTransform,    // REQUIRED constructor dependency
+            ];
+
+            expect(references).toHaveLength(3);
+            expect(references[2]).toBe(MarkerPrefixTransform);
+        });
+
+        test("the resolver hands a DI'd transform reference to the container unchanged, so the container's injection supplies the dependency", async () => {
+            // The resolver does not construct transforms itself — it delegates to
+            // the container, which is what makes injection possible. This pins that
+            // a reference with constructor arguments is passed through verbatim: the
+            // container here injects MarkerDependency (as the real dependency-map
+            // path would), and the resolved instance reflects the injected service.
+            // The resolver never calls `new` on the reference, so it neither needs
+            // nor loses the constructor arguments.
+            const injectedDependency = new MarkerDependency();
+            const expectedInstance = new MarkerPrefixTransform(injectedDependency);
+
+            const container = new RecordingContainer();
+            container.stubInstanceFor(MarkerPrefixTransform, expectedInstance);
+
+            const resolver = makeResolver(container);
+            const resolved = await resolver.resolve(MarkerPrefixTransform);
+
+            // The exact class identity reached the container — no wrapping that
+            // would strip the constructor signature DI relies on.
+            expect(container.resolveCalls[0]).toBe(MarkerPrefixTransform);
+            // The resolved instance is the container's injected-dependency build,
+            // and its behaviour reflects the dependency it was constructed with.
+            expect(resolved).toBe(expectedInstance);
+            expect(resolved.apply("value")).toBe("injected:value");
         });
     });
 });
