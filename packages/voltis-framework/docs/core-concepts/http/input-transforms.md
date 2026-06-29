@@ -26,7 +26,7 @@ await context.request.body.get("age");       // "30"   — untouched
 - **The raw bytes are never touched.** `request.bytes()` / `request.arrayBuffer()` always return the body exactly as sent.
 - **Form bodies have one deliberate asymmetry.** `request.body.*` reflects the transforms; native `request.formData()` returns the raw `FormData` unchanged — covered in detail [below](#form-bodies-the-formdata-asymmetry).
 - **Opt out per route or group** with `.withoutInputTransform(...)` — the parse-layer mirror of `.withoutMiddleware(...)`.
-- **Write your own** by implementing the one-method `InputTransform` contract and adding the class to the list — the framework resolves it through the service container (so it may declare injected constructor dependencies) and reuses a single instance.
+- **Write your own** by implementing the one-method `InputTransform` contract and adding the class to the list — it is resolved through the service container (so it may inject **singleton** dependencies) and reused for the app's lifetime, so keep it stateless.
 
 ---
 
@@ -223,7 +223,9 @@ Reach for the per-key guard pattern above only when your transform cares about *
 
 ### Construction and dependency injection
 
-You list the **class**, never an instance — the framework resolves each transform through the service container and reuses a single instance across requests. Because resolution goes through the container, **a transform may declare constructor dependencies and they are injected**, exactly like a controller or middleware. A userland transform's dependencies are wired automatically from the type AST; the two built-ins, being framework classes, are registered as framework singletons instead, but to your transform that distinction is invisible.
+You list the **class**, never an instance — the framework resolves each transform through the service container **once**, then reuses that single instance for the application's lifetime. Because resolution goes through the container, **a transform may declare constructor dependencies and they are injected**: a userland transform's dependencies are wired automatically from the type AST; the two built-ins, being framework classes, are registered as framework singletons instead, but to your transform that distinction is invisible.
+
+One way a transform differs from a controller or middleware: it is a **process-lifetime singleton**, not a per-request object. The container resolves it once and caches it — there is no request-scoped store — so inject only application-lifetime **singletons**. A **request-scoped or transient** dependency would be captured at first resolution and reused for every later request (a silent request-scope bypass a per-request controller would not have), and for the same reason a transform must hold no request-scoped state.
 
 The kernel field types each entry as `InputTransformReference` — the container-constructible class shape (`ServiceConstructor<InputTransform>`) — so both a no-argument transform and one with injected collaborators are valid list entries:
 
@@ -308,7 +310,7 @@ So a transform can never corrupt the original payload: if you need the bytes as 
 
 ### Resolved through the container
 
-Every transform is resolved through the service container from the class you list, then cached. The two built-ins are registered as framework singletons (framework classes are not in the userland type scan); a userland transform resolves via the dependency-map path, which is why **it may declare injected constructor dependencies** — the container satisfies them just as it does for a controller. The kernel composes the active transforms for each request into a single runner and threads that onto the request — so the request value object invokes one opaque function and never resolves transforms itself.
+Every transform is resolved through the service container from the class you list, then **cached for the application's lifetime** — resolved once, not per request. The two built-ins are registered as framework singletons (framework classes are not in the userland type scan); a userland transform resolves via the dependency-map path, which is why **it may declare injected constructor dependencies** — the container wires them the same way it wires a controller's. The difference is lifetime: unlike a per-request controller, the transform instance is a singleton, so its dependencies should be singletons too. The kernel composes the active transforms for each request into a single runner and threads that onto the request — so the request value object invokes one opaque function and never resolves transforms itself.
 
 ### The leaf walker
 

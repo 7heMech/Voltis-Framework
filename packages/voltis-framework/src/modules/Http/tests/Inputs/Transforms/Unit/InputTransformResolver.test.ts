@@ -76,6 +76,10 @@ class MarkerPrefixTransform implements InputTransform
 class RecordingContainer
 {
     public readonly resolveCalls: InputTransformReference[] = [];
+    // Records the second argument the resolver passes to `resolve` — the
+    // request-scoped store. The resolver passes none, so every entry is
+    // `undefined`; the process-singleton test below pins that.
+    public readonly resolveStoreArgs: unknown[] = [];
     private readonly instances: Map<InputTransformReference, InputTransform>;
 
     public constructor()
@@ -90,9 +94,13 @@ class RecordingContainer
         this.instances.set(reference, instance);
     }
 
-    public async resolve(reference: InputTransformReference): Promise<InputTransform>
+    public async resolve(
+        reference: InputTransformReference,
+        requestScopedInstanceStore?: unknown
+    ): Promise<InputTransform>
     {
         this.resolveCalls.push(reference);
+        this.resolveStoreArgs.push(requestScopedInstanceStore);
 
         const seeded = this.instances.get(reference);
 
@@ -369,6 +377,22 @@ describe("InputTransformResolver", () => {
             // and its behaviour reflects the dependency it was constructed with.
             expect(resolved).toBe(expectedInstance);
             expect(resolved.apply("value")).toBe("injected:value");
+        });
+
+        test("resolves a transform WITHOUT a request-scoped store — a transform is a process singleton, so an injected dependency is captured once, not re-resolved per request", async () => {
+            const container = new RecordingContainer();
+            const resolver = makeResolver(container);
+
+            await resolver.resolve(MarkerPrefixTransform);
+
+            // The resolver caches the transform for its lifetime and calls the
+            // container with NO requestScopedInstanceStore, so an injected
+            // dependency is resolved a single time and captured — a request-scoped
+            // or transient service would be frozen to its first-request instance,
+            // a scope bypass a per-request controller would not have. This pins the
+            // documented "inject only singletons" contract and guards against a
+            // regression that threads a per-request store into transform resolution.
+            expect(container.resolveStoreArgs).toEqual([undefined]);
         });
     });
 });

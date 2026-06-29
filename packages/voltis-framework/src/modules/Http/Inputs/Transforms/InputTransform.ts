@@ -17,7 +17,10 @@ export interface InputTransform
 // dependencies — the no-argument built-ins and a userland transform that takes a
 // service are both assignable. The container supplies the dependencies when it
 // resolves the reference (built-ins via framework-singleton registration; userland
-// transforms via the AST dependency-map path, exactly like controllers and middleware).
+// transforms via the same AST dependency-map path that wires controllers and
+// middleware). The transform instance is then resolved once and cached for the app's
+// lifetime (see `InputTransformResolver`), so — unlike a per-request controller — it
+// must inject only singletons, never request-scoped services.
 export type InputTransformReference = ServiceConstructor<InputTransform>;
 
 // A composed, ordered application of the active transforms for a single request: takes

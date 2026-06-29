@@ -6,8 +6,11 @@ import type { InputTransform, InputTransformReference } from "@voltis/modules/Ht
 // still be constructed correctly. Instances are cached by class identity for the
 // resolver's lifetime — transforms are stateless singletons, so resolving the same
 // reference twice returns the same instance and the container is consulted at most
-// once per reference. Mirrors how `GlobalExceptionResolver` resolves handler classes
-// through the container.
+// once per reference. Resolution passes no request-scoped store, so an injected
+// dependency is resolved once and captured for the app's lifetime — a transform must
+// inject only application-lifetime singletons, never request-scoped services (unlike
+// a per-request controller). Mirrors how `GlobalExceptionResolver` resolves handler
+// classes through the container.
 export class InputTransformResolver
 {
     private readonly serviceContainer: ServiceContainer;
