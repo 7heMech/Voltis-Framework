@@ -99,6 +99,8 @@ Use a static committed fixture **only** when the component under test reads a fi
 
 The input must be content that is clearer authored as real, browsable, version-controlled files than as runtime writes — a mock userland app with modules, config, and an env schema is the canonical case. If you need to **write**, **mutate**, or **break** filesystem state, that is the dynamic temp-dir pattern below, not a static fixture. If the component never touches the filesystem, use inline literals — most modules (`Http`, `Hashing`, `Encryption`, `Utilities`, …) correctly have no `fixtures/` directory at all.
 
+**Isolate full-boot tests:** because a real `Application.boot()` mutates process-wide singletons (config tree, logger, hash / encryption managers, clock, validation registries, the global `Application`), a non-feature boot test must reset them in `afterEach` — the same state the feature harness's [`installIsolation()`](./voltis-feature-testing.md) clears — or the leak surfaces later as an unrelated test failing in another file.
+
 ### Location and casing
 
 - Fixtures live in `src/modules/<Module>/tests/fixtures/`, a **sibling** of `Unit/`, `Integration/`, and any sub-module test directories. They are **not** nested inside `Unit/` or `Integration/` — a module's fixtures are shared across that module's Unit and Integration tests. Feature tests are **not** module-local and own their fixtures separately — see [Feature testing](./voltis-feature-testing.md).
