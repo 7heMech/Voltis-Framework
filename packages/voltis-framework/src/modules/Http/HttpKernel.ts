@@ -271,9 +271,10 @@ export class HttpKernel
      * Resolve the active input transforms and arm the request with a single
      * composed runner, before any middleware or handler reads the body. The
      * runner applies each transform in declaration order over the parsed input;
-     * the request invokes it once, lazily, at body-parse time. When no
-     * transforms are declared the stack is empty and the runner is effectively
-     * the identity function — so the request behaves exactly as if untouched.
+     * the request invokes it once, lazily, at body-parse time. When no transforms
+     * are active (none declared, or all excluded) the method returns early without
+     * arming a runner — the body parser treats an unarmed request as identity, so it
+     * behaves exactly as if untouched, with nothing allocated on that hot path.
      *
      * Transform instances are resolved through the container (so userland
      * transforms may carry injected dependencies) and cached across requests by
@@ -304,6 +305,16 @@ export class HttpKernel
             this.inputTransformGlobalRegistry,
             excludedTransforms
         );
+
+        // Empty stack — no transforms declared, or all excluded for this route, and
+        // every unmatched route — is the common case. Return without arming a runner:
+        // an unarmed request is identity at the body parser, so this skips the closure
+        // allocation and the `applyInputTransforms(runner)` call on the hot path,
+        // mirroring MiddlewareRunner's empty-stack short-circuit.
+        if (transformReferences.length === 0)
+        {
+            return;
+        }
 
         const transformInstances: InputTransform[] = [];
 
