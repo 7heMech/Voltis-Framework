@@ -8,6 +8,7 @@ import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
 import { HttpServer } from "@voltis/modules/Server/HttpServer";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { defaultTestExpander } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * The Bun transport ceiling derivation — `resolveBunBodySizeCeiling()`
@@ -33,6 +34,7 @@ function buildServer(router: Router, globalMaxBodySize: number | null): HttpServ
         trustedProxyResolver: ForwardedHeaderResolver.disabled(),
         cookieManager: CookieManager.plaintext(),
         globalMaxBodySize: globalMaxBodySize,
+        inputExpander: defaultTestExpander,
     });
 }
 

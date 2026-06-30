@@ -6,6 +6,7 @@ import { Router } from "@voltis/modules/Http/Routing/Router";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { defaultTestExpander } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 
 /**
  * ServerManager is the thin orchestration layer SystemKernel drives: boot()
@@ -27,6 +28,7 @@ function buildManager(hostname: string, port: number, globalMaxBodySize: number 
         hostname: hostname,
         port: port,
         globalMaxBodySize: globalMaxBodySize,
+        inputExpander: defaultTestExpander,
     });
 }
 
