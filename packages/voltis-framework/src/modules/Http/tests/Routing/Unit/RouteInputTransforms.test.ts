@@ -1,5 +1,5 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { Context } from "@voltis/modules/Http/Context";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { Router } from "@voltis/modules/Http/Routing/Router";
@@ -108,7 +108,7 @@ function resolveCompiledRouteMetadata(
     method: HttpMethod = HttpMethod.GET
 ): RouteDefinitionMetadata
 {
-    const context = Context.create(new Request(`https://voltis.test${path}`, { method: method }));
+    const context = testContext(new Request(`https://voltis.test${path}`, { method: method }));
     const resolveResult = router.resolve(context);
 
     if (resolveResult.status !== "matched")

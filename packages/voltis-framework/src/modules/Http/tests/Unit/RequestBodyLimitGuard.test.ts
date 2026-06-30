@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
@@ -20,7 +21,7 @@ function contextWithContentLength(declaredContentLength: string | null): Context
         headers["Content-Length"] = declaredContentLength;
     }
 
-    return Context.create(new Request("https://voltis.test/items", {
+    return testContext(new Request("https://voltis.test/items", {
         method: "POST",
         headers: headers,
     }));
@@ -92,7 +93,7 @@ describe("RequestBodyLimitGuard", () => {
             // A request declaring 3 bytes sails through here regardless of
             // what the wire actually carries — `HttpRequestBody`'s
             // assertWithinBodyLimit sees the real byte count later.
-            const context = Context.create(new Request("https://voltis.test/items", {
+            const context = testContext(new Request("https://voltis.test/items", {
                 method: "POST",
                 headers: { "Content-Length": "3" },
                 body: "a".repeat(5000),

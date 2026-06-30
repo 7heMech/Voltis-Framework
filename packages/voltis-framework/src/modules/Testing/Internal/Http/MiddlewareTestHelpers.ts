@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { Context } from "@voltis/modules/Http/Context";
 
 export type TrailContext = Pick<Context, "get" | "set">;
@@ -17,7 +18,7 @@ export type TrailContext = Pick<Context, "get" | "set">;
  */
 export function createRequestContext(path: string, init: RequestInit = {}): Context
 {
-    return Context.create(new Request(`https://voltis.test${path}`, init));
+    return testContext(new Request(`https://voltis.test${path}`, init));
 }
 
 /**

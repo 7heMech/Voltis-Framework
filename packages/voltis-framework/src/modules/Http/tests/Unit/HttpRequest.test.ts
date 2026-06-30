@@ -1,3 +1,4 @@
+import { testRequest, testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 
 import { InvalidHttpDateError } from "voltis/datetime";
@@ -38,7 +39,7 @@ function jsonRequest(body: string, contentType: string | null = "application/jso
     {
         headers["Content-Type"] = contentType;
     }
-    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+    return testRequest(new Request("https://voltis.test/items", {
         method:  "POST",
         headers: headers,
         body:    body,
@@ -51,7 +52,7 @@ describe("HttpRequest", () => {
             // Tests typically build requests without a real socket — the IP
             // must be `null`, not undefined or an empty string. Callers that
             // include the IP in log output rely on `null` to skip the field.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users"));
+            const request = testRequest(new Request("https://voltis.test/users"));
 
             expect(request.rawIp).toBeNull();
         });
@@ -60,7 +61,7 @@ describe("HttpRequest", () => {
             // Production sets the IP at the server level via
             // `server.requestIP(request).address` — verify the value flows
             // through without modification.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("https://voltis.test/users"),
                 { remoteIp: "203.0.113.42" }
             );
@@ -72,7 +73,7 @@ describe("HttpRequest", () => {
             // rawIp is the address exactly as the server reported it; we do
             // not coerce, lowercase, or strip brackets here (clientIp() is the
             // normalised, proxy-aware counterpart).
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("https://voltis.test/x"),
                 { remoteIp: "2001:db8::1" }
             );
@@ -84,19 +85,19 @@ describe("HttpRequest", () => {
             // The HttpServer hands the IP to Context.create, which constructs
             // the HttpRequest. This integration check confirms the chain is
             // intact without spinning up a real Bun server.
-            const context = Context.create(new Request("https://voltis.test/orders"), { remoteIp: "198.51.100.7" });
+            const context = testContext(new Request("https://voltis.test/orders"), { remoteIp: "198.51.100.7" });
 
             expect(context.request.rawIp).toBe("198.51.100.7");
         });
 
         test("Context.create defaults the remote IP to null when omitted", () => {
-            const context = Context.create(new Request("https://voltis.test/orders"));
+            const context = testContext(new Request("https://voltis.test/orders"));
 
             expect(context.request.rawIp).toBeNull();
         });
 
         test("Context.create accepts an explicit null remoteIp without altering behaviour", () => {
-            const context = Context.create(new Request("https://voltis.test/orders"), { remoteIp: null });
+            const context = testContext(new Request("https://voltis.test/orders"), { remoteIp: null });
 
             expect(context.request.rawIp).toBeNull();
         });
@@ -115,7 +116,7 @@ describe("HttpRequest", () => {
         }
 
         test("clientIp resolves the real client from X-Forwarded-For when the peer is a trusted proxy", () => {
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "X-Forwarded-For": "203.0.113.9, 10.0.0.99" },
                 }),
@@ -129,7 +130,7 @@ describe("HttpRequest", () => {
         test("a spoofed X-Forwarded-For from an untrusted peer is ignored — clientIp is the socket peer (bypass canary)", () => {
             // An attacker connecting directly (untrusted peer) must not be
             // able to forge their client IP via X-Forwarded-For.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://8.8.8.8/users", {
                     headers: { "X-Forwarded-For": "1.2.3.4" },
                 }),
@@ -140,7 +141,7 @@ describe("HttpRequest", () => {
         });
 
         test("scheme and secure honour a trusted X-Forwarded-Proto (TLS terminated at the proxy)", () => {
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "X-Forwarded-Proto": "https" },
                 }),
@@ -152,7 +153,7 @@ describe("HttpRequest", () => {
         });
 
         test("host honours a trusted X-Forwarded-Host with the port stripped", () => {
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "X-Forwarded-Host": "api.example.com:8443" },
                 }),
@@ -163,7 +164,7 @@ describe("HttpRequest", () => {
         });
 
         test("with no resolver supplied (direct test construction) clientIp equals the peer and scheme comes from the URL", () => {
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("https://voltis.test/users"),
                 { remoteIp: "198.51.100.7" }
             );
@@ -226,7 +227,7 @@ describe("HttpRequest", () => {
             // invalid-body branch (path B), NOT the Content-Type guard
             // (path A): pinning the invalid-body wording keeps the two
             // MalformedBodyException reasons tellable apart.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "application/json", "Content-Length": "0" },
                 // Bun's Request constructor treats an empty string body
@@ -361,7 +362,7 @@ describe("HttpRequest", () => {
             // guard runs and no `json()` call is made. A schema that
             // requires fields will then surface a normal
             // ValidationException (422), not a MalformedBodyException.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", { method: "GET" }));
+            const request = testRequest(new Request("https://voltis.test/items", { method: "GET" }));
 
             await expect(request.validate(EchoTitleRequest)).rejects.toBeInstanceOf(ValidationException);
         });
@@ -433,7 +434,7 @@ describe("HttpRequest", () => {
             // rejection reasons sharing one exception class — a client that
             // sent nothing should be told the body is empty, not that it
             // sent invalid JSON.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", { method: "POST" }));
+            const request = testRequest(new Request("https://voltis.test/items", { method: "POST" }));
 
             let caught: unknown = null;
             try
@@ -488,7 +489,7 @@ describe("HttpRequest", () => {
         });
 
         test("returns Result.error for an empty body too — the empty-body reason is part of the malformed-body vocabulary", async () => {
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", { method: "POST" }));
+            const request = testRequest(new Request("https://voltis.test/items", { method: "POST" }));
 
             const result = await request.tryJson();
 
@@ -553,7 +554,7 @@ describe("HttpRequest", () => {
             {
                 headers[name] = value;
             }
-            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+            return testRequest(new Request("https://voltis.test/resource", {
                 method:  "GET",
                 headers: headers,
             }));
@@ -655,7 +656,7 @@ describe("HttpRequest", () => {
             const headers = new Headers();
             headers.append("Date", "Sun, 06 Nov 1994 08:49:37 GMT");
             headers.append("Date", "Mon, 07 Nov 1994 08:49:37 GMT");
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+            const request = testRequest(new Request("https://voltis.test/resource", {
                 method:  "GET",
                 headers: headers,
             }));
@@ -677,7 +678,7 @@ describe("HttpRequest", () => {
         // call — would surface immediately.
 
         test("returns a QueryInputs instance, not a raw URLSearchParams", () => {
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users?q=hello"));
+            const request = testRequest(new Request("https://voltis.test/users?q=hello"));
 
             expect(request.query).toBeInstanceOf(QueryInputs);
         });
@@ -689,7 +690,7 @@ describe("HttpRequest", () => {
             // instance per call would still pass functionally but
             // would lose identity, breaking any consumer that
             // cached the accessor reference.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users?q=hello"));
+            const request = testRequest(new Request("https://voltis.test/users?q=hello"));
 
             const first = request.query;
             const second = request.query;
@@ -701,7 +702,7 @@ describe("HttpRequest", () => {
             // The deliberate non-removal: changing `request.query`
             // does NOT cut off raw access. Callers wanting the
             // underlying URLSearchParams use `request.url.searchParams`.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users?q=hello&tag=a&tag=b"));
+            const request = testRequest(new Request("https://voltis.test/users?q=hello&tag=a&tag=b"));
 
             const raw = request.url.searchParams;
 
@@ -713,7 +714,7 @@ describe("HttpRequest", () => {
 
     describe("body getter — typed accessor wiring", () => {
         test("returns a BodyInputs instance", () => {
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "application/json" },
                 body:    JSON.stringify({ x: 1 }),
@@ -728,7 +729,7 @@ describe("HttpRequest", () => {
             // a fresh instance per call would force re-parsing,
             // negating the cache and potentially throwing
             // stream-consumption errors on the second read.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "application/json" },
                 body:    JSON.stringify({ x: 1 }),
@@ -746,7 +747,7 @@ describe("HttpRequest", () => {
             // rather than throwing. Callers writing channel-
             // agnostic middleware (which may inspect bodies on
             // requests that don't carry one) rely on this.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", { method: "GET" }));
+            const request = testRequest(new Request("https://voltis.test/items", { method: "GET" }));
 
             expect(request.body).toBeInstanceOf(BodyInputs);
             expect(await request.body.all()).toEqual({});
@@ -769,7 +770,7 @@ describe("HttpRequest", () => {
             // router uses after resolution. Avoids spinning up the
             // full kernel for what's really a unit test of the
             // accessor methods.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users/42"));
+            const request = testRequest(new Request("https://voltis.test/users/42"));
             request.setMatchedRoute(HttpMethod.GET, "/users/:id", params, null);
             return request;
         }
@@ -1052,7 +1053,7 @@ describe("HttpRequest", () => {
             {
                 headers["Accept"] = acceptHeaderValue;
             }
-            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+            return testRequest(new Request("https://voltis.test/resource", {
                 method:  "GET",
                 headers: headers,
             }));
@@ -1104,7 +1105,7 @@ describe("HttpRequest", () => {
 
         function getRequestWithAccept(acceptHeaderValue: string): HttpRequest
         {
-            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+            return testRequest(new Request("https://voltis.test/resource", {
                 method:  "GET",
                 headers: { "Accept": acceptHeaderValue },
             }));
@@ -1159,7 +1160,7 @@ describe("HttpRequest", () => {
 
         function getRequestWithAccept(acceptHeaderValue: string): HttpRequest
         {
-            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+            return testRequest(new Request("https://voltis.test/resource", {
                 method:  "GET",
                 headers: { "Accept": acceptHeaderValue },
             }));
@@ -1210,7 +1211,7 @@ describe("HttpRequest", () => {
             {
                 headers["X-Requested-With"] = value;
             }
-            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+            return testRequest(new Request("https://voltis.test/resource", {
                 method:  "GET",
                 headers: headers,
             }));
@@ -1275,7 +1276,7 @@ describe("HttpRequest", () => {
 
         function getRequest(headers: Record<string, string>): HttpRequest
         {
-            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+            return testRequest(new Request("https://voltis.test/resource", {
                 method:  "GET",
                 headers: headers,
             }));
@@ -1373,7 +1374,7 @@ describe("HttpRequest", () => {
             test("an absent Accept header without the XHR header does not want JSON", () => {
                 // Absent Accept is modelled as indifferent; with no AJAX
                 // signal the decision is HTML.
-                const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+                const request = testRequest(new Request("https://voltis.test/resource", {
                     method: "GET",
                 }));
 
@@ -1383,7 +1384,7 @@ describe("HttpRequest", () => {
             test("an absent Accept header WITH the XHR header wants JSON", () => {
                 // The classic fetch()/jQuery AJAX call that omits Accept but
                 // sets X-Requested-With — the request must be served JSON.
-                const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+                const request = testRequest(new Request("https://voltis.test/resource", {
                     method:  "GET",
                     headers: { "X-Requested-With": "XMLHttpRequest" },
                 }));
@@ -1417,7 +1418,7 @@ describe("HttpRequest", () => {
             {
                 headers["Content-Type"] = contentType;
             }
-            return HttpRequest.fromBunRequest(new Request("https://voltis.test/feed", {
+            return testRequest(new Request("https://voltis.test/feed", {
                 method:  "POST",
                 headers: headers,
                 body:    body,
@@ -1469,7 +1470,7 @@ describe("HttpRequest", () => {
                 // Mirrors the JSON body contract: a body with no declared
                 // Content-Type is treated as the expected format rather than
                 // rejected, so simple clients keep working.
-                const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/feed", {
+                const request = testRequest(new Request("https://voltis.test/feed", {
                     method: "POST",
                     body:   "<root><item>1</item></root>",
                 }));
@@ -1696,7 +1697,7 @@ describe("HttpRequest", () => {
                 // pre-pass runs — a whitespace-only body would instead be
                 // rejected as malformed XML, a different path.
                 // An explicit Content-Type keeps `hasBody` true so xml() runs.
-                const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/feed", {
+                const request = testRequest(new Request("https://voltis.test/feed", {
                     method:  "POST",
                     headers: { "Content-Type": MediaType.Xml },
                     body:    "",
@@ -1833,7 +1834,7 @@ describe("HttpRequest", () => {
             const resolver = new ForwardedHeaderResolver(
                 TrustedProxyConfiguration.fromConfig({ trustedProxies: "10.0.0.0/8" })
             );
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/x", {
                     headers: {
                         "X-Forwarded-Proto": "https",
@@ -1862,7 +1863,7 @@ describe("HttpRequest", () => {
             // surface the parsed URL's authority — never null — so a caller
             // switching between request.host() and request.url.host gets the
             // same value and the same type.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("https://voltis.test:8443/users"),
                 { remoteIp: "198.51.100.7" }
             );
@@ -1922,7 +1923,7 @@ describe("HttpRequest", () => {
             // the host and the accessor returns it. The value must equal the
             // proxy-resolved `host()` — trustedHost() adds the guarantee, not
             // a different value.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "X-Forwarded-Host": "api.example.com" },
                 }),
@@ -1939,7 +1940,7 @@ describe("HttpRequest", () => {
             // a direct request (no X-Forwarded-Host), the accessor still
             // returns — yielding the parsed URL authority — because the
             // firewall validates whatever host is effective, forwarded or not.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://api.example.com/users"),
                 { remoteIp: "10.0.0.7", scheme: HttpScheme.Http, trustedProxyResolver: resolverWithHostAllowlist() }
             );
@@ -1953,7 +1954,7 @@ describe("HttpRequest", () => {
             // back a merely-asserted host. Pinned by the SPECIFIC error class
             // (instanceof) rather than a bare `toThrow()`: a regression that
             // threw some other error (or stopped throwing) must surface here.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "X-Forwarded-Host": "api.example.com" },
                 }),
@@ -1970,7 +1971,7 @@ describe("HttpRequest", () => {
             // get the loud misconfiguration error, not a silently-unvalidated
             // host. The thrown error's message names the trustedHosts config
             // key so the developer knows exactly what to configure.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users"));
+            const request = testRequest(new Request("https://voltis.test/users"));
 
             let caught: unknown = null;
             try
@@ -1994,7 +1995,7 @@ describe("HttpRequest", () => {
             // The Result-flavoured happy path: an allowlist exists, so the
             // host is firewall-validated and arrives in the Ok slot, equal to
             // `host()`.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "X-Forwarded-Host": "api.example.com" },
                 }),
@@ -2018,7 +2019,7 @@ describe("HttpRequest", () => {
             // host from config) instead of throwing. Pinned by instanceof on
             // the held error, not a bare `.isError()`, so a regression that
             // returned a different error class would be caught.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "X-Forwarded-Host": "api.example.com" },
                 }),
@@ -2040,7 +2041,7 @@ describe("HttpRequest", () => {
             // `tryTrustedHost().unwrap()`, so unwrapping the error result must
             // throw the very same class. Pins the bridge so the two accessors
             // can never diverge in their failure transport.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users"));
+            const request = testRequest(new Request("https://voltis.test/users"));
 
             const result = request.tryTrustedHost();
 
@@ -2064,7 +2065,7 @@ describe("HttpRequest", () => {
                     trustedHosts:   "*.example.com",
                 })
             );
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "X-Forwarded-Host": "api.example.com" },
                 }),
@@ -2109,7 +2110,7 @@ describe("HttpRequest", () => {
             // bare `.isOk()`) locks that contract: the presence gate passed and
             // the un-filtered effective host came back verbatim.
             const resolver = resolverWithHostAllowlist();
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "X-Forwarded-Host": "evil.attacker.com" },
                 }),
@@ -2153,7 +2154,7 @@ describe("HttpRequest", () => {
                     trustedHosts:   "   ",
                 })
             );
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "X-Forwarded-Host": "api.example.com" },
                 }),
@@ -2191,7 +2192,7 @@ describe("HttpRequest", () => {
             // 7239 mode is on, and the request carries both the standard
             // `Forwarded` header and a legacy `X-Forwarded-For` — an ambiguous
             // state that must be flagged.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: {
                         "Forwarded":       "for=203.0.113.9;proto=https",
@@ -2208,7 +2209,7 @@ describe("HttpRequest", () => {
             // The correct RFC 7239 edge behaviour: `Forwarded` alone, no legacy
             // family. No ambiguity, so the flag stays false and resolution
             // proceeds normally.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "Forwarded": "for=203.0.113.9;proto=https" },
                 }),
@@ -2222,7 +2223,7 @@ describe("HttpRequest", () => {
             // The conflict requires the `Forwarded` header to be present; the
             // legacy family alone is not a conflict. With `Forwarded` absent
             // the flag is false even though X-Forwarded-For is present.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "X-Forwarded-For": "203.0.113.9" },
                 }),
@@ -2238,7 +2239,7 @@ describe("HttpRequest", () => {
             // A direct attacker sending both families to an RFC-7239-mode app
             // must NOT be able to trip the firewall's conflict path — the flag
             // is false because the peer (8.8.8.8) is outside the trusted range.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://8.8.8.8/users", {
                     headers: {
                         "Forwarded":       "for=203.0.113.9;proto=https",
@@ -2260,7 +2261,7 @@ describe("HttpRequest", () => {
             const legacyResolver = new ForwardedHeaderResolver(
                 TrustedProxyConfiguration.fromConfig({ trustedProxies: "10.0.0.0/8" })
             );
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: {
                         "Forwarded":       "for=203.0.113.9;proto=https",
@@ -2276,7 +2277,7 @@ describe("HttpRequest", () => {
         test("false on a plain request with no forwarded headers and no resolver (the default test scenario)", () => {
             // The zero-config baseline: no resolver, no headers. Resolution is
             // the disabled direct-connection path, so there is no conflict.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users"));
+            const request = testRequest(new Request("https://voltis.test/users"));
 
             expect(request.hasConflictingForwardedHeaders()).toBe(false);
         });
@@ -2287,7 +2288,7 @@ describe("HttpRequest", () => {
             // pairing it with X-Forwarded-For is NOT a conflict. Pins that the
             // check keys off a meaningful `Forwarded` value, not the bare
             // presence of the header name.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: {
                         "Forwarded":       "   ",
@@ -2326,7 +2327,7 @@ describe("HttpRequest", () => {
             // point, prefix support is on, so basePath() surfaces it — and
             // returns the identical value as the underlying url.basePath, since
             // it delegates straight through.
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "X-Forwarded-Prefix": "/api/v1" },
                 }),
@@ -2345,7 +2346,7 @@ describe("HttpRequest", () => {
             const resolverWithoutPrefix = new ForwardedHeaderResolver(
                 TrustedProxyConfiguration.fromConfig({ trustedProxies: "10.0.0.0/8" })
             );
-            const request = HttpRequest.fromBunRequest(
+            const request = testRequest(
                 new Request("http://10.0.0.7/users", {
                     headers: { "X-Forwarded-Prefix": "/api/v1" },
                 }),
@@ -2359,7 +2360,7 @@ describe("HttpRequest", () => {
         test("returns '' for a plain request with no resolver and no prefix (the default test scenario)", () => {
             // The zero-config baseline: no proxy, no prefix header — basePath
             // is empty and never affects request.path.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/users/profile"));
+            const request = testRequest(new Request("https://voltis.test/users/profile"));
 
             expect(request.basePath()).toBe("");
             expect(request.basePath()).toBe(request.url.basePath);
@@ -2372,7 +2373,7 @@ describe("HttpRequest", () => {
     describe("HTTP method predicates", () => {
         function requestWithMethod(method: string): HttpRequest
         {
-            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", { method: method }));
+            return testRequest(new Request("https://voltis.test/resource", { method: method }));
         }
 
         test("isGet() is true only for GET", () => {
@@ -2462,7 +2463,7 @@ describe("HttpRequest", () => {
         });
 
         test("is false for an empty Content-Type header", () => {
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "" },
                 body:    "{}",
@@ -2480,7 +2481,7 @@ describe("HttpRequest", () => {
             {
                 headers["Authorization"] = value;
             }
-            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", { headers: headers }));
+            return testRequest(new Request("https://voltis.test/resource", { headers: headers }));
         }
 
         test("extracts the token from a well-formed Bearer credential", () => {
@@ -2542,7 +2543,7 @@ describe("HttpRequest", () => {
 
         function requestWithHeaderValue(name: string, value: string): HttpRequest
         {
-            return HttpRequest.fromBunRequest(new Request("https://voltis.test/resource", {
+            return testRequest(new Request("https://voltis.test/resource", {
                 method:  "GET",
                 headers: { [name]: value },
             }));

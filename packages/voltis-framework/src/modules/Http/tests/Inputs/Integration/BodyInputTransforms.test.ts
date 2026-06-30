@@ -1,3 +1,4 @@
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
@@ -39,7 +40,7 @@ import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/Malforme
 
 function jsonRequest(payload: unknown, contentType: string = "application/json"): HttpRequest
 {
-    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+    return testRequest(new Request("https://voltis.test/items", {
         method:  "POST",
         headers: { "Content-Type": contentType },
         body:    JSON.stringify(payload),
@@ -52,7 +53,7 @@ function rawJsonRequest(body: string, contentType: string = "application/json"):
     // own `__proto__` data key on the parsed object — `{ "__proto__": X }` in source is
     // the prototype-setter syntax and never produces an own key. Used by the
     // prototype-safety leaf test below.
-    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+    return testRequest(new Request("https://voltis.test/items", {
         method:  "POST",
         headers: { "Content-Type": contentType },
         body:    body,
@@ -61,7 +62,7 @@ function rawJsonRequest(body: string, contentType: string = "application/json"):
 
 function urlencodedRequest(body: string): HttpRequest
 {
-    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+    return testRequest(new Request("https://voltis.test/items", {
         method:  "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body:    body,
@@ -70,7 +71,7 @@ function urlencodedRequest(body: string): HttpRequest
 
 function multipartRequest(formData: FormData): HttpRequest
 {
-    return HttpRequest.fromBunRequest(new Request("https://voltis.test/upload", {
+    return testRequest(new Request("https://voltis.test/upload", {
         method: "POST",
         body:   formData,
     }));
@@ -613,7 +614,7 @@ describe("BodyInputTransforms — input-transform runner applied at body parse t
             // `!hasBody` before any parse or transform, so the empty view is returned and
             // the runner is never reached. Arming a runner must never make a body-less
             // request behave differently.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method: "GET",
             }));
             request.applyInputTransforms(appendBangRunner);
@@ -852,7 +853,7 @@ describe("BodyInputTransforms — input-transform runner applied at body parse t
 
         test("request.xml() is not transformed — the runner never runs on the XML parse path", async () =>
         {
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "application/xml" },
                 body:    "<root><name>ada</name></root>",

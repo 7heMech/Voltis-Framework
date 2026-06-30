@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
@@ -54,12 +55,12 @@ function registerWith(httpConfig: unknown, appConfig?: unknown): ServiceContaine
 /**
  * Flush a single queued cookie through the given manager onto a fresh response
  * and return its emitted `Set-Cookie` header. The `Context` is built the way the
- * framework's own tests build one — `Context.create(new Request(...))` with no
+ * framework's own tests build one — `testContext(new Request(...))` with no
  * connection options — so this exercises the real outbound flush path.
  */
 async function flushOneCookie(manager: CookieManager, cookie: Cookie): Promise<string>
 {
-    const context = Context.create(new Request("http://localhost/"));
+    const context = testContext(new Request("http://localhost/"));
     context.response.cookie(cookie);
 
     await manager.flush(context);
@@ -185,7 +186,7 @@ describe("HttpFrameworkModule.register() — the http.cookies.except list surviv
         });
         const manager = await container.resolve<CookieManager>(COOKIE_MANAGER_TOKEN);
 
-        const context = Context.create(new Request("http://localhost/"));
+        const context = testContext(new Request("http://localhost/"));
         context.response.cookie(Cookie.create("session", "secret"));
 
         // An encrypt-by-default Auto cookie cannot be flushed without a Lockbox,

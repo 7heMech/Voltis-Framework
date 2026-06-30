@@ -1,6 +1,6 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 import { Router } from "@voltis/modules/Http/Routing/Router";
-import { Context } from "@voltis/modules/Http/Context";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
@@ -59,7 +59,7 @@ function buildUrlGenerator(router: Router): UrlGenerator
 function resolveRouteName(relativeUrl: string): string | null
 {
     const router = buildCompiledRouter();
-    const context = Context.create(new Request(`${RESOLVE_HOST}${relativeUrl}`));
+    const context = testContext(new Request(`${RESOLVE_HOST}${relativeUrl}`));
     const resolveResult = router.resolve(context);
 
     if (resolveResult.status !== "matched")
@@ -101,7 +101,7 @@ describe("Reverse-routing round-trip (generate → match) parity", () => {
             expect(generated).toBe("/docs/a%20b");
 
             const router = buildCompiledRouter();
-            const context = Context.create(new Request(`${RESOLVE_HOST}${generated}`));
+            const context = testContext(new Request(`${RESOLVE_HOST}${generated}`));
             const resolveResult = router.resolve(context);
 
             expect(resolveResult.status).toBe("matched");

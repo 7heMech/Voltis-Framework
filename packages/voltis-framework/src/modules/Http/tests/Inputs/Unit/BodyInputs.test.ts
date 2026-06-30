@@ -1,3 +1,4 @@
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
@@ -19,7 +20,7 @@ import { v } from "@voltis/modules/Validation/Helpers/v";
 
 function jsonRequest(payload: unknown, contentType: string = "application/json"): HttpRequest
 {
-    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+    return testRequest(new Request("https://voltis.test/items", {
         method:  "POST",
         headers: { "Content-Type": contentType },
         body:    JSON.stringify(payload),
@@ -28,7 +29,7 @@ function jsonRequest(payload: unknown, contentType: string = "application/json")
 
 function urlencodedRequest(body: string): HttpRequest
 {
-    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+    return testRequest(new Request("https://voltis.test/items", {
         method:  "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body:    body,
@@ -37,7 +38,7 @@ function urlencodedRequest(body: string): HttpRequest
 
 function bodylessRequest(): HttpRequest
 {
-    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+    return testRequest(new Request("https://voltis.test/items", {
         method: "GET",
     }));
 }
@@ -93,7 +94,7 @@ describe("BodyInputs", () => {
             // be too aggressive — the convention is to permit the
             // omission and rely on the JSON parser to fail loudly if
             // the body genuinely isn't JSON.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method: "POST",
                 body:   JSON.stringify({ key: "value" }),
             }));
@@ -122,7 +123,7 @@ describe("BodyInputs", () => {
             // checks. Returning an empty view is the principle-of-
             // least-surprise default; callers wanting the raw text
             // have `request.text()`.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "text/plain" },
                 body:    "raw text payload",
@@ -143,7 +144,7 @@ describe("BodyInputs", () => {
         // BodyInputs deliberately does not parse.
 
         test("Regression: a field read on a malformed JSON body rejects with MalformedBodyException, not an untyped SyntaxError", async () => {
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "application/json" },
                 body:    "{ this is not json",
@@ -171,7 +172,7 @@ describe("BodyInputs", () => {
             // The form branch of buildView shares the same typed contract
             // as the JSON branch: the decoder's rejection is wrapped at
             // the body layer, with the decoder's reason on `cause`.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "multipart/form-data; boundary=expected-boundary" },
                 body:    "this is not multipart at all",
@@ -781,7 +782,7 @@ describe("BodyInputs", () => {
 
         function multipartRequest(formData: FormData): HttpRequest
         {
-            return HttpRequest.fromBunRequest(new Request("https://voltis.test/upload", {
+            return testRequest(new Request("https://voltis.test/upload", {
                 method: "POST",
                 body:   formData,
             }));
@@ -956,7 +957,7 @@ describe("BodyInputs", () => {
             // Object.assign creates an ordinary own key (the target
             // has no `__proto__` setter to trigger), so the global
             // Object.prototype is never mutated.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "application/json" },
                 body:    "{\"__proto__\": {\"polluted\": true}}",

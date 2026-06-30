@@ -1,3 +1,4 @@
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 
 import type { CookieResolver } from "@voltis/modules/Http/Cookies/CookieResolver";
@@ -31,7 +32,7 @@ function requestWithCookieHeader(
         headers["Cookie"] = cookieHeader;
     }
 
-    return HttpRequest.fromBunRequest(
+    return testRequest(
         new Request("https://voltis.test/dashboard", { method: "GET", headers: headers }),
         cookieResolver === undefined ? {} : { cookieResolver: cookieResolver }
     );

@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
@@ -72,7 +73,7 @@ function buildContext(
     const urlHost = options.urlHost ?? ALLOWLISTED_HOST;
     const headers = new Headers({ Accept: "application/json", ...options.headers });
 
-    return Context.create(
+    return testContext(
         new Request(`https://${urlHost}${path}`, { headers: headers }),
         {
             remoteIp: options.remoteIp ?? null,

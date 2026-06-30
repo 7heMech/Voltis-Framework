@@ -1,7 +1,7 @@
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 import { Instant } from "voltis/datetime";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { CacheControl } from "@voltis/modules/Http/Headers/CacheControl";
 import { InvalidEntityTagError } from "@voltis/modules/Http/Headers/Errors/InvalidEntityTagError";
@@ -539,7 +539,7 @@ describe("HttpResponse", () => {
 
     describe("isNotModified", () => {
         const matchingRequest = () =>
-            HttpRequest.fromBunRequest(
+            testRequest(
                 new Request("https://voltis.test/r", { method: "GET", headers: { "If-None-Match": "\"v1\"" } })
             );
 

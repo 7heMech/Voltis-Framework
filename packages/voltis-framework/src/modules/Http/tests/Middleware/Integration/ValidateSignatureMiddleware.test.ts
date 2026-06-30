@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test, beforeEach } from "bun:test";
 import { ValidateSignatureMiddleware } from "@voltis/modules/Http/Middleware/ValidateSignatureMiddleware";
 import { InvalidSignatureException } from "@voltis/modules/Http/Exceptions/InvalidSignatureException";
@@ -85,7 +86,7 @@ function buildUrlGenerator(router: Router): UrlGenerator
  */
 function resolvedContextFor(router: Router, requestUrl: string): Context
 {
-    const context = Context.create(new Request(requestUrl));
+    const context = testContext(new Request(requestUrl));
     const resolveResult = router.resolve(context);
 
     if (resolveResult.status !== "matched")

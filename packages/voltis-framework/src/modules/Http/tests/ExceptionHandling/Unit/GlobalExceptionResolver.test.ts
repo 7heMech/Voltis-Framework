@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
@@ -144,7 +145,7 @@ function buildContainer(handlerClasses: ServiceConstructor<object>[] = []): Serv
 
 function makeContext(path: string = "/test"): Context
 {
-    return Context.create(new Request(`https://voltis.test${path}`));
+    return testContext(new Request(`https://voltis.test${path}`));
 }
 
 // ---------------------------------------------------------------------------

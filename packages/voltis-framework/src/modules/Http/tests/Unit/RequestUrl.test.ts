@@ -1,6 +1,6 @@
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 
-import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { RequestUrl } from "@voltis/modules/Http/RequestUrl";
 import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 import { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedForwarding";
@@ -9,7 +9,7 @@ import { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedFo
 // request URL, which is what we want for the path / query / segment cases.
 function urlFor(rawUrl: string): RequestUrl
 {
-    return HttpRequest.fromBunRequest(new Request(rawUrl)).url;
+    return testRequest(new Request(rawUrl)).url;
 }
 
 // A proxy-overlaid RequestUrl with an explicit external base path
@@ -293,7 +293,7 @@ describe("RequestUrl", () => {
 
     describe("request.url is memoised", () => {
         test("returns the same RequestUrl instance across calls", () => {
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/x"));
+            const request = testRequest(new Request("https://voltis.test/x"));
 
             expect(request.url).toBe(request.url);
         });

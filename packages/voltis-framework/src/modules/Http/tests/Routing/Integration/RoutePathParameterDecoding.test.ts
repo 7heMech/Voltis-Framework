@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { Router } from "@voltis/modules/Http/Routing/Router";
@@ -48,7 +49,7 @@ function buildCompiledRouter(): Router
 function resolveExpectingThrow(path: string): unknown
 {
     const router = buildCompiledRouter();
-    const context = Context.create(new Request(`https://voltis.test${path}`));
+    const context = testContext(new Request(`https://voltis.test${path}`));
 
     try
     {
@@ -65,7 +66,7 @@ function resolveExpectingThrow(path: string): unknown
 function resolveParams(path: string): Record<string, string>
 {
     const router = buildCompiledRouter();
-    const context = Context.create(new Request(`https://voltis.test${path}`));
+    const context = testContext(new Request(`https://voltis.test${path}`));
     const resolveResult = router.resolve(context);
 
     if (resolveResult.status !== "matched")
@@ -144,14 +145,14 @@ describe("Path parameter URL-decoding (request.params)", () => {
             ["an invalid UTF-8 byte sequence", "/users/%C3%28"],
         ])("rejects %s from resolve with MalformedRouteParameterException", (_label, malformedPath) => {
             const router = buildCompiledRouter();
-            const context = Context.create(new Request(`https://voltis.test${malformedPath}`));
+            const context = testContext(new Request(`https://voltis.test${malformedPath}`));
 
             expect(() => router.resolve(context)).toThrow(MalformedRouteParameterException);
         });
 
         test("the exception is a 400 naming the offending parameter, preserving the URIError as cause, and NOT echoing the raw bytes", () => {
             const router = buildCompiledRouter();
-            const context = Context.create(new Request("https://voltis.test/users/%ZZ"));
+            const context = testContext(new Request("https://voltis.test/users/%ZZ"));
 
             let caught: unknown;
             try
@@ -176,7 +177,7 @@ describe("Path parameter URL-decoding (request.params)", () => {
 
         test("a greedy capture with a malformed escape is rejected too, naming the greedyWildcard parameter", () => {
             const router = buildCompiledRouter();
-            const context = Context.create(new Request("https://voltis.test/files/ok/%E0%A4"));
+            const context = testContext(new Request("https://voltis.test/files/ok/%E0%A4"));
 
             let caught: unknown;
             try

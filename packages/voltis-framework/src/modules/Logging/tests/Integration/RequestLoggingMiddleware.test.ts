@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
@@ -20,7 +21,7 @@ import {
 
 function makeContext(path: string, remoteIp: string | null = null): Context
 {
-    return Context.create(new Request(`https://voltis.test${path}`), { remoteIp: remoteIp });
+    return testContext(new Request(`https://voltis.test${path}`), { remoteIp: remoteIp });
 }
 
 function emptyResponseFor(context: Context, status: HttpStatus): MiddlewareNext

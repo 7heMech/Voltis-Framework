@@ -1,3 +1,4 @@
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 
 import { Instant } from "voltis/datetime";
@@ -31,7 +32,7 @@ function jsonPost(body: unknown, contentType: string | null = "application/json"
     {
         headers["Content-Type"] = contentType;
     }
-    return HttpRequest.fromBunRequest(new Request("https://voltis.test/events", {
+    return testRequest(new Request("https://voltis.test/events", {
         method:  "POST",
         headers: headers,
         body:    JSON.stringify(body),
@@ -40,7 +41,7 @@ function jsonPost(body: unknown, contentType: string | null = "application/json"
 
 function emptyPost(): HttpRequest
 {
-    return HttpRequest.fromBunRequest(new Request("https://voltis.test/events", {
+    return testRequest(new Request("https://voltis.test/events", {
         method:  "POST",
         headers: {},
     }));

@@ -1,7 +1,7 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
-import { Context } from "@voltis/modules/Http/Context";
 import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
 import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMaterialiser";
@@ -90,7 +90,7 @@ function buildUrlGenerator(): UrlGenerator
 function inboundRequestFromSignedUrl(signedUrl: string)
 {
     const router = buildCompiledRouter();
-    const context = Context.create(new Request(signedUrl));
+    const context = testContext(new Request(signedUrl));
     const resolveResult = router.resolve(context);
 
     return { request: context.request, resolveResult };
