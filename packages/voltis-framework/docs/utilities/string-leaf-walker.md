@@ -86,3 +86,4 @@ If you need the source left intact, clone before walking (e.g. `structuredClone(
 - [Input transforms](../core-concepts/http/input-transforms.md) — the canonical consumer; `TrimStrings` / `ConvertEmptyStringsToNull` are each one `walk` call, and a custom per-string transform should reach for the same primitive.
 - [Result](./result.md) — another `voltis/utilities` primitive: typed success/failure returns for functions where failure is part of the API surface.
 - [ByteSize](./byte-size.md) — the sibling value primitive: IEC binary units to plain byte counts for size settings.
+- [BracketKeyExpander](./bracket-key-expander.md) — the closest sibling: where this walker *transforms* the leaves of a structure, the expander *builds* one from flat bracket-notation keys (they compose in the form-body path).

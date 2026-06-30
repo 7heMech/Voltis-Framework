@@ -13,6 +13,7 @@ This page is the map of the module. Read it for the shape of the layer, then fol
 - One `Context` per request threads the `HttpRequest` / `HttpResponse` pair — plus a per-request state map — through every middleware and into your handler. See [Context](./context.md).
 - The request is read through one typed vocabulary: `request.query` and `request.body` (each with `.as(...)` coercion against the `v.*` validators) and route parameters via `request.param(...)` / `request.paramAs(...)`, alongside `request.json()` / `request.xml()` / `request.text()` body parsers. See [Request](./request.md).
 - The parsed body is normalised before your handler by kernel-declared input transforms — `TrimStrings` and `ConvertEmptyStringsToNull` ship enabled and removable, and you can add your own. See [Input transforms](./input-transforms.md).
+- Bracket-notation keys (`user[name]`, `tags[]`) in form bodies and query strings are expanded into nested objects / arrays, bounded by two configurable DoS limits. See [Input expansion](./input-expansion.md).
 - The response is built fluently: `response.json(...)`, `.html(...)`, `.text(...)`, `.xml(...)`, `.redirect(...)`, `.empty()`, with chainable status and header mutators. See [Response](./response.md).
 - Serve multiple representations from one endpoint with `context.respondTo({ json, html, xml })` — it runs the branch matching the client's `Accept` header and raises an automatic `406` when none fit. See [Content Negotiation](./content-negotiation.md).
 - First-class HTTP caching: `ETag` validators, conditional `304 Not Modified` short-circuiting, and a `CacheControl` directive builder. See [Caching and conditional requests](./caching.md).
@@ -97,6 +98,7 @@ For the complete walkthrough — including the per-request DI scope and the thre
 - [Request](./request.md) — the read side: typed query / body / route-parameter accessors, body parsers, method predicates, and content-negotiation reads.
 - [Response](./response.md) — the build side: JSON / HTML / text / XML helpers, status, headers, redirects, and empty responses.
 - [Input transforms](./input-transforms.md) — kernel-declared normalisation of the parsed body before the handler: the built-in `TrimStrings` / `ConvertEmptyStringsToNull`, apply order, per-route `.withoutInputTransform(...)`, and writing your own.
+- [Input expansion](./input-expansion.md) — bracket-notation form bodies and query strings expanded into nested objects / arrays (`user[name]`, `tags[]`), the expanded-vs-raw accessor split, the `http.bracketExpansion` limits, and the `400 malformed_input` contract.
 
 ### The URL and the client
 

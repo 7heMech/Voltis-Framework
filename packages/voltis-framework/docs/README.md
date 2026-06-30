@@ -40,6 +40,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [HTTP](./core-concepts/http/index.md) — the request/response layer: the `Context` that threads each request, the typed `HttpRequest`, and the `HttpResponse` builder, with the focused topics below hanging off them
     - [Request](./core-concepts/http/request.md) — the typed `context.request`: query/body/route-parameter accessors, content-negotiation reads, plus raw access to the underlying values
     - [Input transforms](./core-concepts/http/input-transforms.md) — kernel-declared normalisation of the parsed body before the handler: the built-in `TrimStrings` / `ConvertEmptyStringsToNull`, apply order, per-route / per-group `.withoutInputTransform(...)`, the `formData()` asymmetry, and writing your own
+    - [Input expansion](./core-concepts/http/input-expansion.md) — bracket-notation keys (`user[name]`, `tags[]`) in form bodies and query strings expanded into nested objects / arrays, the expanded-vs-raw accessor split, `QueryValue`, the `http.bracketExpansion` limits, and the `400 malformed_input` contract
     - [The request URL](./core-concepts/http/url.md) — `request.url`: proxy-aware host / scheme / secure / port, positional path segments, `is(...)` pattern matching, and full-URL building
     - [Trusted proxies and forwarded headers](./core-concepts/http/trusted-proxies.md) — running behind a reverse proxy / load balancer: `request.clientIp()`, the `X-Forwarded-*` / RFC 7239 `Forwarded` trust gate, `X-Forwarded-Prefix` base path, `X-Real-IP`, the chain-length cap, and `config/http.ts`
     - [Trusted hosts](./core-concepts/http/trusted-hosts.md) — the host-allowlist firewall (Host-injection / open-redirect hardening): `trustedHosts`, the `400` rejection, and `request.trustedHost()` for guaranteed-validated absolute URLs
@@ -139,6 +140,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Result](./utilities/result.md) — Rust-inspired `Result<OkType, ErrorType>` for functions where failure is part of the API surface (opt-in, complements the exception system)
 - [ByteSize](./utilities/byte-size.md) — IEC binary units to plain byte counts (`ByteSize.mebibytes(16)` → `16777216`) for size settings like `http.maxBodySize`, plus the `isPositiveByteCount()` predicate
 - [StringLeafWalker](./utilities/string-leaf-walker.md) — applies a per-leaf function to every string in a nested plain-object / array structure (`StringLeafWalker.walk(value, leaf => …)`); prototype-pollution safe, skips File / Date, the primitive behind the built-in input transforms
+- [BracketKeyExpander](./utilities/bracket-key-expander.md) — expands flat bracket-notation keys (`user[name]`, `tags[]`) into nested objects / arrays (`BracketKeyExpander.expand(entries)`); prototype-pollution safe, dense index-ordered arrays, two DoS limits, the engine behind HTTP input expansion
 
 ---
 

@@ -52,4 +52,5 @@ This is the same predicate the framework uses to validate `http.maxBodySize` at 
 - [Request size limits](../core-concepts/http/request-size-limits.md) — the request-body cap whose config and route overrides `ByteSize` was built for.
 - [Result](./result.md) — another `voltis/utilities` primitive: typed success/failure returns for functions where failure is part of the API surface.
 - [StringLeafWalker](./string-leaf-walker.md) — the sibling `voltis/utilities` primitive: applies a per-leaf function to every string in a nested structure.
+- [BracketKeyExpander](./bracket-key-expander.md) — the sibling `voltis/utilities` primitive: expands flat bracket-notation keys into nested objects / arrays.
 - [Configuration](../config/index.md) — `config/*.ts` files and the `env()` helper that `ByteSize` values typically sit alongside.

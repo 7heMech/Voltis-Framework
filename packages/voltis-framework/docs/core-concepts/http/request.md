@@ -22,7 +22,7 @@ All three support the same shared verbs — `get`, `has`, `filled`, `only`, `exc
 
 ## Query input
 
-`request.query` returns a `QueryInputs` instance wrapping the parsed query string. Every value in a query string is a string on the wire, so the raw accessors all return strings; the typed `as` / `tryAs` methods coerce and validate.
+`request.query` returns a `QueryInputs` instance wrapping the parsed query string. Every value in a query string is a string on the wire, so leaves are always strings; the typed `as` / `tryAs` methods coerce and validate. Bracket-notation keys (`filter[status]`, `tags[]`) are expanded into a nested object / array view — see [Input expansion](./input-expansion.md).
 
 ```typescript
 import { Context, Controller, HttpResponse, bindController } from "voltis/http";
@@ -41,34 +41,35 @@ export class SearchControllerDefinition extends Controller
 export const SearchController = bindController(SearchControllerDefinition);
 ```
 
-### Raw query accessors (synchronous)
+### Query accessors (synchronous)
+
+Bracket-notation keys are expanded into a nested view (see [Input expansion](./input-expansion.md)), and the accessors split into two families: `get` / `all` / `only` / `except` read that **expanded** view, while `getAll` / `has` / `filled` read the **raw flat** params — so repeated-key and literal-key access is unaffected by nesting.
 
 | Method | Returns | Behaviour |
 | --- | --- | --- |
-| `get(name)` | `string \| null` | First value for the key; `null` when absent |
-| `getAll(name)` | `string[]` | Every value for a repeated key, in URL order; `[]` when absent |
-| `has(name)` | `boolean` | `true` even for an empty value (`?foo=` or bare `?foo`) |
-| `filled(name)` | `boolean` | `true` only when present **and** non-empty |
-| `only(names)` | `Readonly<Record<string, string>>` | Frozen projection to the named keys; missing keys omitted |
-| `except(names)` | `Readonly<Record<string, string>>` | Frozen projection of every key except the named ones |
-| `all()` | `Readonly<Record<string, string>>` | Every key/value as a frozen flat record |
+| `get(name)` | `QueryValue \| null` | The expanded value — a string for a flat key, a nested object / array for a bracketed one; `null` when absent |
+| `getAll(name)` | `string[]` | Every **raw** value for a repeated flat key, in URL order; `[]` when absent |
+| `has(name)` | `boolean` | **Raw**: `true` even for an empty value (`?foo=` or bare `?foo`) |
+| `filled(name)` | `boolean` | **Raw**: `true` only when present **and** non-empty |
+| `only(names)` | `Readonly<Record<string, QueryValue>>` | Frozen projection of the expanded view to the named keys; missing keys omitted |
+| `except(names)` | `Readonly<Record<string, QueryValue>>` | Frozen projection of the expanded view minus the named keys |
+| `all()` | `Readonly<Record<string, QueryValue>>` | The full expanded view as a frozen record |
 
-None of these throw. The projection methods return frozen objects — treat them as read-only snapshots.
+The raw accessors never throw; the expanded ones surface a `400` only if the query string itself breaches a structural limit (see [Input expansion](./input-expansion.md#when-a-payload-is-too-complex-400-malformed_input)). The projection methods return frozen objects — treat them as read-only snapshots. (`QueryValue` is `string | readonly QueryValue[] | { readonly [key: string]: QueryValue }`, exported from `voltis/http`.)
 
-### Repeated keys: choose the right accessor
+### Repeated keys: `getAll()` is the only every-value accessor
 
-For a genuinely repeated key like `?tag=a&tag=b&tag=c`, the accessors deliberately disagree, and picking the wrong one is a silent data-loss bug rather than an error:
+For a genuinely repeated bare key like `?tag=a&tag=b&tag=c`, the expanded accessors all collapse to the **last** value, and `getAll()` is the one that preserves every occurrence:
 
 ```typescript
 // URL: /posts?tag=a&tag=b&tag=c
-const first = context.request.query.get("tag");        // "a"      — FIRST value only
-const every = context.request.query.getAll("tag");     // ["a","b","c"] — every value
-const picked = context.request.query.only(["tag"]);    // { tag: "a" }  — first-wins (matches get)
-const flat = context.request.query.all();              // { tag: "c" }  — last-wins
-const rest = context.request.query.except([]);         // { tag: "c" }  — last-wins
+const last = context.request.query.get("tag");         // "c"           — expanded view, last-wins
+const every = context.request.query.getAll("tag");     // ["a","b","c"] — raw, every value
+const picked = context.request.query.only(["tag"]);    // { tag: "c" }  — expanded, last-wins
+const flat = context.request.query.all();              // { tag: "c" }  — expanded, last-wins
 ```
 
-> **Important:** `getAll()` is the only accessor that preserves every occurrence. `get()` and `only()` agree on **first-wins**; `all()` and `except()` agree on **last-wins**. If a parameter can legitimately repeat, read it with `getAll()` — anything else quietly discards values.
+> **Important:** `get()`, `all()`, `only()`, and `except()` read the expanded view, where a repeated bare key is **last-wins** — a deliberate guard against HTTP Parameter Pollution, so a single-value field is never silently turned into an array. `getAll()` is the only accessor that preserves every occurrence. If a parameter can legitimately repeat, read it with `getAll()`; if you control the URL and want a real array, send `tag[]=a&tag[]=b` and `get("tag")` returns `["a", "b"]`. See [Input expansion](./input-expansion.md#query-strings).
 
 ### `has()` vs `filled()` vs `get()`
 
@@ -200,6 +201,8 @@ await context.request.body.get("active");   // "on"  (string)
 
 `get()` faithfully reports each source's types without "fixing" either. Code that does arithmetic on `body.get("age")` works on JSON but breaks on a form post. **Use `body.as("age", v.number())` to get a number regardless of content type** — the coercion layer handles the difference for you.
 
+Form bodies are also **expanded** from bracket notation: `user[name]=Ada&tags[]=x` reads back as `{ user: { name: "Ada" }, tags: ["x"] }`, with `File` parts nesting like any other leaf. The values stay strings (expansion is structural, not type coercion). See [Input expansion](./input-expansion.md) for the full body / query behaviour.
+
 ### `filled()` semantics on a body
 
 On a parsed body, `filled()` answers "is this a meaningful submitted value?" The boundaries are deliberate and worth memorising:
@@ -251,8 +254,8 @@ There is no exception to signal this — the empty view is silent — so if your
 | `application/vnd.api+json` and any `+json` suffix | JSON | Same (RFC 6839 structured suffix) |
 | `application/json; charset=utf-8` | JSON | The charset parameter is recognised |
 | *(missing header)* | JSON | Supports `curl --data` and ad-hoc `fetch` |
-| `application/x-www-form-urlencoded` | Form | Flattened, last-value-wins |
-| `multipart/form-data` | Form | Flattened; `File` parts pass through |
+| `application/x-www-form-urlencoded` | Form | Bracket keys expanded into nested objects / arrays |
+| `multipart/form-data` | Form | Expanded; `File` parts pass through as leaves |
 | `text/plain` *(or any other type)* | Empty view | Raw text via `request.text()` |
 | *(no body, e.g. a `GET`)* | Empty view | No parser invoked |
 
@@ -591,6 +594,7 @@ Each has its own page: [The request URL](./url.md) for the full URL surface, [Tr
 - [Trusted proxies and forwarded headers](./trusted-proxies.md) — `request.clientIp()` and the `X-Forwarded-*` trust model for apps behind a proxy or load balancer.
 - [Trusted hosts](./trusted-hosts.md) — the host-allowlist firewall and `request.trustedHost()` for building safe absolute URLs.
 - [Request size limits](./request-size-limits.md) — the body-size cap every body accessor on this page enforces: `http.maxBodySize`, per-route `.maxBodySize(...)`, and the `413` contract.
+- [Input expansion](./input-expansion.md) — how bracket-notation keys (`user[name]`, `tags[]`) become nested objects / arrays on `request.body.*` and `request.query.*`, the expanded-vs-raw accessor split, and the `400` a too-complex payload earns.
 - [Input transforms](./input-transforms.md) — why `request.body.*` and `request.json()` return normalised values (trimmed strings, empty-string → null) while `request.formData()` and `request.bytes()` return the raw body.
 - [Context](./context.md) — how `request` reaches your handler, plus the per-request state map for sharing data across middleware.
 - [Content Negotiation](./content-negotiation.md) — `accepts` / `prefers` / `wantsJson`, the `respondTo` responder, and `.produces(...)` route gating.
