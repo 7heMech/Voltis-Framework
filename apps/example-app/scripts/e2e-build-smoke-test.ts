@@ -393,6 +393,111 @@ async function runSignedUrlRoundTrip(port: number): Promise<boolean>
     return allPassed;
 }
 
+/**
+ * Bracket-notation input-expansion round-trip against the minified bundle — the
+ * feature lets form bodies and query strings carry nested objects / arrays via
+ * `user[name]` / `tags[]` keys, expanded by the framework's BracketKeyExpander
+ * before a handler reads `request.body.all()` / `request.query.all()`. The
+ * single-request declarative SmokeTest harness only speaks JSON bodies, so this
+ * dedicated function uses raw `fetch` to exercise urlencoded form bodies and
+ * query strings directly. It proves, end-to-end through `--minify`:
+ *   - a urlencoded POST expands `user[name]` into a nested object and the
+ *     repeated `tags[]` into a real array (insertion order preserved);
+ *   - a GET query string expands `filter[status]` + repeated `sort[]` the
+ *     same way (one engine, both inputs);
+ *   - a key nesting deeper than the DEFAULT maxDepth (16 segments) is rejected
+ *     with 400 `malformed_input` — proving the DoS depth guard survives
+ *     minification at the realistic shipped limit, NOT a shrunk test config.
+ */
+async function runInputExpansionChecks(port: number): Promise<boolean>
+{
+    log("Step 3c — bracket-notation input expansion (form body, query string, depth guard)");
+
+    let allPassed = true;
+
+    // 1. urlencoded POST body: user[name]=Ada&tags[]=x&tags[]=y
+    //    -> { user: { name: 'Ada' }, tags: ['x', 'y'] }
+    const postResponse = await fetch(`http://127.0.0.1:${port}/_diagnostics/expand`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: "user[name]=Ada&tags[]=x&tags[]=y",
+    });
+    const postBody = (await postResponse.json()) as Record<string, unknown>;
+    const echoedBody = postBody["body"] as Record<string, unknown> | undefined;
+    const echoedUser = echoedBody?.["user"] as Record<string, unknown> | undefined;
+    const echoedTags = echoedBody?.["tags"];
+
+    if (
+        postResponse.status === 200
+        && echoedUser?.["name"] === "Ada"
+        && Array.isArray(echoedTags)
+        && echoedTags.length === 2
+        && echoedTags[0] === "x"
+        && echoedTags[1] === "y"
+    )
+    {
+        log("  PASS — urlencoded POST 'user[name]=Ada&tags[]=x&tags[]=y' expands to { user: { name: 'Ada' }, tags: ['x','y'] }");
+    }
+    else
+    {
+        console.error(`  FAIL [expand POST body]: expected 200 with nested user + tags array, got ${postResponse.status}. Body: ${JSON.stringify(postBody)}`);
+        allPassed = false;
+    }
+
+    // 2. GET query string: ?filter[status]=active&sort[]=a&sort[]=b
+    //    -> { filter: { status: 'active' }, sort: ['a', 'b'] }
+    const getResponse = await fetch(
+        `http://127.0.0.1:${port}/_diagnostics/expand?filter[status]=active&sort[]=a&sort[]=b`,
+        { method: "GET", headers: { Accept: "application/json" } }
+    );
+    const getBody = (await getResponse.json()) as Record<string, unknown>;
+    const echoedQuery = getBody["query"] as Record<string, unknown> | undefined;
+    const echoedFilter = echoedQuery?.["filter"] as Record<string, unknown> | undefined;
+    const echoedSort = echoedQuery?.["sort"];
+
+    if (
+        getResponse.status === 200
+        && echoedFilter?.["status"] === "active"
+        && Array.isArray(echoedSort)
+        && echoedSort.length === 2
+        && echoedSort[0] === "a"
+        && echoedSort[1] === "b"
+    )
+    {
+        log("  PASS — GET '?filter[status]=active&sort[]=a&sort[]=b' expands to { filter: { status: 'active' }, sort: ['a','b'] }");
+    }
+    else
+    {
+        console.error(`  FAIL [expand GET query]: expected 200 with nested filter + sort array, got ${getResponse.status}. Body: ${JSON.stringify(getBody)}`);
+        allPassed = false;
+    }
+
+    // 3. A key nesting deeper than the DEFAULT maxDepth (16) must be rejected
+    //    with 400 malformed_input. Depth counts SEGMENTS: 'a' is 1, each '[n]'
+    //    adds one, so 'a' + 16 bracket pairs = 17 segments > 16 -> rejected.
+    //    This pins the DoS depth guard at the realistic shipped limit (config/http.ts
+    //    keeps maxDepth at 16); it does NOT depend on a shrunk test config.
+    const overDepthKey = "a" + "[b]".repeat(16);
+    const depthResponse = await fetch(`http://127.0.0.1:${port}/_diagnostics/expand`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: `${overDepthKey}=v`,
+    });
+    const depthBody = (await depthResponse.json()) as Record<string, unknown>;
+
+    if (depthResponse.status === 400 && depthBody["code"] === "malformed_input")
+    {
+        log("  PASS — a 17-segment key past the default maxDepth (16) is rejected 400 malformed_input (DoS guard survives minification)");
+    }
+    else
+    {
+        console.error(`  FAIL [expand depth guard]: expected 400 malformed_input, got ${depthResponse.status}. Body: ${JSON.stringify(depthBody)}`);
+        allPassed = false;
+    }
+
+    return allPassed;
+}
+
 // ---------------------------------------------------------------------------
 // Step 1: build
 // ---------------------------------------------------------------------------
@@ -1006,7 +1111,9 @@ const directBatchPassed = await runSmokeBatch(
 
 const signedRoundTripPassed = await runSignedUrlRoundTrip(directPort);
 
-const directPassed = directBatchPassed && signedRoundTripPassed;
+const inputExpansionPassed = await runInputExpansionChecks(directPort);
+
+const directPassed = directBatchPassed && signedRoundTripPassed && inputExpansionPassed;
 
 directServer.kill();
 

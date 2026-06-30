@@ -4,7 +4,6 @@ import { describe, expect, test } from "bun:test";
 import { InvalidHttpDateError } from "voltis/datetime";
 import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
 import { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
-import { Context } from "@voltis/modules/Http/Context";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
@@ -12,6 +11,8 @@ import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/Forwa
 import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
 import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
+import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
@@ -2619,6 +2620,96 @@ describe("HttpRequest", () => {
 
             expect(request.hasHeader("X-Foo")).toBe(true);
             expect(request.hasHeader("X-Absent")).toBe(false);
+        });
+    });
+
+    describe("bracket-key expansion threading", () => {
+        // The ONLY thing this block proves is construction-injection: the single
+        // BracketKeyExpander handed to an HttpRequest at construction reaches BOTH
+        // input surfaces — the query getter (QueryInputs) AND the body getter
+        // (BodyInputs). The accessor/grammar behaviour of each surface, and the
+        // engine's own expansion matrix, are owned by their respective suites and
+        // are deliberately NOT re-tested here. What is load-bearing here, and
+        // nowhere else, is that one injected instance governs both surfaces.
+
+        // A request carrying BOTH a bracket-notation query string AND a
+        // bracket-notation form body, so a single construction exercises both
+        // getters against the same injected expander. The form body is
+        // `application/x-www-form-urlencoded` (the encoding BodyInputs treats as a
+        // "form" view and runs through the expander).
+        function nestedQueryAndBodyRequest(inputExpander?: BracketKeyExpander): HttpRequest
+        {
+            return testRequest(
+                new Request("https://voltis.test/items?filter[status]=active", {
+                    method:  "POST",
+                    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                    body:    "user[name]=Ada",
+                }),
+                inputExpander === undefined ? {} : { inputExpander: inputExpander }
+            );
+        }
+
+        test("the injected expander reaches BOTH surfaces — query and body are each nested via the same instance", async () => {
+            // With a normal expander, `filter[status]` on the query and
+            // `user[name]` on the form body both expand to nested objects. Seeing
+            // expansion on each surface from one construction is the proof that the
+            // request threads its injected expander to both the QueryInputs and the
+            // BodyInputs it builds — not that either surface's grammar is correct
+            // (that is owned elsewhere).
+            const request = nestedQueryAndBodyRequest();
+
+            expect(request.query.get("filter")).toEqual({ status: "active" });
+            expect(await request.body.all()).toEqual({ user: { name: "Ada" } });
+        });
+
+        test("Regression: one custom-limit expander instance governs both surfaces — a maxDepth that rejects the query also rejects the body", async () => {
+            // The load-bearing threading proof. A SINGLE expander built with
+            // maxDepth 1 is injected; both the 2-segment query key
+            // (`filter[status]`) and the 2-segment form key (`user[name]`) breach
+            // that one limit. If the request threaded a different (or default)
+            // expander into either getter, that surface would NOT reject — so the
+            // fact that BOTH reject with the same configured limit pins that the
+            // identical injected instance reaches both. The rejection is pinned to
+            // the expansion path (not some other 400) by asserting
+            // MalformedInputException specifically, and the surface-specific message
+            // wording confirms each rejection came from its own surface rather than
+            // one surface's failure masquerading as the other's.
+            const tinyLimitExpander = new BracketKeyExpander({ maxDepth: 1 });
+            const request = nestedQueryAndBodyRequest(tinyLimitExpander);
+
+            let queryError: unknown = null;
+            try
+            {
+                request.query.get("filter");
+            }
+            catch (error)
+            {
+                queryError = error;
+            }
+
+            expect(queryError).toBeInstanceOf(MalformedInputException);
+            if (queryError instanceof MalformedInputException)
+            {
+                expect(queryError.code).toBe("malformed_input");
+                expect(queryError.message).toContain("The request query could not be expanded");
+            }
+
+            let bodyError: unknown = null;
+            try
+            {
+                await request.body.all();
+            }
+            catch (error)
+            {
+                bodyError = error;
+            }
+
+            expect(bodyError).toBeInstanceOf(MalformedInputException);
+            if (bodyError instanceof MalformedInputException)
+            {
+                expect(bodyError.code).toBe("malformed_input");
+                expect(bodyError.message).toContain("The request body could not be expanded");
+            }
         });
     });
 });

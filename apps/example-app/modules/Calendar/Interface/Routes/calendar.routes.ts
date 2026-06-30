@@ -139,6 +139,14 @@ export function registerCalendarRoutes(router: Router): void
         });
     });
 
+    // Bracket-notation input-expansion diagnostics — CalendarController.echoExpandedInput
+    // echoes the parsed body and query exactly as the framework expanded them, so the
+    // e2e build smoke (scripts/e2e-build-smoke-test.ts) can prove the expansion wiring
+    // survives the MINIFIED bundle end-to-end. One action backs GET (query string) and
+    // POST (form body).
+    router.get('/_diagnostics/expand', CalendarController.echoExpandedInput);
+    router.post('/_diagnostics/expand', CalendarController.echoExpandedInput);
+
     // Demonstrates consuming HttpGroup.Web (shared stack) and the CalendarAuth alias together
     // via the group options object. Both keys are expanded to flat middleware at compile time.
     router.group({

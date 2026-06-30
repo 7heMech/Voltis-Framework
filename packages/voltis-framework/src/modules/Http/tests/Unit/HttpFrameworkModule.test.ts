@@ -5,6 +5,12 @@ import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMi
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
 import { InvalidApplicationUrlError } from "@voltis/modules/Http/Url/InvalidApplicationUrlError";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import { InvalidExpansionLimitError } from "@voltis/modules/Http/Config/InvalidExpansionLimitError";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import {
+    MaxNestingDepthExceededError,
+    MaxFieldCountExceededError,
+} from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import {
     clearGlobalConfigState,
@@ -160,5 +166,282 @@ describe("HttpFrameworkModule.boot() — app.url validation", () => {
         ])("accepts %s", (_label, validUrl) => {
             expect(() => bootWithAppConfig({ url: validUrl })).not.toThrow();
         });
+    });
+});
+
+/**
+ * Boot-time wiring + validation of the `http.bracketExpansion` block. `register()` always registers
+ * a {@link BracketKeyExpander} framework singleton (the kernel arms it onto each request so
+ * `user[name]` / `tags[]` form & query keys expand into nested objects / arrays). The two optional
+ * tuning limits — `maxDepth` and `maxFields` — are validated EAGERLY: a present value that is not a
+ * positive whole number must fail the boot via {@link InvalidExpansionLimitError} rather than
+ * silently weaken input parsing at the first request; an absent value falls back to the engine's own
+ * secure default (16 / 1000) rather than a duplicated constant.
+ *
+ * These tests prove three things the maxBodySize/proxy/cookie suites above do not:
+ *   1. the singleton is always registered, with default limits when unconfigured;
+ *   2. configured limits actually REACH the registered instance (asserted by exercising the
+ *      resolved expander's own depth / field guards — config → limits → behaviour, end to end);
+ *   3. each limit has its OWN validator that fires for its OWN key (pinned by the offending key the
+ *      error names), so a bad `maxDepth` cannot be mistaken for a bad `maxFields` and vice versa.
+ */
+function registerWithHttpConfigReturningContainer(httpConfig: unknown): ReturnType<typeof createTestServiceContainer>
+{
+    const repository = new ConfigRepository();
+
+    if (httpConfig !== undefined)
+    {
+        repository.set("http", httpConfig);
+    }
+
+    installTestConfigRepository(repository);
+
+    const container = createTestServiceContainer();
+    new HttpFrameworkModule().register(container);
+
+    return container;
+}
+
+// A `maxBodySize` is required by an earlier validator in register(), so every bracketExpansion
+// fixture must carry a valid one or the body-size check fires first and masks the path under test.
+function httpConfigWithExpansion(bracketExpansion: unknown): Record<string, unknown>
+{
+    return { maxBodySize: 16777216, trustedProxies: "", bracketExpansion };
+}
+
+describe("HttpFrameworkModule.register() — bracket-key expander registration & validation", () => {
+    describe("registration", () => {
+        test("with NO bracketExpansion block, a BracketKeyExpander singleton is still registered with the engine's default limits", async () => {
+            const repository = new ConfigRepository();
+            repository.set("http", { maxBodySize: 16777216, trustedProxies: "" });
+            installTestConfigRepository(repository);
+
+            const container = createTestServiceContainer();
+            new HttpFrameworkModule().register(container);
+
+            expect(container.has(BracketKeyExpander)).toBe(true);
+
+            const expander = await container.resolve(BracketKeyExpander);
+            expect(expander).toBeInstanceOf(BracketKeyExpander);
+
+            // The default ceilings (maxDepth 16, maxFields 1000) must be in force: a 16-segment key
+            // and 1000 entries pass, proving register() did not silently clamp the unconfigured
+            // expander to something tighter.
+            const sixteenSegmentKey = `a${"[b]".repeat(15)}`; // a + 15 nestings = 16 segments
+            expect(() => expander.expand([[sixteenSegmentKey, "v"]])).not.toThrow();
+
+            const oneThousandEntries: Array<[string, unknown]> = Array.from(
+                { length: 1000 },
+                (_unused, index) => [`field${index}`, "v"] as [string, unknown]
+            );
+            expect(() => expander.expand(oneThousandEntries)).not.toThrow();
+        });
+    });
+
+    describe("configured limits reach the resolved instance", () => {
+        test("with { maxDepth: 3, maxFields: 5 }, the RESOLVED expander enforces a depth of 3 — a 4-segment key throws MaxNestingDepthExceededError naming the offending key and counts", async () => {
+            const container = registerWithHttpConfigReturningContainer(
+                httpConfigWithExpansion({ maxDepth: 3, maxFields: 5 })
+            );
+
+            const expander = await container.resolve(BracketKeyExpander);
+
+            // 3 segments (a, b, c) is exactly at the ceiling and must pass.
+            expect(() => expander.expand([["a[b][c]", "v"]])).not.toThrow();
+
+            // 4 segments (a, b, c, d) is one over — proving the config maxDepth reached the instance.
+            const fourSegmentKey = "a[b][c][d]";
+            let thrown: unknown;
+            try
+            {
+                expander.expand([[fourSegmentKey, "v"]]);
+            }
+            catch (error)
+            {
+                thrown = error;
+            }
+
+            // Pin the SPECIFIC guard: not just "something threw" but the nesting-depth guard, with
+            // the offending key, its measured depth (4), and the configured ceiling (3) — which only
+            // line up if config.maxDepth === 3 was threaded through register() into the singleton.
+            expect(thrown).toBeInstanceOf(MaxNestingDepthExceededError);
+            const depthError = thrown as MaxNestingDepthExceededError;
+            expect(depthError.key).toBe(fourSegmentKey);
+            expect(depthError.depth).toBe(4);
+            expect(depthError.maxDepth).toBe(3);
+            expect(depthError.message).toContain(`exceeding the maximum of 3`);
+        });
+
+        test("with { maxDepth: 3, maxFields: 5 }, the RESOLVED expander enforces a field cap of 5 — a 6th entry throws MaxFieldCountExceededError carrying the configured cap", async () => {
+            const container = registerWithHttpConfigReturningContainer(
+                httpConfigWithExpansion({ maxDepth: 3, maxFields: 5 })
+            );
+
+            const expander = await container.resolve(BracketKeyExpander);
+
+            // Five entries sit exactly on the cap and must pass.
+            const fiveEntries: Array<[string, unknown]> = Array.from(
+                { length: 5 },
+                (_unused, index) => [`field${index}`, "v"] as [string, unknown]
+            );
+            expect(() => expander.expand(fiveEntries)).not.toThrow();
+
+            // The sixth entry tips over — proving config maxFields (5) reached the instance.
+            const sixEntries: Array<[string, unknown]> = Array.from(
+                { length: 6 },
+                (_unused, index) => [`field${index}`, "v"] as [string, unknown]
+            );
+
+            let thrown: unknown;
+            try
+            {
+                expander.expand(sixEntries);
+            }
+            catch (error)
+            {
+                thrown = error;
+            }
+
+            // Pin the breadth guard specifically, and that the cap it names is the configured 5.
+            expect(thrown).toBeInstanceOf(MaxFieldCountExceededError);
+            const fieldError = thrown as MaxFieldCountExceededError;
+            expect(fieldError.maxFields).toBe(5);
+            expect(fieldError.message).toContain("maximum of 5 fields");
+        });
+
+        test("a partial block with only { maxFields: 2 } applies that field cap while maxDepth falls back to the engine default (16) — absent keys are not coerced to a tighter limit", async () => {
+            const container = registerWithHttpConfigReturningContainer(
+                httpConfigWithExpansion({ maxFields: 2 })
+            );
+
+            const expander = await container.resolve(BracketKeyExpander);
+
+            // maxDepth fell back to the default 16: a deep single-entry key still expands. A
+            // single entry also stays under the configured field cap of 2, so depth is the only
+            // thing under test here.
+            const deepKey = `a${"[b]".repeat(15)}`; // 16 segments — the default ceiling
+            expect(() => expander.expand([[deepKey, "v"]])).not.toThrow();
+
+            // The configured field cap of 2 is live: a third entry throws.
+            const threeEntries: Array<[string, unknown]> = [
+                ["a", "1"],
+                ["b", "2"],
+                ["c", "3"],
+            ];
+
+            let thrown: unknown;
+            try
+            {
+                expander.expand(threeEntries);
+            }
+            catch (error)
+            {
+                thrown = error;
+            }
+
+            expect(thrown).toBeInstanceOf(MaxFieldCountExceededError);
+            expect((thrown as MaxFieldCountExceededError).maxFields).toBe(2);
+        });
+    });
+
+    describe("maxDepth validation — fail-loud at boot", () => {
+        // Each case pairs the bad maxDepth with a VALID maxFields (5) so ONLY the maxDepth validator
+        // can fire. The assertions pin InvalidExpansionLimitError AND that it names the maxDepth key
+        // — if the field validator fired instead it would name 'maxFields' and the test would fail.
+        test.each([
+            ["zero", 0, "0"],
+            ["a negative depth", -1, "-1"],
+            ["a fractional depth", 1.5, "1.5"],
+            ["NaN", Number.NaN, "NaN"],
+            ["positive Infinity", Number.POSITIVE_INFINITY, "Infinity"],
+        ])("rejects %s for maxDepth with InvalidExpansionLimitError naming 'http.bracketExpansion.maxDepth' and the offending value", (_label, badDepth, renderedValue) => {
+            const build = () => registerWithHttpConfigReturningContainer(
+                httpConfigWithExpansion({ maxDepth: badDepth, maxFields: 5 })
+            );
+
+            expect(build).toThrow(InvalidExpansionLimitError);
+            expect(build).toThrow("'http.bracketExpansion.maxDepth'");
+            expect(build).toThrow(`but got ${renderedValue}.`);
+        });
+
+        test("rejects a numeric STRING for maxDepth — config must arrive typed, env coercion owns string-to-number — and the offending value is single-quoted", () => {
+            const build = () => registerWithHttpConfigReturningContainer(
+                httpConfigWithExpansion({ maxDepth: "8", maxFields: 5 })
+            );
+
+            expect(build).toThrow(InvalidExpansionLimitError);
+            expect(build).toThrow("'http.bracketExpansion.maxDepth'");
+            // A string offender is rendered single-quoted by describeValue, distinguishing it from
+            // the numeric path.
+            expect(build).toThrow("but got '8'.");
+        });
+    });
+
+    describe("maxFields validation — fail-loud at boot", () => {
+        // Mirror image: each bad maxFields is paired with a VALID maxDepth (3) so only the maxFields
+        // validator can fire, and the message must name the maxFields key — not maxDepth.
+        test.each([
+            ["zero", 0, "0"],
+            ["a negative count", -1, "-1"],
+            ["a fractional count", 2.5, "2.5"],
+            ["NaN", Number.NaN, "NaN"],
+            ["positive Infinity", Number.POSITIVE_INFINITY, "Infinity"],
+        ])("rejects %s for maxFields with InvalidExpansionLimitError naming 'http.bracketExpansion.maxFields' and the offending value", (_label, badFields, renderedValue) => {
+            const build = () => registerWithHttpConfigReturningContainer(
+                httpConfigWithExpansion({ maxDepth: 3, maxFields: badFields })
+            );
+
+            expect(build).toThrow(InvalidExpansionLimitError);
+            expect(build).toThrow("'http.bracketExpansion.maxFields'");
+            expect(build).toThrow(`but got ${renderedValue}.`);
+        });
+    });
+});
+
+/**
+ * Direct construction of {@link InvalidExpansionLimitError} pins its public contract independently
+ * of the register() call site: the minification-safe identity (`displayName` + `name`), the stable
+ * `code`, and the exact message template — including how the offending value is rendered (a string
+ * is single-quoted; a number / null / NaN goes through `String()`). The HTTP-config validator above
+ * relies on this message shape, so the template is part of the public surface, not an internal
+ * detail.
+ */
+describe("InvalidExpansionLimitError — class contract", () => {
+    test("carries the minification-safe identity: static displayName, instance name, and a stable code", () => {
+        const error = new InvalidExpansionLimitError("The 'http.bracketExpansion.maxDepth' config value", 0);
+
+        expect(InvalidExpansionLimitError.displayName).toBe("InvalidExpansionLimitError");
+        expect(error.name).toBe("InvalidExpansionLimitError");
+        expect(error.code).toBe("http-invalid-expansion-limit");
+        expect(error).toBeInstanceOf(Error);
+    });
+
+    test("single-quotes a STRING offending value so it is visibly distinguishable from a numeric one", () => {
+        const error = new InvalidExpansionLimitError("The 'http.bracketExpansion.maxFields' config value", "abc");
+
+        expect(error.message).toBe(
+            "The 'http.bracketExpansion.maxFields' config value must be a positive whole number — but got 'abc'."
+        );
+    });
+
+    test.each([
+        ["zero", 0, "0"],
+        ["a negative number", -1, "-1"],
+        ["a fractional number", 1.5, "1.5"],
+        ["null", null, "null"],
+        ["NaN", Number.NaN, "NaN"],
+    ])("renders %s through String() (no quotes) in the message", (_label, offendingValue, rendered) => {
+        const error = new InvalidExpansionLimitError("The 'http.bracketExpansion.maxDepth' config value", offendingValue);
+
+        expect(error.message).toBe(
+            `The 'http.bracketExpansion.maxDepth' config value must be a positive whole number — but got ${rendered}.`
+        );
+    });
+
+    test("preserves a supplied cause for diagnostic chaining", () => {
+        const underlying = new Error("root cause");
+        const error = new InvalidExpansionLimitError("The 'http.bracketExpansion.maxDepth' config value", 0, { cause: underlying });
+
+        expect(error.cause).toBe(underlying);
     });
 });
