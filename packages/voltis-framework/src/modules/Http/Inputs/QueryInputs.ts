@@ -27,12 +27,11 @@ export type QueryValue = string | readonly QueryValue[] | { readonly [key: strin
  *   string-coercion pre-pass for the types where the wire format guarantees loss
  *   (see {@link InputValueCoercer}).
  *
- * When an expander is armed (the framework default), bracket-notation keys (`filter[status]`,
- * `tags[]`) are expanded into a nested object / array view, so `get` / `all` / `only` / `except`
- * return that structure — `get` returns {@link QueryValue}. Without an expander (e.g. a request
- * constructed directly in a test) the view is flat, exactly as the raw `URLSearchParams` reads.
- * `getAll`, `has`, `filled`, and the typed `as` / `tryAs` operate on the raw flat params regardless,
- * so repeated-key and scalar access is unchanged.
+ * Bracket-notation keys (`filter[status]`, `tags[]`) are expanded into a nested object / array view
+ * by the required {@link BracketKeyExpander}, so `get` / `all` / `only` / `except` return that
+ * structure — `get` returns {@link QueryValue}. `getAll`, `has`, `filled`, and the typed `as` /
+ * `tryAs` read the raw flat params instead, so repeated-key and scalar access is unaffected by
+ * nesting.
  *
  * The typed-coercion methods are intentionally `async` even though raw access is sync. The async
  * cost is real (`v.*` validators support async rules via `runValidation`), and pretending it's sync
@@ -45,30 +44,24 @@ export type QueryValue = string | readonly QueryValue[] | { readonly [key: strin
 export class QueryInputs
 {
     private readonly searchParams: URLSearchParams;
-    private readonly expander: BracketKeyExpander | null;
-    private nestedViewCache: Readonly<Record<string, QueryValue>> | null;
+    private readonly expander: BracketKeyExpander;
+    private expandedViewCache: Readonly<Record<string, QueryValue>> | null;
 
-    public constructor(searchParams: URLSearchParams, expander: BracketKeyExpander | null = null)
+    public constructor(searchParams: URLSearchParams, expander: BracketKeyExpander)
     {
         this.searchParams = searchParams;
         this.expander = expander;
-        this.nestedViewCache = null;
+        this.expandedViewCache = null;
     }
 
     /**
-     * Get the value for a query parameter, or `null` when absent. With an expander armed this is the
-     * expanded value — `get("filter")` for `?filter[status]=active` returns `{ status: "active" }`.
-     * Without one it is the raw first value for the key (use {@link getAll} for every value of a
-     * repeated key).
+     * Get the value for a query parameter, or `null` when absent — the expanded value, so
+     * `get("filter")` for `?filter[status]=active` returns `{ status: "active" }`. Use {@link getAll}
+     * for every raw value of a repeated key.
      */
     public get(name: string): QueryValue | null
     {
-        if (this.expander === null)
-        {
-            return this.searchParams.get(name);
-        }
-
-        const view = this.nestedView(this.expander);
+        const view = this.expandedView();
 
         return Object.prototype.hasOwnProperty.call(view, name) ? view[name] : null;
     }
@@ -113,36 +106,19 @@ export class QueryInputs
     }
 
     /**
-     * Project the query down to the named keys. With an expander armed this projects the expanded
-     * view (values are {@link QueryValue}); otherwise it is the raw first value per key. Missing keys
+     * Project the expanded query down to the named keys (values are {@link QueryValue}). Missing keys
      * are omitted rather than included as `undefined`. The returned object is frozen.
      */
     public only(names: readonly string[]): Readonly<Record<string, QueryValue>>
     {
+        const view = this.expandedView();
         const result = QueryInputs.createEmptyView();
-
-        if (this.expander !== null)
-        {
-            const view = this.nestedView(this.expander);
-
-            for (const name of names)
-            {
-                if (Object.prototype.hasOwnProperty.call(view, name))
-                {
-                    result[name] = view[name];
-                }
-            }
-
-            return Object.freeze(result);
-        }
 
         for (const name of names)
         {
-            const value = this.searchParams.get(name);
-
-            if (value !== null)
+            if (Object.prototype.hasOwnProperty.call(view, name))
             {
-                result[name] = value;
+                result[name] = view[name];
             }
         }
 
@@ -150,65 +126,35 @@ export class QueryInputs
     }
 
     /**
-     * The inverse of {@link only}: every key except the named ones. With an expander armed this is
-     * the expanded view minus those keys; otherwise the raw params, last-value-wins for repeats. The
-     * returned object is frozen.
+     * The inverse of {@link only}: the expanded query minus the named keys. The returned object is
+     * frozen.
      */
     public except(names: readonly string[]): Readonly<Record<string, QueryValue>>
     {
         const exclusions = new Set(names);
+        const view = this.expandedView();
         const result = QueryInputs.createEmptyView();
 
-        if (this.expander !== null)
-        {
-            const view = this.nestedView(this.expander);
-
-            for (const key of Object.keys(view))
-            {
-                if (exclusions.has(key))
-                {
-                    continue;
-                }
-
-                result[key] = view[key];
-            }
-
-            return Object.freeze(result);
-        }
-
-        for (const [key, value] of this.searchParams.entries())
+        for (const key of Object.keys(view))
         {
             if (exclusions.has(key))
             {
                 continue;
             }
 
-            result[key] = value;
+            result[key] = view[key];
         }
 
         return Object.freeze(result);
     }
 
     /**
-     * Every key/value as a frozen record. With an expander armed this is the full expanded view;
-     * otherwise the raw params, last-value-wins for repeats (use {@link getAll} for every value of a
+     * The full expanded query as a frozen record (use {@link getAll} for every raw value of a
      * repeated key).
      */
     public all(): Readonly<Record<string, QueryValue>>
     {
-        if (this.expander !== null)
-        {
-            return this.nestedView(this.expander);
-        }
-
-        const result = QueryInputs.createEmptyView();
-
-        for (const [key, value] of this.searchParams.entries())
-        {
-            result[key] = value;
-        }
-
-        return Object.freeze(result);
+        return this.expandedView();
     }
 
     /**
@@ -272,14 +218,14 @@ export class QueryInputs
      * {@link MalformedInputException}. Query leaves are always strings, so the expander's generic
      * `unknown` output is narrowed to {@link QueryValue} here.
      */
-    private nestedView(expander: BracketKeyExpander): Readonly<Record<string, QueryValue>>
+    private expandedView(): Readonly<Record<string, QueryValue>>
     {
-        if (this.nestedViewCache === null)
+        if (this.expandedViewCache === null)
         {
             try
             {
-                this.nestedViewCache = Object.freeze(
-                    expander.expand(this.searchParams.entries()) as Record<string, QueryValue>
+                this.expandedViewCache = Object.freeze(
+                    this.expander.expand(this.searchParams.entries()) as Record<string, QueryValue>
                 );
             }
             catch (error)
@@ -293,7 +239,7 @@ export class QueryInputs
             }
         }
 
-        return this.nestedViewCache;
+        return this.expandedViewCache;
     }
 
     /**

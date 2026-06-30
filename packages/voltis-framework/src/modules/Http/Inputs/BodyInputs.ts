@@ -52,13 +52,13 @@ export class BodyInputs
 {
     private readonly bodyInstance: HttpRequestBody;
     private readonly contentTypeHeader: string | null;
-    private readonly expander: BracketKeyExpander | null;
+    private readonly expander: BracketKeyExpander;
     private parsedViewPromise: Promise<Readonly<Record<string, unknown>>> | null;
 
     public constructor(
         bodyInstance: HttpRequestBody,
         contentTypeHeader: string | null,
-        expander: BracketKeyExpander | null = null
+        expander: BracketKeyExpander
     )
     {
         this.bodyInstance = bodyInstance;
@@ -397,37 +397,24 @@ export class BodyInputs
     }
 
     /**
-     * Build the form view from the parsed `FormData`: bracket-notation expansion when an expander
-     * is armed (the framework default — `user[name]` → `{ user: { name } }`, `tags[]` → an array),
-     * or a flat last-value-wins copy otherwise. A structural-limit breach (too deep / too many
-     * fields) surfaces as a 400 {@link MalformedInputException}.
+     * Build the form view from the parsed `FormData` by expanding bracket-notation keys
+     * (`user[name]` → `{ user: { name } }`, `tags[]` → an array). A structural-limit breach (too
+     * deep / too many fields) surfaces as a 400 {@link MalformedInputException}.
      */
     private expandFormData(formData: FormData): Record<string, unknown>
     {
-        if (this.expander !== null)
+        try
         {
-            try
-            {
-                return this.expander.expand(formData.entries());
-            }
-            catch (error)
-            {
-                if (error instanceof KeyExpansionError)
-                {
-                    throw MalformedInputException.fromExpansionError(error, "body");
-                }
-
-                throw error;
-            }
+            return this.expander.expand(formData.entries());
         }
-
-        const view = BodyInputs.createEmptyView();
-
-        for (const [key, value] of formData.entries())
+        catch (error)
         {
-            view[key] = value;
-        }
+            if (error instanceof KeyExpansionError)
+            {
+                throw MalformedInputException.fromExpansionError(error, "body");
+            }
 
-        return view;
+            throw error;
+        }
     }
 }
