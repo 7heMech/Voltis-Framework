@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 
@@ -23,12 +24,16 @@ import { v } from "@voltis/modules/Validation/Helpers/v";
 // invariants) live alongside the happy paths because the wire is
 // hostile and these accessors run on every request.
 
+// A stateless engine-default expander, shared across the suite (its limits don't vary). Each
+// `QueryInputs` is still built fresh per call so no parsed state leaks across tests.
+const expander = new BracketKeyExpander();
+
 function inputs(queryString: string): QueryInputs
 {
     // `URLSearchParams` accepts the bare `?foo=bar` style with or
     // without the leading `?`. Building a fresh instance per test
     // keeps state-leak across tests impossible.
-    return new QueryInputs(new URLSearchParams(queryString));
+    return new QueryInputs(new URLSearchParams(queryString), expander);
 }
 
 describe("QueryInputs", () => {
@@ -57,14 +62,12 @@ describe("QueryInputs", () => {
             expect(result).toBe("");
         });
 
-        test("returns the first value for a repeated key (?tag=a&tag=b → 'a')", () => {
-            // `URLSearchParams.get` returns the first; `getAll`
-            // returns every occurrence. Pinning the distinction so a
-            // future `query.get` refactor that switched to last-wins
-            // would be caught.
+        test("returns the last value for a repeated bare key (?tag=a&tag=b → 'b')", () => {
+            // A repeated bare key (no brackets) collapses last-value-wins in the expanded
+            // view — arrays are opt-in via `tag[]`. `getAll` still returns every occurrence.
             const result = inputs("tag=a&tag=b").get("tag");
 
-            expect(result).toBe("a");
+            expect(result).toBe("b");
         });
 
         test("key lookup is case-sensitive (URL spec — `Foo` !== `foo`)", () => {
@@ -173,13 +176,13 @@ describe("QueryInputs", () => {
             expect("b" in result).toBe(false);
         });
 
-        test("for repeated keys, takes the first value (matches `.get(name)` semantics)", () => {
-            // Consistency with `.get(name)` — both single-value
-            // accessors agree on which value wins. `getAll` is the
-            // accessor for the "I need every value" case.
+        test("for a repeated bare key, takes the last value (matches `.get(name)` semantics)", () => {
+            // Consistency with `.get(name)` — both single-value accessors read the expanded
+            // view, where a repeated bare key is last-value-wins. `getAll` is the accessor for
+            // the "I need every value" case.
             const result = inputs("tag=a&tag=b").only(["tag"]);
 
-            expect(result).toEqual({ tag: "a" });
+            expect(result).toEqual({ tag: "b" });
         });
 
         test("returns a frozen object — projection is a read-only snapshot", () => {
