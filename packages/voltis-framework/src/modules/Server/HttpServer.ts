@@ -34,6 +34,8 @@ export type HttpServerOptions = {
     // headless boots without `config/http.ts` — disables the framework
     // cap and leaves Bun's own transport default in charge.
     readonly globalMaxBodySize?: number | null;
+    // Expands bracket-notation form / query keys; threaded into each request at construction.
+    readonly inputExpander: BracketKeyExpander;
 };
 
 export class HttpServer
@@ -44,6 +46,7 @@ export class HttpServer
     private readonly cookieManager: CookieManager;
     private readonly urlGenerator: UrlGenerator | undefined;
     private readonly globalMaxBodySize: number | null;
+    private readonly inputExpander: BracketKeyExpander;
     private server: ReturnType<typeof Bun.serve> | null = null;
 
     // The server's bound scheme is fixed for its lifetime — captured once
@@ -58,6 +61,7 @@ export class HttpServer
         this.cookieManager = options.cookieManager;
         this.urlGenerator = options.urlGenerator;
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
+        this.inputExpander = options.inputExpander;
 
         this.httpKernel = new HttpKernel({
             router: options.router,
@@ -88,6 +92,7 @@ export class HttpServer
                     trustedProxyResolver: this.trustedProxyResolver,
                     cookieResolver: this.cookieManager,
                     urlGenerator: this.urlGenerator,
+                    inputExpander: this.inputExpander,
                 });
                 return await this.httpKernel.handle(context);
             },

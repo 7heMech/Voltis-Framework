@@ -31,6 +31,8 @@ export type ServerManagerOptions = {
     // The global `http.maxBodySize` in bytes (null when the boot has no
     // `config/http.ts` — headless kernels). Threaded like hostname/port.
     readonly globalMaxBodySize?: number | null;
+    // Expands bracket-notation form / query keys; threaded through to the server for request construction.
+    readonly inputExpander: BracketKeyExpander;
 };
 
 export class ServerManager
@@ -48,6 +50,7 @@ export class ServerManager
     private readonly port: number;
     private readonly exceptionHandlers: readonly ExceptionHandlerMapping[];
     private readonly globalMaxBodySize: number | null;
+    private readonly inputExpander: BracketKeyExpander;
 
     public constructor(options: ServerManagerOptions)
     {
@@ -63,6 +66,7 @@ export class ServerManager
         this.port = options.port;
         this.exceptionHandlers = options.exceptionHandlers ?? [];
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
+        this.inputExpander = options.inputExpander;
     }
 
     public boot(): void
@@ -79,6 +83,7 @@ export class ServerManager
             urlGenerator: this.urlGenerator,
             exceptionHandlers: this.exceptionHandlers,
             globalMaxBodySize: this.globalMaxBodySize,
+            inputExpander: this.inputExpander,
         });
     }
 

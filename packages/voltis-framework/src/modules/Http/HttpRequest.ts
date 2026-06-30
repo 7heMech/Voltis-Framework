@@ -69,6 +69,12 @@ export type RequestConnectionOptions = {
      * {@link PlainCookieResolver} when omitted (direct construction in tests).
      */
     readonly cookieResolver?: CookieResolver;
+    /**
+     * Expands bracket-notation form / query keys (`user[name]`, `tags[]`) into nested objects /
+     * arrays. Required — input expansion is core request handling, always wired by the server in
+     * production and by the test request factories. Never defaulted on the request itself.
+     */
+    readonly inputExpander: BracketKeyExpander;
 };
 
 export class HttpRequest<RouteParams extends object = RouteParamValues>
@@ -87,7 +93,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     private matchedRoute: MatchedRoute<RouteParamValues> | null;
     private queryInputsInstance: QueryInputs | null;
     private bodyInputsInstance: BodyInputs | null;
-    private inputExpander: BracketKeyExpander | null;
+    private readonly inputExpander: BracketKeyExpander;
     private acceptHeaderInstance: AcceptHeader | null;
     private resolvedForwarding: ResolvedForwarding | null;
     private requestUrlInstance: RequestUrl | null;
@@ -106,7 +112,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         remoteIp: string | null,
         serverScheme: HttpScheme,
         trustedProxyResolver: ForwardedHeaderResolver,
-        cookieResolver: CookieResolver
+        cookieResolver: CookieResolver,
+        inputExpander: BracketKeyExpander
     )
     {
         this.requestMethod = method;
@@ -123,7 +130,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         this.matchedRoute = null;
         this.queryInputsInstance = null;
         this.bodyInputsInstance = null;
-        this.inputExpander = null;
+        this.inputExpander = inputExpander;
         this.acceptHeaderInstance = null;
         this.resolvedForwarding = null;
         this.requestUrlInstance = null;
@@ -145,7 +152,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      */
     public static fromBunRequest(
         bunRequest: Request,
-        options: RequestConnectionOptions = {}
+        options: RequestConnectionOptions
     ): HttpRequest
     {
         const method = bunRequest.method.toUpperCase();
@@ -161,6 +168,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         const serverScheme = options.scheme ?? HttpRequest.deriveSchemeFromUrl(bunRequest.url);
         const trustedProxyResolver = options.trustedProxyResolver ?? ForwardedHeaderResolver.disabled();
         const cookieResolver = options.cookieResolver ?? PlainCookieResolver.instance();
+        const inputExpander = options.inputExpander;
 
         return new HttpRequest(
             method,
@@ -172,7 +180,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
             options.remoteIp ?? null,
             serverScheme,
             trustedProxyResolver,
-            cookieResolver
+            cookieResolver,
+            inputExpander
         );
     }
 
@@ -1001,18 +1010,6 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     public applyInputTransforms(runner: InputTransformRunner): void
     {
         this.bodyInstance.applyInputTransformRunner(runner);
-    }
-
-    /**
-     * Arm the bracket-notation input expander for this request. The kernel calls this once, before
-     * the handler runs, with the configured framework expander. When armed, the form-body view and
-     * the query view expand bracket keys (`user[name]`, `tags[]`) into nested objects / arrays;
-     * unarmed (the default, e.g. requests constructed directly in tests), input stays flat.
-     * Framework wiring; handlers never need to call it.
-     */
-    public applyInputExpansion(expander: BracketKeyExpander): void
-    {
-        this.inputExpander = expander;
     }
 
     /**

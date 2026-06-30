@@ -196,6 +196,16 @@ export class SystemKernel
             ? this.configRepository.getOrFail<number>("http.maxBodySize")
             : null;
 
+        // Resolve the configured bracket-key expander (registered by HttpFrameworkModule from the
+        // http.bracketExpansion limits) and thread it into the server for request construction. A
+        // minimal kernel with no HttpFrameworkModule — the same headless path the cookie manager and
+        // URL generator above handle — wires an engine-default expander so request construction still
+        // gets its required dependency. This is composition-root wiring, not the request defaulting
+        // its own dependency: every HttpRequest still receives an expander explicitly.
+        const inputExpander = this.serviceContainer.has(BracketKeyExpander)
+            ? await this.serviceContainer.resolve(BracketKeyExpander)
+            : new BracketKeyExpander();
+
         this.serverManager = new ServerManager({
             router: this.router,
             middlewareGlobalRegistry: this.middlewareGlobalRegistry,
@@ -209,6 +219,7 @@ export class SystemKernel
             port: this.port,
             exceptionHandlers: this.exceptionHandlers,
             globalMaxBodySize: globalMaxBodySize,
+            inputExpander: inputExpander,
         });
         this.serverManager.boot();
     }

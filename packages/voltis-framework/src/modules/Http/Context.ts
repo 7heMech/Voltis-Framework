@@ -66,7 +66,7 @@ export class Context
      * server supplies them on real traffic; tests omit them and each
      * field defaults to its correct value.
      */
-    public static create(bunRequest: Request, options: ContextOptions = {}): Context
+    public static create(bunRequest: Request, options: ContextOptions): Context
     {
         const request = HttpRequest.fromBunRequest(bunRequest, options);
         const response = new HttpResponse();
