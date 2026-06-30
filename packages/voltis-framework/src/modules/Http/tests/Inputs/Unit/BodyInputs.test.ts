@@ -1066,6 +1066,20 @@ describe("BodyInputs", () => {
             expect(all.tags).toEqual(["x", "y"]);
         });
 
+        test("the expanded form view is frozen at every depth — nested objects and arrays, not just the top level", async () => {
+            // `Object.freeze` is shallow; the expanded form view is nested, so it
+            // is deep-frozen. Pins that the nested container and the array are both
+            // frozen — the parsed body is a true read-only snapshot — and that a
+            // nested write on the shared, memoised view cannot silently corrupt it.
+            const request = urlencodedRequest("user[name]=Ada&tags[]=x&tags[]=y");
+            const view = await request.body.all();
+
+            expect(Object.isFrozen(view)).toBe(true);
+            expect(Object.isFrozen(view.user)).toBe(true);
+            expect(Object.isFrozen(view.tags)).toBe(true);
+            expect(() => { (view.user as Record<string, string>).name = "Mallory"; }).toThrow(TypeError);
+        });
+
         test("multipart: a File part coexists with a nested string field — the File passes through expansion untouched while 'profile[bio]' nests", async () => {
             // The richer multipart path through the expander. A binary File part
             // is an opaque LEAF value: the expander threads it through unchanged

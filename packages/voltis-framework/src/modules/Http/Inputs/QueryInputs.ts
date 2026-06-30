@@ -1,5 +1,6 @@
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
+import { InputViewFreezer } from "@voltis/modules/Http/Inputs/InputViewFreezer";
 import { Result } from "@voltis/modules/Utilities/Result";
 import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { KeyExpansionError } from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
@@ -224,7 +225,7 @@ export class QueryInputs
         {
             try
             {
-                this.expandedViewCache = Object.freeze(
+                this.expandedViewCache = InputViewFreezer.freeze(
                     this.expander.expand(this.searchParams.entries()) as Record<string, QueryValue>
                 );
             }

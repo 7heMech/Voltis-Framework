@@ -834,6 +834,32 @@ describe("QueryInputs", () => {
             });
         });
 
+        describe("deep immutability — the expanded view is frozen at every depth", () => {
+            test("nested objects and arrays in the expanded view are frozen, not just the top level", () => {
+                // `Object.freeze` is shallow, but the expander produces nested
+                // containers — so the view is deep-frozen for the "read-only
+                // snapshot" contract to hold below the first level.
+                const query = inputs("filter[status]=active&tags[]=x&tags[]=y");
+                const view = query.all();
+
+                expect(Object.isFrozen(view)).toBe(true);
+                expect(Object.isFrozen(view.filter)).toBe(true);
+                expect(Object.isFrozen(view.tags)).toBe(true);
+            });
+
+            test("Regression: a nested value on the shared, memoised view cannot be mutated, so a later read is never corrupted", () => {
+                // Before the deep freeze, `all().filter.status = 'x'` silently
+                // mutated the cached nested object, and a later `get('filter')` in
+                // the same request observed the corruption. The deep freeze makes
+                // that write throw under strict mode and leaves the view intact.
+                const query = inputs("filter[status]=active");
+                const view = query.all();
+
+                expect(() => { (view.filter as Record<string, string>).status = "mutated"; }).toThrow(TypeError);
+                expect(query.get("filter")).toEqual({ status: "active" });
+            });
+        });
+
         describe("QueryValue runtime shape — a typeof check distinguishes flat from nested", () => {
             test("a flat key yields a string; a bracket key yields a non-null object — distinguishable at runtime", () => {
                 // `get(...)` returns `QueryValue | null` = string | array |

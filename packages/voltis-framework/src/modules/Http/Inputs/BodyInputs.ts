@@ -2,6 +2,7 @@ import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeade
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
+import { InputViewFreezer } from "@voltis/modules/Http/Inputs/InputViewFreezer";
 import { Result } from "@voltis/modules/Utilities/Result";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
@@ -393,7 +394,7 @@ export class BodyInputs
             view = runner(view) as Record<string, unknown>;
         }
 
-        return Object.freeze(view);
+        return InputViewFreezer.freeze(view);
     }
 
     /**
