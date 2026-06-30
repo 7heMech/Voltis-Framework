@@ -75,12 +75,14 @@ describe("BracketKeyExpander — array→object coercion when a named segment ke
     });
 });
 
-describe("BracketKeyExpander — non-digit segments are never array indices", () =>
+describe("BracketKeyExpander — non-canonical numeric segments are never array indices", () =>
 {
-    // Only a contiguous run of decimal digits (`/^\d+$/`) counts as an array index. Anything that
-    // merely *looks* numeric to `Number()` — a float, a sign, scientific notation, a hex literal —
-    // is a NAMED key and forces the node to be a plain object. Each case below would silently
-    // corrupt into a sparse/huge array if the engine ever delegated index detection to `Number()`.
+    // Only a CANONICAL array index counts: a run of decimal digits with no leading zero (`0`, `1`,
+    // `42` — never `01`, `00`). Anything else that merely *looks* numeric — a float, a sign,
+    // scientific notation, a hex literal, or a leading-zero form — is a NAMED key and forces the
+    // node to be a plain object. This mirrors the ECMAScript array-index rule (a key is an index
+    // only if the string form of its integer value is the key itself); a leading-zero segment fails
+    // it, so it must never silently produce a surprising multi-element array from distinct string keys.
 
     test("a[1.5]=x is a named key (a float is not a digit run): node is an object keyed '1.5'", () =>
     {
@@ -131,6 +133,49 @@ describe("BracketKeyExpander — non-digit segments are never array indices", ()
 
         expect(Array.isArray(result.a)).toBe(false);
         expect(result).toEqual({ a: { "0": "x", "1.5": "y" } });
+    });
+
+    test("a[01]=x is a named key (a leading-zero form is not a canonical index): node is an object keyed '01'", () =>
+    {
+        const result = expand([["a[01]", "x"]]);
+
+        expect(Array.isArray(result.a)).toBe(false);
+        expect(result).toEqual({ a: { "01": "x" } });
+    });
+
+    test("a[00]=x and a[007]=x are named keys: each is an object keyed by the verbatim leading-zero string", () =>
+    {
+        const doubleZero = expand([["a[00]", "x"]]);
+
+        expect(Array.isArray(doubleZero.a)).toBe(false);
+        expect(doubleZero).toEqual({ a: { "00": "x" } });
+        expect(expand([["a[007]", "x"]])).toEqual({ a: { "007": "x" } });
+    });
+
+    test("a[01]=x then a[1]=y stay DISTINCT object keys — a leading-zero form never collides with, nor arrays alongside, the canonical index", () =>
+    {
+        // Regression: `01` once passed the bare `/^\d+$/` index test and produced a surprising
+        // two-element array alongside `a[1]`. A leading-zero form is now a named key, so the two
+        // land as separate string keys on a plain object — no array, no collision, no Number()
+        // normalisation. Array.isArray pins that the node never became an array.
+        const result = expand([
+            ["a[01]", "x"],
+            ["a[1]", "y"],
+        ]);
+
+        expect(Array.isArray(result.a)).toBe(false);
+        expect(result).toEqual({ a: { "1": "y", "01": "x" } });
+    });
+
+    test("a[0]=x then a[01]=y coerces the started array to an object: the leading-zero segment is the named key that forces coercion", () =>
+    {
+        const result = expand([
+            ["a[0]", "x"],
+            ["a[01]", "y"],
+        ]);
+
+        expect(Array.isArray(result.a)).toBe(false);
+        expect(result).toEqual({ a: { "0": "x", "01": "y" } });
     });
 });
 

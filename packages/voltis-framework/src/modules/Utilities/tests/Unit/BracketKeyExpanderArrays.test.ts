@@ -191,55 +191,15 @@ describe("BracketKeyExpander array semantics", () => {
         });
     });
 
-    describe("adversarial: leading-zero indices are kept as DISTINCT digit keys, not normalised by Number()", () => {
-        test("`a[01]` and `a[1]` do NOT collide — both pass the digit test as distinct string keys, yielding a TWO-element array", () => {
-            // The grammar's index test is `/^\d+$/`, which accepts "01" as a digit segment but keeps
-            // it verbatim — it is NOT coerced to the canonical "1". So "01" and "1" are two separate
-            // container keys and the dense materialise produces two elements, NOT one. Pinning both
-            // the length and the exact ordering guards the engine's choice to store the literal digit
-            // string rather than a Number-normalised index.
-            const result = expand([
-                ["a[01]", "x"],
-                ["a[1]", "y"],
-            ]);
-
-            const array = result.a as unknown[];
-
-            expect(Array.isArray(array)).toBe(true);
-            expect(array.length).toBe(2);
-            // Ordering is ["y","x"]: the canonical index key "1" (value "y") enumerates before the
-            // non-canonical string key "01" (value "x"), and the stable numeric-tie sort preserves
-            // that. Independent of encounter order — the reverse-order expansion below ties it down.
-            expect(result).toEqual({ a: ["y", "x"] });
-        });
-
-        test("`a[1]` then `a[01]` (reverse encounter order) gives the SAME ['y','x'] — ordering is key-driven, not insertion-driven", () => {
-            const result = expand([
-                ["a[1]", "y"],
-                ["a[01]", "x"],
-            ]);
-
-            expect(result).toEqual({ a: ["y", "x"] });
-        });
-
-        test("`a[00]` alone is a single digit key naming one slot, yielding a one-element array", () => {
-            const result = expand([["a[00]", "x"]]);
+    describe("canonical-index boundary: a multi-digit index with no leading zero IS a real array index", () => {
+        // The counterpart to the leading-zero coercion cases (owned by the Conflicts suite): a
+        // canonical multi-digit segment like `10` stays a genuine array index, so the engine's
+        // "no leading zero" rule never over-rejects an ordinary index.
+        test("`a[10]` keys a real array (a canonical multi-digit index, never coerced to an object)", () => {
+            const result = expand([["a[10]", "x"]]);
 
             expect(Array.isArray(result.a)).toBe(true);
-            expect((result.a as unknown[]).length).toBe(1);
             expect(result).toEqual({ a: ["x"] });
-        });
-
-        test("`a[00]` and `a[0]` are distinct digit keys — a two-element array ordered canonical-index-first ['y','x']", () => {
-            const result = expand([
-                ["a[00]", "x"],
-                ["a[0]", "y"],
-            ]);
-
-            const array = result.a as unknown[];
-
-            expect(array.length).toBe(2);
-            expect(result).toEqual({ a: ["y", "x"] });
         });
     });
 });

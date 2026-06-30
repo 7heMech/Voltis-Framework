@@ -172,7 +172,7 @@ export class BracketKeyExpander
             return "";
         }
 
-        if (BracketKeyExpander.isDigits(segment))
+        if (BracketKeyExpander.isArrayIndex(segment))
         {
             if (state.arrayNodes.has(container))
             {
@@ -334,11 +334,23 @@ export class BracketKeyExpander
 
     private static isArrayMarker(segment: string): boolean
     {
-        return segment === "" || BracketKeyExpander.isDigits(segment);
+        return segment === "" || BracketKeyExpander.isArrayIndex(segment);
     }
 
-    private static isDigits(segment: string): boolean
+    /**
+     * Whether a segment is a canonical array index: ASCII digits with no leading zero, so `0`, `1`,
+     * and `42` qualify but `01`, `00`, and `007` do not. A non-canonical numeric segment is treated
+     * as a named object key — exactly like `1.5` or `-1` — so it coerces its container to a plain
+     * object rather than silently producing a surprising multi-element array. Mirrors the ECMAScript
+     * array-index rule: a key is an index only if stringifying its integer value yields the key back.
+     */
+    private static isArrayIndex(segment: string): boolean
     {
-        return segment.length > 0 && /^\d+$/.test(segment);
+        if (/^\d+$/.test(segment) === false)
+        {
+            return false;
+        }
+
+        return segment === "0" || segment.startsWith("0") === false;
     }
 }
