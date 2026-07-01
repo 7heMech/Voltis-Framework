@@ -162,7 +162,12 @@ export abstract class RequestValidation
         resolveNamedRule: NamedRuleResolver | null = null
     ): Promise<InferRequest<this>>
     {
-        const prepared = await this.prepare(rawData);
+        // `prepare()` is allowed to reshape the body in place, but an HTTP request body is a
+        // deep-frozen read-model. Hand `prepare()` a mutable copy when the input is frozen so an
+        // in-place `prepare()` keeps working, while `request.body.*` / `request.json()` stay
+        // immutable. A non-frozen input (ad-hoc / test data) is passed straight through unchanged.
+        const preparableData = Object.isFrozen(rawData) ? structuredClone(rawData) : rawData;
+        const prepared = await this.prepare(preparableData);
         const schemaValidator = this.schema();
         const customMessages = this.messages();
         const attributeOverrides = this.attributes();
