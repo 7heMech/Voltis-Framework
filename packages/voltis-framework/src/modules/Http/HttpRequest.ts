@@ -143,12 +143,14 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     /**
      * Create a Voltis HTTP request from a Bun Request.
      *
-     * The `options` carry the server-observed connection facts and the
-     * trusted-proxy resolver (see {@link RequestConnectionOptions}). They
-     * are supplied by the server on real traffic and omitted in tests,
-     * where each field defaults to its correct value: `remoteIp` is
-     * `null`, the scheme is derived from the request URL's protocol, and
-     * the resolver is a disabled (direct-connection) one.
+     * The `options` carry the server-observed connection facts, the trusted-proxy
+     * resolver, and the input expander (see {@link RequestConnectionOptions}).
+     * `options` is required because it carries the mandatory `inputExpander`,
+     * which is never defaulted — supplied by the server on real traffic and by the
+     * test request factories in tests. The other connection facts within it are
+     * optional and default to their correct values: `remoteIp` is `null`, the
+     * scheme is derived from the request URL's protocol, the resolver is a disabled
+     * (direct-connection) one, and cookies use the plaintext resolver.
      */
     public static fromBunRequest(
         bunRequest: Request,

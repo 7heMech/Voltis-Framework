@@ -143,18 +143,12 @@ Because the middleware runs earlier in the pipeline and short-circuits when no t
 `Context` has a private constructor and is built through a static factory:
 
 ```typescript
-public static create(bunRequest: Request, remoteIp: string | null = null): Context
+public static create(bunRequest: Request, options: ContextOptions): Context
 ```
 
-`Context.create(...)` wires up an `HttpRequest` (via `HttpRequest.fromBunRequest(bunRequest, remoteIp)`) and a fresh `HttpResponse`, then wraps both in a single `Context`. The framework's server calls this for you on every incoming request — it is how the client's remote IP is threaded down to `context.request`.
+`Context.create(...)` wires up an `HttpRequest` (via `HttpRequest.fromBunRequest(bunRequest, options)`) and a fresh `HttpResponse`, then wraps both in a single `Context`. The framework's server calls this for you on every incoming request, supplying the `options` — the server-observed connection facts (remote IP, scheme), the trusted-proxy and cookie resolvers, the input expander, and the URL generator.
 
-You will rarely call `Context.create(...)` directly in application code; the framework hands you a fully-built `Context` in every middleware and handler. It is occasionally useful when constructing a request context by hand, for example in a test that exercises a controller action in isolation.
-
-```typescript
-import { Context } from "voltis/http";
-
-const context = Context.create(new Request("https://example.test/calendar"));
-```
+You never call `Context.create(...)` directly in application code — the framework hands you a fully-built `Context` in every middleware and handler. (The framework's own test suite builds one through dedicated request factories that supply the required `options`; a `Context` is never constructed by hand in userland.)
 
 ---
 
