@@ -25,6 +25,7 @@ await context.request.body.get("age");       // "30"   — untouched
 - **Applied once, at the parse layer, before your handler.** Reflected in `request.body.*` (`get` / `all` / `only` / …) **and** in `request.json()`.
 - **The raw bytes are never touched.** `request.bytes()` / `request.arrayBuffer()` always return the body exactly as sent.
 - **Form bodies have one deliberate asymmetry.** `request.body.*` reflects the transforms; native `request.formData()` returns the raw `FormData` unchanged — covered in detail [below](#form-bodies-the-formdata-asymmetry).
+- **XML bodies are outside the pipeline entirely.** `request.xml()` is parsed and deep-frozen but never transformed — a permanent, deliberate boundary explained [below](#xml-bodies-outside-the-transform-pipeline).
 - **Opt out per route or group** with `.withoutInputTransform(...)` — the parse-layer mirror of `.withoutMiddleware(...)`.
 - **Write your own** by implementing the one-method `InputTransform` contract and adding the class to the list — it is resolved through the service container (so it may inject **singleton** dependencies) and reused for the app's lifetime, so keep it stateless.
 
@@ -97,7 +98,7 @@ A transform runs over the **parsed body view**, once, before your handler. That 
 | `request.formData()` | **No** | Native form parse — see [the asymmetry](#form-bodies-the-formdata-asymmetry) |
 | `request.bytes()` / `request.arrayBuffer()` / `request.rawBody()` | **No** | Raw bytes, exactly as sent |
 | `request.text()` | **No** | Raw whole-body text |
-| `request.xml()` | **No** | Parsed XML — not part of the input view |
+| `request.xml()` | **No** | Deliberately outside the pipeline — see [XML bodies](#xml-bodies-outside-the-transform-pipeline) |
 
 For a JSON body, the rule is simple — every key-addressable read sees the normalised input:
 
@@ -135,6 +136,18 @@ form.get("bio");                                 // ""          — still the em
 The practical guidance: **read form fields through `request.body.*`** to get the normalised value. Reach for `request.formData()` only when you specifically want the raw, exactly-as-sent form — and remember it skips the pipeline. Multipart `File` parts are returned untouched by both paths (a transform never walks into a file — see [The leaf walker](#the-leaf-walker)).
 
 Form bodies are also **expanded from bracket notation before the transforms run**, so a transform sees and normalises the *nested* structure (`user[name]` as part of `{ user: { name } }`), not the flat wire keys — `TrimStrings` reaches a leaf however deep it nests. See [Input expansion](./input-expansion.md).
+
+---
+
+## XML bodies: outside the transform pipeline
+
+Input transforms never run over a parsed XML body. `request.xml()` sits outside the pipeline **deliberately and permanently** — a decided boundary, not a gap awaiting implementation — for three reasons:
+
+- **XML is not part of the input view.** Transforms normalise the field view — `request.body.*` and the whole-body `request.json()` parse it is built from. `request.xml()` is a standalone whole-document parser, like `request.text()`: you ask for the parsed document, not for fields in the input view, so it follows the raw-accessor rule rather than the field-view rule.
+- **Trimming already happens inside the parser.** The hardened XML engine trims the whitespace around every text and attribute value as it parses — `<name>  Ada  </name>` comes back as `"Ada"` — so `TrimStrings` would have nothing left to do.
+- **`ConvertEmptyStringsToNull` would rewrite what the document says.** An explicitly-present empty element — `<middleName/>` or `<middleName></middleName>` — parses to `""`, and in XML that presence is *meaningful*: "this field exists and is empty" is a different statement from "this field is absent" (PATCH-style clear-this-field semantics, flag elements). Converting it to `null` would silently erase that distinction — precisely the hidden, surprising normalisation Voltis refuses to perform. JSON's `""` carries no such presence convention, which is why the conversion is safe on the field view and wrong here.
+
+`request.xml()` still gets the rest of the body contract: it parses through the [hardened XML engine](./xml.md#security-parsing-untrusted-xml-safely) and the result is **deep-frozen** like `request.json()`. To normalise an XML payload, derive from it in the handler — `structuredClone(await request.xml())` for a fully mutable copy — exactly as you would any other [frozen input](./immutable-input.md#the-escape-hatches).
 
 ---
 
@@ -310,7 +323,7 @@ The framework keeps two distinct views of the body, and transforms only ever tou
 
 - **The raw accessors** — `request.bytes()`, `request.arrayBuffer()`, `request.rawBody()`, `request.text()`, and the native `request.formData()` — hand back the body exactly as sent: untransformed, and (for the byte / form accessors) mutable. The runner never runs on any of these.
 - **The transformed input view** — `request.body.*` and `request.json()` — is where the transform runner is applied, once, and memoised. Both are **deep-frozen** read-models afterwards: `request.body.*` is the frozen field view, and `request.json()` hands back the same frozen parsed structure (nested included), so a nested write throws rather than silently corrupting what a later read sees. `structuredClone(...)` it when you need a mutable copy.
-- **`request.xml()`** parses through the hardened XML engine and is **deep-frozen** like `json()`, but is **not** run through the input-transform pipeline (XML is not part of the field view).
+- **`request.xml()`** parses through the hardened XML engine and is **deep-frozen** like `json()`, but is **not** run through the input-transform pipeline — see [XML bodies: outside the transform pipeline](#xml-bodies-outside-the-transform-pipeline) for why.
 
 So a transform can never corrupt the original payload: if you need the bytes as they arrived (signature verification, a raw passthrough, a non-UTF-8 body), the raw accessors are always untouched. (Reading a non-UTF-8 body is covered in [Character encoding](../../architecture/character-encoding.md#reading-a-non-utf-8-body).)
 
