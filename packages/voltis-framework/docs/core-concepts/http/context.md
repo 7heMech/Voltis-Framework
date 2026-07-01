@@ -83,9 +83,9 @@ The full surface:
 
 `get<StateType>` casts the stored value to the generic you pass — the map itself holds `unknown`, so the type you assert is a contract you are responsible for keeping consistent between the writer and the reader. Pairing a typed `set<User>("user", user)` with a matching `get<User>("user")` keeps both ends honest.
 
-### A realistic example: auth middleware stashes the user
+### A realistic example: middleware resolves the current tenant
 
-The canonical use of the state map is an authentication middleware that resolves the current user once, then makes it available to every handler downstream without re-running the lookup.
+The canonical use of the state map is a middleware that computes something once — here the current tenant, resolved from the request host — and makes it available to every handler downstream without re-running the lookup. The raw host is *input* (immutable); the resolved `Tenant` is *computed app data*, so it belongs in the state map rather than on the request.
 
 ```typescript
 import {
@@ -96,21 +96,22 @@ import {
     type MiddlewareNext,
 } from "voltis/http";
 
-export class AuthMiddleware extends Middleware
+// Illustrative — assumes an injected tenant repository and a `Tenant` type.
+export class ResolveTenantMiddleware extends Middleware
 {
     public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        const token = context.request.header("Authorization");
+        const host = context.request.host();
 
-        if (token === null)
+        const tenant = await this.tenants.findByHost(host);
+
+        if (tenant === null)
         {
-            return context.response.text("Unauthorized", HttpStatus.UNAUTHORIZED);
+            return context.response.text("Unknown tenant", HttpStatus.NOT_FOUND);
         }
 
-        const user = await this.authService.resolveUser(token);
-
-        // Share the resolved user with everything further down the pipeline.
-        context.set<User>("user", user);
+        // Share the resolved tenant with everything further down the pipeline.
+        context.set<Tenant>("tenant", tenant);
 
         return next();
     }
@@ -120,20 +121,20 @@ export class AuthMiddleware extends Middleware
 The handler then reads it back with the same key and type, with no second lookup:
 
 ```typescript
-public async profile(context: Context): Promise<HttpResponse>
+public async dashboard(context: Context): Promise<HttpResponse>
 {
-    const user = context.get<User>("user");
+    const tenant = context.get<Tenant>("tenant");
 
-    if (user === undefined)
+    if (tenant === undefined)
     {
-        return context.response.text("Unauthorized", HttpStatus.UNAUTHORIZED);
+        return context.response.text("Unknown tenant", HttpStatus.NOT_FOUND);
     }
 
-    return context.response.json({ id: user.id, email: user.email });
+    return context.response.json({ id: tenant.id, name: tenant.name });
 }
 ```
 
-Because the auth middleware runs earlier in the pipeline and short-circuits when there is no token, a handler that is mounted behind it can rely on the `"user"` key being present — but reading defensively (the `undefined` check above) keeps the handler safe if it is ever mounted on a route the middleware does not cover.
+Because the middleware runs earlier in the pipeline and short-circuits when no tenant matches, a handler mounted behind it can rely on the `"tenant"` key being present — but reading defensively (the `undefined` check above) keeps the handler safe if it is ever mounted on a route the middleware does not cover.
 
 ---
 
@@ -142,24 +143,19 @@ Because the auth middleware runs earlier in the pipeline and short-circuits when
 `Context` has a private constructor and is built through a static factory:
 
 ```typescript
-public static create(bunRequest: Request, remoteIp: string | null = null): Context
+public static create(bunRequest: Request, options: ContextOptions): Context
 ```
 
-`Context.create(...)` wires up an `HttpRequest` (via `HttpRequest.fromBunRequest(bunRequest, remoteIp)`) and a fresh `HttpResponse`, then wraps both in a single `Context`. The framework's server calls this for you on every incoming request — it is how the client's remote IP is threaded down to `context.request`.
+`Context.create(...)` wires up an `HttpRequest` (via `HttpRequest.fromBunRequest(bunRequest, options)`) and a fresh `HttpResponse`, then wraps both in a single `Context`. The framework's server calls this for you on every incoming request, supplying the `options` — the server-observed connection facts (remote IP, scheme), the trusted-proxy and cookie resolvers, the input expander, and the URL generator.
 
-You will rarely call `Context.create(...)` directly in application code; the framework hands you a fully-built `Context` in every middleware and handler. It is occasionally useful when constructing a request context by hand, for example in a test that exercises a controller action in isolation.
-
-```typescript
-import { Context } from "voltis/http";
-
-const context = Context.create(new Request("https://example.test/calendar"));
-```
+You never call `Context.create(...)` directly in application code — the framework hands you a fully-built `Context` in every middleware and handler. (The framework's own test suite builds one through dedicated request factories that supply the required `options`; a `Context` is never constructed by hand in userland.)
 
 ---
 
 ## Related
 
 - [Request](./request.md) — the full `HttpRequest` surface: typed query and body accessors, route parameters, and header helpers reached through `context.request`.
+- [Immutable request input](./immutable-input.md) — why the state map (not the request) is the home for forward-looking data: request input is a frozen read-model you never rewrite.
 - [Response](./response.md) — the `context.response` builder: JSON / HTML / text / XML helpers, status, headers, and redirects.
 - [Content Negotiation](./content-negotiation.md) — `context.respondTo({...})`, `request.wantsJson()`, and serving the right representation per `Accept`.
 - [Middleware](../middleware.md) — the pipeline that threads the `Context` through your app, including the response-return contract that relies on the shared `context.response`.

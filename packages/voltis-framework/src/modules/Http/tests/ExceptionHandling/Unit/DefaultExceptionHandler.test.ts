@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, spyOn, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
@@ -28,7 +29,7 @@ function createContext(path: string, method: string = "GET"): Context
     // These tests assert the JSON error shape, so they act as a JSON/API
     // client — the framework negotiates error responses and would otherwise
     // return an HTML page for a request with no `Accept` header.
-    return Context.create(new Request(`https://voltis.test${path}`, {
+    return testContext(new Request(`https://voltis.test${path}`, {
         method: method,
         headers: { Accept: "application/json" },
     }));
@@ -46,7 +47,7 @@ function createBrowserContext(path: string, method: string = "GET"): Context
     // `false` — so the handler renders the negotiated HTML error page rather
     // than the JSON envelope. This is the counterpart to `createContext`, which
     // acts as a JSON/API client.
-    return Context.create(new Request(`https://voltis.test${path}`, {
+    return testContext(new Request(`https://voltis.test${path}`, {
         method: method,
         headers: { Accept: "text/html" },
     }));

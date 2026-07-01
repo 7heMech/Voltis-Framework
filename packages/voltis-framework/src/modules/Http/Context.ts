@@ -61,12 +61,14 @@ export class Context
     /**
      * Create a new Context from a Bun Request.
      *
-     * The `options` carry the server-observed connection facts and the
-     * trusted-proxy resolver (see {@link RequestConnectionOptions}). The
-     * server supplies them on real traffic; tests omit them and each
-     * field defaults to its correct value.
+     * The `options` carry the server-observed connection facts, the trusted-proxy
+     * resolver, and the input expander (see {@link RequestConnectionOptions}).
+     * `options` is required because it carries the mandatory `inputExpander`,
+     * which is never defaulted — the server supplies it on real traffic and the
+     * test request factories supply it in tests. The other connection facts within
+     * `options` are optional and default to their correct values.
      */
-    public static create(bunRequest: Request, options: ContextOptions = {}): Context
+    public static create(bunRequest: Request, options: ContextOptions): Context
     {
         const request = HttpRequest.fromBunRequest(bunRequest, options);
         const response = new HttpResponse();

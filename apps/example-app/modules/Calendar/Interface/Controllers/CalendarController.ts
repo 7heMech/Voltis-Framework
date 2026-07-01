@@ -77,6 +77,21 @@ export class CalendarControllerDefinition extends Controller
         void context.request.params.id;
         return context.response.empty();
     }
+
+    // Bracket-notation input-expansion diagnostics — echoes the parsed body and
+    // query exactly as the framework expanded them, so the e2e build smoke
+    // (scripts/e2e-build-smoke-test.ts) can prove the expansion wiring survives
+    // the minified bundle end-to-end. `user[name]=Ada&tags[]=x&tags[]=y` becomes
+    // { user: { name: 'Ada' }, tags: ['x', 'y'] }; a key nesting deeper than the
+    // configured maxDepth is rejected with 400 malformed_input before this runs.
+    // body.all() is async (the body may still be streaming); query.all() is sync.
+    public async echoExpandedInput(context: Context): Promise<HttpResponse>
+    {
+        return context.response.json({
+            body: await context.request.body.all(),
+            query: context.request.query.all(),
+        });
+    }
 }
 
 export const CalendarController = bindController(CalendarControllerDefinition);

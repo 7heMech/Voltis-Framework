@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { KeyExpansionError } from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
+import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 
@@ -23,12 +26,16 @@ import { v } from "@voltis/modules/Validation/Helpers/v";
 // invariants) live alongside the happy paths because the wire is
 // hostile and these accessors run on every request.
 
+// A stateless engine-default expander, shared across the suite (its limits don't vary). Each
+// `QueryInputs` is still built fresh per call so no parsed state leaks across tests.
+const expander = new BracketKeyExpander();
+
 function inputs(queryString: string): QueryInputs
 {
     // `URLSearchParams` accepts the bare `?foo=bar` style with or
     // without the leading `?`. Building a fresh instance per test
     // keeps state-leak across tests impossible.
-    return new QueryInputs(new URLSearchParams(queryString));
+    return new QueryInputs(new URLSearchParams(queryString), expander);
 }
 
 describe("QueryInputs", () => {
@@ -57,14 +64,12 @@ describe("QueryInputs", () => {
             expect(result).toBe("");
         });
 
-        test("returns the first value for a repeated key (?tag=a&tag=b → 'a')", () => {
-            // `URLSearchParams.get` returns the first; `getAll`
-            // returns every occurrence. Pinning the distinction so a
-            // future `query.get` refactor that switched to last-wins
-            // would be caught.
+        test("returns the last value for a repeated bare key (?tag=a&tag=b → 'b')", () => {
+            // A repeated bare key (no brackets) collapses last-value-wins in the expanded
+            // view — arrays are opt-in via `tag[]`. `getAll` still returns every occurrence.
             const result = inputs("tag=a&tag=b").get("tag");
 
-            expect(result).toBe("a");
+            expect(result).toBe("b");
         });
 
         test("key lookup is case-sensitive (URL spec — `Foo` !== `foo`)", () => {
@@ -173,13 +178,13 @@ describe("QueryInputs", () => {
             expect("b" in result).toBe(false);
         });
 
-        test("for repeated keys, takes the first value (matches `.get(name)` semantics)", () => {
-            // Consistency with `.get(name)` — both single-value
-            // accessors agree on which value wins. `getAll` is the
-            // accessor for the "I need every value" case.
+        test("for a repeated bare key, takes the last value (matches `.get(name)` semantics)", () => {
+            // Consistency with `.get(name)` — both single-value accessors read the expanded
+            // view, where a repeated bare key is last-value-wins. `getAll` is the accessor for
+            // the "I need every value" case.
             const result = inputs("tag=a&tag=b").only(["tag"]);
 
-            expect(result).toEqual({ tag: "a" });
+            expect(result).toEqual({ tag: "b" });
         });
 
         test("returns a frozen object — projection is a read-only snapshot", () => {
@@ -717,6 +722,246 @@ describe("QueryInputs", () => {
             const result = inputs("a=1").only(["toString", "constructor"]);
 
             expect(result).toEqual({});
+        });
+    });
+
+    describe("bracket-key expansion (query strings)", () => {
+        // The expanded view is the load-bearing behaviour: bracket-notation
+        // query keys (`filter[status]`, `sort[]`, `filter[tags][]`) become a
+        // nested object / array structure, and the accessors SPLIT across two
+        // sources — `get` / `all` / `only` / `except` read the EXPANDED view,
+        // while `getAll` / `has` / `filled` (and the typed `as` / `tryAs`) read
+        // the RAW flat `URLSearchParams`. These tests pin that split and the
+        // 400 surface on a structural-limit breach. They deliberately do NOT
+        // re-test the engine's grammar matrix (owned by the BracketKeyExpander
+        // suite) — only how QueryInputs presents and splits across it.
+
+        describe("the expanded view — get() / all() return nested structure", () => {
+            test("a single nested key (`?filter[status]=active`) expands to a nested object under `filter`", () => {
+                const query = inputs("filter[status]=active");
+
+                expect(query.get("filter")).toEqual({ status: "active" });
+            });
+
+            test("all() exposes the nested object under its top-level key", () => {
+                // The bulk projection reads the same expanded view, so the
+                // nesting is visible there too — a caller dumping all() sees
+                // structure, not the raw bracket key.
+                const query = inputs("filter[status]=active");
+
+                expect(query.all().filter).toEqual({ status: "active" });
+            });
+
+            test("an array key (`?sort[]=name&sort[]=date`) expands to a real ordered array", () => {
+                // `[]` is the opt-in array syntax. Order follows URL order.
+                const query = inputs("sort[]=name&sort[]=date");
+
+                expect(query.get("sort")).toEqual(["name", "date"]);
+                expect(Array.isArray(query.get("sort"))).toBe(true);
+            });
+
+            test("nested + array (`?filter[tags][]=a&filter[tags][]=b`) expands to an array nested inside an object", () => {
+                // Compound case: bracket nesting and the `[]` array cursor
+                // combine. `filter` is an object whose `tags` is an array.
+                const query = inputs("filter[tags][]=a&filter[tags][]=b");
+
+                expect(query.get("filter")).toEqual({ tags: ["a", "b"] });
+            });
+        });
+
+        describe("the accessor split — expanded readers vs raw readers", () => {
+            // The single most important contract of this feature: which
+            // accessors see nesting and which never do. A regression that
+            // routed `getAll` through the expanded view (or `get` through the
+            // raw params) would break userland that relies on the split.
+
+            test("for a repeated bare key, getAll() reads RAW (every occurrence) while get() reads EXPANDED (last-wins)", () => {
+                // `?tag=a&tag=b` — the raw side preserves both occurrences; the
+                // expanded side collapses last-value-wins because arrays are
+                // opt-in via `tag[]`, never implicit for a repeated bare key.
+                const query = inputs("tag=a&tag=b");
+
+                expect(query.getAll("tag")).toEqual(["a", "b"]);
+                expect(query.get("tag")).toBe("b");
+            });
+
+            test("for a bracket key, has()/getAll() see the RAW bracket key, while get() on the raw key is null and the expanded parent holds the value", () => {
+                // `?filter[status]=active`. The raw flat params still contain a
+                // literal key named `filter[status]` — `has` and `getAll` find
+                // it verbatim. But `get("filter[status]")` reads the EXPANDED
+                // view, where no such top-level key exists (it became
+                // `filter.status`), so it is null; the structure lives under
+                // `get("filter")`.
+                const query = inputs("filter[status]=active");
+
+                expect(query.has("filter[status]")).toBe(true);
+                expect(query.getAll("filter[status]")).toEqual(["active"]);
+                expect(query.get("filter[status]")).toBeNull();
+                expect(query.get("filter")).toEqual({ status: "active" });
+            });
+
+            test("only() projects the EXPANDED nested value for a bracket key", () => {
+                // `only(["filter"])` reaches into the expanded view, so the
+                // projected value is the nested object — not a flat string.
+                const query = inputs("filter[status]=active");
+
+                expect(query.only(["filter"])).toEqual({ filter: { status: "active" } });
+            });
+
+            test("filled() reads the RAW bracket key, unaffected by expansion", () => {
+                // `filled` is a raw-side emptiness check. The literal
+                // `filter[status]` key carries a non-empty value, so it is
+                // filled — expansion does not change that answer.
+                const query = inputs("filter[status]=active");
+
+                expect(query.filled("filter[status]")).toBe(true);
+            });
+        });
+
+        describe("memoisation — the expanded view is built once", () => {
+            test("all() called twice returns the SAME frozen object reference", () => {
+                // The expanded view is cached on first access and frozen, so
+                // repeated reads are cheap and stable. A regression that
+                // rebuilt the view per call would return a fresh object each
+                // time and fail the identity check.
+                const query = inputs("filter[status]=active&sort[]=name");
+
+                const first = query.all();
+                const second = query.all();
+
+                expect(second).toBe(first);
+                expect(Object.isFrozen(first)).toBe(true);
+            });
+        });
+
+        describe("deep immutability — the expanded view is frozen at every depth", () => {
+            test("nested objects and arrays in the expanded view are frozen, not just the top level", () => {
+                // `Object.freeze` is shallow, but the expander produces nested
+                // containers — so the view is deep-frozen for the "read-only
+                // snapshot" contract to hold below the first level.
+                const query = inputs("filter[status]=active&tags[]=x&tags[]=y");
+                const view = query.all();
+
+                expect(Object.isFrozen(view)).toBe(true);
+                expect(Object.isFrozen(view.filter)).toBe(true);
+                expect(Object.isFrozen(view.tags)).toBe(true);
+            });
+
+            test("Regression: a nested value on the shared, memoised view cannot be mutated, so a later read is never corrupted", () => {
+                // Before the deep freeze, `all().filter.status = 'x'` silently
+                // mutated the cached nested object, and a later `get('filter')` in
+                // the same request observed the corruption. The deep freeze makes
+                // that write throw under strict mode and leaves the view intact.
+                const query = inputs("filter[status]=active");
+                const view = query.all();
+
+                expect(() => { (view.filter as Record<string, string>).status = "mutated"; }).toThrow(TypeError);
+                expect(query.get("filter")).toEqual({ status: "active" });
+            });
+        });
+
+        describe("QueryValue runtime shape — a typeof check distinguishes flat from nested", () => {
+            test("a flat key yields a string; a bracket key yields a non-null object — distinguishable at runtime", () => {
+                // `get(...)` returns `QueryValue | null` = string | array |
+                // object | null. The recursive union is only useful if a
+                // caller can narrow it — pin that `typeof` cleanly separates a
+                // flat scalar from a nested container.
+                const query = inputs("q=hello&filter[status]=active");
+
+                const flat = query.get("q");
+                const nested = query.get("filter");
+
+                expect(typeof flat).toBe("string");
+                expect(flat).toBe("hello");
+
+                expect(typeof nested).toBe("object");
+                expect(nested).not.toBeNull();
+                expect(nested).toEqual({ status: "active" });
+            });
+        });
+
+        describe("structural-limit breach surfaces as a 400 MalformedInputException", () => {
+            // The expander enforces DoS guards (maxDepth / maxFields). A breach
+            // must not leak the raw KeyExpansionError to userland — it is
+            // translated to a 400 MalformedInputException naming the `query`
+            // surface. Query accessors are SYNC, so the expanded-view build
+            // happens on first access and THROWS (it does not reject).
+
+            function expandingQuery(queryString: string): QueryInputs
+            {
+                // A tight-limit expander so a modest key trips the depth guard.
+                // `a[b][c]` is 3 segments; maxDepth 2 rejects it.
+                return new QueryInputs(
+                    new URLSearchParams(queryString),
+                    new BracketKeyExpander({ maxDepth: 2 })
+                );
+            }
+
+            test("get() on an over-deep key throws MalformedInputException with status 400, code 'malformed_input', message naming 'query' — not a bare KeyExpansionError", () => {
+                // Pin the full surface, not just "it threw": the SPECIFIC
+                // exception class, the 400 status, the stable `code`, and the
+                // surface word. A regression that let the raw KeyExpansionError
+                // escape (wrong class, no status/code) or named the wrong
+                // surface would fail here. `a[b][c]` = 3 segments > maxDepth 2.
+                const query = expandingQuery("a[b][c]=x");
+
+                let caught: unknown = null;
+                try
+                {
+                    query.get("a");
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(MalformedInputException);
+                if (caught instanceof MalformedInputException)
+                {
+                    expect(caught.statusCode).toBe(400);
+                    expect(caught.code).toBe("malformed_input");
+                    expect(caught.message).toContain("query");
+                    // The engine error is preserved for diagnostics, never leaked
+                    // to the response body — confirm the cause chain is intact.
+                    expect(caught.cause).toBeInstanceOf(KeyExpansionError);
+                }
+            });
+
+            test("all() on an over-deep key throws the same MalformedInputException (the breach surfaces on whichever expanded accessor is hit first)", () => {
+                // Same breach via a different expanded accessor — the view is
+                // built lazily, so any of get/all/only/except is the trigger.
+                const query = expandingQuery("a[b][c]=x");
+
+                let caught: unknown = null;
+                try
+                {
+                    query.all();
+                }
+                catch (error)
+                {
+                    caught = error;
+                }
+
+                expect(caught).toBeInstanceOf(MalformedInputException);
+                if (caught instanceof MalformedInputException)
+                {
+                    expect(caught.statusCode).toBe(400);
+                    expect(caught.code).toBe("malformed_input");
+                }
+            });
+
+            test("a raw-only accessor (getAll) does NOT trigger expansion and so never throws on a breach", () => {
+                // The breach lives in the expanded view. `getAll` reads the raw
+                // flat params and never builds that view, so an over-deep key
+                // is returned verbatim as a raw string rather than throwing.
+                // This pins that the raw side stays usable even when the
+                // expanded side would reject — and that the 400 is exclusively
+                // an expanded-view concern.
+                const query = expandingQuery("a[b][c]=x");
+
+                expect(() => query.getAll("a[b][c]")).not.toThrow();
+                expect(query.getAll("a[b][c]")).toEqual(["x"]);
+            });
         });
     });
 });

@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
@@ -8,7 +9,7 @@ import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RouteP
 
 function createRequestContext(path: string, init: RequestInit = {}): Context
 {
-    return Context.create(new Request(`https://voltis.test${path}`, init));
+    return testContext(new Request(`https://voltis.test${path}`, init));
 }
 
 describe("Router routing integration", () => {

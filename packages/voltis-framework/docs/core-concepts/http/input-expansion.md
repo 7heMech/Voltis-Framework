@@ -1,0 +1,191 @@
+# Input expansion
+
+HTML forms and REST query strings encode nested and repeated data with **bracket notation** — `user[name]`, `address[city]`, `tags[]`, `items[0][sku]`, `?filter[status]=active`. Voltis expands these into the nested objects and arrays they describe, automatically, on both the request body and the query string:
+
+```typescript
+// POST  user[name]=Ada&user[age]=30&tags[]=x&tags[]=y   (application/x-www-form-urlencoded)
+await context.request.body.all();
+// { user: { name: 'Ada', age: '30' }, tags: ['x', 'y'] }
+
+// GET   /search?filter[status]=active&sort[]=name&sort[]=date
+context.request.query.all();
+// { filter: { status: 'active' }, sort: ['name', 'date'] }
+```
+
+Expansion is **always on** and needs no opt-in: the nested shape is simply what `request.body.*` and `request.query.*` return. It is **structural only** — values stay exactly as they arrived on the wire (form and query values are always strings); turning a string into a number or boolean is the validation layer's job, not this one (see [Values stay strings](#values-stay-strings)).
+
+The engine doing the work is the [`BracketKeyExpander`](../../utilities/bracket-key-expander.md) primitive — the full grammar (indices, conflicts, the canonical-index rule, malformed keys) lives on that page. This page is the HTTP-facing half: what the request accessors return, the config that bounds it, and the `400` a too-complex payload earns.
+
+---
+
+## Form bodies
+
+For an `application/x-www-form-urlencoded` or `multipart/form-data` body, the bracket keys are expanded into the body view. `request.body.get(...)` / `.all()` / `.only([...])` / `.except([...])` all read that nested structure:
+
+```typescript
+// POST  user[name]=Ada&user[age]=30&roles[]=admin&roles[]=editor
+await context.request.body.get('user');         // { name: 'Ada', age: '30' }
+await context.request.body.get('roles');         // ['admin', 'editor']
+await context.request.body.all();                // { user: { name: 'Ada', age: '30' }, roles: ['admin', 'editor'] }
+```
+
+The expanded keys are the *only* keys — the literal bracket key is consumed by expansion, so reading it back returns `null`:
+
+```typescript
+await context.request.body.get('user[name]');   // null — there is no flat "user[name]" key
+await context.request.body.get('user');          // { name: 'Ada' }  — read the parent, then the field
+```
+
+**Multipart files nest like any other value.** A `File` part is an opaque leaf, so it slots into the structure untouched:
+
+```typescript
+// multipart body with parts:  profile[name]=Ada  and  profile[avatar]=<file>
+const profile = await context.request.body.get('profile');   // { name: 'Ada', avatar: File }
+```
+
+**Input transforms run *after* expansion**, over the nested view. A whitespace-padded leaf deep in the structure is trimmed exactly as a top-level one is, because [`TrimStrings` / `ConvertEmptyStringsToNull`](./input-transforms.md) walk the expanded tree:
+
+```typescript
+// POST  user[name]=%20%20Ada%20%20&user[nickname]=
+await context.request.body.get('user');          // { name: 'Ada', nickname: null }
+```
+
+> The raw, unexpanded form is always reachable: `request.formData()` returns the native `FormData` with its flat `string | File` entries (`form.get('user[name]')` → `'Ada'`), exactly as sent. `request.body.*` is the convenience layer on top, not a wall in front.
+
+---
+
+## Query strings
+
+The query string expands the same way, but `QueryInputs` makes a deliberate split between the **expanded view** and the **raw flat params** — and which accessor you reach for decides which you get:
+
+| Accessor family | Reads | For `?filter[status]=active&tag=a&tag=b` |
+| --- | --- | --- |
+| `get` · `all` · `only` · `except` | the **expanded** view | `get('filter')` → `{ status: 'active' }`; `get('tag')` → `'b'` (last-wins) |
+| `getAll` · `has` · `filled` · `as` · `tryAs` | the **raw flat** params | `getAll('tag')` → `['a', 'b']`; `has('filter[status]')` → `true` |
+
+```typescript
+// GET  /search?filter[status]=active&filter[tags][]=ts&filter[tags][]=bun
+context.request.query.get('filter');             // { status: 'active', tags: ['ts', 'bun'] }
+context.request.query.all();                      // { filter: { status: 'active', tags: ['ts', 'bun'] } }
+
+// The raw accessors still see the flat wire keys, unaffected by expansion:
+context.request.query.getAll('filter[tags][]');  // ['ts', 'bun']   — every raw occurrence
+context.request.query.has('filter[status]');     // true            — the literal key is present
+context.request.query.get('filter[status]');     // null            — but it is not in the expanded view
+```
+
+The practical rule mirrors the body: read the **parent** through `get` / `all` and walk into the structure, or drop to the **raw flat** accessors (`getAll`, or `request.url.searchParams`) when you want the literal key or every occurrence of a repeated one.
+
+### `QueryValue` — the expanded type
+
+Because every query leaf is a string, the expanded view has a precise recursive type, exported from `voltis/http`:
+
+```typescript
+import type { QueryValue } from 'voltis/http';
+// type QueryValue = string | readonly QueryValue[] | { readonly [key: string]: QueryValue };
+```
+
+`query.get(name)` returns `QueryValue | null`, and `all()` / `only()` / `except()` return `Readonly<Record<string, QueryValue>>`. A flat `?page=2` still hands you a string at runtime; narrow it with a `typeof` check, or reach for the typed `query.as('page', v.number())` when you want a validated number. Raw `request.url.searchParams` remains the escape hatch for a bare `string | null`.
+
+> **Repeated bare keys are last-wins in the expanded view.** `?tag=a&tag=b` makes `query.get('tag')` return `'b'` — arrays are opt-in via explicit `tag[]=a&tag[]=b`, never implicit from duplicates (the HTTP Parameter Pollution guard). When a key can legitimately repeat without brackets, read it with `getAll('tag')`, which preserves every value.
+
+---
+
+## Configuration
+
+Expansion is bounded by two denial-of-service limits under an **optional** `bracketExpansion` block in `config/http.ts`. Omit the block (or any key) and secure defaults apply — there is nothing you must add to get safe behaviour:
+
+```typescript
+// config/http.ts
+import { ByteSize } from 'voltis/utilities';
+import type { HttpConfigShape } from 'voltis/http';
+
+export const httpConfig: HttpConfigShape = {
+    maxBodySize: ByteSize.mebibytes(16),
+
+    // Optional. Shown with the defaults — delete the block entirely and these same
+    // values apply. Expansion itself is always on; this only bounds it.
+    bracketExpansion: {
+        maxDepth: 16,     // max path segments in one key:  a[b][c] = 3
+        maxFields: 1000,  // max input entries (fields) in one payload
+    },
+};
+```
+
+| Limit | Default | Bounds |
+| --- | --- | --- |
+| `maxDepth` | `16` | How deep a single key may nest (`a[b][c]…`), in path segments |
+| `maxFields` | `1000` | How many fields one body or query string may carry |
+
+These are tuning knobs, not deploy-time toggles, so there is **no env var** — set the numbers directly. The same configured limits apply to both the body and the query surface (the framework wires one expander into both).
+
+---
+
+## When a payload is too complex: `400 malformed_input`
+
+A body or query string that breaches `maxDepth` or `maxFields` is rejected with **`400 Bad Request`** and the code `malformed_input` — the parse never completes, and the handler never runs:
+
+```json
+{ "code": "malformed_input", "message": "The request body could not be expanded: Input key \"a[b][c][d]\" nests 4 levels deep, exceeding the maximum of 3." }
+```
+
+The message names the **surface** — "The request **body** could not be expanded" or "The request **query** could not be expanded" — so an over-complex query and an over-complex body are distinguishable in logs. The underlying `KeyExpansionError` is preserved on the exception's `cause` for diagnostics and never leaks into the response body.
+
+This is distinct from `MalformedBodyException` (`400`, code `malformed_body`), which fires when a body cannot be *parsed* at all (bad UTF-8, broken JSON): here the body parsed fine, but its *shape* exceeded a structural guard. Both are 4xx client errors and, like every 4xx, are not logged by the default handler.
+
+The exception class is `MalformedInputException`, exported from `voltis/http`. Map it to a custom handler if you want bespoke rendering or want to treat a too-complex payload as an abuse signal:
+
+```typescript
+// bootstrap/HttpKernel.ts (excerpt) — Illustrative: assumes your own handler class.
+import { MalformedInputException } from 'voltis/http';
+
+// in the kernel's exceptionHandlers list:
+{ exceptions: [MalformedInputException], handler: ExpansionAbuseHandler }
+```
+
+---
+
+## Boot validation
+
+The limits are validated at boot, before the server accepts traffic — a typo fails loudly rather than silently weakening input parsing on the first request:
+
+| Problem | Error at boot |
+| --- | --- |
+| `bracketExpansion.maxDepth` / `maxFields` present but not a positive whole number (zero, negative, fractional, `NaN`, a string) | `InvalidExpansionLimitError` |
+
+An absent key is not an error — it falls back to the engine's secure default. Only a *present but malformed* value stops the boot, with a message naming the offending key (`http.bracketExpansion.maxDepth`) and the value it received.
+
+---
+
+## Values stay strings
+
+Expansion rebuilds **structure**; it never changes **types**. A form or query value arrives as a string and stays a string — `tags[]=1&tags[]=2` expands to `['1', '2']`, not `[1, 2]`:
+
+```typescript
+// POST  count=42&active=on
+await context.request.body.get('count');         // "42"  — string, untouched
+await context.request.body.as('count', v.number());   // 42    — coerced by the validator
+```
+
+This is deliberate. Blanket parse-time coercion is lossy without a schema to declare intent — a `"01234"` postcode must not become `1234`, and `"0"` / `"false"` are ambiguous. Typing is therefore a **validation-layer, per-field** concern: `body.as(...)` / `query.as(...)` coerce exactly the fields whose `v.*` validator declares a number or boolean, and leave the rest string-faithful. See [Request → String coercion](./request.md#string-coercion).
+
+---
+
+## Caveats and current limits
+
+- **`request.validate(...)` is JSON-only today.** Whole-payload validation against a Form Request rejects a form `Content-Type` with a `415` before reading the body. Expansion gives form bodies the right *structure*, but whole-body schema-guided coercion of an all-strings form payload is a separate, planned step — for now, validate form input field-by-field with `body.as(...)`, or read JSON. See [Form Requests](../../validation/form-requests.md).
+- **No parse-time type coercion** — covered above; types come from the validation layer.
+- **Arrays are opt-in and indices are canonical.** A bare duplicate key is never arrayed (use `[]`), and a leading-zero index like `a[01]` is treated as a named object key, not index `1` — the full rules are on the [`BracketKeyExpander`](../../utilities/bracket-key-expander.md#grammar-and-semantics) page.
+- **The raw, flat input is always available** — `request.formData()` and `request.url.searchParams` never expand. Reach for them when you genuinely want the wire-level flat keys.
+
+---
+
+## Related
+
+- [BracketKeyExpander](../../utilities/bracket-key-expander.md) — the `voltis/utilities` engine behind this feature: the full grammar, the conflict and array rules, and the prototype-pollution / DoS security contract.
+- [Request](./request.md) — the body and query accessors this page expands, the raw-vs-typed access model, and `String coercion` for how `as(...)` turns strings into numbers and booleans.
+- [Immutable request input](./immutable-input.md) — the expanded view you read here is a frozen, read-only record; how to normalise it and carry computed data instead of rewriting it.
+- [Input transforms](./input-transforms.md) — `TrimStrings` / `ConvertEmptyStringsToNull` run over the expanded view, so nested leaves are normalised too.
+- [Request size limits](./request-size-limits.md) — the sibling body-layer guard: `http.maxBodySize` and the `413` cap that fires before expansion runs, with the same fail-loud boot posture.
+- [Form Requests](../../validation/form-requests.md) — `request.validate(...)` whole-payload validation (JSON today) and the `v.*` validator vocabulary that types individual expanded fields.
+- [Config and env in production](../../deployment/config-and-env-in-production.md) — how `config/http.ts` reaches a deployed, compiled app.

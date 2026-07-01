@@ -1,3 +1,4 @@
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 import { Instant } from "voltis/datetime";
 import { ConditionalRequestEvaluator } from "@voltis/modules/Http/Conditional/ConditionalRequestEvaluator";
@@ -5,7 +6,7 @@ import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 
 function requestWith(method: string, headers: Record<string, string> = {}): HttpRequest
 {
-    return HttpRequest.fromBunRequest(
+    return testRequest(
         new Request("https://voltis.test/resource", { method: method, headers: headers })
     );
 }

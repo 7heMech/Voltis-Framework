@@ -15,6 +15,8 @@ import type { HttpConfigShape } from "@voltis/modules/Http/Config/HttpConfig";
 import { HttpConfigMissingError } from "@voltis/modules/Http/Config/HttpConfigMissingError";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { InvalidExpansionLimitError } from "@voltis/modules/Http/Config/InvalidExpansionLimitError";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
@@ -171,6 +173,32 @@ export class HttpFrameworkModule extends FrameworkModule
             new ConvertEmptyStringsToNull(),
             "ConvertEmptyStringsToNull"
         );
+
+        // The bracket-notation input expander — a configured framework singleton the kernel resolves
+        // and arms onto each request, so form bodies and query strings expand `user[name]` / `tags[]`
+        // into nested objects / arrays. The two limits are validated eagerly so a malformed tuning
+        // value fails the boot here rather than silently weakening input parsing; an absent key falls
+        // back to the engine's own secure default rather than a duplicated constant.
+        const expansionConfig = httpConfig.bracketExpansion;
+        const expansionOptions: { maxDepth?: number; maxFields?: number } = {};
+
+        const maxDepth = HttpFrameworkModule.validateExpansionLimit(expansionConfig?.maxDepth, "maxDepth");
+        if (maxDepth !== undefined)
+        {
+            expansionOptions.maxDepth = maxDepth;
+        }
+
+        const maxFields = HttpFrameworkModule.validateExpansionLimit(expansionConfig?.maxFields, "maxFields");
+        if (maxFields !== undefined)
+        {
+            expansionOptions.maxFields = maxFields;
+        }
+
+        container.registerFrameworkSingleton(
+            BracketKeyExpander,
+            new BracketKeyExpander(expansionOptions),
+            "BracketKeyExpander"
+        );
     }
 
     public override boot(_container: ServiceContainer): void
@@ -201,6 +229,24 @@ export class HttpFrameworkModule extends FrameworkModule
                 "public hosts (e.g. 'shop.example.com')."
             );
         }
+    }
+
+    // Validate an optional `http.bracketExpansion` limit: a present value must be a positive whole
+    // number, else the boot fails loud; an absent value returns `undefined` so the expander falls
+    // back to its own secure default rather than a duplicated constant here.
+    private static validateExpansionLimit(value: number | undefined, key: string): number | undefined
+    {
+        if (value === undefined)
+        {
+            return undefined;
+        }
+
+        if (Number.isInteger(value) === false || value <= 0)
+        {
+            throw new InvalidExpansionLimitError(`The 'http.bracketExpansion.${key}' config value`, value);
+        }
+
+        return value;
     }
 
     // `app.url` is the request-independent base every absolute URL is built

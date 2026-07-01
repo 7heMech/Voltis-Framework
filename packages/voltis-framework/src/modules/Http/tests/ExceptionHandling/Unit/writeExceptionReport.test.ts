@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
@@ -13,7 +14,7 @@ ensureTestLoggerBootstrapped();
 
 function makeContext(path: string = "/test", method: string = "GET"): Context
 {
-    return Context.create(new Request(`https://voltis.test${path}`, { method }));
+    return testContext(new Request(`https://voltis.test${path}`, { method }));
 }
 
 describe("writeExceptionReport", () => {
@@ -137,7 +138,7 @@ describe("writeExceptionReport", () => {
 
             try
             {
-                const context = Context.create(
+                const context = testContext(
                     new Request("https://voltis.test/search?q=voltis&page=2")
                 );
                 writeExceptionReport(ExceptionReport.error("Failed."), context);

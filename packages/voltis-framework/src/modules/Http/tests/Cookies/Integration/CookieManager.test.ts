@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
@@ -40,7 +41,7 @@ const COOKIE_PURPOSE = "voltis.http.cookie";
 
 function requestContext(): Context
 {
-    return Context.create(new Request("https://voltis.test/resource"));
+    return testContext(new Request("https://voltis.test/resource"));
 }
 
 /**

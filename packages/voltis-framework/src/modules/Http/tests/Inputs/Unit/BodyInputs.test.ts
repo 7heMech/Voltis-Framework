@@ -1,9 +1,14 @@
+import { testRequest } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
+import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { v } from "@voltis/modules/Validation/Helpers/v";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker";
+import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 
 // `BodyInputs` is the async typed accessor for request body fields.
 // Three sources feed it — JSON, `application/x-www-form-urlencoded`,
@@ -19,7 +24,7 @@ import { v } from "@voltis/modules/Validation/Helpers/v";
 
 function jsonRequest(payload: unknown, contentType: string = "application/json"): HttpRequest
 {
-    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+    return testRequest(new Request("https://voltis.test/items", {
         method:  "POST",
         headers: { "Content-Type": contentType },
         body:    JSON.stringify(payload),
@@ -28,7 +33,7 @@ function jsonRequest(payload: unknown, contentType: string = "application/json")
 
 function urlencodedRequest(body: string): HttpRequest
 {
-    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+    return testRequest(new Request("https://voltis.test/items", {
         method:  "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body:    body,
@@ -37,7 +42,7 @@ function urlencodedRequest(body: string): HttpRequest
 
 function bodylessRequest(): HttpRequest
 {
-    return HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+    return testRequest(new Request("https://voltis.test/items", {
         method: "GET",
     }));
 }
@@ -93,7 +98,7 @@ describe("BodyInputs", () => {
             // be too aggressive — the convention is to permit the
             // omission and rely on the JSON parser to fail loudly if
             // the body genuinely isn't JSON.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method: "POST",
                 body:   JSON.stringify({ key: "value" }),
             }));
@@ -122,7 +127,7 @@ describe("BodyInputs", () => {
             // checks. Returning an empty view is the principle-of-
             // least-surprise default; callers wanting the raw text
             // have `request.text()`.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "text/plain" },
                 body:    "raw text payload",
@@ -143,7 +148,7 @@ describe("BodyInputs", () => {
         // BodyInputs deliberately does not parse.
 
         test("Regression: a field read on a malformed JSON body rejects with MalformedBodyException, not an untyped SyntaxError", async () => {
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "application/json" },
                 body:    "{ this is not json",
@@ -171,7 +176,7 @@ describe("BodyInputs", () => {
             // The form branch of buildView shares the same typed contract
             // as the JSON branch: the decoder's rejection is wrapped at
             // the body layer, with the decoder's reason on `cause`.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "multipart/form-data; boundary=expected-boundary" },
                 body:    "this is not multipart at all",
@@ -781,7 +786,7 @@ describe("BodyInputs", () => {
 
         function multipartRequest(formData: FormData): HttpRequest
         {
-            return HttpRequest.fromBunRequest(new Request("https://voltis.test/upload", {
+            return testRequest(new Request("https://voltis.test/upload", {
                 method: "POST",
                 body:   formData,
             }));
@@ -956,7 +961,7 @@ describe("BodyInputs", () => {
             // Object.assign creates an ordinary own key (the target
             // has no `__proto__` setter to trigger), so the global
             // Object.prototype is never mutated.
-            const request = HttpRequest.fromBunRequest(new Request("https://voltis.test/items", {
+            const request = testRequest(new Request("https://voltis.test/items", {
                 method:  "POST",
                 headers: { "Content-Type": "application/json" },
                 body:    "{\"__proto__\": {\"polluted\": true}}",
@@ -969,6 +974,237 @@ describe("BodyInputs", () => {
             // inherited a `polluted` property — i.e. no pollution
             // leaked onto Object.prototype.
             expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
+        });
+    });
+
+    describe("bracket-key expansion (form bodies)", () => {
+        // The FORM-PATH integration of `BracketKeyExpander`. `buildFormView`
+        // runs every parsed `FormData` through the request's armed expander, so
+        // bracket-notation keys (`user[name]`, `tags[]`) become a nested object
+        // / array view BEFORE any accessor sees them. These tests pin that
+        // integration — that the form branch expands, that JSON does NOT, that
+        // File parts survive expansion, that the post-expansion transform runner
+        // walks the nested view, and that a structural-limit breach surfaces as
+        // a 400 `MalformedInputException` on the body surface. The engine's own
+        // key→shape grammar (sparse-index collapse, append cursors, malformed-key
+        // verbatim handling, prototype neutralisation) is owned by the
+        // `BracketKeyExpander` unit suite and is deliberately NOT re-tested here.
+
+        // A custom request builder that arms a tiny-limit expander, so a
+        // structural breach is reachable through the public `request.body`
+        // surface. The default test expander (depth 16 / 1000 fields) never
+        // trips on these small fixtures, so the limit must be lowered here.
+        function urlencodedRequestWithExpander(body: string, expander: BracketKeyExpander): HttpRequest
+        {
+            return testRequest(
+                new Request("https://voltis.test/items", {
+                    method:  "POST",
+                    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                    body:    body,
+                }),
+                { inputExpander: expander }
+            );
+        }
+
+        function multipartRequest(formData: FormData): HttpRequest
+        {
+            return testRequest(new Request("https://voltis.test/upload", {
+                method: "POST",
+                body:   formData,
+            }));
+        }
+
+        // A trim runner over string leaves, built on the framework's own
+        // StringLeafWalker exactly as the real `TrimStrings` transform is. Used
+        // to prove the post-expansion runner walks the NESTED view: a leaf only
+        // reachable after expansion (`user[name]` → `user.name`) is trimmed.
+        const trimRunner: InputTransformRunner = (input: unknown): unknown =>
+        {
+            return StringLeafWalker.walk(input, (leaf) => leaf.trim());
+        };
+
+        test("urlencoded 'user[name]' / 'user[age]' keys expand into a nested object in the body view", async () => {
+            // The flagship form-expansion case. Two bracket keys sharing the
+            // `user` prefix collapse into a single nested object, so userland
+            // reads `request.body` as structured data rather than flat
+            // bracket-literal keys.
+            const request = urlencodedRequest("user[name]=Ada&user[age]=30");
+
+            const all = await request.body.all();
+
+            expect(all).toEqual({ user: { name: "Ada", age: "30" } });
+        });
+
+        test("get('user') returns the whole nested object — the expanded container is addressable as one value", async () => {
+            const request = urlencodedRequest("user[name]=Ada&user[age]=30");
+
+            const user = await request.body.get("user");
+
+            expect(user).toEqual({ name: "Ada", age: "30" });
+        });
+
+        test("get('user[name]') returns null — after expansion the literal bracket key no longer exists as a top-level key", async () => {
+            // Pin the consequence of expansion: the raw `user[name]` is consumed
+            // into the nested object, so a literal lookup for it must miss. A
+            // regression that left the flat bracket key in place (expansion not
+            // applied, or applied additively) would return "Ada" here and fail.
+            const request = urlencodedRequest("user[name]=Ada");
+
+            expect(await request.body.get("user[name]")).toBeNull();
+        });
+
+        test("repeated 'tags[]' keys expand into a real array, in submission order", async () => {
+            // The array-append form. `tags[]` twice produces a genuine Array
+            // (Array.isArray true), preserving the wire order x then y — opt-in
+            // array semantics that the bare-repeated-key path (last-wins) does
+            // not provide.
+            const request = urlencodedRequest("tags[]=x&tags[]=y");
+
+            const all = await request.body.all();
+
+            expect(Array.isArray(all.tags)).toBe(true);
+            expect(all.tags).toEqual(["x", "y"]);
+        });
+
+        test("the expanded form view is frozen at every depth — nested objects and arrays, not just the top level", async () => {
+            // `Object.freeze` is shallow; the expanded form view is nested, so it
+            // is deep-frozen. Pins that the nested container and the array are both
+            // frozen — the parsed body is a true read-only snapshot — and that a
+            // nested write on the shared, memoised view cannot silently corrupt it.
+            const request = urlencodedRequest("user[name]=Ada&tags[]=x&tags[]=y");
+            const view = await request.body.all();
+
+            expect(Object.isFrozen(view)).toBe(true);
+            expect(Object.isFrozen(view.user)).toBe(true);
+            expect(Object.isFrozen(view.tags)).toBe(true);
+            expect(() => { (view.user as Record<string, string>).name = "Mallory"; }).toThrow(TypeError);
+        });
+
+        test("multipart: a File part coexists with a nested string field — the File passes through expansion untouched while 'profile[bio]' nests", async () => {
+            // The richer multipart path through the expander. A binary File part
+            // is an opaque LEAF value: the expander threads it through unchanged
+            // (still a File), while a sibling bracket key (`profile[bio]`) is
+            // expanded into a nested object. Pins that expansion never walks INTO
+            // or replaces a File.
+            const formData = new FormData();
+            formData.set("avatar", new File(["pixels"], "avatar.png", { type: "image/png" }));
+            formData.set("profile[bio]", "hello world");
+            const request = multipartRequest(formData);
+
+            const avatar = await request.body.get("avatar");
+            const profile = await request.body.get("profile");
+
+            expect(avatar).toBeInstanceOf(File);
+            if (avatar instanceof File)
+            {
+                expect(avatar.name).toBe("avatar.png");
+                expect(avatar.type).toBe("image/png");
+            }
+
+            expect(profile).toEqual({ bio: "hello world" });
+        });
+
+        test("expand-THEN-transform: a runner trims a leaf only reachable AFTER expansion, proving it walks the nested view", async () => {
+            // The ordering contract. `buildFormView` expands first, then applies
+            // the armed input-transform runner over the (possibly nested) view.
+            // The trimmed leaf lives at `user.name`, which exists ONLY after
+            // expansion — so a passing trim here proves the runner recursed into
+            // the EXPANDED structure, not the flat bracket-keyed form. A
+            // regression that transformed before expansion (or only at the top
+            // level) would leave the padding intact.
+            const request = urlencodedRequest("user[name]=%20%20Ada%20%20");
+            request.applyInputTransforms(trimRunner);
+
+            const all = await request.body.all();
+
+            expect(all).toEqual({ user: { name: "Ada" } });
+        });
+
+        test("expand-THEN-transform reaches an expanded ARRAY leaf too — each element is trimmed after the array is built", async () => {
+            // Sister case to the nested-object ordering pin, on the array-append
+            // form. The runner must walk into the expanded `tags` array and trim
+            // each element — coverage the flat-form transform integration cannot
+            // reach because it never builds an array.
+            const request = urlencodedRequest("tags[]=%20x%20&tags[]=%20y%20");
+            request.applyInputTransforms(trimRunner);
+
+            const all = await request.body.all();
+
+            expect(all.tags).toEqual(["x", "y"]);
+        });
+
+        test("JSON bodies are NOT bracket-expanded — a literal 'user[name]' JSON key keeps its bracket spelling", async () => {
+            // The expansion is form-only. A JSON document is already structured,
+            // so the body view copies its own keys verbatim — a key that happens
+            // to LOOK like bracket notation stays a flat literal key. Pins that
+            // `buildJsonView` never routes through the expander.
+            const request = jsonRequest({ "user[name]": "x" });
+
+            const all = await request.body.all();
+
+            expect(all).toEqual({ "user[name]": "x" });
+            expect(await request.body.get("user[name]")).toBe("x");
+            // And the expansion that the form path WOULD produce is absent.
+            expect(await request.body.get("user")).toBeNull();
+        });
+
+        test("a maxDepth breach surfaces as a 400 MalformedInputException on the body surface — pinned by class, status, code and surface word", async () => {
+            // The structural denial-of-service guard, reached through the public
+            // body accessor. With maxDepth 2, the 3-segment key `a[b][c]`
+            // (a=1, a[b]=2, a[b][c]=3) trips the engine's depth limit, and the
+            // form path wraps the `KeyExpansionError` into a 400 naming the body
+            // surface. Asserting the class AND the code AND the surface word pins
+            // THIS path — not an incidental parse failure or the maxFields path.
+            const request = urlencodedRequestWithExpander("a[b][c]=x", new BracketKeyExpander({ maxDepth: 2 }));
+
+            let caught: unknown = null;
+            try
+            {
+                await request.body.all();
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(MalformedInputException);
+            if (caught instanceof MalformedInputException)
+            {
+                expect(caught.statusCode).toBe(400);
+                expect(caught.code).toBe("malformed_input");
+                expect(caught.message).toContain("body");
+                // The depth message from the engine is preserved through the wrap.
+                expect(caught.message).toContain("exceeding the maximum");
+            }
+        });
+
+        test("a maxFields breach surfaces as a 400 MalformedInputException on the body surface — distinct from the depth path", async () => {
+            // The second structural guard. With maxFields 2, a form carrying
+            // three entries trips the field-count limit (counted per consumed
+            // entry, not per output node). The wrap names the body surface and
+            // carries the field-count message — asserting that phrase pins the
+            // maxFields path specifically, so it cannot pass by accidentally
+            // tripping the depth limit instead.
+            const request = urlencodedRequestWithExpander("a=1&b=2&c=3", new BracketKeyExpander({ maxFields: 2 }));
+
+            let caught: unknown = null;
+            try
+            {
+                await request.body.all();
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(MalformedInputException);
+            if (caught instanceof MalformedInputException)
+            {
+                expect(caught.statusCode).toBe(400);
+                expect(caught.code).toBe("malformed_input");
+                expect(caught.message).toContain("body");
+                expect(caught.message).toContain("more than the maximum");
+            }
         });
     });
 });

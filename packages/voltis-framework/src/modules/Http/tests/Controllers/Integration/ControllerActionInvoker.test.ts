@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ClassMetadata } from "@voltis/modules/Container/Types/ClassMetadata";
@@ -148,7 +149,7 @@ function createActionReference(
 
 function createRequestContext(path: string): Context
 {
-    return Context.create(new Request(`https://voltis.test${path}`));
+    return testContext(new Request(`https://voltis.test${path}`));
 }
 
 describe("ControllerActionInvoker integration", () => {

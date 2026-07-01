@@ -20,6 +20,7 @@ import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transform
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
 import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { Result } from "@voltis/modules/Utilities/Result";
 import {
     extractRequestPathDetails,
@@ -68,6 +69,12 @@ export type RequestConnectionOptions = {
      * {@link PlainCookieResolver} when omitted (direct construction in tests).
      */
     readonly cookieResolver?: CookieResolver;
+    /**
+     * Expands bracket-notation form / query keys (`user[name]`, `tags[]`) into nested objects /
+     * arrays. Required — input expansion is core request handling, always wired by the server in
+     * production and by the test request factories. Never defaulted on the request itself.
+     */
+    readonly inputExpander: BracketKeyExpander;
 };
 
 export class HttpRequest<RouteParams extends object = RouteParamValues>
@@ -86,6 +93,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     private matchedRoute: MatchedRoute<RouteParamValues> | null;
     private queryInputsInstance: QueryInputs | null;
     private bodyInputsInstance: BodyInputs | null;
+    private readonly inputExpander: BracketKeyExpander;
     private acceptHeaderInstance: AcceptHeader | null;
     private resolvedForwarding: ResolvedForwarding | null;
     private requestUrlInstance: RequestUrl | null;
@@ -104,7 +112,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         remoteIp: string | null,
         serverScheme: HttpScheme,
         trustedProxyResolver: ForwardedHeaderResolver,
-        cookieResolver: CookieResolver
+        cookieResolver: CookieResolver,
+        inputExpander: BracketKeyExpander
     )
     {
         this.requestMethod = method;
@@ -121,6 +130,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         this.matchedRoute = null;
         this.queryInputsInstance = null;
         this.bodyInputsInstance = null;
+        this.inputExpander = inputExpander;
         this.acceptHeaderInstance = null;
         this.resolvedForwarding = null;
         this.requestUrlInstance = null;
@@ -133,16 +143,18 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     /**
      * Create a Voltis HTTP request from a Bun Request.
      *
-     * The `options` carry the server-observed connection facts and the
-     * trusted-proxy resolver (see {@link RequestConnectionOptions}). They
-     * are supplied by the server on real traffic and omitted in tests,
-     * where each field defaults to its correct value: `remoteIp` is
-     * `null`, the scheme is derived from the request URL's protocol, and
-     * the resolver is a disabled (direct-connection) one.
+     * The `options` carry the server-observed connection facts, the trusted-proxy
+     * resolver, and the input expander (see {@link RequestConnectionOptions}).
+     * `options` is required because it carries the mandatory `inputExpander`,
+     * which is never defaulted — supplied by the server on real traffic and by the
+     * test request factories in tests. The other connection facts within it are
+     * optional and default to their correct values: `remoteIp` is `null`, the
+     * scheme is derived from the request URL's protocol, the resolver is a disabled
+     * (direct-connection) one, and cookies use the plaintext resolver.
      */
     public static fromBunRequest(
         bunRequest: Request,
-        options: RequestConnectionOptions = {}
+        options: RequestConnectionOptions
     ): HttpRequest
     {
         const method = bunRequest.method.toUpperCase();
@@ -158,6 +170,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         const serverScheme = options.scheme ?? HttpRequest.deriveSchemeFromUrl(bunRequest.url);
         const trustedProxyResolver = options.trustedProxyResolver ?? ForwardedHeaderResolver.disabled();
         const cookieResolver = options.cookieResolver ?? PlainCookieResolver.instance();
+        const inputExpander = options.inputExpander;
 
         return new HttpRequest(
             method,
@@ -169,7 +182,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
             options.remoteIp ?? null,
             serverScheme,
             trustedProxyResolver,
-            cookieResolver
+            cookieResolver,
+            inputExpander
         );
     }
 
@@ -238,7 +252,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     {
         if (this.queryInputsInstance === null)
         {
-            this.queryInputsInstance = new QueryInputs(this.ensureParsedRequestUrl().searchParams);
+            this.queryInputsInstance = new QueryInputs(this.ensureParsedRequestUrl().searchParams, this.inputExpander);
         }
 
         return this.queryInputsInstance;
@@ -264,7 +278,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     {
         if (this.bodyInputsInstance === null)
         {
-            this.bodyInputsInstance = new BodyInputs(this.bodyInstance, this.requestHeaders.get("Content-Type"));
+            this.bodyInputsInstance = new BodyInputs(this.bodyInstance, this.requestHeaders.get("Content-Type"), this.inputExpander);
         }
 
         return this.bodyInputsInstance;

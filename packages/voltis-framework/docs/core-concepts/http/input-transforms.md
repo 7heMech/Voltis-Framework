@@ -134,6 +134,8 @@ form.get("bio");                                 // ""          — still the em
 
 The practical guidance: **read form fields through `request.body.*`** to get the normalised value. Reach for `request.formData()` only when you specifically want the raw, exactly-as-sent form — and remember it skips the pipeline. Multipart `File` parts are returned untouched by both paths (a transform never walks into a file — see [The leaf walker](#the-leaf-walker)).
 
+Form bodies are also **expanded from bracket notation before the transforms run**, so a transform sees and normalises the *nested* structure (`user[name]` as part of `{ user: { name } }`), not the flat wire keys — `TrimStrings` reaches a leaf however deep it nests. See [Input expansion](./input-expansion.md).
+
 ---
 
 ## Opting out per route or group
@@ -345,6 +347,8 @@ Input transforms run first, at the parse layer, on every request's body. `prepar
 ## Related
 
 - [Request](./request.md) — the body accessors (`request.body.*`, `request.json()`, `request.formData()`, `request.bytes()`) whose transformed-vs-raw behaviour this page defines.
+- [Immutable request input](./immutable-input.md) — why a transform is *the* place to normalise inbound data: the input view is frozen, so transforms (which run before the freeze) are how you reshape it.
+- [Input expansion](./input-expansion.md) — bracket-notation form bodies are expanded into nested objects / arrays *before* these transforms run, so a transform normalises the nested leaves.
 - [Middleware](../middleware.md) — the request/response pipeline a transform is deliberately *not* part of; `.withoutInputTransform(...)` mirrors `.withoutMiddleware(...)` one layer earlier.
 - [Request size limits](./request-size-limits.md) — the other body-layer guard: the `413` cap that fires before a transform ever runs.
 - [Form Requests](../../validation/form-requests.md) — `prepare()` and `normalise()`, the per-endpoint reshaping that runs after the kernel's transforms.

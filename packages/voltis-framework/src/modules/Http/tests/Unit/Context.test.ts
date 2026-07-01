@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 
 import { Context } from "@voltis/modules/Http/Context";
@@ -26,7 +27,7 @@ function contextAccepting(accept: string | null): Context
         headers.set("Accept", accept);
     }
 
-    return Context.create(new Request("https://voltis.test/resource", { headers: headers }));
+    return testContext(new Request("https://voltis.test/resource", { headers: headers }));
 }
 
 /**
@@ -646,7 +647,7 @@ describe("Context state map (set / get / has / delete and the state getter)", ()
     // pins both the per-key behaviour and the shared-identity contract.
     function emptyContext(): Context
     {
-        return Context.create(new Request("https://voltis.test/resource"));
+        return testContext(new Request("https://voltis.test/resource"));
     }
 
     describe("set then get round-trips the stored value", () =>

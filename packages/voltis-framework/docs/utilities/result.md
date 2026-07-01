@@ -327,3 +327,4 @@ const result = inner.mapError((cause) => new BookingPreconditionException("Event
 - [Domain and Application Exceptions](../core-concepts/domain-exceptions.md) — the `DomainException` / `AppException` bases for the first two failure categories; module-level `Error` subclasses (e.g. `ConfigKeyMissingError`) cover the third.
 - [ByteSize](./byte-size.md) — another `voltis/utilities` primitive: IEC binary units to plain byte counts for size settings.
 - [StringLeafWalker](./string-leaf-walker.md) — another `voltis/utilities` primitive: applies a per-leaf function to every string in a nested plain-object / array structure.
+- [BracketKeyExpander](./bracket-key-expander.md) — another `voltis/utilities` primitive: expands flat bracket-notation keys (`user[name]`, `tags[]`) into nested objects / arrays.

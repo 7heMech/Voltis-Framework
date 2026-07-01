@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
@@ -17,7 +18,7 @@ import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandl
  *
  * The driver is the real public surface: build a `Router` with NAMED routes
  * (some inside a name-prefixed group so the resolved name is the full,
- * accumulated name), `compile()`, then `Context.create(new Request(url))` and
+ * accumulated name), `compile()`, then `testContext(new Request(url))` and
  * `router.resolve(context)`. Assertions read `context.request` — exactly what a
  * handler sees mid-request.
  *
@@ -59,7 +60,7 @@ function createCompiledRouter(): Router
 
 function createRequestContext(path: string): Context
 {
-    return Context.create(new Request(`https://voltis.test${path}`));
+    return testContext(new Request(`https://voltis.test${path}`));
 }
 
 describe("Request route introspection: resolve() → context.request", () => {
@@ -212,7 +213,7 @@ describe("Request route introspection: resolve() → context.request", () => {
             // resolve() begins by clearing the previous match. A non-existent
             // path leaves no new match, so the prior name must not linger —
             // routeIs returns to false rather than reporting the stale name.
-            const secondContext = Context.create(new Request("https://voltis.test/nope/nope"));
+            const secondContext = testContext(new Request("https://voltis.test/nope/nope"));
             const result = router.resolve(secondContext);
 
             expect(result.status).toBe("not-found");
@@ -273,7 +274,7 @@ describe("Request route introspection: resolve() → context.request", () => {
         });
 
         test("uri().toString() preserves the query string of the requested URL", () => {
-            const context = Context.create(new Request("https://voltis.test/search?q=voltis&page=2"));
+            const context = testContext(new Request("https://voltis.test/search?q=voltis&page=2"));
 
             const uri = context.request.uri();
 
@@ -283,7 +284,7 @@ describe("Request route introspection: resolve() → context.request", () => {
         });
 
         test("uri().toString() reflects an explicit non-default port in the requested URL", () => {
-            const context = Context.create(new Request("https://voltis.test:8443/users/42"));
+            const context = testContext(new Request("https://voltis.test:8443/users/42"));
 
             const uri = context.request.uri();
 
@@ -297,7 +298,7 @@ describe("Request route introspection: resolve() → context.request", () => {
             // "/users/%C3%A9" is the UTF-8 encoding of 'é'. full() emits the raw
             // pathname as received; Uri.of → new URL re-serialises it without
             // decoding, so the percent-encoding survives byte-for-byte.
-            const context = Context.create(new Request("https://voltis.test/users/%C3%A9"));
+            const context = testContext(new Request("https://voltis.test/users/%C3%A9"));
 
             const uri = context.request.uri();
 

@@ -1,53 +1,76 @@
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
+import { InputViewFreezer } from "@voltis/modules/Http/Inputs/InputViewFreezer";
 import { Result } from "@voltis/modules/Utilities/Result";
+import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { KeyExpansionError } from "@voltis/modules/Utilities/BracketKeyExpander/Errors/KeyExpansionError";
+import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
 import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 
 /**
- * Sync accessor for URL query parameters. Wraps the parsed
- * `URLSearchParams` from `request.url.searchParams` and adds:
+ * A value in the expanded query view. Every query leaf is a string (the wire format carries no
+ * other type), so the nested shape is a precise recursive union — narrower and more useful than
+ * `unknown`. `query.get(...)` returns `QueryValue | null`; narrow with a `typeof` check, or reach
+ * for {@link QueryInputs.as} for typed coercion, or `request.url.searchParams` for the raw flat
+ * `string | null`.
+ */
+export type QueryValue = string | readonly QueryValue[] | { readonly [key: string]: QueryValue };
+
+/**
+ * Sync accessor for URL query parameters. Wraps the parsed `URLSearchParams` from
+ * `request.url.searchParams` and adds:
  *
- * - flat string lookups (`get`, `getAll`, `has`, `filled`)
+ * - structured lookups (`get`, `has`, `filled`), repeated-key access (`getAll`)
  * - bulk projections (`only`, `except`, `all`) returning frozen objects
- * - typed coercion (`as`, `tryAs`) that hands the raw string to a
- *   `v.*` validator after a small string-coercion pre-pass for the
- *   types where the wire format guarantees loss
+ * - typed coercion (`as`, `tryAs`) that hands the raw string to a `v.*` validator after a small
+ *   string-coercion pre-pass for the types where the wire format guarantees loss
  *   (see {@link InputValueCoercer}).
  *
- * The typed-coercion methods are intentionally `async` even though raw
- * access is sync. The async cost is real (`v.*` validators support
- * async rules via `runValidation`), and pretending it's sync would
- * either lock typed coercion out of half the validation vocabulary or
- * silently `await`-block under the hood. Async is the honest contract.
+ * Bracket-notation keys (`filter[status]`, `tags[]`) are expanded into a nested object / array view
+ * by the required {@link BracketKeyExpander}, so `get` / `all` / `only` / `except` return that
+ * structure — `get` returns {@link QueryValue}. `getAll`, `has`, `filled`, and the typed `as` /
+ * `tryAs` read the raw flat params instead, so repeated-key and scalar access is unaffected by
+ * nesting.
  *
- * Raw `URLSearchParams` remains accessible via `request.url.searchParams`
- * — `QueryInputs` is a convenience layer on top, not a wall.
+ * The typed-coercion methods are intentionally `async` even though raw access is sync. The async
+ * cost is real (`v.*` validators support async rules via `runValidation`), and pretending it's sync
+ * would either lock typed coercion out of half the validation vocabulary or silently `await`-block
+ * under the hood. Async is the honest contract.
+ *
+ * Raw `URLSearchParams` remains accessible via `request.url.searchParams` — `QueryInputs` is a
+ * convenience layer on top, not a wall.
  */
 export class QueryInputs
 {
     private readonly searchParams: URLSearchParams;
+    private readonly expander: BracketKeyExpander;
+    private expandedViewCache: Readonly<Record<string, QueryValue>> | null;
 
-    public constructor(searchParams: URLSearchParams)
+    public constructor(searchParams: URLSearchParams, expander: BracketKeyExpander)
     {
         this.searchParams = searchParams;
+        this.expander = expander;
+        this.expandedViewCache = null;
     }
 
     /**
-     * Get the first value for a query parameter. Returns `null` when
-     * the key is not present. For repeated keys (`?tag=a&tag=b`), this
-     * returns the first value — use {@link getAll} to retrieve every
-     * value.
+     * Get the value for a query parameter, or `null` when absent — the expanded value, so
+     * `get("filter")` for `?filter[status]=active` returns `{ status: "active" }`. Use {@link getAll}
+     * for every raw value of a repeated key.
      */
-    public get(name: string): string | null
+    public get(name: string): QueryValue | null
     {
-        return this.searchParams.get(name);
+        const view = this.expandedView();
+
+        return Object.prototype.hasOwnProperty.call(view, name) ? view[name] : null;
     }
 
     /**
-     * Get every value for a query parameter, in URL order. Returns
-     * an empty array when the key is not present.
+     * Get every raw value for a query parameter, in URL order. Always reads the flat
+     * `URLSearchParams`, so it is the escape hatch for repeated keys regardless of expansion.
+     * Returns an empty array when the key is not present.
      */
     public getAll(name: string): string[]
     {
@@ -55,9 +78,8 @@ export class QueryInputs
     }
 
     /**
-     * Whether the query string contains the key. Returns `true` even
-     * when the value is the empty string (e.g. `?foo=` or bare
-     * `?foo`). Use {@link filled} when an empty value should count as
+     * Whether the raw query string contains the key. Returns `true` even when the value is the empty
+     * string (e.g. `?foo=` or bare `?foo`). Use {@link filled} when an empty value should count as
      * absent.
      */
     public has(name: string): boolean
@@ -66,13 +88,11 @@ export class QueryInputs
     }
 
     /**
-     * Whether the key is present AND its value is meaningful (i.e. not
-     * the empty string). On the wire, the only way to express
-     * "absent" in a URL is to omit the key entirely, so an empty
-     * value (`?foo=`) is a deliberate user choice — but in nearly
-     * every real form / search-box scenario it carries no signal and
-     * should be treated the same as omission. {@link has} stays
-     * available for callers that need to distinguish the two.
+     * Whether the key is present AND its raw value is meaningful (i.e. not the empty string). On the
+     * wire, the only way to express "absent" in a URL is to omit the key entirely, so an empty value
+     * (`?foo=`) is a deliberate user choice — but in nearly every real form / search-box scenario it
+     * carries no signal and should be treated the same as omission. {@link has} stays available for
+     * callers that need to distinguish the two.
      */
     public filled(name: string): boolean
     {
@@ -87,22 +107,19 @@ export class QueryInputs
     }
 
     /**
-     * Project the query string down to the named keys, last-value-wins
-     * for repeated keys. Missing keys are omitted from the result
-     * rather than included as `undefined`. The returned object is
-     * frozen — callers should treat it as a read-only snapshot.
+     * Project the expanded query down to the named keys (values are {@link QueryValue}). Missing keys
+     * are omitted rather than included as `undefined`. The returned object is frozen.
      */
-    public only(names: readonly string[]): Readonly<Record<string, string>>
+    public only(names: readonly string[]): Readonly<Record<string, QueryValue>>
     {
+        const view = this.expandedView();
         const result = QueryInputs.createEmptyView();
 
         for (const name of names)
         {
-            const value = this.searchParams.get(name);
-
-            if (value !== null)
+            if (Object.prototype.hasOwnProperty.call(view, name))
             {
-                result[name] = value;
+                result[name] = view[name];
             }
         }
 
@@ -110,73 +127,43 @@ export class QueryInputs
     }
 
     /**
-     * The inverse of {@link only}: every key in the query string except
-     * the named ones. Repeated keys collapse last-value-wins. The
-     * returned object is frozen.
+     * The inverse of {@link only}: the expanded query minus the named keys. The returned object is
+     * frozen.
      */
-    public except(names: readonly string[]): Readonly<Record<string, string>>
+    public except(names: readonly string[]): Readonly<Record<string, QueryValue>>
     {
         const exclusions = new Set(names);
+        const view = this.expandedView();
         const result = QueryInputs.createEmptyView();
 
-        for (const [key, value] of this.searchParams.entries())
+        for (const key of Object.keys(view))
         {
             if (exclusions.has(key))
             {
                 continue;
             }
 
-            result[key] = value;
+            result[key] = view[key];
         }
 
         return Object.freeze(result);
     }
 
     /**
-     * Every key/value in the query string as a flat record,
-     * last-value-wins for repeated keys. Use {@link getAll} if you need
-     * every value for a repeated key. The returned object is frozen.
+     * The full expanded query as a frozen record (use {@link getAll} for every raw value of a
+     * repeated key).
      */
-    public all(): Readonly<Record<string, string>>
+    public all(): Readonly<Record<string, QueryValue>>
     {
-        const result = QueryInputs.createEmptyView();
-
-        for (const [key, value] of this.searchParams.entries())
-        {
-            result[key] = value;
-        }
-
-        return Object.freeze(result);
+        return this.expandedView();
     }
 
     /**
-     * Build a null-prototype dictionary for the `only` / `except` /
-     * `all` projections. Mirrors `BodyInputs` — the returned map must
-     * be a pure key/value snapshot with no inherited members, so a
-     * caller poking it by an untrusted key (`query.all()[userKey]`)
-     * can never receive an `Object.prototype` value (`toString`,
-     * `constructor`, `__proto__`) for a parameter that was never sent.
-     * `query.get(...)` is already safe because it reads through
-     * `URLSearchParams`, not a plain object.
-     */
-    private static createEmptyView(): Record<string, string>
-    {
-        return Object.create(null) as Record<string, string>;
-    }
-
-    /**
-     * Validate a single query parameter against a `v.*` field
-     * validator and return the typed value, or throw
-     * {@link ValidationException} on failure. The returned type
-     * follows the validator's `IsOptional` / `IsNullable` modifiers —
-     * `.optional()` widens the return type with `| undefined`,
-     * `.nullable()` widens it with `| null`.
-     *
-     * Wire-level strings are pre-coerced for the validator types
-     * where the wire format guarantees loss (`NumberField`,
-     * `BooleanField`) via {@link InputValueCoercer}; coercion is
-     * deliberate, narrow, and never weakens the validator's own
-     * checks. See `InputValueCoercer` for the full coercion contract.
+     * Validate a single query parameter against a `v.*` field validator and return the typed value,
+     * or throw {@link ValidationException} on failure. Operates on the raw flat value: wire-level
+     * strings are pre-coerced for the validator types where the wire format guarantees loss
+     * (`NumberField`, `BooleanField`) via {@link InputValueCoercer}; coercion is deliberate, narrow,
+     * and never weakens the validator's own checks.
      */
     public async as<Field extends FieldValidator<unknown, boolean, boolean>>(
         name: string,
@@ -200,13 +187,9 @@ export class QueryInputs
     }
 
     /**
-     * `Result`-returning counterpart to {@link as}. Returns
-     * `Result.ok(value)` on success (or `Result.ok(null)` when the key
-     * is absent and the validator permits it), and
-     * `Result.error(ValidationException)` on failure. Mirrors the
-     * existing `tryDateHeader` convention of collapsing "absent" and
-     * "explicitly null" into `null` for the caller's branching
-     * convenience.
+     * `Result`-returning counterpart to {@link as}. Returns `Result.ok(value)` on success (or
+     * `Result.ok(null)` when the key is absent and the validator permits it), and
+     * `Result.error(ValidationException)` on failure.
      */
     public async tryAs<Field extends FieldValidator<unknown, boolean, boolean>>(
         name: string,
@@ -228,5 +211,47 @@ export class QueryInputs
         }
 
         return Result.error(new ValidationException(outcome.errors.all()));
+    }
+
+    /**
+     * Build (once) and memoise the expanded query view. Bracket-notation keys are expanded into a
+     * nested object / array structure; a structural-limit breach surfaces as a 400
+     * {@link MalformedInputException}. Query leaves are always strings, so the expander's generic
+     * `unknown` output is narrowed to {@link QueryValue} here.
+     */
+    private expandedView(): Readonly<Record<string, QueryValue>>
+    {
+        if (this.expandedViewCache === null)
+        {
+            try
+            {
+                this.expandedViewCache = InputViewFreezer.freeze(
+                    this.expander.expand(this.searchParams.entries()) as Record<string, QueryValue>
+                );
+            }
+            catch (error)
+            {
+                if (error instanceof KeyExpansionError)
+                {
+                    throw MalformedInputException.fromExpansionError(error, "query");
+                }
+
+                throw error;
+            }
+        }
+
+        return this.expandedViewCache;
+    }
+
+    /**
+     * Build a null-prototype dictionary for the `only` / `except` / `all` projections. Mirrors
+     * `BodyInputs` — the returned map must be a pure key/value snapshot with no inherited members, so
+     * a caller poking it by an untrusted key (`query.all()[userKey]`) can never receive an
+     * `Object.prototype` value (`toString`, `constructor`, `__proto__`) for a parameter that was
+     * never sent.
+     */
+    private static createEmptyView(): Record<string, QueryValue>
+    {
+        return Object.create(null) as Record<string, QueryValue>;
     }
 }

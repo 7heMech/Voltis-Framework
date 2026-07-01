@@ -1,3 +1,4 @@
+import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
@@ -80,7 +81,7 @@ function createContextWithAccept(path: string, accept: string | null, method: st
         headers.set("Accept", accept);
     }
 
-    return Context.create(new Request(`https://voltis.test${path}`, { method: method, headers: headers }));
+    return testContext(new Request(`https://voltis.test${path}`, { method: method, headers: headers }));
 }
 
 describe("Content negotiation through the HttpKernel (integration)", () =>
