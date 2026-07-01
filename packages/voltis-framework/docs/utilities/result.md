@@ -321,7 +321,7 @@ const result = inner.mapError((cause) => new BookingPreconditionException("Event
 
 ---
 
-## Further reading
+## Related
 
 - [Exceptions](../core-concepts/exceptions.md) — the framework's primary error handling mechanism, which `Result` complements.
 - [Domain and Application Exceptions](../core-concepts/domain-exceptions.md) — the `DomainException` / `AppException` bases for the first two failure categories; module-level `Error` subclasses (e.g. `ConfigKeyMissingError`) cover the third.

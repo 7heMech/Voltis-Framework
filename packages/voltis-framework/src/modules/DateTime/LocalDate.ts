@@ -14,7 +14,7 @@ import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
 import { Weekday } from "@voltis/modules/DateTime/Types/Weekday";
 import type { ZonedDateTimeOptions } from "@voltis/modules/DateTime/Types/ZonedDateTimeOptions";
 import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
-import { Result } from "@voltis/modules/Utilities/Result";
+import { Result } from "@voltis/modules/Utilities/Result/Result";
 
 /**
  * The list of `Weekday` values in ISO order (Monday first). Used to

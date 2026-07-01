@@ -11,7 +11,7 @@ import {
     createInheritedRouteCorsDefinition,
 } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
-import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
+import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import {
     cloneRouteBodyLimit,
     createInheritedRouteBodyLimit,

@@ -1,4 +1,4 @@
-import { Result } from "@voltis/modules/Utilities/Result";
+import { Result } from "@voltis/modules/Utilities/Result/Result";
 import { BoundLockbox, type BoundLockboxClosures } from "@voltis/modules/Encryption/BoundLockbox";
 import type { EncryptionConfigShape } from "@voltis/modules/Encryption/Config/EncryptionConfig";
 import { EncryptionDriver } from "@voltis/modules/Encryption/Drivers/EncryptionDriver";

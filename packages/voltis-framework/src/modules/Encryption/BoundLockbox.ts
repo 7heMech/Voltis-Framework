@@ -1,4 +1,4 @@
-import type { Result } from "@voltis/modules/Utilities/Result";
+import type { Result } from "@voltis/modules/Utilities/Result/Result";
 import type { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";
 import type { DecryptOptions } from "@voltis/modules/Encryption/Types/DecryptOptions";
 import type { EncryptOptions } from "@voltis/modules/Encryption/Types/EncryptOptions";

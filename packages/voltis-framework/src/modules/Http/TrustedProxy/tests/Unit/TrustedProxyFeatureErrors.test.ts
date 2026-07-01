@@ -6,7 +6,7 @@ import { ConflictingForwardedHeadersException } from "@voltis/modules/Http/Excep
 import { UntrustedHostException } from "@voltis/modules/Http/Exceptions/UntrustedHostException";
 import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
 import { TrustedProxyError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedProxyError";
-import { Result } from "@voltis/modules/Utilities/Result";
+import { Result } from "@voltis/modules/Utilities/Result/Result";
 
 /**
  * The trusted-proxy hardening feature introduces three new error/exception

@@ -4,7 +4,7 @@ import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
-import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
+import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import { HttpServer } from "@voltis/modules/Server/HttpServer";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";

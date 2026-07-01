@@ -6,7 +6,7 @@ import type { Pbkdf2Config } from "@voltis/modules/Hashing/Config/HashingConfig"
 import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
 import type { HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
 import type { Pbkdf2Digest } from "@voltis/modules/Hashing/Types/Pbkdf2Digest";
-import { Result } from "@voltis/modules/Utilities/Result";
+import { Result } from "@voltis/modules/Utilities/Result/Result";
 
 /**
  * PBKDF2 driver. Backed by `node:crypto.pbkdf2` (BoringSSL-backed in

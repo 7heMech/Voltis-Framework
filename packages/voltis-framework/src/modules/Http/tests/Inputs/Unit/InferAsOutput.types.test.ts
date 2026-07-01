@@ -6,7 +6,7 @@ import type { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
 import type { BooleanField } from "@voltis/modules/Validation/Fields/BooleanField";
 import type { NumberField } from "@voltis/modules/Validation/Fields/NumberField";
 import type { StringField } from "@voltis/modules/Validation/Fields/StringField";
-import type { Result } from "@voltis/modules/Utilities/Result";
+import type { Result } from "@voltis/modules/Utilities/Result/Result";
 import type { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 

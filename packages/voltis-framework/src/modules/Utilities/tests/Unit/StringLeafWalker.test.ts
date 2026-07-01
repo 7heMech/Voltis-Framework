@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker";
+import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker/StringLeafWalker";
 
 // `StringLeafWalker.walk(value, transformLeaf)` is the module-agnostic traversal primitive
 // that applies a per-leaf function to every string within a nested plain-object / array

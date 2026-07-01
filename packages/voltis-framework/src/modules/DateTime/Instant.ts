@@ -15,7 +15,7 @@ import type { HumanRelativeOptions } from "@voltis/modules/DateTime/Types/HumanR
 import type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
 import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
-import { Result } from "@voltis/modules/Utilities/Result";
+import { Result } from "@voltis/modules/Utilities/Result/Result";
 
 const MILLISECONDS_PER_SECOND = 1_000;
 

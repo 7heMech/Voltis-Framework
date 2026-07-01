@@ -3,7 +3,7 @@ import { InvalidDurationError } from "@voltis/modules/DateTime/Errors/InvalidDur
 import { UnsupportedDurationUnitError } from "@voltis/modules/DateTime/Errors/UnsupportedDurationUnitError";
 import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
 import type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";
-import { Result } from "@voltis/modules/Utilities/Result";
+import { Result } from "@voltis/modules/Utilities/Result/Result";
 
 /**
  * A unit accepted by `Duration.total(...)` for lossy single-unit

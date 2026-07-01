@@ -7,7 +7,7 @@ import { MalformedInputException } from "@voltis/modules/Http/Exceptions/Malform
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
-import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker";
+import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker/StringLeafWalker";
 import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 
 // `BodyInputs` is the async typed accessor for request body fields.

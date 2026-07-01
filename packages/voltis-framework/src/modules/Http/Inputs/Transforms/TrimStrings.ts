@@ -1,5 +1,5 @@
 import type { InputTransform } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
-import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker";
+import { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker/StringLeafWalker";
 
 // Built-in input transform: trims leading and trailing whitespace from every string
 // value in the parsed request input. Declared before `ConvertEmptyStringsToNull` in the

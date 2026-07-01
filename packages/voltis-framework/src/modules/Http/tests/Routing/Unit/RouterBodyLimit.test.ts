@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
-import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
+import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";

@@ -40,7 +40,7 @@ When any of these fail, the helper belongs inside its owning module and stays in
 Rules that follow:
 
 - **One import path.** A utility lives only on `voltis/utilities` — never also re-exported from another module's `main.ts`.
-- **One directory per utility.** Each utility lives in its own directory `Utilities/<Name>/` — the utility class at its root, an `Errors/` subdirectory for its typed errors, and any other source files it needs co-located (e.g. `Utilities/BracketKeyExpander/BracketKeyExpander.ts` + `Utilities/BracketKeyExpander/Errors/KeyExpansionError.ts`). This keeps a utility and its errors cohesive as the module grows. `Result`, `ByteSize`, and `StringLeafWalker` predate this convention and remain flat at the module root pending migration.
+- **One directory per utility.** Each utility lives in its own directory `Utilities/<Name>/` — the utility class at its root, an `Errors/` subdirectory for its typed errors, and any other source files it needs co-located (e.g. `Utilities/BracketKeyExpander/BracketKeyExpander.ts` + `Utilities/BracketKeyExpander/Errors/KeyExpansionError.ts`). This keeps a utility and its errors cohesive as the module grows. All current utilities follow this convention.
 - Class-first like everything else; stateless static-method classes (`ByteSize`) are the canonical shape.
 - Tests are module-local: `src/modules/Utilities/tests/Unit/<Name>.test.ts`.
 - Every utility gets a docs page under `docs/utilities/` and an index entry — see the documentation rules.

@@ -4,7 +4,7 @@ import { getGlobalHashManager, setGlobalHashManager } from "@voltis/modules/Hash
 import type { HashManager } from "@voltis/modules/Hashing/HashManager";
 import type { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
 import type { Argon2idHashInfo, HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
-import type { Result } from "@voltis/modules/Utilities/Result";
+import type { Result } from "@voltis/modules/Utilities/Result/Result";
 
 /**
  * Static facade for password hashing. Mirrors the `Clock` pattern —

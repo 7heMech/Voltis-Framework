@@ -10,7 +10,7 @@ import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 import type { ZonedDateTimeOptions } from "@voltis/modules/DateTime/Types/ZonedDateTimeOptions";
 import { ZonedDateTime } from "@voltis/modules/DateTime/ZonedDateTime";
 import { resolveDefaultLocale, resolveIsoPrecision } from "@voltis/modules/DateTime/Internal/DefaultsResolver";
-import { Result } from "@voltis/modules/Utilities/Result";
+import { Result } from "@voltis/modules/Utilities/Result/Result";
 
 /**
  * A wall-clock value combining a calendar date and a time of day,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DomainException } from "@voltis/modules/ExceptionHandling/DomainException";
-import { ErrorResult, OkResult, Result } from "@voltis/modules/Utilities/Result";
+import { ErrorResult, OkResult, Result } from "@voltis/modules/Utilities/Result/Result";
 
 // A representative Exception subclass — the documented convention is that
 // Result.error holds an Exception (DomainException / AppException family),

@@ -4,7 +4,7 @@ import { PhcStringParser } from "@voltis/modules/Hashing/Internal/PhcStringParse
 import type { Argon2idConfig } from "@voltis/modules/Hashing/Config/HashingConfig";
 import { HashAlgorithm } from "@voltis/modules/Hashing/Types/HashAlgorithm";
 import type { HashInfo } from "@voltis/modules/Hashing/Types/HashInfo";
-import { Result } from "@voltis/modules/Utilities/Result";
+import { Result } from "@voltis/modules/Utilities/Result/Result";
 
 /**
  * Argon2id driver — the framework default. Backed by `Bun.password`

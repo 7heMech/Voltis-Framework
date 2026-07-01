@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ByteSize } from "@voltis/modules/Utilities/ByteSize";
+import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 
 describe("ByteSize", () => {
     describe("public export surface (voltis/utilities)", () => {

@@ -3,7 +3,7 @@ import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
 import { InputViewFreezer } from "@voltis/modules/Http/Inputs/InputViewFreezer";
-import { Result } from "@voltis/modules/Utilities/Result";
+import { Result } from "@voltis/modules/Utilities/Result/Result";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
 import { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";

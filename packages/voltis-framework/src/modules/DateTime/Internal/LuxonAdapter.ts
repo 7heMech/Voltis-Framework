@@ -7,7 +7,7 @@ import { SkippedLocalTimeError } from "@voltis/modules/DateTime/Errors/SkippedLo
 import { FormatTokens } from "@voltis/modules/DateTime/Internal/FormatTokens";
 import type { DisambiguationPolicy } from "@voltis/modules/DateTime/Types/DisambiguationPolicy";
 import type { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
-import { Result } from "@voltis/modules/Utilities/Result";
+import { Result } from "@voltis/modules/Utilities/Result/Result";
 
 const MILLISECONDS_PER_MINUTE = 60_000;
 const MILLISECONDS_PER_HOUR = 3_600_000;

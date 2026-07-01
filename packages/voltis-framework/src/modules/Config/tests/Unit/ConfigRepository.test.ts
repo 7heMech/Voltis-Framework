@@ -3,7 +3,7 @@ import { ConfigKeyMissingError } from "@voltis/modules/Config/ConfigKeyMissingEr
 import { ConfigNamespaceCollisionError } from "@voltis/modules/Config/ConfigNamespaceCollisionError";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { ConfigSetError } from "@voltis/modules/Config/ConfigSetError";
-import { ErrorResult, OkResult } from "@voltis/modules/Utilities/Result";
+import { ErrorResult, OkResult } from "@voltis/modules/Utilities/Result/Result";
 
 function createPopulatedRepository(): ConfigRepository
 {

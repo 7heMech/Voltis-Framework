@@ -1,22 +1,22 @@
 // Userland-facing utilities — small, composable value primitives that complement the framework
 // without belonging to any specific module. Each is exported only from `voltis/utilities` and has
-// its own page under `docs/utilities/`. New utilities live in their own directory
-// (`Utilities/<Name>/`) with an `Errors/` subdirectory for their typed errors.
+// its own page under `docs/utilities/`. Each utility lives in its own directory
+// (`Utilities/<Name>/`), with an `Errors/` subdirectory for its typed errors.
 
 // `Result` — a Rust-inspired typed return value for functions where failure is part of the API
 // surface (config lookups, parsers, validators). See `docs/utilities/result.md` for when to reach
 // for it versus when to throw.
-export { Result, OkResult, ErrorResult } from "@voltis/modules/Utilities/Result";
+export { Result, OkResult, ErrorResult } from "@voltis/modules/Utilities/Result/Result";
 
 // `ByteSize` — turns IEC binary units into plain byte counts for any size setting
 // (`http.maxBodySize`, route `.maxBodySize(...)`, log-rotation thresholds).
 // See `docs/utilities/byte-size.md`.
-export { ByteSize } from "@voltis/modules/Utilities/ByteSize";
+export { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 
 // `StringLeafWalker` — applies a per-leaf function to every string in a nested plain-object / array
 // structure (prototype-pollution safe, skips File / Date).
 // See `docs/utilities/string-leaf-walker.md`.
-export { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker";
+export { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker/StringLeafWalker";
 
 // `BracketKeyExpander` — expands flat bracket-notation keys (`user[name]`, `tags[]`) into a nested
 // object / array structure (prototype-safe, with fail-loud depth / field limits), plus its typed

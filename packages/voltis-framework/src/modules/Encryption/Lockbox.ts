@@ -1,4 +1,4 @@
-import type { Result } from "@voltis/modules/Utilities/Result";
+import type { Result } from "@voltis/modules/Utilities/Result/Result";
 import type { BoundLockbox } from "@voltis/modules/Encryption/BoundLockbox";
 import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import type { EncryptionError } from "@voltis/modules/Encryption/Errors/EncryptionError";

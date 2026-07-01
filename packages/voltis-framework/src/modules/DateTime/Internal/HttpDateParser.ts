@@ -4,7 +4,7 @@ import { HttpDatePatterns } from "@voltis/modules/DateTime/Internal/HttpDatePatt
 import { LuxonAdapter } from "@voltis/modules/DateTime/Internal/LuxonAdapter";
 import { LocalDate } from "@voltis/modules/DateTime/LocalDate";
 import { LocalTime } from "@voltis/modules/DateTime/LocalTime";
-import { Result } from "@voltis/modules/Utilities/Result";
+import { Result } from "@voltis/modules/Utilities/Result/Result";
 
 /**
  * Parser for HTTP `Date`-style header values per RFC 7231 §7.1.1.1.
