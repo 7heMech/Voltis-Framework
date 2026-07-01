@@ -184,6 +184,7 @@ This is deliberate. Blanket parse-time coercion is lossy without a schema to dec
 
 - [BracketKeyExpander](../../utilities/bracket-key-expander.md) — the `voltis/utilities` engine behind this feature: the full grammar, the conflict and array rules, and the prototype-pollution / DoS security contract.
 - [Request](./request.md) — the body and query accessors this page expands, the raw-vs-typed access model, and `String coercion` for how `as(...)` turns strings into numbers and booleans.
+- [Immutable request input](./immutable-input.md) — the expanded view you read here is a frozen, read-only record; how to normalise it and carry computed data instead of rewriting it.
 - [Input transforms](./input-transforms.md) — `TrimStrings` / `ConvertEmptyStringsToNull` run over the expanded view, so nested leaves are normalised too.
 - [Request size limits](./request-size-limits.md) — the sibling body-layer guard: `http.maxBodySize` and the `413` cap that fires before expansion runs, with the same fail-loud boot posture.
 - [Form Requests](../../validation/form-requests.md) — `request.validate(...)` whole-payload validation (JSON today) and the `v.*` validator vocabulary that types individual expanded fields.

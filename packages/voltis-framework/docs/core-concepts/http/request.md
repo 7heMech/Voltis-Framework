@@ -4,6 +4,8 @@ The request object — reachable in every handler and middleware as `context.req
 
 The design has a single guiding principle: **typed accessors are the ergonomic default, and raw access is always preserved.** Reaching for `request.query.as("page", v.number())` should be the obvious first move, but `request.url.searchParams` and `request.json()` never go away. The convenience layer sits on top of the raw values — it is not a wall in front of them.
 
+> **Request input is immutable.** It is a read-only record of what the client sent — you read it, you never rewrite it. To reshape inbound data use an [input transform](./input-transforms.md); to carry data you computed use the [`context` state map](./context.md#the-state-map). See [Immutable request input](./immutable-input.md) for the full model and the move away from the Express / Laravel mutate-in-place habit.
+
 ---
 
 ## The three input sources
@@ -590,6 +592,7 @@ Each has its own page: [The request URL](./url.md) for the full URL surface, [Tr
 
 ## Related
 
+- [Immutable request input](./immutable-input.md) — the stance behind these accessors: input is a read-only, frozen record; normalise it with input transforms and carry computed data in the `context` state map.
 - [The request URL](./url.md) — `request.url`'s proxy-aware host / scheme / port / segments / `is(...)` / full-URL surface, and the native escape hatch.
 - [Trusted proxies and forwarded headers](./trusted-proxies.md) — `request.clientIp()` and the `X-Forwarded-*` trust model for apps behind a proxy or load balancer.
 - [Trusted hosts](./trusted-hosts.md) — the host-allowlist firewall and `request.trustedHost()` for building safe absolute URLs.

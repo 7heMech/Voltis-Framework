@@ -160,6 +160,7 @@ const context = Context.create(new Request("https://example.test/calendar"));
 ## Related
 
 - [Request](./request.md) — the full `HttpRequest` surface: typed query and body accessors, route parameters, and header helpers reached through `context.request`.
+- [Immutable request input](./immutable-input.md) — why the state map (not the request) is the home for forward-looking data: request input is a frozen read-model you never rewrite.
 - [Response](./response.md) — the `context.response` builder: JSON / HTML / text / XML helpers, status, headers, and redirects.
 - [Content Negotiation](./content-negotiation.md) — `context.respondTo({...})`, `request.wantsJson()`, and serving the right representation per `Accept`.
 - [Middleware](../middleware.md) — the pipeline that threads the `Context` through your app, including the response-return contract that relies on the shared `context.response`.
