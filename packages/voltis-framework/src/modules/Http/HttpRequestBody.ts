@@ -4,6 +4,7 @@ import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/Payloa
 import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 import { XmlBodyParser } from "@voltis/modules/Http/Xml/XmlBodyParser";
+import { InputViewFreezer } from "@voltis/modules/Http/Inputs/InputViewFreezer";
 
 interface RequestWithBytes extends Request
 {
@@ -150,6 +151,11 @@ export class HttpRequestBody
 
     /**
      * Get the request body as JSON.
+     *
+     * The parsed value is a **deep-frozen, immutable read-model** (nested objects and
+     * arrays included), memoised for the request — the same frozen structure the JSON
+     * `request.body.*` view reads. Mutating it throws; `structuredClone(...)` it when a
+     * mutable copy is needed, or read `request.text()` for the raw, unparsed body.
      */
     public async json<JsonType = unknown>(): Promise<JsonType>
     {
@@ -167,6 +173,9 @@ export class HttpRequestBody
      * Get the request body parsed as XML, through the security-hardened
      * {@link XmlBodyParser}. Memoised like {@link json}, so repeated reads
      * reuse the single parsed result and the body stream is read once.
+     *
+     * Like {@link json}, the parsed value is a **deep-frozen, immutable read-model**;
+     * `structuredClone(...)` it for a mutable copy, or read `request.text()` for the raw body.
      */
     public async xml<XmlType = unknown>(): Promise<XmlType>
     {
@@ -309,19 +318,24 @@ export class HttpRequestBody
         // memoised — so `request.json()` and the JSON body view (which copies
         // from this same parsed object) both see the transformed value and JSON
         // is never transformed twice. The runner's RETURN value (not `parsed`) is
-        // what is returned and memoised, so a non-mutating transform that returns a
+        // what is frozen and memoised, so a non-mutating transform that returns a
         // brand-new reference is honoured just as much as the built-ins that mutate
         // `parsed` in place — do NOT "tidy" this to `runner(parsed); return parsed`,
         // which would silently drop a non-mutating runner's output. A transform
         // failure is a programmer error in the transform, not a malformed body, so it
         // is deliberately NOT wrapped as a 400 — it propagates to the kernel's
         // exception pipeline.
-        if (this.inputTransformRunner !== null)
-        {
-            return this.inputTransformRunner(parsed);
-        }
+        const transformed = this.inputTransformRunner !== null
+            ? this.inputTransformRunner(parsed)
+            : parsed;
 
-        return parsed;
+        // Deep-freeze the transformed result before memoising. `request.json()` and the
+        // JSON body view share these nested references, so a single freeze makes both an
+        // immutable read-model — mutating a nested value can no longer silently corrupt
+        // what a later read in the same request observes. The freeze runs AFTER the
+        // transform so the mutating built-ins still apply; raw mutable access stays on
+        // `text()` / `bytes()`, and `structuredClone(...)` yields a mutable copy.
+        return InputViewFreezer.freeze(transformed);
     }
 
     /**
@@ -339,14 +353,22 @@ export class HttpRequestBody
             throw new MalformedBodyException("Cannot parse request body as XML because the body is empty.");
         }
 
+        let parsed: unknown;
+
         try
         {
-            return XmlBodyParser.parse(bodyText);
+            parsed = XmlBodyParser.parse(bodyText);
         }
         catch (error)
         {
             throw new MalformedBodyException("The request body is not valid XML.", { cause: error });
         }
+
+        // Deep-freeze the parsed document before memoising, so `request.xml()` is an
+        // immutable read-model like `json()` and the form/query views. XML has no
+        // input-transform hook, so there is nothing to apply before the freeze; raw
+        // mutable access stays on `text()` / `bytes()`.
+        return InputViewFreezer.freeze(parsed);
     }
 
     private async parseFormData(): Promise<FormData>

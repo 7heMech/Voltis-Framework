@@ -183,7 +183,7 @@ The body stream is read exactly once and the parsed view is memoised, so calling
 
 > **Every body read is size-capped.** Each of these accessors — and the whole-body parsers and `request.validate(...)` — enforces the route's body-size limit (`http.maxBodySize`, or the route's `.maxBodySize(...)` override) the moment the bytes materialise. An oversized body throws `PayloadTooLargeException` (a negotiated `413`) **before** any parsing or validation runs. See [Request size limits](./request-size-limits.md).
 
-> **A mismatched `Content-Type` is a `415`; an unparseable body is a `400` — never a `500`.** Two distinct client mistakes get two distinct statuses. When the *declared media type* is not one the endpoint consumes — a form-encoded `Content-Type` on `request.validate(...)`, a non-XML type on `request.xml()`, a missing or non-form type on `request.formData()` — the framework throws `UnsupportedMediaTypeException` (HTTP `415`, code `unsupported_media_type`) **before the body is read**, carrying the offending type on its `mediaType` property: the client should fix the header. When the type was acceptable but the *content* cannot be parsed as that format — a body whose bytes are not well-formed UTF-8, malformed JSON, an empty body where a document was expected, a multipart payload whose declared boundary never appears — the accessor throws `MalformedBodyException` (HTTP `400`, code `malformed_body`): the client should fix the payload. Either way, bad input surfaces as a typed client-error response, not an untyped parse error escaping to the default `500` handler. The underlying parser error is preserved on the exception's `cause` for server-side diagnostics and never leaks into the response body. To branch on malformed JSON inline instead of letting the `400` unwind, use [`request.tryJson()`](#raw-access-is-always-preserved). To accept a body that is not UTF-8 at all — Latin-1, binary, a legacy client — read the raw bytes via [`request.bytes()` / `request.arrayBuffer()`](#raw-access-is-always-preserved) and decode them yourself; those accessors never run the strict decoder.
+> **A mismatched `Content-Type` is a `415`; an unparseable body is a `400` — never a `500`.** Two distinct client mistakes get two distinct statuses. When the *declared media type* is not one the endpoint consumes — a form-encoded `Content-Type` on `request.validate(...)`, a non-XML type on `request.xml()`, a missing or non-form type on `request.formData()` — the framework throws `UnsupportedMediaTypeException` (HTTP `415`, code `unsupported_media_type`) **before the body is read**, carrying the offending type on its `mediaType` property: the client should fix the header. When the type was acceptable but the *content* cannot be parsed as that format — a body whose bytes are not well-formed UTF-8, malformed JSON, an empty body where a document was expected, a multipart payload whose declared boundary never appears — the accessor throws `MalformedBodyException` (HTTP `400`, code `malformed_body`): the client should fix the payload. Either way, bad input surfaces as a typed client-error response, not an untyped parse error escaping to the default `500` handler. The underlying parser error is preserved on the exception's `cause` for server-side diagnostics and never leaks into the response body. To branch on malformed JSON inline instead of letting the `400` unwind, use [`request.tryJson()`](#direct-body-access-is-always-preserved). To accept a body that is not UTF-8 at all — Latin-1, binary, a legacy client — read the raw bytes via [`request.bytes()` / `request.arrayBuffer()`](#direct-body-access-is-always-preserved) and decode them yourself; those accessors never run the strict decoder.
 
 > **Untrusted keys are safe.** The parsed view is a pure data map with no inherited members, so a key the client never submitted always resolves to `null` — even for JavaScript built-ins like `toString`, `constructor`, or `__proto__`. `body.get(userSuppliedKey)` can never hand back an inherited function, and a `"__proto__"` field in a JSON body is read back as ordinary data without polluting any prototype. The same holds for `request.query.*`.
 
@@ -454,16 +454,16 @@ export const CalendarController = bindController(CalendarControllerDefinition);
 
 ---
 
-## Raw access is always preserved
+## Direct body access is always preserved
 
-The typed accessors are a convenience layer, never a replacement. Every raw value remains directly reachable on the request:
+The typed accessors are a convenience layer, never a replacement. Every underlying value remains directly reachable on the request — the raw bytes / text / form accessors return the body untransformed (and mutable), while the parsed whole-body `json()` and `xml()` return **deep-frozen, immutable** read-models:
 
-| Raw accessor | Returns | Notes |
+| Accessor | Returns | Notes |
 | --- | --- | --- |
 | `request.url.searchParams` | `URLSearchParams` | The exact object `request.query` wraps; use `.getAll()` for raw repeated-key access |
-| `request.json<JsonType>()` | `Promise<JsonType>` | Whole-body JSON parse; throws `MalformedBodyException` (`400`) for an empty or unparseable body |
+| `request.json<JsonType>()` | `Promise<JsonType>` | Whole-body JSON parse; returns a **deep-frozen, immutable** value (`structuredClone(...)` for a mutable copy); throws `MalformedBodyException` (`400`) for an empty or unparseable body |
 | `request.tryJson<JsonType>()` | `Promise<Result<JsonType, MalformedBodyException>>` | `Result`-returning counterpart to `json()` for inline branching (see [Result](../../utilities/result.md)) |
-| `request.xml<XmlType>()` | `Promise<XmlType>` | Whole-body XML parse through the hardened XML engine (see [XML](./xml.md)) |
+| `request.xml<XmlType>()` | `Promise<XmlType>` | Whole-body XML parse through the hardened XML engine (see [XML](./xml.md)); returns a **deep-frozen, immutable** value |
 | `request.text()` | `Promise<string>` | Whole-body text read |
 | `request.formData()` | `Promise<FormData>` | Whole-body form parse |
 | `request.bytes()` | `Promise<Uint8Array>` | Whole-body bytes |

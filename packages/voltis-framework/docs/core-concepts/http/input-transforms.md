@@ -308,8 +308,9 @@ A transform sidesteps both problems by running at exactly the right moment: **at
 
 The framework keeps two distinct views of the body, and transforms only ever touch one:
 
-- **The untransformed accessors** — `request.bytes()`, `request.arrayBuffer()`, `request.rawBody()`, and the native `request.formData()` hand back the exactly-as-sent bytes; `request.text()` and `request.xml()` decode or parse the body but are likewise **not transformed**. The runner never runs on any of these.
-- **The input view** — `request.body.*` and `request.json()` — is where the transform runner is applied, once, and memoised. One nuance about freezing: only the `request.body.*` field view is **frozen** (`Object.freeze`d when it is built); `request.json()` returns the transformed parsed value **live and unfrozen** — it must hand back the parsed object itself — so don't treat its result as immutable.
+- **The raw accessors** — `request.bytes()`, `request.arrayBuffer()`, `request.rawBody()`, `request.text()`, and the native `request.formData()` — hand back the body exactly as sent: untransformed, and (for the byte / form accessors) mutable. The runner never runs on any of these.
+- **The transformed input view** — `request.body.*` and `request.json()` — is where the transform runner is applied, once, and memoised. Both are **deep-frozen** read-models afterwards: `request.body.*` is the frozen field view, and `request.json()` hands back the same frozen parsed structure (nested included), so a nested write throws rather than silently corrupting what a later read sees. `structuredClone(...)` it when you need a mutable copy.
+- **`request.xml()`** parses through the hardened XML engine and is **deep-frozen** like `json()`, but is **not** run through the input-transform pipeline (XML is not part of the field view).
 
 So a transform can never corrupt the original payload: if you need the bytes as they arrived (signature verification, a raw passthrough, a non-UTF-8 body), the raw accessors are always untouched. (Reading a non-UTF-8 body is covered in [Character encoding](../../architecture/character-encoding.md#reading-a-non-utf-8-body).)
 
@@ -346,7 +347,7 @@ Input transforms run first, at the parse layer, on every request's body. `prepar
 
 ## Related
 
-- [Request](./request.md) — the body accessors (`request.body.*`, `request.json()`, `request.formData()`, `request.bytes()`) whose transformed-vs-raw behaviour this page defines.
+- [Request](./request.md) — the body accessors (`request.body.*` and `request.json()`, which are transformed and deep-frozen; `request.formData()` and `request.bytes()`, which are raw and mutable) whose transformed-vs-raw behaviour this page defines.
 - [Immutable request input](./immutable-input.md) — why a transform is *the* place to normalise inbound data: the input view is frozen, so transforms (which run before the freeze) are how you reshape it.
 - [Input expansion](./input-expansion.md) — bracket-notation form bodies are expanded into nested objects / arrays *before* these transforms run, so a transform normalises the nested leaves.
 - [Middleware](../middleware.md) — the request/response pipeline a transform is deliberately *not* part of; `.withoutInputTransform(...)` mirrors `.withoutMiddleware(...)` one layer earlier.

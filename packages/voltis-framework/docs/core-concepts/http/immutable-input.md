@@ -166,8 +166,9 @@ The frozen view is a convenience layer, never a wall. The raw, unprocessed input
 | You want… | Reach for | Notes |
 | --- | --- | --- |
 | The raw query params | `request.url.searchParams` | A native `URLSearchParams` — mutable, the exact wire values |
-| The raw form | `request.formData()` | The native `FormData`, untransformed and unexpanded |
-| The raw whole body | `request.json()` / `request.text()` / `request.bytes()` | Whole-body parsers, not the field view |
+| The raw form | `request.formData()` | The native `FormData`, untransformed and unexpanded — mutable |
+| The raw whole body | `request.text()` / `request.bytes()` / `request.arrayBuffer()` | Exactly-as-sent bytes / text — no parsing, transform, or freeze |
+| A mutable copy of the parsed body | `structuredClone(await request.json())` | `request.json()` / `request.xml()` are themselves deep-frozen — clone for a writable version |
 
 Freezing blocks only *rewriting* input in place — **reading it is completely unrestricted.** You can iterate it, hand it to a validator, serialise it, and send it straight back to the client (`return context.response.json(await request.body.all())`); a frozen object reads and serialises exactly like any other. The only thing you cannot do is mutate it — and when you need a mutable version, you validate it or copy it (see [above](#but-i-want-to-change-the-input)), never rewrite the shared original.
 

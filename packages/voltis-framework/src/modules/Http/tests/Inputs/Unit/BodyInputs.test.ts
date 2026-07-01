@@ -411,6 +411,21 @@ describe("BodyInputs", () => {
             expect(Object.isFrozen(result)).toBe(true);
         });
 
+        test("all() for a nested JSON body is frozen at every depth, not only the top level", async () => {
+            // Regression: before the JSON view was deep-frozen, only the top-level record was
+            // frozen, so `(await request.body.all()).user.role = "admin"` silently corrupted the
+            // shared, memoised read-model. This pins the nested freeze that closes that gap and
+            // keeps the JSON view consistent with the deep-frozen form / query views.
+            const request = jsonRequest({ user: { role: "user" }, tags: ["a", "b"] });
+
+            const result = await request.body.all() as { user: { role: string }; tags: string[] };
+
+            expect(Object.isFrozen(result)).toBe(true);
+            expect(Object.isFrozen(result.user)).toBe(true);
+            expect(Object.isFrozen(result.tags)).toBe(true);
+            expect(() => { result.user.role = "admin"; }).toThrow(TypeError);
+        });
+
         test("only() / except() also return frozen objects (snapshot semantics)", async () => {
             const request = jsonRequest({ a: 1, b: 2 });
 

@@ -819,13 +819,14 @@ describe("BodyInputTransforms — input-transform runner applied at body parse t
         });
     });
 
-    describe("transforms touch only the input view — other accessors are untransformed, and only request.body.* is frozen", () =>
+    describe("transforms touch only the input view — the raw accessors are untransformed, and the parsed views are deep-frozen", () =>
     {
         // Completes the "where transforms apply" contract and pins the freeze boundary: the
-        // runner runs only on the JSON and form parse paths, and only the BodyInputs field
-        // view is Object.freeze'd. request.json() hands back the live, unfrozen parsed object.
+        // runner runs only on the JSON and form parse paths, while the parsed read-models
+        // (request.body.*, request.json(), request.xml()) are all deep-frozen. The raw
+        // accessors (text / bytes / formData) stay untransformed and mutable.
 
-        test("request.json() returns an UNFROZEN parsed value, while request.body.all() is frozen", async () =>
+        test("request.json() and request.body.all() are both deep-frozen read-models", async () =>
         {
             const request = jsonRequest({ name: "x" });
             request.applyInputTransforms(identityRunner);
@@ -833,9 +834,10 @@ describe("BodyInputTransforms — input-transform runner applied at body parse t
             const json = await request.json<Record<string, unknown>>();
             const all = await request.body.all();
 
-            // Only the field view is frozen; json() must return the live parsed object so the
-            // JSON path can transform it in place once and memoise it.
-            expect(Object.isFrozen(json)).toBe(false);
+            // The JSON parse path applies the runner in place, THEN deep-freezes the result
+            // before memoising, so json() and the shared field view are both immutable — a
+            // mutation to one can never corrupt what a later read of the other observes.
+            expect(Object.isFrozen(json)).toBe(true);
             expect(Object.isFrozen(all)).toBe(true);
         });
 
