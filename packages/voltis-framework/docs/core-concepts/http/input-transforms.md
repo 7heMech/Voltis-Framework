@@ -219,6 +219,8 @@ protected override readonly inputTransforms: readonly InputTransformReference[] 
 
 `apply` receives `unknown` because a body can be any parsed JSON value — an object, an array, a scalar, or `null`. Guard before you reshape, exactly as the example does, and **always return the result** — the framework threads each transform's return value into the next and reads it back. You may mutate an object or array input in place and return it (the input is the freshly-parsed body, not shared, so no defensive copy is needed); a primitive root must be returned as a new value, since a string or number cannot be mutated in place.
 
+Whatever the shape, return **data** — plain objects, arrays, and primitives, with any multipart `File` parts left in place. A transform must never insert a non-cloneable value (a function, symbol, promise, or stream): the transformed body is shared with `request.validate(...)`, whose mutable working copy is taken with `structuredClone`, and a non-data value makes that snapshot fail loud with a framework error naming the transform layer as the culprit.
+
 When your transform is really "do X to every string", you do not have to hand-roll the recursion. The built-ins keep it to one line each with [`StringLeafWalker`](../../utilities/string-leaf-walker.md) — a public `voltis/utilities` primitive that applies a per-leaf function to every string in a nested structure, skipping `File` / `Date` and staying prototype-pollution safe. Your transform can use the exact same primitive:
 
 ```typescript

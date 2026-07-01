@@ -17,6 +17,7 @@ import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/Malforme
 import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 import { BodyInputs } from "@voltis/modules/Http/Inputs/BodyInputs";
 import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
+import { NonCloneableTransformResultError } from "@voltis/modules/Http/Inputs/Transforms/Errors/NonCloneableTransformResultError";
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
 import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
@@ -1200,14 +1201,52 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         // `docs/validation/form-requests.md` explicitly call this out
         // so userland doesn't assume DI works.
         const requestInstance = new RequestClass();
-        // `request.json()` (via `parseJsonBody`) is a deep-frozen read-model, but `prepare()` is
-        // allowed to reshape the body in place. Hand the validation pipeline a mutable copy so
-        // `prepare()` behaves exactly as it did before the body was frozen, while `request.json()`
-        // / `request.body.*` stay immutable for every other reader. `parseJsonBody` refuses
-        // non-JSON with 415, so this only ever clones plain `JSON.parse` output — never a `File`
-        // or class instance — so `structuredClone` cannot raise `DataCloneError` here.
-        const rawBody = this.hasBody ? structuredClone(await this.parseJsonBody()) : {};
-        return requestInstance.validateAgainst(rawBody);
+        return requestInstance.validateAgainst(await this.snapshotBodyForValidation());
+    }
+
+    /**
+     * Build the private, mutable body snapshot handed to the validation
+     * pipeline. `prepare()` is allowed to reshape the body in place, so
+     * {@link validate} clones the parsed body while `request.json()` /
+     * `request.body.*` stay deep-frozen for every other reader.
+     *
+     * The clone is deliberately unconditional — not gated on the request
+     * class overriding `prepare()`. Skipping it would tie the "validated
+     * data is a fresh object you own" guarantee to two validator internals
+     * nothing currently pins (never mutating its input; never aliasing
+     * input containers in its output), and would make mutability differ
+     * between request classes with and without a `prepare()` override. One
+     * clone per `validate()` call — cheaper than the JSON parse that
+     * precedes it and bounded by the body-size cap — buys uniform
+     * semantics and a hard containment boundary around the shared frozen
+     * view.
+     *
+     * `parseJsonBody` refuses non-JSON with 415, so the cloned value is
+     * `JSON.parse` output plus whatever the input transforms returned.
+     * `JSON.parse` output is always structured-cloneable; only a transform
+     * violating its return-plain-data contract (returning a function,
+     * symbol, promise, or stream) can make the clone throw, and that
+     * server-side misconfiguration is rethrown as
+     * `NonCloneableTransformResultError` naming the culprit rather than
+     * escaping as a bare `DataCloneError` 500.
+     */
+    private async snapshotBodyForValidation(): Promise<unknown>
+    {
+        if (this.hasBody === false)
+        {
+            return {};
+        }
+
+        const parsedBody = await this.parseJsonBody();
+
+        try
+        {
+            return structuredClone(parsedBody);
+        }
+        catch (error)
+        {
+            throw new NonCloneableTransformResultError(error);
+        }
     }
 
     /**
