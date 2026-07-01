@@ -159,67 +159,6 @@ describe("RequestValidation", () => {
         });
     });
 
-    describe("`prepare()` on a frozen (HTTP) body", () => {
-        // Regression (VOLT-367): an HTTP request body is a deep-frozen read-model, but
-        // `prepare()` is allowed to reshape the body in place. `validateAgainst` hands
-        // `prepare()` a mutable copy when the input is frozen, so an in-place `prepare()`
-        // keeps working against a real (frozen) body instead of throwing on the first write.
-
-        test("a `prepare()` that mutates its argument in place succeeds against a deep-frozen body", async () => {
-            class MutatingPrepareRequest extends RequestValidation
-            {
-                public override schema(): SchemaValidator<{ email: ReturnType<typeof v.string> }>
-                {
-                    return v.schema({ email: v.string().required().email() });
-                }
-
-                public override async prepare(rawData: unknown): Promise<unknown>
-                {
-                    // Mutates the top-level key in place — the pattern that throws if
-                    // `validateAgainst` forwards the frozen body straight through.
-                    const record = rawData as Record<string, unknown>;
-                    record.email = (record.email as string).trim().toLowerCase();
-                    return record;
-                }
-            }
-
-            // Frozen at the top level, exactly the shape the validate path now receives from
-            // `request.json()`; a write to `email` would throw without the copy.
-            const frozenBody = Object.freeze({ email: "  Luke@Example.com  " });
-
-            const validated = await new MutatingPrepareRequest().validateAgainst(frozenBody);
-
-            expect(validated).toEqual({ email: "luke@example.com" });
-            // The shared frozen body is untouched — the mutation happened on the copy.
-            expect(frozenBody.email).toBe("  Luke@Example.com  ");
-        });
-
-        test("a non-frozen input is handed to `prepare()` without copying — the same reference is reshaped", async () => {
-            // The copy is scoped to frozen inputs only; ad-hoc / non-HTTP callers that pass a
-            // plain mutable object keep the zero-copy path and see their own object reshaped.
-            let received: unknown = null;
-
-            class RecordingPrepareRequest extends RequestValidation
-            {
-                public override schema(): SchemaValidator<{ email: ReturnType<typeof v.string> }>
-                {
-                    return v.schema({ email: v.string().required().email() });
-                }
-
-                public override async prepare(rawData: unknown): Promise<unknown>
-                {
-                    received = rawData;
-                    return rawData;
-                }
-            }
-
-            const mutableBody = { email: "luke@example.com" };
-            await new RecordingPrepareRequest().validateAgainst(mutableBody);
-
-            expect(received).toBe(mutableBody);
-        });
-    });
-
     describe("`messages()` override hook — custom error messages", () => {
         // The unit-level pin for the wiring from `validateAgainst()` to
         // the user-overridable `messages()` hook. The integration test

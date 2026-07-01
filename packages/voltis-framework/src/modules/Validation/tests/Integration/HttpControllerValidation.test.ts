@@ -436,3 +436,42 @@ describe("HTTP controller flow — type inference at the call site", () => {
         expect(location).toBeUndefined();
     });
 });
+
+describe("HTTP controller flow — prepare() over a frozen body", () => {
+    // Regression (VOLT-367): `request.json()` is a deep-frozen read-model, but `prepare()` may
+    // reshape the body in place. `HttpRequest.validate()` hands the pipeline a mutable copy, so an
+    // in-place `prepare()` works over a real (frozen) HTTP body — and the shared `request.json()`
+    // is never handed to `prepare()`, so it stays frozen and untouched.
+
+    class MutateInPlaceRequest extends RequestValidation
+    {
+        public override schema()
+        {
+            return v.schema({ email: v.string().required().email() });
+        }
+
+        public override async prepare(rawData: unknown): Promise<unknown>
+        {
+            // Mutates the body in place — this throws if `validate()` hands `prepare()` the frozen
+            // `request.json()` object directly instead of a mutable copy.
+            const record = rawData as Record<string, unknown>;
+            record.email = (record.email as string).trim().toLowerCase();
+            return record;
+        }
+    }
+
+    test("an in-place prepare() succeeds over a frozen JSON body, and request.json() stays frozen and untouched", async () => {
+        const request = jsonPost({ email: "  Luke@Example.com  " });
+
+        const data = await request.validate(MutateInPlaceRequest);
+
+        // prepare() reshaped its mutable copy — the validated payload reflects the trim + lowercase.
+        expect(data.email).toBe("luke@example.com");
+
+        // The shared read-model was never handed to prepare(): request.json() is still frozen and
+        // still carries the original, un-reshaped value.
+        const body = await request.json<{ email: string }>();
+        expect(Object.isFrozen(body)).toBe(true);
+        expect(body.email).toBe("  Luke@Example.com  ");
+    });
+});

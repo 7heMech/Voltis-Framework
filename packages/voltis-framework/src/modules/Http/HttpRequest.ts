@@ -1200,7 +1200,13 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         // `docs/validation/form-requests.md` explicitly call this out
         // so userland doesn't assume DI works.
         const requestInstance = new RequestClass();
-        const rawBody = this.hasBody ? await this.parseJsonBody() : {};
+        // `request.json()` (via `parseJsonBody`) is a deep-frozen read-model, but `prepare()` is
+        // allowed to reshape the body in place. Hand the validation pipeline a mutable copy so
+        // `prepare()` behaves exactly as it did before the body was frozen, while `request.json()`
+        // / `request.body.*` stay immutable for every other reader. `parseJsonBody` refuses
+        // non-JSON with 415, so this only ever clones plain `JSON.parse` output — never a `File`
+        // or class instance — so `structuredClone` cannot raise `DataCloneError` here.
+        const rawBody = this.hasBody ? structuredClone(await this.parseJsonBody()) : {};
         return requestInstance.validateAgainst(rawBody);
     }
 
