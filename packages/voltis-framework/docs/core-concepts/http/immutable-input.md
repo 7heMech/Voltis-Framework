@@ -8,29 +8,41 @@ This is a deliberate, opinionated stance, and it is different from what you may 
 
 ---
 
-## Why input is immutable
+## Why input is immutable: separation of concerns
 
-Mutating the request object in place — the Express/Laravel default — quietly conflates two very different things:
+At its heart this is **separation of concerns applied to a single request**. Two different kinds of data flow through a handler, and conflating them is where bugs breed:
 
-1. **What the client sent.** A fact about this request. It should never change after it arrives.
-2. **What your code computed.** The authenticated user, a derived flag, a normalised value. This is *yours*, not the client's.
+1. **What the client sent** — the query string and body. A *fact* about this request; it should never change after it arrives.
+2. **What your code computed** — a resolved tenant, a derived flag, a normalised value. This is *your app's* data, not the client's.
 
-When both live on one mutable `req`, you get **action at a distance**: a middleware rewrites `req.body.role`, and three layers later a handler reads a value the client never sent, with nothing to point at how it got there. The bug is silent and the request object is no longer a trustworthy record of the input.
+Mutable-first frameworks put both on one `req` object, and that is where **action at a distance** creeps in: a middleware rewrites `req.body.role`, and three layers later a handler reads a value the client never sent, with nothing to explain how it got there. The request is no longer a trustworthy record of the input.
 
-Voltis separates the two:
+Voltis keeps the two in **separate channels**, and that separation *is* the design:
 
-- **Input is a frozen read-model** — `request.body.*`, `request.query.*`, `request.params`. It is always exactly what the client sent.
-- **Computed, forward-looking data lives in the [state map](./context.md#the-state-map)** — `context.set(...)` / `context.get(...)`. It is explicit, request-scoped, and never confused with the input.
+- **Input is a frozen read-model** — `request.body.*`, `request.query.*`, `request.params`. Always exactly what the client sent, guaranteed untampered.
+- **Computed data lives in the [state map](./context.md#the-state-map)** — `context.set(...)` / `context.get(...)`. Explicit, request-scoped, yours to write.
 
-The payoff is **trust and safety**: input you can rely on never having been tampered with downstream, a clean separation between client data and server-computed data, and accidental writes that fail loud instead of corrupting a shared object. The cost is a small mental-model shift if you come from a mutate-in-place framework — which the rest of this page is about.
+Because they are genuinely different concerns, **you never reach for one to do the other's job**: you don't rewrite input to "pass data along" (that is the state map), and you don't stash client input in the state map (that is the input view). There is no ping-ponging between the two — normalising a field in a handler is just a local variable (below), and the state map only comes out for data you *computed* and want to share *forward*. The payoff is **trust**: input you can rely on never having been changed downstream, a clean line between client data and app data, and accidental writes that fail loud instead of silently corrupting a shared object. The only cost is a small shift away from the mutate-in-place habit.
 
 ---
 
-## "But I want to change the request in middleware"
+## "But I want to change the input"
 
-Almost always, "change the request" means one of two things, and each has a first-class home that is *better* than mutating the input:
+Almost always, "change the input" means one of three things — and each has a home that is clearer than rewriting it in place:
 
-### 1. Normalise inbound data → an input transform
+### A one-off tweak in a handler → a local variable
+
+For a single field you want to massage right where you use it, just read it into a local. This is normal clean code, not a workaround: you are *deriving a new value*, not rewriting what the client sent — and it never touches the state map.
+
+```typescript
+// Illustrative — inside a handler.
+const email = ((await context.request.body.get("email")) as string).toLowerCase();
+// use `email` from here — the request input is untouched
+```
+
+You do **not** need an input transform for a one-off like this; transforms are for normalisation you want applied *everywhere*, automatically.
+
+### App-wide normalisation → an input transform
 
 To reshape the parsed body *before any handler reads it* — trim strings, lowercase an email, strip a field — write an [input transform](./input-transforms.md). It runs at the parse layer, **before the view is frozen**, so the normalised value is simply what every accessor returns:
 
@@ -60,9 +72,9 @@ export class LowercaseEmails implements InputTransform
 
 Add it to your kernel's `inputTransforms` list and it applies application-wide; opt a route out with `.withoutInputTransform(...)`. The two built-ins (`TrimStrings`, `ConvertEmptyStringsToNull`) work exactly this way. See [Input transforms](./input-transforms.md).
 
-### 2. Carry something you computed → the state map
+### Forward-looking data you computed → the state map
 
-To make a value your middleware *computed* available to handlers further down the pipeline — the authenticated user, a feature flag, a request id — put it in the [`context` state map](./context.md#the-state-map), not on the request:
+To make a value your middleware *computed* available to handlers further down the pipeline — a resolved tenant, an evaluated feature flag, a derived pricing context — put it in the [`context` state map](./context.md#the-state-map), not on the request. It is your app's data, so it travels in your app's channel:
 
 ```typescript
 import {
@@ -73,36 +85,35 @@ import {
     type MiddlewareNext,
 } from "voltis/http";
 
-// Illustrative — assumes an injected `authService` and a `User` type.
-export class AuthMiddleware extends Middleware
+// Illustrative — assumes an injected tenant repository and a `Tenant` type.
+export class ResolveTenantMiddleware extends Middleware
 {
     public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
-        const token = context.request.bearerToken();
+        const host = context.request.host();                 // input: what the client sent
+        const tenant = await this.tenants.findByHost(host);  // computed: your app's data
 
-        if (token === null)
+        if (tenant === null)
         {
-            return context.response.text("Unauthorized", HttpStatus.UNAUTHORIZED);
+            return context.response.text("Unknown tenant", HttpStatus.NOT_FOUND);
         }
 
-        const user = await this.authService.resolveUser(token);
-
-        // Forward-looking state — NOT a mutation of the input.
-        context.set("user", user);
+        // Forward-looking computed data — NOT a mutation of the input.
+        context.set("tenant", tenant);
 
         return next();
     }
 }
 ```
 
-The handler reads it back with the same key — no second lookup, and the request body is untouched:
+Every handler behind it reads the tenant back with the same key — resolved once, shared cleanly, and the request input untouched:
 
 ```typescript
-// Illustrative — assumes a `User` type for the stored value.
-const user = context.get<User>("user");
+// Illustrative — assumes a `Tenant` type for the stored value.
+const tenant = context.get<Tenant>("tenant");
 ```
 
-This is strictly cleaner than `req.user = user`: the value is request-scoped, never serialised to the client, and never mistaken for something the client sent. See [the state map](./context.md#the-state-map) for the full `set` / `get` / `has` / `delete` surface.
+The separation is the point: the raw host is *input* (frozen), the resolved `Tenant` is *computed app data* (yours, in the state map). Jamming the tenant onto the request would blur exactly the line this design keeps clean. See [the state map](./context.md#the-state-map) for the full `set` / `get` / `has` / `delete` surface.
 
 ---
 
@@ -130,7 +141,9 @@ The frozen view is a convenience layer, never a wall. The raw, unprocessed input
 | The raw form | `request.formData()` | The native `FormData`, untransformed and unexpanded |
 | The raw whole body | `request.json()` / `request.text()` / `request.bytes()` | Whole-body parsers, not the field view |
 
-And if you genuinely need a **mutable copy** of parsed input to pass around and rewrite, clone it explicitly — the intent is then visible at the call site rather than hidden in a shared mutation:
+Freezing blocks only *rewriting* input in place — **reading it is completely unrestricted.** You can iterate it, hand it to a validator, serialise it, and send it straight back to the client (`return context.response.json(await request.body.all())`); a frozen object reads and serialises exactly like any other. The only thing you cannot do is mutate it.
+
+And if you genuinely need a **mutable copy** of parsed input to modify and pass onward, clone it explicitly — the intent is then visible at the call site rather than hidden in a shared mutation:
 
 ```typescript
 const draft = structuredClone(await context.request.body.all()) as Record<string, unknown>;
