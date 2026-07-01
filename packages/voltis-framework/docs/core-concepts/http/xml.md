@@ -109,6 +109,13 @@ const body = await context.request.xml();
 const quantity = await v.number().integer().min(1).validate(/* ... */);
 ```
 
+### The parsed document is read-only — and already trimmed
+
+Two more properties of what `request.xml()` hands you:
+
+- **The result is deep-frozen.** Like `request.json()`, the parsed document is an immutable read-model — a write at any depth throws rather than silently changing what another reader sees. Take `structuredClone(await request.xml())` when you need a mutable copy. See [Immutable request input](./immutable-input.md) for the full contract and why it exists.
+- **Values arrive trimmed, and input transforms never run.** The parser itself trims the whitespace around every text and attribute value (`<name>  Ada  </name>` → `"Ada"`), and the kernel's [input-transform pipeline](./input-transforms.md) (`TrimStrings`, `ConvertEmptyStringsToNull`, your own transforms) deliberately does not run over XML — in XML an explicitly-present empty element is meaningful, so converting `""` to `null` would rewrite what the document says. The full reasoning lives in [XML bodies: outside the transform pipeline](./input-transforms.md#xml-bodies-outside-the-transform-pipeline).
+
 ### Content-Type guard
 
 `request.xml()` first checks the `Content-Type` is XML-family — `application/xml`, `text/xml`, or any `+xml` structured suffix. A non-XML `Content-Type` (say `application/json`) is rejected with `UnsupportedMediaTypeException` (a negotiated `415`, code `unsupported_media_type`, with the offending type on the exception's `mediaType` property) rather than mis-parsed. The guard runs **before the body is read**, so it also precedes the body-size cap. A missing `Content-Type` is permitted and treated as XML, so `curl --data` and ad-hoc clients work.
@@ -166,5 +173,7 @@ A client sending `Accept: application/xml`, `Accept: text/xml`, or any `+xml` su
 - [Content Negotiation](./content-negotiation.md) — serving XML or JSON from one endpoint, the `acceptsXml()` predicate, and `respondTo`.
 - [Response](./response.md) — `response.xml()` alongside `json` / `html` / `text` and the rest of the response builder.
 - [Request](./request.md) — `request.xml()` alongside `request.json()` and the typed input accessors; values come back as strings to validate.
+- [Immutable request input](./immutable-input.md) — the frozen read-model contract `request.xml()` shares with the other parsed views, and the bug classes it eliminates.
+- [Input transforms](./input-transforms.md#xml-bodies-outside-the-transform-pipeline) — why the transform pipeline deliberately never runs over an XML body.
 - [Request size limits](./request-size-limits.md) — the body-size cap that rejects an oversized XML body with `413` before the parser runs.
 - [Validation](../../validation/index.md) — the `v.*` vocabulary for turning the raw string values from `request.xml()` into typed, checked data.
