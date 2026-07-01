@@ -4,7 +4,7 @@ Voltis treats the data a client sends — the query string, the request body, an
 
 This is a deliberate, opinionated stance, and it is different from what you may be used to. If you come from Express (`req.body.x = y`), Laravel (`$request->merge([...])`), or Rails (`params[...] = ...`), the reflex is to mutate the request object in place. **In Voltis that write is rejected.** This page explains why, and — more importantly — the clean, first-class way to do everything you would have reached for mutation to do.
 
-> **The one-sentence model:** *read* input through `request.*`, *normalise* it before your handler with [input transforms](./input-transforms.md), and *carry forward* anything you compute with the [`context` state map](./context.md#the-state-map) — never by rewriting the input.
+> **The one-sentence model:** *read* input through `request.*`; *derive* new values from it by **validating into a typed object** (or copying) rather than rewriting it in place; *normalise* app-wide with [input transforms](./input-transforms.md); and *carry forward* what you compute with the [`context` state map](./context.md#the-state-map).
 
 ---
 
@@ -28,7 +28,20 @@ Because they are genuinely different concerns, **you never reach for one to do t
 
 ## "But I want to change the input"
 
-Almost always, "change the input" means one of three things — and each has a home that is clearer than rewriting it in place:
+Almost always, "change the input" means *deriving a new value* from it — never rewriting what the client sent. Reach for these, roughly in order:
+
+### Validate it into a typed object — the recommended default
+
+The primary pattern for anything you will persist or act on. `request.validate(...)` runs your Form Request schema and hands back a fresh, typed, **mutable** object — so you tweak it, add fields, and forward it wherever you like, without ever touching the frozen input:
+
+```typescript
+// Illustrative — assumes a `CreateUserRequest` Form Request and an injected users repository.
+const data = await context.request.validate(CreateUserRequest);
+data.createdBy = currentUser.id;        // a fresh object you own — tweak freely
+await this.users.create(data);
+```
+
+Validating first is also what keeps you clear of **mass assignment**: you act on a schema-checked object, never the raw request blob. Reach for this by default — the frozen input is never in your way, because you work with the validated result. See [Form Requests](../../validation/form-requests.md).
 
 ### A one-off tweak in a handler → a local variable
 
@@ -41,6 +54,21 @@ const email = ((await context.request.body.get("email")) as string).toLowerCase(
 ```
 
 You do **not** need an input transform for a one-off like this; transforms are for normalisation you want applied *everywhere*, automatically.
+
+### Copy the whole blob to modify → spread or `structuredClone`
+
+When you want the whole parsed object but with some fields changed — and you are not going through a Form Request — copy it. The frozen original stays intact and you own the copy:
+
+```typescript
+// Shallow copy with overrides — ideal for top-level tweaks:
+const data = { ...(await context.request.body.all()), status: "pending" };
+
+// Deep mutable copy — when you also need to edit nested fields:
+const draft = structuredClone(await context.request.body.all()) as Record<string, unknown>;
+draft.status = "reviewed";
+```
+
+Spread is shallow (nested objects stay frozen); `structuredClone` gives a fully mutable deep copy. There is no bespoke clone helper because the language already provides both — and validating first (above) usually means you need neither.
 
 ### App-wide normalisation → an input transform
 
@@ -141,16 +169,7 @@ The frozen view is a convenience layer, never a wall. The raw, unprocessed input
 | The raw form | `request.formData()` | The native `FormData`, untransformed and unexpanded |
 | The raw whole body | `request.json()` / `request.text()` / `request.bytes()` | Whole-body parsers, not the field view |
 
-Freezing blocks only *rewriting* input in place — **reading it is completely unrestricted.** You can iterate it, hand it to a validator, serialise it, and send it straight back to the client (`return context.response.json(await request.body.all())`); a frozen object reads and serialises exactly like any other. The only thing you cannot do is mutate it.
-
-And if you genuinely need a **mutable copy** of parsed input to modify and pass onward, clone it explicitly — the intent is then visible at the call site rather than hidden in a shared mutation:
-
-```typescript
-const draft = structuredClone(await context.request.body.all()) as Record<string, unknown>;
-draft.status = "reviewed";   // a copy you own — the request input is untouched
-```
-
-That single line is the whole "but I need to mutate it" answer: take a copy you own. What you cannot do is silently rewrite the shared input every other layer reads — which is exactly the bug the immutability prevents.
+Freezing blocks only *rewriting* input in place — **reading it is completely unrestricted.** You can iterate it, hand it to a validator, serialise it, and send it straight back to the client (`return context.response.json(await request.body.all())`); a frozen object reads and serialises exactly like any other. The only thing you cannot do is mutate it — and when you need a mutable version, you validate it or copy it (see [above](#but-i-want-to-change-the-input)), never rewrite the shared original.
 
 ---
 
@@ -161,7 +180,7 @@ That single line is the whole "but I need to mutate it" answer: take a copy you 
 | Request input | mutable (`req.body.x = y`, `$request->merge`) | **frozen read-model** |
 | Normalise before handler | mutate in middleware | **input transform** (pre-freeze) |
 | Forward computed data | stick it on `req` | **`context` state map** |
-| Need a mutable version | it already is | **clone it** (`structuredClone`) |
+| Modify input, then forward it | mutate `req` in place | **validate to a typed object** (or spread / clone a copy) |
 
 This is a stronger stance than the mainstream default — a trade of familiarity for correctness and a cleaner separation of concerns. It is a deliberate fit with Voltis's security-first, fail-loud posture: the input is a fact you can trust, and everything you derive from it has its own honest, request-scoped home.
 
