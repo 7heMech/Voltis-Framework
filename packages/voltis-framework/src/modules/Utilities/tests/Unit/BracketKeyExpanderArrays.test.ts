@@ -182,6 +182,70 @@ describe("BracketKeyExpander array semantics", () => {
         });
     });
 
+    describe("the `[]` append marker builds an array of objects (`a[][b]` — the Rails/PHP `tags[][key]` shape)", () => {
+        // A distinct code path from the explicit `a[0][b]` index form: an empty
+        // append marker creates a NEW array element each time, and a trailing
+        // named segment makes each appended element an object. These pin the
+        // append cursor AND the array→object child decision across successive
+        // appends — an empty append marker whose element is an object.
+
+        test("`a[][b]` alone appends a single object element", () => {
+            const result = expand([["a[][b]", "1"]]);
+
+            expect(Array.isArray(result.a)).toBe(true);
+            expect(result).toEqual({ a: [{ b: "1" }] });
+        });
+
+        test("`a[][b]` then `a[][c]` — two appends land at indices 0 and 1 as SEPARATE objects, never clobbering index 0", () => {
+            // The load-bearing case: the append cursor must advance, so the two
+            // named fields end up in distinct elements rather than merged into one
+            // object or overwriting the same slot.
+            const result = expand([
+                ["a[][b]", "1"],
+                ["a[][c]", "2"],
+            ]);
+
+            const array = result.a as unknown[];
+
+            expect(Array.isArray(array)).toBe(true);
+            expect(array.length).toBe(2);
+            expect(result).toEqual({ a: [{ b: "1" }, { c: "2" }] });
+        });
+
+        test("`a[][b]` twice with the SAME key still produces two elements — `[]` always appends a fresh object, it never merges", () => {
+            const result = expand([
+                ["a[][b]", "1"],
+                ["a[][b]", "2"],
+            ]);
+
+            expect((result.a as unknown[]).length).toBe(2);
+            expect(result).toEqual({ a: [{ b: "1" }, { b: "2" }] });
+        });
+
+        test("three successive appends produce a dense, ordered three-element array", () => {
+            const result = expand([
+                ["a[][b]", "1"],
+                ["a[][b]", "2"],
+                ["a[][b]", "3"],
+            ]);
+
+            expect((result.a as unknown[]).length).toBe(3);
+            expect(result).toEqual({ a: [{ b: "1" }, { b: "2" }, { b: "3" }] });
+        });
+
+        test("contrast: an EXPLICIT index (`a[0][b]` then `a[0][c]`) targets one element and merges the fields — the opposite of the append marker", () => {
+            // Pins the distinction the append form must not blur: `[0]` names the
+            // same slot twice, so both fields land in a single object; `[]` would
+            // have produced two.
+            const result = expand([
+                ["a[0][b]", "1"],
+                ["a[0][c]", "2"],
+            ]);
+
+            expect(result).toEqual({ a: [{ b: "1", c: "2" }] });
+        });
+    });
+
     describe("a leading bracket produces a top-level array under the empty-string root key", () => {
         test("`[0]` becomes `{ '': ['x'] }` — the empty root segment keys a real array", () => {
             const result = expand([["[0]", "x"]]);
