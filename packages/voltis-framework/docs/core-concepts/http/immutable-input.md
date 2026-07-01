@@ -24,6 +24,15 @@ Voltis keeps the two in **separate channels**, and that separation *is* the desi
 
 Because they are genuinely different concerns, **you never reach for one to do the other's job**: you don't rewrite input to "pass data along" (that is the state map), and you don't stash client input in the state map (that is the input view). There is no ping-ponging between the two — normalising a field in a handler is just a local variable (below), and the state map only comes out for data you *computed* and want to share *forward*. The payoff is **trust**: input you can rely on never having been changed downstream, a clean line between client data and app data, and accidental writes that fail loud instead of silently corrupting a shared object. The only cost is a small shift away from the mutate-in-place habit.
 
+### The bug classes the freeze eliminates
+
+Separation of concerns is the principle; these are the concrete failures it prevents. Each is real, hard to debug after the fact, and gets worse as an application and its team grow:
+
+- **Aliasing corruption of the shared view.** The body is parsed **once** and memoised — `request.body.get(...)`, `request.body.all()`, and `request.json()` all read the same shared structure. If it were writable, `(await request.body.all()).user.role = "admin"` would silently change what every later reader receives, because they all alias the same object. Frozen, that write throws a `TypeError` at the guilty line instead.
+- **Action-at-a-distance tampering.** The failure sketched above: one layer rewrites a field, and a handler far away reads a value the client never sent, with nothing in its own code to explain where it came from. Freezing makes tampering structurally impossible, so "what did the client send?" always has exactly one answer.
+- **Inconsistent reads across `await`s.** Handlers suspend constantly — validation, database calls, `Promise.all` over parallel work. If input were mutable, a field read before an `await` could differ from the same field read after it, depending on what else ran in between. A frozen view cannot change mid-request, so a read returns the same data at every point in the request's lifetime.
+- **Forensic integrity.** Error reports, audit trails, and request logs capture input. Because the view cannot be rewritten after the parse, what you record is exactly what every handler acted on — an incident investigation can trust the logged input rather than wondering which layer massaged it first. (Beneath even the sanctioned [input transforms](./input-transforms.md), the raw accessors — `request.text()` / `request.bytes()` — remain the byte-exact wire record.)
+
 ---
 
 ## "But I want to change the input"
