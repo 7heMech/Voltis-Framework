@@ -12,6 +12,7 @@ import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/Tru
 import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
+import { NonCloneableTransformResultError } from "@voltis/modules/Http/Inputs/Transforms/Errors/NonCloneableTransformResultError";
 import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
@@ -376,6 +377,59 @@ describe("HttpRequest", () => {
             const request = jsonRequest(JSON.stringify({ title: "x" }));  // fails min(2)
 
             await expect(request.validate(EchoTitleRequest)).rejects.toBeInstanceOf(ValidationException);
+        });
+
+        test("the schema validates the post-transform body — the mutable snapshot is taken after the input-transform runner has run", async () => {
+            // Pins the ordering contract of validate()'s body snapshot:
+            // transform → freeze → clone. The schema must see what every
+            // other body reader sees (the transformed value), never the
+            // pre-transform wire value.
+            const request = jsonRequest(JSON.stringify({ title: "standup" }));
+            request.applyInputTransforms((input) => {
+                const record = input as Record<string, unknown>;
+                return { ...record, title: String(record.title).toUpperCase() };
+            });
+
+            const validated = await request.validate(EchoTitleRequest);
+
+            expect(validated).toEqual({ title: "STANDUP" });
+        });
+
+        test("a transform that returns a non-cloneable value fails validate() as NonCloneableTransformResultError — never a bare DataCloneError 500", async () => {
+            // Regression: the snapshot handed to `prepare()` is
+            // `structuredClone`d from the POST-transform body. `JSON.parse`
+            // output is always cloneable, so only a transform returning a
+            // non-data value (a function, symbol, promise, or stream) can
+            // make the clone throw. That contract violation must surface as
+            // the named framework error pointing at the transform layer —
+            // with the original clone failure preserved on `cause` — rather
+            // than a raw `DataCloneError` escaping from framework internals.
+            const request = jsonRequest(JSON.stringify({ title: "Standup" }));
+            request.applyInputTransforms((input) => {
+                return {
+                    ...(input as Record<string, unknown>),
+                    poison: function(): string { return "boom"; },
+                };
+            });
+
+            let caught: unknown = null;
+            try
+            {
+                await request.validate(EchoTitleRequest);
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(NonCloneableTransformResultError);
+            if (caught instanceof NonCloneableTransformResultError)
+            {
+                expect(caught.code).toBe("http-non-cloneable-transform-result");
+                expect(caught.message).toContain("input transform");
+                expect(caught.message).toContain("structured-cloned");
+                expect(caught.cause).toBeDefined();
+            }
         });
     });
 

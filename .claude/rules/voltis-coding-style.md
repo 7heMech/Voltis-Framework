@@ -74,3 +74,15 @@ const v = {
 Prefer class/instance references over string aliases for framework wiring and configuration; use strings only when required by an explicit external API or standard.
 - Prefer type-safe imports: When wiring framework components, import concrete classes/types and pass references directly to preserve static checking and refactor safety.
 - No string indirection unless justified: If a string key is introduced, document why a reference-based API cannot be used (e.g. external protocol boundary, serialisation, CLI/user input)
+
+## Request input is a frozen read-model
+
+Parsed request input is **immutable**. The form, query, JSON, and XML views — `request.body.*`, `request.query.*`, and the parsed `request.json()` / `request.xml()` — are **deep-frozen** once built, so a write at any depth throws. Never mutate request input; derive from it instead. The sanctioned patterns:
+
+- **Read** via `request.body.*` / `request.query.*` (typed accessors, `as` / `tryAs` for coercion).
+- **Derive** by validating into a fresh typed object (`request.validate(...)`), a local variable, or `structuredClone(...)` / spread for a mutable copy.
+- **Normalise app-wide** with an input transform — it runs *before* the freeze.
+- **Carry computed data forward** via the `context` state map (`context.set` / `get`), never by writing it back onto the request.
+- **Low-level raw / mutable access** stays on `request.text()` / `bytes()` / `arrayBuffer()` / the native `request.formData()` / `request.url.searchParams`.
+
+Framework code that builds an input view freezes it through the single `InputViewFreezer` primitive — form, query, JSON, and XML all share it — and never hands back a half-frozen structure. Full rationale: `packages/voltis-framework/docs/core-concepts/http/immutable-input.md`.

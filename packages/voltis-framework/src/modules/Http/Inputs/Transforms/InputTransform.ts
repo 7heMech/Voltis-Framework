@@ -21,6 +21,15 @@ export interface InputTransform
      *    object; no defensive copy is needed;
      *  - a **primitive** root (string, number) must be returned as a NEW value,
      *    since a primitive cannot be mutated in place.
+     *
+     * Whatever the shape, the return value must be **data** — plain objects,
+     * arrays, and primitives, with any multipart `File` parts left in place.
+     * Returning a non-cloneable value (a function, symbol, promise, or stream)
+     * violates the contract: the transformed body is shared with
+     * `request.validate(...)`, whose mutable snapshot is taken with
+     * `structuredClone`, and a non-data value makes that snapshot fail loud
+     * with `NonCloneableTransformResultError` naming the transform layer as
+     * the culprit.
      */
     apply(input: unknown): unknown;
 }

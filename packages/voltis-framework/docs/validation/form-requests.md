@@ -191,7 +191,7 @@ public override async prepare(rawData: unknown): Promise<unknown>
 }
 ```
 
-The return value replaces the raw body — the schema sees only the prepared form. Keep transformations defensive (the raw body could be any JSON value) and prefer narrow type checks over assumptions.
+The return value replaces the raw body — the schema sees only the prepared form. `prepare()` receives a **mutable working copy** of the request body (the shared `request.body.*` / `request.json()` view stays immutable), so you may reshape it in place or return a fresh value — both work. Keep transformations defensive (the raw body could be any JSON value) and prefer narrow type checks over assumptions.
 
 `prepare()` runs before the schema, so type errors caught by `prepare()` will not surface as nice validation messages — return cleaned data, not validated data.
 

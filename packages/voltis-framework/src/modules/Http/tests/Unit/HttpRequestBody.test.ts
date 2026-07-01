@@ -811,4 +811,115 @@ describe("HttpRequestBody", () =>
             await expect(body.bytes()).rejects.toThrow(PayloadTooLargeException);
         });
     });
+
+    describe("deep-frozen immutable parsed body (json / xml)", () =>
+    {
+        test("json() returns a structure frozen at every depth — nested objects and arrays included", async () =>
+        {
+            // The parsed body is a per-request, memoised, shared read-model. A shallow
+            // freeze would leave nested values writable, so a later read in the same
+            // request could observe a mutation it never made. Pin the freeze at every
+            // depth so the read-model contract holds all the way down.
+            const body = new HttpRequestBody(createJsonRequest("{\"user\":{\"role\":\"user\"},\"tags\":[\"a\",\"b\"]}"));
+
+            const parsed = await body.json<{ user: { role: string }; tags: string[] }>();
+
+            expect(Object.isFrozen(parsed)).toBe(true);
+            expect(Object.isFrozen(parsed.user)).toBe(true);
+            expect(Object.isFrozen(parsed.tags)).toBe(true);
+        });
+
+        test("json() — mutating a nested value throws rather than silently corrupting what a later read sees", async () =>
+        {
+            // Regression: a nested write like `(await request.json()).user.role = "admin"` used to
+            // mutate the shared parse in place, silently corrupting the read-model another layer had
+            // already read. Deep-freezing makes that write throw in strict mode instead.
+            const body = new HttpRequestBody(createJsonRequest("{\"user\":{\"role\":\"user\"}}"));
+
+            const parsed = await body.json<{ user: { role: string } }>();
+
+            expect(() => { parsed.user.role = "admin"; }).toThrow(TypeError);
+            expect(parsed.user.role).toBe("user");
+        });
+
+        test("json() freezes a top-level array root and its elements, not only object roots", async () =>
+        {
+            // json() faithfully parses any JSON document, arrays included, so the freeze must
+            // cover an array root — a shallow guard that only handled object roots would leave
+            // an array body writable.
+            const body = new HttpRequestBody(createJsonRequest("[{\"a\":1},{\"b\":2}]"));
+
+            const parsed = await body.json<Array<Record<string, number>>>();
+
+            expect(Object.isFrozen(parsed)).toBe(true);
+            expect(Object.isFrozen(parsed[0])).toBe(true);
+            expect(() => { parsed.push({ c: 3 }); }).toThrow(TypeError);
+        });
+
+        test("xml() returns a document frozen at every depth — matching json()", async () =>
+        {
+            // XML parses to plain nested objects, so it earns the same read-model treatment as
+            // JSON. Asserting Object.isFrozen on a nested node also empirically confirms the
+            // parser yields plain (freezable) objects rather than opaque class instances the
+            // freezer would (correctly) skip as leaves.
+            const body = new HttpRequestBody(createXmlRequest("<root><user><role>user</role></user></root>"));
+
+            const parsed = await body.xml<{ root: { user: { role: string } } }>();
+
+            expect(Object.isFrozen(parsed)).toBe(true);
+            expect(Object.isFrozen(parsed.root)).toBe(true);
+            expect(Object.isFrozen(parsed.root.user)).toBe(true);
+            expect(() => { parsed.root.user.role = "admin"; }).toThrow(TypeError);
+        });
+
+        test("Regression: the freeze runs AFTER the input-transform runner — a mutating transform still applies", async () =>
+        {
+            // The built-in transforms mutate the parsed object in place. If the freeze ran
+            // BEFORE the runner, those writes would throw and normalisation would break. Arming
+            // a mutating runner and observing its effect on a frozen result pins the order:
+            // transform first, freeze second.
+            const body = new HttpRequestBody(createJsonRequest("{\"name\":\"  Ada  \"}"));
+            body.applyInputTransformRunner((input) =>
+            {
+                const record = input as { name: string };
+                record.name = record.name.trim();
+                return input;
+            });
+
+            const parsed = await body.json<{ name: string }>();
+
+            expect(parsed.name).toBe("Ada");
+            expect(Object.isFrozen(parsed)).toBe(true);
+        });
+
+        test("raw byte access stays mutable even though json() is frozen — the freeze is scoped to the parsed view, not the body bytes", async () =>
+        {
+            // The immutability contract governs the parsed, structured read-model only. Low-level
+            // raw access must remain a mutable escape hatch: bytes() hands back a writable copy on
+            // the very same request whose json() is frozen.
+            const body = new HttpRequestBody(createJsonRequest("{\"a\":1}"));
+
+            expect(Object.isFrozen(await body.json())).toBe(true);
+
+            const raw = await body.bytes();
+            expect(Object.isFrozen(raw)).toBe(false);
+            expect(() => { raw[0] = 0; }).not.toThrow();
+        });
+
+        test("structuredClone of the frozen json() yields a mutable copy — the sanctioned mutate path", async () =>
+        {
+            // The documented way to get a writable version of the parsed body: clone it. The clone
+            // is a fresh, unfrozen structure the caller owns; the original stays frozen, so the
+            // read-model is never disturbed.
+            const body = new HttpRequestBody(createJsonRequest("{\"user\":{\"role\":\"user\"}}"));
+
+            const parsed = await body.json<{ user: { role: string } }>();
+            const draft = structuredClone(parsed);
+            draft.user.role = "admin";
+
+            expect(draft.user.role).toBe("admin");
+            expect(parsed.user.role).toBe("user");
+            expect(Object.isFrozen(parsed)).toBe(true);
+        });
+    });
 });

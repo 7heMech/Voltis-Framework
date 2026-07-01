@@ -364,15 +364,16 @@ export class BodyInputs
             return Object.freeze(BodyInputs.createEmptyView());
         }
 
-        // Copy the parsed own-enumerable keys onto a null-prototype
-        // map. `Object.assign` uses [[Set]], but the target has no
-        // prototype chain, so even a JSON-supplied `"__proto__"` key
-        // lands as an ordinary own data property rather than mutating
-        // any prototype.
+        // Copy the parsed own-enumerable keys onto a null-prototype map. `Object.assign`
+        // uses [[Set]], but the target has no prototype chain, so even a JSON-supplied
+        // `"__proto__"` key lands as an ordinary own data property rather than mutating
+        // any prototype. The nested values arrive already deep-frozen from `json()` (they
+        // are shared references); freezing this null-prototype top-level copy the same way
+        // as `buildFormView` makes the whole view immutable at every depth.
         const view = BodyInputs.createEmptyView();
         Object.assign(view, parsed as Record<string, unknown>);
 
-        return Object.freeze(view);
+        return InputViewFreezer.freeze(view);
     }
 
     private async buildFormView(): Promise<Readonly<Record<string, unknown>>>
