@@ -47,6 +47,15 @@ function emptyPost(): HttpRequest
     }));
 }
 
+function formPost(body: string): HttpRequest
+{
+    return testRequest(new Request("https://voltis.test/events", {
+        method:  "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body:    body,
+    }));
+}
+
 // ─── Form Requests under test ──────────────────────────────────────────
 
 class CreateEventRequest extends RequestValidation
@@ -438,10 +447,11 @@ describe("HTTP controller flow — type inference at the call site", () => {
 });
 
 describe("HTTP controller flow — prepare() over a frozen body", () => {
-    // Regression (VOLT-367): `request.json()` is a deep-frozen read-model, but `prepare()` may
-    // reshape the body in place. `HttpRequest.validate()` hands the pipeline a mutable copy, so an
-    // in-place `prepare()` works over a real (frozen) HTTP body — and the shared `request.json()`
-    // is never handed to `prepare()`, so it stays frozen and untouched.
+    // Regression: the parsed body views are deep-frozen read-models, but `prepare()`
+    // may reshape the body in place. `HttpRequest.validate()` hands the pipeline a private
+    // mutable snapshot (JSON: a structuredClone; forms: the schema-guided coercion walk's fresh
+    // tree), so an in-place `prepare()` works over a real (frozen) HTTP body — and the shared
+    // views are never handed to `prepare()`, so they stay frozen and untouched.
 
     class MutateInPlaceRequest extends RequestValidation
     {
@@ -473,5 +483,61 @@ describe("HTTP controller flow — prepare() over a frozen body", () => {
         const body = await request.json<{ email: string }>();
         expect(Object.isFrozen(body)).toBe(true);
         expect(body.email).toBe("  Luke@Example.com  ");
+    });
+
+    test("an in-place prepare() succeeds over a frozen form body, and the shared body view stays frozen and untouched", async () => {
+        // The form-path twin: the mutable snapshot here is the schema-guided
+        // coercion walk's fresh tree, not a structuredClone — prepare() must
+        // be able to reshape it in place all the same.
+        const request = formPost("email=%20%20Luke%40Example.com%20%20");
+
+        const data = await request.validate(MutateInPlaceRequest);
+
+        expect(data.email).toBe("luke@example.com");
+
+        const view = await request.body.all();
+        expect(Object.isFrozen(view)).toBe(true);
+        expect(view.email).toBe("  Luke@Example.com  ");
+    });
+
+    class AgeAwarePrepareRequest extends RequestValidation
+    {
+        private static receivedAgeType: string | null = null;
+
+        // Consume-style read: returns the recorded type and clears it, so
+        // each test starts clean and TypeScript's control-flow narrowing
+        // (which cannot see prepare()'s write happening inside validate())
+        // never pins the static to `null` at the assertion site.
+        public static consumeReceivedAgeType(): string | null
+        {
+            const receivedAgeType = AgeAwarePrepareRequest.receivedAgeType;
+            AgeAwarePrepareRequest.receivedAgeType = null;
+            return receivedAgeType;
+        }
+
+        public override schema()
+        {
+            return v.schema({ age: v.number().integer() });
+        }
+
+        public override async prepare(rawData: unknown): Promise<unknown>
+        {
+            // Records what prepare() received so the test below can pin the
+            // form-path ordering: expand → transform → coerce → prepare →
+            // schema. The wire string "29" must already be a number here.
+            const record = rawData as Record<string, unknown>;
+            AgeAwarePrepareRequest.receivedAgeType = typeof record.age;
+            record.age = (record.age as number) + 1;
+            return record;
+        }
+    }
+
+    test("prepare() receives the coerced form body — wire strings are already typed when the hook runs", async () => {
+        const request = formPost("age=29");
+
+        const data = await request.validate(AgeAwarePrepareRequest);
+
+        expect(AgeAwarePrepareRequest.consumeReceivedAgeType()).toBe("number");
+        expect(data.age).toBe(30);
     });
 });

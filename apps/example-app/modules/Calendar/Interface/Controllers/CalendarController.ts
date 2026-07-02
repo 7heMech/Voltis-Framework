@@ -92,6 +92,24 @@ export class CalendarControllerDefinition extends Controller
             query: context.request.query.all(),
         });
     }
+
+    // Form-aware validate() diagnostics — runs CreateEventRequest over the
+    // incoming body (JSON or form-encoded alike) and echoes the validated
+    // payload plus the runtime type of `capacity`, so the e2e build smoke can
+    // prove the schema-guided form coercion (`capacity=50` on the wire → the
+    // number 50 in the payload) survives the minified bundle end-to-end. The
+    // coercer dispatches on field-class identity (NumberField, BooleanField,
+    // nested schemas, arrays), which is exactly the reflection-adjacent shape
+    // the minify smoke exists to guard.
+    public async echoValidatedEvent(context: Context): Promise<HttpResponse>
+    {
+        const data = await context.request.validate(CreateEventRequest);
+
+        return context.response.json({
+            data: data,
+            capacityType: typeof data.capacity,
+        });
+    }
 }
 
 export const CalendarController = bindController(CalendarControllerDefinition);

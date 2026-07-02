@@ -498,6 +498,76 @@ async function runInputExpansionChecks(port: number): Promise<boolean>
     return allPassed;
 }
 
+/**
+ * Form-aware `request.validate()` round-trip against the minified bundle.
+ * A urlencoded form post reaches a Form Request endpoint, and the framework's
+ * schema-guided coercion turns the all-strings wire values into the schema's
+ * types before validation. The coercer dispatches on field-class identity
+ * (`NumberField`, `BooleanField`, nested `SchemaValidator`s, `ArrayField`s) —
+ * exactly the reflection-adjacent shape that must survive identifier mangling,
+ * which is why it gets a dedicated minify check. It proves, end-to-end
+ * through `--minify`:
+ *   - a form post validates instead of being refused as an unsupported media
+ *     type, with `capacity=50` coerced from the wire string to the NUMBER 50;
+ *   - coercion stays non-fixing: an unparseable `capacity=lots` is rejected
+ *     with the validator's real 422, never silently repaired.
+ */
+async function runFormValidationChecks(port: number): Promise<boolean>
+{
+    log("Step 3d — form-aware validate() (schema-guided coercion, non-fixing rejection)");
+
+    let allPassed = true;
+
+    // 1. A urlencoded form post validates and coerces: capacity arrives as the
+    //    wire string "50" and must reach the handler as the number 50.
+    const formResponse = await fetch(`http://127.0.0.1:${port}/_diagnostics/validate-form`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: "title=Launch%20Party&capacity=50&startsAt=2026-05-09T12:00:00Z&endsAt=2026-05-09T14:00:00Z&tags[]=launch&tags[]=party",
+    });
+    const formBody = (await formResponse.json()) as Record<string, unknown>;
+    const validated = formBody["data"] as Record<string, unknown> | undefined;
+    const validatedTags = validated?.["tags"];
+
+    if (
+        formResponse.status === 200
+        && validated?.["title"] === "Launch Party"
+        && validated?.["capacity"] === 50
+        && formBody["capacityType"] === "number"
+        && Array.isArray(validatedTags)
+        && validatedTags.length === 2
+    )
+    {
+        log("  PASS — urlencoded form post validates via CreateEventRequest; capacity '50' coerced to the number 50");
+    }
+    else
+    {
+        console.error(`  FAIL [form validate]: expected 200 with coerced numeric capacity, got ${formResponse.status}. Body: ${JSON.stringify(formBody)}`);
+        allPassed = false;
+    }
+
+    // 2. Non-fixing coercion: an unparseable capacity must surface as the
+    //    validator's real 422, proving invalid input is never silently repaired.
+    const invalidResponse = await fetch(`http://127.0.0.1:${port}/_diagnostics/validate-form`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: "title=Launch%20Party&capacity=lots&startsAt=2026-05-09T12:00:00Z&endsAt=2026-05-09T14:00:00Z",
+    });
+    const invalidBody = (await invalidResponse.json()) as Record<string, unknown>;
+
+    if (invalidResponse.status === 422 && invalidBody["code"] === "validation_failed")
+    {
+        log("  PASS — unparseable 'capacity=lots' rejected 422 validation_failed (coercion is non-fixing)");
+    }
+    else
+    {
+        console.error(`  FAIL [form validate non-fixing]: expected 422 validation_failed, got ${invalidResponse.status}. Body: ${JSON.stringify(invalidBody)}`);
+        allPassed = false;
+    }
+
+    return allPassed;
+}
+
 // ---------------------------------------------------------------------------
 // Step 1: build
 // ---------------------------------------------------------------------------
@@ -1113,7 +1183,9 @@ const signedRoundTripPassed = await runSignedUrlRoundTrip(directPort);
 
 const inputExpansionPassed = await runInputExpansionChecks(directPort);
 
-const directPassed = directBatchPassed && signedRoundTripPassed && inputExpansionPassed;
+const formValidationPassed = await runFormValidationChecks(directPort);
+
+const directPassed = directBatchPassed && signedRoundTripPassed && inputExpansionPassed && formValidationPassed;
 
 directServer.kill();
 

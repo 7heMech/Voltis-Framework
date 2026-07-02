@@ -39,7 +39,7 @@ import { MalformedInputException } from "@voltis/modules/Http/Exceptions/Malform
  *   object otherwise. File parts pass through unchanged as `File` values;
  *   a richer `UploadedFile` abstraction is not part of this surface.
  * - Missing Content-Type → treated as JSON, matching the existing
- *   convention in `HttpRequest.parseJsonBody`.
+ *   convention in `HttpRequest.detectValidationBodyKind`.
  * - Anything else → empty view. Body data of that shape isn't
  *   key-addressable, so it would be misleading to invent keys for it.
  *
@@ -332,8 +332,8 @@ export class BodyInputs
     {
         if (this.contentTypeHeader === null || this.contentTypeHeader.length === 0)
         {
-            // Matches `HttpRequest.parseJsonBody`'s convention — a
-            // missing Content-Type is treated as JSON so simple
+            // Matches `HttpRequest.detectValidationBodyKind`'s convention —
+            // a missing Content-Type is treated as JSON so simple
             // clients (including a great many `curl` invocations)
             // keep working.
             return "json";

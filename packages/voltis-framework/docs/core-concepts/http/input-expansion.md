@@ -167,13 +167,13 @@ await context.request.body.get('count');         // "42"  — string, untouched
 await context.request.body.as('count', v.number());   // 42    — coerced by the validator
 ```
 
-This is deliberate. Blanket parse-time coercion is lossy without a schema to declare intent — a `"01234"` postcode must not become `1234`, and `"0"` / `"false"` are ambiguous. Typing is therefore a **validation-layer, per-field** concern: `body.as(...)` / `query.as(...)` coerce exactly the fields whose `v.*` validator declares a number or boolean, and leave the rest string-faithful. See [Request → String coercion](./request.md#string-coercion).
+This is deliberate. Blanket parse-time coercion is lossy without a schema to declare intent — a `"01234"` postcode must not become `1234`, and `"0"` / `"false"` are ambiguous. Typing is therefore a **validation-layer, schema-declared** concern: `body.as(...)` / `query.as(...)` coerce per field, and `request.validate(...)` coerces a whole form body against its Form Request schema — in both cases exactly the fields whose `v.*` validator declares a number or boolean, leaving the rest string-faithful. See [Request → String coercion](./request.md#string-coercion).
 
 ---
 
 ## Caveats and current limits
 
-- **`request.validate(...)` is JSON-only today.** Whole-payload validation against a Form Request rejects a form `Content-Type` with a `415` before reading the body. Expansion gives form bodies the right *structure*, but whole-body schema-guided coercion of an all-strings form payload is a separate, planned step — for now, validate form input field-by-field with `body.as(...)`, or read JSON. See [Form Requests](../../validation/form-requests.md).
+- **`request.validate(...)` understands expanded form bodies.** Whole-payload validation accepts both form encodings: expansion supplies the nested *structure*, and schema-guided coercion turns the all-strings wire values into the schema's number / boolean types (non-fixing — an unparseable string still produces the field's real error). See [Form Requests → Validating HTML form posts](../../validation/form-requests.md#validating-html-form-posts).
 - **No parse-time type coercion** — covered above; types come from the validation layer.
 - **Arrays are opt-in and indices are canonical.** A bare duplicate key is never arrayed (use `[]`), and a leading-zero index like `a[01]` is treated as a named object key, not index `1` — the full rules are on the [`BracketKeyExpander`](../../utilities/bracket-key-expander.md#grammar-and-semantics) page.
 - **The raw, flat input is always available** — `request.formData()` and `request.url.searchParams` never expand. Reach for them when you genuinely want the wire-level flat keys.
