@@ -62,6 +62,17 @@ export class ArrayField<
         this.itemValidator = itemValidator;
     }
 
+    /**
+     * The item validator this array was constructed with — the
+     * `ArrayField` counterpart of `SchemaValidator.shape`, so schema
+     * introspection (e.g. the HTTP layer's schema-guided form coercion)
+     * can walk into array items without reaching for internals.
+     */
+    public get item(): Item
+    {
+        return this.itemValidator;
+    }
+
     public required(): ArrayField<Item, false, IsNullable>
     {
         this.markRequired();

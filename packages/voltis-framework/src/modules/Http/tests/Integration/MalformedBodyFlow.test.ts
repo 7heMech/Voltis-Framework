@@ -202,19 +202,51 @@ describe("Malformed-body handling through the kernel", () => {
             expect(message).toContain("not valid JSON");
         });
 
-        test("a non-JSON Content-Type renders the negotiated 415 naming the offending type — a distinct status from the parse failure's 400", async () => {
+        test("an unsupported Content-Type renders the negotiated 415 naming the offending type — a distinct status from the parse failure's 400", async () => {
             // The kernel wiring under test: UnsupportedMediaTypeException
             // unwinds from the Content-Type guard through the exception
             // pipeline and renders with its own status and code — proving
             // the 415/400 split survives end to end, not just at the
-            // accessor layer.
+            // accessor layer. JSON and the two form encodings are consumed
+            // by validate(), so the guard fires for everything else.
+            const { response, handlerCompleted } = await dispatch(
+                postJsonContext("/validated", "just some text", { "Content-Type": "text/plain" })
+            );
+
+            const message = await expectUnsupportedMediaTypeJson(response);
+            expect(message).toContain("Expected request body to be JSON or form data");
+            expect(message).toContain("text/plain");
+            expect(message).not.toContain("not valid JSON");
+            expect(handlerCompleted).toBe(false);
+        });
+
+        test("a form-encoded body validates end to end — the form-aware validate() path through the kernel", async () => {
+            // The inverse of the 415 case above, pinned at the same tier: the
+            // two form encodings are consumed, so a plain HTML-form post to a
+            // validate() route dispatches, validates, and responds 200. The
+            // coercion mechanics are owned by the unit tiers — this proves
+            // only the kernel-level wiring.
             const { response, handlerCompleted } = await dispatch(
                 postJsonContext("/validated", "title=Standup", { "Content-Type": "application/x-www-form-urlencoded" })
             );
 
-            const message = await expectUnsupportedMediaTypeJson(response);
-            expect(message).toContain("Expected request body to be JSON");
-            expect(message).toContain("application/x-www-form-urlencoded");
+            expect(response.status).toBe(HttpStatus.OK);
+            expect(handlerCompleted).toBe(true);
+            expect(await response.json()).toEqual({ title: "Standup" });
+        });
+
+        test("a malformed multipart body renders the negotiated 400 malformed_body — the form path fails loud like the JSON path", async () => {
+            // The form-path twin of the malformed-JSON case: a declared
+            // multipart boundary that never appears in the body is broken
+            // content under an acceptable type, so it must render as the
+            // 400 malformed_body JSON — with the form-specific wording,
+            // never the JSON wording and never an unhandled 500.
+            const { response, handlerCompleted } = await dispatch(
+                postJsonContext("/validated", "this is not multipart at all", { "Content-Type": "multipart/form-data; boundary=boundary" })
+            );
+
+            const message = await expectMalformedBodyJson(response);
+            expect(message).toContain("not valid form data");
             expect(message).not.toContain("not valid JSON");
             expect(handlerCompleted).toBe(false);
         });

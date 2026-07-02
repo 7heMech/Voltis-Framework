@@ -20,6 +20,7 @@ import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transform
 import { NonCloneableTransformResultError } from "@voltis/modules/Http/Inputs/Transforms/Errors/NonCloneableTransformResultError";
 import type { InferAsOutput } from "@voltis/modules/Http/Inputs/InferAsOutput";
 import { InputValueCoercer } from "@voltis/modules/Http/Inputs/InputValueCoercer";
+import { SchemaGuidedCoercer } from "@voltis/modules/Http/Inputs/SchemaGuidedCoercer";
 import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
 import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { Result } from "@voltis/modules/Utilities/Result/Result";
@@ -1166,16 +1167,26 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      * payload or throws `ValidationException` (which the framework's
      * exception handler chain renders as a 422).
      *
-     * If the request carries a body, the body must be JSON. A
-     * non-JSON `Content-Type` (e.g. `multipart/form-data`,
-     * `application/x-www-form-urlencoded`) produces
-     * `UnsupportedMediaTypeException` (HTTP 415) before the body is
-     * read; a structurally malformed JSON document under an acceptable
+     * If the request carries a body it must be JSON or a form —
+     * `application/x-www-form-urlencoded` or `multipart/form-data`. Any
+     * other declared `Content-Type` (`text/plain`, `application/xml`, …)
+     * produces `UnsupportedMediaTypeException` (HTTP 415) before the
+     * body is read; a structurally malformed body under an acceptable
      * type produces `MalformedBodyException` (HTTP 400). The body
      * never reaches the schema in either state, so surfacing a
      * validation-style 422 would be misleading. A missing Content-Type
      * is permitted and treated as JSON to keep simple clients (and a
      * great many `curl` invocations) working.
+     *
+     * Form bodies validate like JSON bodies: the parsed view is
+     * bracket-expanded and input-transformed exactly like every
+     * `request.body.*` read, then coerced against the schema — wire
+     * strings become numbers / booleans where the schema says so
+     * (schema-guided and non-fixing: an unparseable string passes
+     * through so the field rejects it with its real error), and
+     * multipart `File` parts reach the schema untouched. JSON bodies
+     * are never coerced — JSON already carries real types, so a JSON
+     * string `"30"` for a number field stays a type error.
      *
      * The return type is fully derived from the schema declared inside
      * `RequestClass.schema()` — no `as` casts at the call site:
@@ -1201,43 +1212,64 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         // `docs/validation/form-requests.md` explicitly call this out
         // so userland doesn't assume DI works.
         const requestInstance = new RequestClass();
-        return requestInstance.validateAgainst(await this.snapshotBodyForValidation());
+        return requestInstance.validateAgainst(await this.snapshotBodyForValidation(requestInstance));
     }
 
     /**
      * Build the private, mutable body snapshot handed to the validation
      * pipeline. `prepare()` is allowed to reshape the body in place, so
-     * {@link validate} clones the parsed body while `request.json()` /
-     * `request.body.*` stay deep-frozen for every other reader.
+     * {@link validate} never hands it the shared deep-frozen view — each
+     * body kind produces its own fresh tree:
      *
-     * The clone is deliberately unconditional — not gated on the request
-     * class overriding `prepare()`. Skipping it would tie the "validated
-     * data is a fresh object you own" guarantee to two validator internals
-     * nothing currently pins (never mutating its input; never aliasing
-     * input containers in its output), and would make mutability differ
-     * between request classes with and without a `prepare()` override. One
-     * clone per `validate()` call — cheaper than the JSON parse that
-     * precedes it and bounded by the body-size cap — buys uniform
-     * semantics and a hard containment boundary around the shared frozen
-     * view.
-     *
-     * `parseJsonBody` refuses non-JSON with 415, so the cloned value is
-     * `JSON.parse` output plus whatever the input transforms returned.
-     * `JSON.parse` output is always structured-cloneable; only a transform
-     * violating its return-plain-data contract (returning a function,
-     * symbol, promise, or stream) can make the clone throw, and that
-     * server-side misconfiguration is rethrown as
+     * **JSON** (or missing Content-Type): the memoised `json()` parse is
+     * `structuredClone`d. The clone is deliberately unconditional — not
+     * gated on the request class overriding `prepare()`. Skipping it
+     * would tie the "validated data is a fresh object you own" guarantee
+     * to two validator internals nothing currently pins (never mutating
+     * its input; never aliasing input containers in its output), and
+     * would make mutability differ between request classes with and
+     * without a `prepare()` override. One clone per `validate()` call —
+     * cheaper than the JSON parse that precedes it and bounded by the
+     * body-size cap — buys uniform semantics and a hard containment
+     * boundary around the shared frozen view. The cloned value is
+     * `JSON.parse` output plus whatever the input transforms returned;
+     * only a transform violating its return-plain-data contract
+     * (returning a function, symbol, promise, or stream) can make the
+     * clone throw, and that server-side misconfiguration is rethrown as
      * `NonCloneableTransformResultError` naming the culprit rather than
      * escaping as a bare `DataCloneError` 500.
+     *
+     * **Form** (urlencoded / multipart): the parsed `body.all()` view —
+     * bracket-expanded and input-transformed exactly like every other
+     * `request.body.*` read — is rebuilt by {@link SchemaGuidedCoercer}
+     * into a fresh mutable tree, coercing the string leaves the schema
+     * types as number / boolean (non-fixing: an unparseable string
+     * passes through for the validator's real error). The rebuild IS
+     * the snapshot, so no `structuredClone` runs on this path and
+     * multipart `File` parts keep their original references.
+     *
+     * Any other declared Content-Type is refused with a 415 by
+     * {@link detectValidationBodyKind} before the body is read.
      */
-    private async snapshotBodyForValidation(): Promise<unknown>
+    private async snapshotBodyForValidation(requestInstance: RequestValidation): Promise<unknown>
     {
         if (this.hasBody === false)
         {
             return {};
         }
 
-        const parsedBody = await this.parseJsonBody();
+        if (this.detectValidationBodyKind() === "form")
+        {
+            const formView = await this.body.all();
+
+            // resolveSchema() memoises on the request instance, so this build
+            // is the same SchemaValidator tree validateAgainst() runs next —
+            // one build per validate() call, and coercion can never be guided
+            // by a different shape than the one that validates.
+            return SchemaGuidedCoercer.coerce(formView, requestInstance.resolveSchema());
+        }
+
+        const parsedBody = await this.json<unknown>();
 
         try
         {
@@ -1250,38 +1282,48 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
-     * Whole-body JSON parse for the {@link validate} path, with the
-     * Content-Type contract enforced up front: if the client declared a
-     * non-JSON media type (`multipart/form-data`,
-     * `application/x-www-form-urlencoded`, `text/plain`, ...) we refuse
-     * with `UnsupportedMediaTypeException` (415) before the body is
-     * read, rather than letting the parse choke on the first byte.
-     * JSON-suffixed media types (`application/vnd.api+json`,
-     * `application/ld+json`, etc.) are accepted per RFC 6839, and a
-     * missing Content-Type is treated as JSON.
+     * Classify the body for the {@link validate} path, enforcing the
+     * Content-Type contract up front: JSON-family media types (including
+     * `+json` structured suffixes like `application/vnd.api+json`, per
+     * RFC 6839) take the JSON path, the two form encodings
+     * (`application/x-www-form-urlencoded`, `multipart/form-data`) take
+     * the form path, and anything else — `text/plain`,
+     * `application/xml`, … — is refused with
+     * `UnsupportedMediaTypeException` (415) **before the body is read**,
+     * rather than letting a parse choke on the first byte. A missing
+     * Content-Type is treated as JSON so simple clients (and a great
+     * many `curl` invocations) keep working.
      *
-     * The parse itself is {@link json}: the body layer surfaces an
-     * empty or unparseable body as {@link MalformedBodyException} (400)
-     * and an oversized one as `PayloadTooLargeException` (413).
+     * The parses behind both paths surface an empty or unparseable body
+     * as {@link MalformedBodyException} (400) and an oversized one as
+     * `PayloadTooLargeException` (413).
      */
-    private async parseJsonBody(): Promise<unknown>
+    private detectValidationBodyKind(): "json" | "form"
     {
         const rawContentType = this.header("Content-Type");
 
-        if (rawContentType !== null && rawContentType.length > 0)
+        if (rawContentType === null || rawContentType.length === 0)
         {
-            const contentType = ContentTypeHeader.parse(rawContentType);
-
-            if (!contentType.isJson())
-            {
-                throw new UnsupportedMediaTypeException(
-                    contentType.mediaType,
-                    `Expected request body to be JSON, but Content-Type was "${contentType.mediaType}".`
-                );
-            }
+            return "json";
         }
 
-        return await this.json<unknown>();
+        const contentType = ContentTypeHeader.parse(rawContentType);
+
+        if (contentType.isJson())
+        {
+            return "json";
+        }
+
+        if (contentType.mediaType === MediaType.Form || contentType.mediaType === MediaType.Multipart)
+        {
+            return "form";
+        }
+
+        throw new UnsupportedMediaTypeException(
+            contentType.mediaType,
+            "Expected request body to be JSON or form data (application/x-www-form-urlencoded or " +
+            `multipart/form-data), but Content-Type was "${contentType.mediaType}".`
+        );
     }
 
     /**

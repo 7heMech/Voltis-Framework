@@ -147,6 +147,12 @@ export function registerCalendarRoutes(router: Router): void
     router.get('/_diagnostics/expand', CalendarController.echoExpandedInput);
     router.post('/_diagnostics/expand', CalendarController.echoExpandedInput);
 
+    // Form-aware validate() diagnostics — CalendarController.echoValidatedEvent runs
+    // CreateEventRequest over the posted body (form-encoded or JSON) and echoes the
+    // validated payload, so the e2e build smoke can prove schema-guided form coercion
+    // survives the MINIFIED bundle end-to-end.
+    router.post('/_diagnostics/validate-form', CalendarController.echoValidatedEvent);
+
     // Demonstrates consuming HttpGroup.Web (shared stack) and the CalendarAuth alias together
     // via the group options object. Both keys are expanded to flat middleware at compile time.
     router.group({

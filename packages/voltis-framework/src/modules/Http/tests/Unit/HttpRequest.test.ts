@@ -13,6 +13,7 @@ import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
 import { NonCloneableTransformResultError } from "@voltis/modules/Http/Inputs/Transforms/Errors/NonCloneableTransformResultError";
+import { ConvertEmptyStringsToNull } from "@voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
 import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
@@ -34,6 +35,82 @@ class EchoTitleRequest extends RequestValidation
     }
 }
 
+// A typical HTML registration form: a text field, a numeric field, and a
+// checkbox — the wire sends all three as strings, the schema wants real types.
+class RegisterUserRequest extends RequestValidation
+{
+    public override schema()
+    {
+        return v.schema({
+            name: v.string().required().min(2),
+            age: v.number().integer().min(18),
+            subscribed: v.boolean(),
+        });
+    }
+}
+
+// Bracket-notation coverage: a nested object, an array of scalars, and an
+// array of objects — the shapes bracket-key expansion produces.
+class CreateEventRequest extends RequestValidation
+{
+    public override schema()
+    {
+        return v.schema({
+            event: v.schema({
+                title: v.string().required(),
+                capacity: v.number().integer(),
+            }),
+            tags: v.array(v.string()),
+            attendees: v.array({ age: v.number().integer() }),
+        });
+    }
+}
+
+// Multipart coverage: a text field beside a File part.
+class AvatarUploadRequest extends RequestValidation
+{
+    public override schema()
+    {
+        return v.schema({
+            title: v.string().required().min(2),
+            avatar: v.file(),
+        });
+    }
+}
+
+// Nullable-field coverage for the transform-before-coercion ordering pin.
+class ProfileRequest extends RequestValidation
+{
+    public override schema()
+    {
+        return v.schema({
+            name: v.string().required(),
+            nickname: v.string().nullable(),
+        });
+    }
+}
+
+// Counts schema() invocations for the one-build-per-validate() pin.
+class BuildCountingRequest extends RequestValidation
+{
+    private static buildCount: number = 0;
+
+    // Consume-style read: returns the recorded count and clears it, so the
+    // test starts clean regardless of ordering.
+    public static consumeBuildCount(): number
+    {
+        const count = BuildCountingRequest.buildCount;
+        BuildCountingRequest.buildCount = 0;
+        return count;
+    }
+
+    public override schema()
+    {
+        BuildCountingRequest.buildCount += 1;
+        return v.schema({ age: v.number().integer() });
+    }
+}
+
 function jsonRequest(body: string, contentType: string | null = "application/json"): HttpRequest
 {
     const headers: Record<string, string> = {};
@@ -45,6 +122,23 @@ function jsonRequest(body: string, contentType: string | null = "application/jso
         method:  "POST",
         headers: headers,
         body:    body,
+    }));
+}
+
+function formPostRequest(body: string, contentType: string = "application/x-www-form-urlencoded"): HttpRequest
+{
+    return testRequest(new Request("https://voltis.test/items", {
+        method:  "POST",
+        headers: { "Content-Type": contentType },
+        body:    body,
+    }));
+}
+
+function multipartPostRequest(formData: FormData): HttpRequest
+{
+    return testRequest(new Request("https://voltis.test/items", {
+        method: "POST",
+        body:   formData,
     }));
 }
 
@@ -178,13 +272,14 @@ describe("HttpRequest", () => {
     });
 
     describe("validate() body parsing", () => {
-        // Regression guard: a malformed JSON body — or any non-JSON body
-        // sent to a JSON endpoint — must surface as `MalformedBodyException`
-        // (HTTP 400), never as a raw `SyntaxError` that escapes the
-        // validation pipeline and lands in `DefaultExceptionHandler` as an
-        // unclaimed 500. `validate()` pre-checks the Content-Type so a
-        // non-JSON request never reaches the JSON parser, and wraps parser
-        // failures in the 400-class exception so a client error reads as one.
+        // Regression guard: a malformed body under an acceptable Content-Type
+        // must surface as `MalformedBodyException` (HTTP 400), never as a raw
+        // `SyntaxError` that escapes the validation pipeline and lands in
+        // `DefaultExceptionHandler` as an unclaimed 500. `validate()`
+        // pre-checks the Content-Type — JSON-family media types take the
+        // JSON path, the two form encodings take the form path (with
+        // schema-guided string coercion), and anything else is refused with
+        // a 415 before the body is read.
 
         test("a well-formed JSON body with the correct Content-Type validates successfully", async () => {
             const request = jsonRequest(JSON.stringify({ title: "Standup" }));
@@ -258,14 +353,14 @@ describe("HttpRequest", () => {
             }
         });
 
-        test("a non-JSON Content-Type raises UnsupportedMediaTypeException (415) before the body is parsed", async () => {
-            // The Content-Type guard: a form-encoded body sent to a
-            // JSON-validating endpoint is a media-type refusal per
-            // RFC 9110 §15.5.16 — the body is never read, the status is
-            // 415 (not the malformed-content 400), and the message and
-            // `mediaType` property both name the rejected type so the
-            // client knows to fix the header rather than the payload.
-            const request = jsonRequest("title=Standup", "application/x-www-form-urlencoded");
+        test("an unsupported Content-Type (text/plain) raises UnsupportedMediaTypeException (415) before the body is parsed", async () => {
+            // The Content-Type guard: JSON and the two form encodings are
+            // consumed; anything else is a media-type refusal per RFC 9110
+            // §15.5.16 — the body is never read, the status is 415 (not the
+            // malformed-content 400), and the message and `mediaType`
+            // property both name the rejected type so the client knows to
+            // fix the header, not the payload.
+            const request = jsonRequest("just some text", "text/plain");
 
             let caught: unknown = null;
             try
@@ -282,43 +377,133 @@ describe("HttpRequest", () => {
             {
                 expect(caught.statusCode).toBe(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
                 expect(caught.code).toBe("unsupported_media_type");
-                expect(caught.mediaType).toBe("application/x-www-form-urlencoded");
-                expect(caught.message).toContain("application/x-www-form-urlencoded");
+                expect(caught.mediaType).toBe("text/plain");
+                expect(caught.message).toContain("Expected request body to be JSON or form data");
+                expect(caught.message).toContain("text/plain");
+                // The guard fires before the body is read, so the
+                // invalid-body wording must NOT appear.
+                expect(caught.message).not.toContain("not valid JSON");
             }
         });
 
-        test("a multipart/form-data Content-Type is rejected by the Content-Type guard as 415, naming the offending type — not by a downstream JSON.parse failure", async () => {
-            // Same scenario as the form-urlencoded case with the other common
-            // form encoding — pinned separately so a future refactor that
-            // special-cases only one of the two would be caught. The exception
-            // CLASS pins the path: only the Content-Type guard throws
-            // UnsupportedMediaTypeException, while a multipart body that
-            // reached JSON.parse would surface as MalformedBodyException —
-            // so this assertion cannot stay green for the wrong reason.
-            const request = jsonRequest("--boundary\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nx\r\n--boundary--", "multipart/form-data; boundary=boundary");
+        test("an application/x-www-form-urlencoded body validates like a JSON body — wire strings coerce to the schema's number / boolean types", async () => {
+            // The core promise of the form-aware validate() path: an HTML
+            // form posts strings (`age=30`, checkbox `subscribed=on`), the
+            // schema declares real types, and the schema-guided coercion
+            // bridges the wire format — no prepare() boilerplate. Coercion
+            // is proven (not incidental) because the same schema rejects the
+            // string "30" when it arrives via JSON — see the JSON-asymmetry
+            // pin below.
+            const request = formPostRequest("name=Ada&age=30&subscribed=on");
+
+            const validated = await request.validate(RegisterUserRequest);
+
+            expect(validated).toEqual({ name: "Ada", age: 30, subscribed: true });
+        });
+
+        test("a multipart/form-data body validates like a JSON body — fields validate and File parts reach the schema as the same instance", async () => {
+            const avatar = new File(["avatar-bytes"], "avatar.png", { type: "image/png" });
+            const formData = new FormData();
+            formData.append("title", "Standup");
+            formData.append("avatar", avatar);
+            const request = multipartPostRequest(formData);
+
+            const view = await request.body.all();
+            const validated = await request.validate(AvatarUploadRequest);
+
+            expect(validated.title).toBe("Standup");
+            // Reference identity, not just equality: the validation snapshot
+            // carries File parts by reference (they are never cloned), so
+            // the handler receives the exact object the body view holds.
+            // (Compared as unknown: FileField's declared output type is the
+            // richer UploadedFile shape, but the runtime value is the File.)
+            expect(validated.avatar as unknown).toBe(view.avatar);
+        });
+
+        test("bracket-notation form fields validate against nested object / array schemas — expansion supplies structure, coercion supplies types", async () => {
+            const request = formPostRequest(
+                "event[title]=Launch&event[capacity]=100&tags[]=alpha&tags[]=beta" +
+                "&attendees[0][age]=30&attendees[1][age]=41"
+            );
+
+            const validated = await request.validate(CreateEventRequest);
+
+            expect(validated).toEqual({
+                event: { title: "Launch", capacity: 100 },
+                tags: ["alpha", "beta"],
+                attendees: [{ age: 30 }, { age: 41 }],
+            });
+        });
+
+        test("an unparseable numeric form value is rejected with the number field's real error — coercion never repairs invalid input", async () => {
+            // The non-fixing contract end to end: "abc" cannot coerce, so it
+            // reaches the schema as the raw string and the rejection is the
+            // NumberField type error — never a coercion-layer error and
+            // never a silently substituted default.
+            const request = formPostRequest("name=Ada&age=abc&subscribed=on");
 
             let caught: unknown = null;
             try
             {
-                await request.validate(EchoTitleRequest);
+                await request.validate(RegisterUserRequest);
             }
             catch (error)
             {
                 caught = error;
             }
 
-            expect(caught).toBeInstanceOf(UnsupportedMediaTypeException);
-            if (caught instanceof UnsupportedMediaTypeException)
+            expect(caught).toBeInstanceOf(ValidationException);
+            if (caught instanceof ValidationException)
             {
-                expect(caught.message).toContain("Expected request body to be JSON");
-                expect(caught.message).toContain("multipart/form-data");
-                // Parameters are stripped from the carried media type — the
-                // boundary is not part of the type identity.
-                expect(caught.mediaType).toBe("multipart/form-data");
-                // The guard fires before the body is read, so the invalid-body
-                // wording must NOT appear.
-                expect(caught.message).not.toContain("not valid JSON");
+                expect(caught.errors["age"]).toEqual(["The age field must be a number."]);
             }
+        });
+
+        test("JSON bodies are never coerced — a JSON string \"30\" for a number field is still a 422 type error", async () => {
+            // The deliberate asymmetry pin: JSON carries real types on the
+            // wire, so a string where the schema wants a number is a client
+            // bug the validator must surface. Only the two form encodings —
+            // whose wire format is all-strings — get schema-guided coercion.
+            const request = jsonRequest(JSON.stringify({ name: "Ada", age: "30", subscribed: true }));
+
+            await expect(request.validate(RegisterUserRequest)).rejects.toBeInstanceOf(ValidationException);
+        });
+
+        test("a charset parameter on the form Content-Type does not change the dispatch — the base media type picks the form path", async () => {
+            const request = formPostRequest("name=Ada&age=30&subscribed=on", "application/x-www-form-urlencoded; charset=UTF-8");
+
+            const validated = await request.validate(RegisterUserRequest);
+
+            expect(validated.age).toBe(30);
+        });
+
+        test("input transforms run before the schema sees a form body — an empty field converted to null reaches a nullable schema field as null", async () => {
+            // Ordering pin for the form path: expand → transform → coerce →
+            // validate. The real ConvertEmptyStringsToNull turns the empty
+            // wire string into null BEFORE the schema-guided walk, so a
+            // .nullable() field accepts what the browser sent as `nickname=`.
+            const convert = new ConvertEmptyStringsToNull();
+            const request = formPostRequest("name=Ada&nickname=");
+            request.applyInputTransforms((input) => convert.apply(input));
+
+            const validated = await request.validate(ProfileRequest);
+
+            expect(validated).toEqual({ name: "Ada", nickname: null });
+        });
+
+        test("a form-body validate() builds the request schema exactly once — coercion and validation share one SchemaValidator tree", async () => {
+            // The form path needs the schema twice (once to guide the
+            // coercion walk, once to run validation); `resolveSchema()`
+            // memoises it per request instance. A build-per-consumer
+            // regression would double the per-request schema work and let
+            // coercion be guided by a different tree than the one that
+            // validates.
+            const request = formPostRequest("age=30");
+
+            const validated = await request.validate(BuildCountingRequest);
+
+            expect(validated.age).toBe(30);
+            expect(BuildCountingRequest.consumeBuildCount()).toBe(1);
         });
 
         test("a Content-Type with a `+json` structured suffix is accepted (RFC 6839)", async () => {

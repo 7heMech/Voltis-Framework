@@ -77,12 +77,63 @@ export const CalendarController = bindController(CalendarControllerDefinition);
 `context.request.validate(...)`:
 
 1. Instantiates the request class.
-2. Reads the request body (`await this.json<unknown>()`) — empty body becomes `{}`.
-3. Runs `prepare()` over the raw body (default: identity).
+2. Takes a private, mutable snapshot of the parsed body — for a JSON body, a deep copy of the parse; for a form body, the bracket-expanded view coerced against your schema (see [Validating HTML form posts](#validating-html-form-posts)). An empty body becomes `{}`.
+3. Runs `prepare()` over that snapshot (default: identity).
 4. Runs the schema with the merged `messages()` / `attributes()` overrides.
 5. Returns the typed validated payload, or throws `ValidationException`.
 
 When `ValidationException` is thrown, the framework's `DefaultExceptionHandler` renders a 422 response with the field-keyed errors — no rendering code in the controller.
+
+---
+
+## Validating HTML form posts
+
+`request.validate(...)` accepts form bodies — `application/x-www-form-urlencoded` and `multipart/form-data` — exactly like JSON bodies. A plain HTML form posts to a validated endpoint with no adapter code:
+
+```html
+<form method="POST" action="/register">
+    <input name="name">
+    <input name="age" type="number">
+    <input name="subscribed" type="checkbox">
+</form>
+```
+
+```typescript
+export class RegisterUserRequest extends RequestValidation
+{
+    public override schema()
+    {
+        return v.schema({
+            name:       v.string().required().min(2),
+            age:        v.number().integer().min(18),
+            subscribed: v.boolean().optional(),
+        });
+    }
+}
+
+// POST  name=Ada&age=30&subscribed=on
+const data = await context.request.validate(RegisterUserRequest);
+// { name: "Ada", age: 30, subscribed: true }  — real types, not wire strings
+```
+
+### Schema-guided coercion
+
+Form bodies are wire-level untyped — `age=30` arrives as the string `"30"` — while Voltis's `v.number()` / `v.boolean()` are deliberately strict. The bridge is **schema-guided coercion**: before the schema runs, the framework walks the parsed form body alongside your schema and converts exactly the string leaves whose field declares a number or boolean. It follows nested `v.schema(...)` fields and `v.array(...)` items to any depth, so [bracket-notation input](../core-concepts/http/input-expansion.md) (`user[age]=30`, `scores[]=1`) coerces inside its nested structure.
+
+The rules, which match the per-field `body.as(...)` / `query.as(...)` coercion exactly:
+
+- **Numbers** — a numeric string under a `v.number()` field becomes a number. `"abc"` and whitespace-only strings pass through unchanged so the field rejects them with its real error.
+- **Booleans** — the closed token set `"true"` / `"1"` / `"yes"` / `"on"` → `true` and `"false"` / `"0"` / `"no"` / `"off"` → `false` (case-insensitive; `"on"` is what an HTML checkbox submits). Anything else passes through for the validator to reject.
+- **Everything else is untouched.** String / enum / date fields already accept wire strings; multipart `File` parts reach the schema as-is (pair them with `v.file()`); values your schema doesn't declare pass through unchanged.
+
+Coercion is **non-fixing** — it can never make invalid input pass, only remove the string-typing tax from valid input. And it is **form-only**: JSON bodies are never coerced, because JSON carries real types on the wire — a JSON string `"30"` for a number field stays a 422 type error.
+
+### Form-post details worth knowing
+
+- **Unchecked checkboxes are absent, not false.** Browsers omit the field entirely, so declare checkbox fields `v.boolean().optional()` (or give them a `.default(false)`), and treat `undefined` as unchecked.
+- **Input transforms run first.** The kernel's [input transforms](../core-concepts/http/input-transforms.md) (e.g. `TrimStrings`, `ConvertEmptyStringsToNull`) apply before coercion and validation, so an empty form field reaches a `.nullable()` schema field as `null`.
+- **`prepare()` receives the coerced body.** By the time your `prepare()` hook runs, form wire strings the schema types as numbers / booleans are already converted — no manual `Number(...)` plumbing.
+- **The body only.** `request.validate(...)` validates the request body; query-string parameters are not merged in. Read those with [`query.as(...)`](../core-concepts/http/request.md#query-input).
 
 ---
 
@@ -191,7 +242,7 @@ public override async prepare(rawData: unknown): Promise<unknown>
 }
 ```
 
-The return value replaces the raw body — the schema sees only the prepared form. `prepare()` receives a **mutable working copy** of the request body (the shared `request.body.*` / `request.json()` view stays immutable), so you may reshape it in place or return a fresh value — both work. Keep transformations defensive (the raw body could be any JSON value) and prefer narrow type checks over assumptions.
+The return value replaces the raw body — the schema sees only the prepared form. `prepare()` receives a **mutable working copy** of the request body (the shared `request.body.*` / `request.json()` view stays immutable), so you may reshape it in place or return a fresh value — both work. For form bodies the copy arrives with [schema-guided coercion](#validating-html-form-posts) already applied, so a numeric wire string is already a number here. Keep transformations defensive (the raw body could be any JSON value) and prefer narrow type checks over assumptions.
 
 `prepare()` runs before the schema, so type errors caught by `prepare()` will not surface as nice validation messages — return cleaned data, not validated data.
 
@@ -314,7 +365,7 @@ Operations apply in declared order, awaiting any async step before the next runs
 
 The validation chain (`v.string().email()`, `v.number().integer()`, `v.array().unique()`, and so on) **validates** — it asserts conditions on each field and produces errors when they don't hold. The chain does not transform the input.
 
-All reshaping of the payload — trimming whitespace, lowercasing, coercing types, defaulting missing values, renaming keys — has to happen in `prepare()` before the schema runs. `normalise()` is the convenience helper for the common cases; hand-written `prepare()` logic remains available for anything the chain can't express.
+All reshaping of the payload — trimming whitespace, lowercasing, coercing types, defaulting missing values, renaming keys — has to happen in `prepare()` before the schema runs. `normalise()` is the convenience helper for the common cases; hand-written `prepare()` logic remains available for anything the chain can't express. (One exception needs no `prepare()` at all: form bodies get [schema-guided number / boolean coercion](#validating-html-form-posts) automatically, so `.toNumber(...)` / `.toBoolean(...)` are only needed for shapes that pass doesn't cover — e.g. numeric strings inside a JSON body.)
 
 ### Using framework services inside `prepare()`
 
@@ -424,17 +475,17 @@ The `code` field is stable (`"validation_failed"`) so API clients can branch on 
 
 ## Mismatched and malformed request bodies (415 / 400)
 
-`request.validate(...)` is the JSON entry point. Before the schema runs, the body has to actually be JSON — and the framework distinguishes three distinct failure modes:
+`request.validate(...)` consumes JSON and form bodies. Before the schema runs, the body has to actually be one of those — and the framework distinguishes three distinct failure modes:
 
-| Failure                                                | Exception                         | Status |
-|--------------------------------------------------------|-----------------------------------|--------|
-| Body parses cleanly, contents fail validation rules.   | `ValidationException`             | 422    |
-| Body of an acceptable type cannot be parsed.           | `MalformedBodyException`          | 400    |
-| Declared `Content-Type` is not a JSON media type.      | `UnsupportedMediaTypeException`   | 415    |
+| Failure                                                     | Exception                         | Status |
+|-------------------------------------------------------------|-----------------------------------|--------|
+| Body parses cleanly, contents fail validation rules.        | `ValidationException`             | 422    |
+| Body of an acceptable type cannot be parsed.                | `MalformedBodyException`          | 400    |
+| Declared `Content-Type` is neither JSON nor a form encoding. | `UnsupportedMediaTypeException`   | 415    |
 
-`UnsupportedMediaTypeException` (415) fires when the `Content-Type` header advertises a non-JSON media type (`multipart/form-data`, `application/x-www-form-urlencoded`, `text/plain`, ...) — the body is never read, and the offending type is carried on the exception's `mediaType` property. JSON-suffixed media types (`application/vnd.api+json`, `application/ld+json`, `application/hal+json`) per RFC 6839 are accepted as first-class JSON.
+`UnsupportedMediaTypeException` (415) fires when the `Content-Type` header advertises a media type the endpoint cannot consume (`text/plain`, `application/xml`, ...) — the body is never read, and the offending type is carried on the exception's `mediaType` property. Consumed types are the JSON family — including `+json` structured suffixes (`application/vnd.api+json`, `application/ld+json`, `application/hal+json`) per RFC 6839 — and the two form encodings, `application/x-www-form-urlencoded` and `multipart/form-data`.
 
-`MalformedBodyException` (400) fires when the type was acceptable but the body cannot be parsed as JSON — a syntactically broken document, or an empty body where a document was expected.
+`MalformedBodyException` (400) fires when the type was acceptable but the body cannot be parsed as its declared format — a syntactically broken JSON document, an empty body where a document was expected, or a multipart payload whose declared boundary never appears in the body.
 
 A missing `Content-Type` is permitted and the body is parsed as JSON — this matches what most ad-hoc clients (curl with `--data`, casual `fetch` calls) actually send.
 
@@ -443,14 +494,14 @@ The rendered responses are:
 ```json
 {
     "code": "unsupported_media_type",
-    "message": "415 Expected request body to be JSON, but Content-Type was \"text/plain\"."
+    "message": "415 Expected request body to be JSON or form data (application/x-www-form-urlencoded or multipart/form-data), but Content-Type was \"text/plain\"."
 }
 ```
 
 ```json
 {
     "code": "malformed_body",
-    "message": "400 The request body could not be parsed."
+    "message": "400 The request body is not valid JSON."
 }
 ```
 
@@ -548,3 +599,13 @@ if (!result.success)
 ```
 
 Use Form Requests when the schema is reused, when you want custom messages/attributes/prepare, or when you want the cleanest controller code. Use the top-level helpers for ad-hoc cases.
+
+---
+
+## Related
+
+- [Request](../core-concepts/http/request.md) — the `request.validate()` call site, the field-level `body.as()` / `query.as()` accessors, and the raw body reads.
+- [Input expansion](../core-concepts/http/input-expansion.md) — how bracket-notation form fields (`user[name]`, `tags[]`) become the nested structure your schema validates.
+- [Input transforms](../core-concepts/http/input-transforms.md) — app-wide normalisation (trim, empty-string→null) that runs before validation sees the body.
+- [Immutable request input](../core-concepts/http/immutable-input.md) — why validating into a typed object is the sanctioned way to "modify" input.
+- [Validation](./index.md) — the full `v.*` field vocabulary the schemas are built from.
