@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { CommandDispatcher } from "@voltis/modules/Cli/CommandDispatcher";
+import { CommandDispatcher } from "@voltis/modules/Console/CommandDispatcher";
 
 const commandDispatcher = new CommandDispatcher();
 const exitCode = await commandDispatcher.dispatch({

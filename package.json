@@ -18,7 +18,7 @@
         "test:config": "cd packages/voltis-framework && bun test ./src/modules/Config/tests",
         "test:system": "cd packages/voltis-framework && bun test ./src/modules/System/tests",
         "test:container": "cd packages/voltis-framework && bun test ./src/modules/Container/tests",
-        "test:cli": "cd packages/voltis-framework && bun test ./src/modules/Cli/tests",
+        "test:console": "cd packages/voltis-framework && bun test ./src/modules/Console/tests",
         "test:logging": "cd packages/voltis-framework && bun test ./src/modules/Logging/tests",
         "test:hashing": "cd packages/voltis-framework && bun test ./src/modules/Hashing/tests",
         "test:hashing:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test ./src/modules/Hashing/tests",

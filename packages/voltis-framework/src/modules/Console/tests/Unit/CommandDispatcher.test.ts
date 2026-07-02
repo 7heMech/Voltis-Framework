@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CommandDispatcher } from "@voltis/modules/Cli/CommandDispatcher";
+import { CommandDispatcher } from "@voltis/modules/Console/CommandDispatcher";
 
 /**
  * CommandDispatcher unit tests.

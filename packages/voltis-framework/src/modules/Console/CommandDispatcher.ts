@@ -1,5 +1,5 @@
-import { BuildCommand } from "@voltis/modules/Cli/Commands/BuildCommand";
-import { CompileCommand } from "@voltis/modules/Cli/Commands/CompileCommand";
+import { BuildCommand } from "@voltis/modules/Console/Commands/BuildCommand";
+import { CompileCommand } from "@voltis/modules/Console/Commands/CompileCommand";
 
 export type CommandDispatcherOptions = {
     readonly currentWorkingDirectory: string;
@@ -27,7 +27,7 @@ const usageText = [
  * Plain-functions argv parser + command router.
  *
  * Intentionally minimal: it does not validate argument ordering, support short
- * flags, or pretty-print errors. Once the planned Console module lands, both
+ * flags, or pretty-print errors. Once the planned Console runtime lands, both
  * `compile` and `build` will be re-exposed through the framework's structured
  * console-command API and this dispatcher will become a thin shim that hands
  * argv to the console kernel.

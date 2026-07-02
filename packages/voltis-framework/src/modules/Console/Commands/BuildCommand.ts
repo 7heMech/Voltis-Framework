@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { dirname as dirnamePath, resolve as resolvePath } from "node:path";
-import { CompileCommand } from "@voltis/modules/Cli/Commands/CompileCommand";
+import { CompileCommand } from "@voltis/modules/Console/Commands/CompileCommand";
 import { RelativeEsmImportSpecifier } from "@voltis/modules/Container/MapCompilation/RelativeEsmImportSpecifier";
 
 export type BuildCommandOptions = {

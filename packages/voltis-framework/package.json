@@ -28,7 +28,6 @@
   },
   "exports": {
     ".": "./src/main.ts",
-    "./cli": "./src/modules/Cli/main.ts",
     "./config": "./src/modules/Config/main.ts",
     "./console": "./src/modules/Console/main.ts",
     "./container": "./src/modules/Container/main.ts",
@@ -55,7 +54,6 @@
     "test:container": "bun test src/modules/Container/tests/",
     "test:system": "bun test src/modules/System/tests/",
     "test:http": "bun test src/modules/Http/tests/",
-    "test:cli": "bun test src/modules/Cli/tests/",
     "test:console": "bun test src/modules/Console/tests/",
     "test:job": "bun test src/modules/Job/tests/",
     "test:logging": "bun test src/modules/Logging/tests/",
