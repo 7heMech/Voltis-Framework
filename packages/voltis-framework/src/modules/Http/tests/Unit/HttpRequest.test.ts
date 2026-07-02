@@ -90,6 +90,27 @@ class ProfileRequest extends RequestValidation
     }
 }
 
+// Counts schema() invocations for the one-build-per-validate() pin.
+class BuildCountingRequest extends RequestValidation
+{
+    private static buildCount: number = 0;
+
+    // Consume-style read: returns the recorded count and clears it, so the
+    // test starts clean regardless of ordering.
+    public static consumeBuildCount(): number
+    {
+        const count = BuildCountingRequest.buildCount;
+        BuildCountingRequest.buildCount = 0;
+        return count;
+    }
+
+    public override schema()
+    {
+        BuildCountingRequest.buildCount += 1;
+        return v.schema({ age: v.number().integer() });
+    }
+}
+
 function jsonRequest(body: string, contentType: string | null = "application/json"): HttpRequest
 {
     const headers: Record<string, string> = {};
@@ -468,6 +489,21 @@ describe("HttpRequest", () => {
             const validated = await request.validate(ProfileRequest);
 
             expect(validated).toEqual({ name: "Ada", nickname: null });
+        });
+
+        test("a form-body validate() builds the request schema exactly once — coercion and validation share one SchemaValidator tree", async () => {
+            // The form path needs the schema twice (once to guide the
+            // coercion walk, once to run validation); `resolveSchema()`
+            // memoises it per request instance. A build-per-consumer
+            // regression would double the per-request schema work and let
+            // coercion be guided by a different tree than the one that
+            // validates.
+            const request = formPostRequest("age=30");
+
+            const validated = await request.validate(BuildCountingRequest);
+
+            expect(validated.age).toBe(30);
+            expect(BuildCountingRequest.consumeBuildCount()).toBe(1);
         });
 
         test("a Content-Type with a `+json` structured suffix is accepted (RFC 6839)", async () => {

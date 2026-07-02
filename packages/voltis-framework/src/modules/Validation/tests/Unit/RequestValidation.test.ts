@@ -473,6 +473,62 @@ describe("RequestValidation", () => {
             expect(new PlainRequest().attributes()).toEqual({});
         });
     });
+
+    describe("`resolveSchema()` — one schema build per request instance", () => {
+        // Regression: the HTTP form path resolves the schema to guide its
+        // coercion walk and `validateAgainst` resolves it again to validate.
+        // The per-instance memo makes those the SAME SchemaValidator tree —
+        // one build per `request.validate()` call, and coercion can never be
+        // guided by a different shape than the one that validates.
+
+        class CountingSchemaRequest extends RequestValidation
+        {
+            private static buildCount: number = 0;
+
+            // Consume-style read: returns the recorded count and clears it,
+            // so each test starts clean regardless of ordering.
+            public static consumeBuildCount(): number
+            {
+                const count = CountingSchemaRequest.buildCount;
+                CountingSchemaRequest.buildCount = 0;
+                return count;
+            }
+
+            public override schema()
+            {
+                CountingSchemaRequest.buildCount += 1;
+                return v.schema({ title: v.string().required() });
+            }
+        }
+
+        test("resolveSchema() returns the same SchemaValidator instance on every call and invokes schema() once", () => {
+            const request = new CountingSchemaRequest();
+
+            const first = request.resolveSchema();
+            const second = request.resolveSchema();
+
+            expect(second).toBe(first);
+            expect(CountingSchemaRequest.consumeBuildCount()).toBe(1);
+        });
+
+        test("two validateAgainst() runs on one instance share the single built schema — a schema tree is reusable across runs", async () => {
+            const request = new CountingSchemaRequest();
+
+            const firstRun = await request.validateAgainst({ title: "Standup" });
+            const secondRun = await request.validateAgainst({ title: "Retro" });
+
+            expect(firstRun).toEqual({ title: "Standup" });
+            expect(secondRun).toEqual({ title: "Retro" });
+            expect(CountingSchemaRequest.consumeBuildCount()).toBe(1);
+        });
+
+        test("the memo is per instance — separate request instances each build their own schema", async () => {
+            await new CountingSchemaRequest().validateAgainst({ title: "One" });
+            await new CountingSchemaRequest().validateAgainst({ title: "Two" });
+
+            expect(CountingSchemaRequest.consumeBuildCount()).toBe(2);
+        });
+    });
 });
 
 /**

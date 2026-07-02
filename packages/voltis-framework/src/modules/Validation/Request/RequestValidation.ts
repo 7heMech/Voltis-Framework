@@ -45,6 +45,8 @@ import { getGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/
  */
 export abstract class RequestValidation
 {
+    private builtSchema: SchemaValidator<any> | null = null;
+
     /**
      * Declare the schema this request validates against.
      *
@@ -55,6 +57,23 @@ export abstract class RequestValidation
      * types are free to narrow without invariance complaints.
      */
     public abstract schema(): SchemaValidator<any>;
+
+    /**
+     * The schema instance for this request, built once per instance and
+     * reused. Every consumer resolves the schema through here — the HTTP
+     * layer's schema-guided form coercion and `validateAgainst`'s run —
+     * so a single `request.validate(...)` call builds one
+     * `SchemaValidator` tree, and coercion is always guided by the exact
+     * instance that subsequently validates. Safe to memoise because
+     * `schema()` is a declarative hook and validator instances are
+     * reusable across runs (an `ArrayField` already runs one item
+     * validator against every element).
+     */
+    public resolveSchema(): SchemaValidator<any>
+    {
+        this.builtSchema ??= this.schema();
+        return this.builtSchema;
+    }
 
     /**
      * Optional override: a flat record of `<field>.<rule>` keys mapped
@@ -140,8 +159,8 @@ export abstract class RequestValidation
     /**
      * Internal entry point used by `HttpRequest.validate(MyRequest)`
      * (the controller-side `await context.request.validate(...)`
-     * call site). Runs `prepare()` → `schema()` → schema validation,
-     * either returning the typed payload or throwing
+     * call site). Runs `prepare()` → `resolveSchema()` → schema
+     * validation, either returning the typed payload or throwing
      * `ValidationException`.
      *
      * `v.validate(data, shape)` does NOT route through here — it
@@ -163,7 +182,7 @@ export abstract class RequestValidation
     ): Promise<InferRequest<this>>
     {
         const prepared = await this.prepare(rawData);
-        const schemaValidator = this.schema();
+        const schemaValidator = this.resolveSchema();
         const customMessages = this.messages();
         const attributeOverrides = this.attributes();
         const resolver = resolveNamedRule ?? getGlobalNamedRuleResolver();

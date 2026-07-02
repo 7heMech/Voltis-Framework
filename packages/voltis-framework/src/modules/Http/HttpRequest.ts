@@ -1262,7 +1262,11 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         {
             const formView = await this.body.all();
 
-            return SchemaGuidedCoercer.coerce(formView, requestInstance.schema());
+            // resolveSchema() memoises on the request instance, so this build
+            // is the same SchemaValidator tree validateAgainst() runs next —
+            // one build per validate() call, and coercion can never be guided
+            // by a different shape than the one that validates.
+            return SchemaGuidedCoercer.coerce(formView, requestInstance.resolveSchema());
         }
 
         const parsedBody = await this.json<unknown>();
