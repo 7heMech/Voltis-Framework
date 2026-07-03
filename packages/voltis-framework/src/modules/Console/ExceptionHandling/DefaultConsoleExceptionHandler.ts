@@ -1,5 +1,6 @@
 import type { CommandContext } from "@voltis/modules/Console/CommandContext";
 import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
+import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
 import { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCancelledError";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
@@ -18,6 +19,8 @@ import { ValidationException } from "@voltis/modules/Validation/Exceptions/Valid
  *   message, its chosen exit code, no stack trace.
  * - `PromptCancelledError` (Ctrl+C mid-prompt) → a muted `Cancelled.`
  *   line, exit 130 — a user decision, not an error.
+ * - Any other `ConsoleError` → its curated message alone (class name
+ *   and stack trace at `-v` and above), exit 1.
  * - Anything else → error line (stack trace at `-v` and above), exit 1.
  *
  * The deliberate outcomes (fail, cancel, invalid input) suppress log
@@ -71,6 +74,11 @@ export class DefaultConsoleExceptionHandler
             return error.exitCode;
         }
 
+        if (error instanceof ConsoleError)
+        {
+            return this.renderConsoleError(error, context);
+        }
+
         return this.renderUnexpectedError(error, context);
     }
 
@@ -87,6 +95,24 @@ export class DefaultConsoleExceptionHandler
         }
 
         return ExitCode.Invalid;
+    }
+
+    /**
+     * Framework console errors carry curated, self-sufficient guidance
+     * text — the class name is internal noise to the person at the
+     * terminal, so only the message renders by default. At `-v` the
+     * stack (whose first line names the class) is added for debugging.
+     */
+    private renderConsoleError(error: ConsoleError, context: CommandContext): number
+    {
+        context.io.error(error.message);
+
+        if (context.io.isVerbose() && error.stack !== undefined)
+        {
+            context.io.error(error.stack);
+        }
+
+        return ExitCode.Failure;
     }
 
     private renderUnexpectedError(error: unknown, context: CommandContext): number
