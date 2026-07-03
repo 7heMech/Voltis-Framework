@@ -37,8 +37,9 @@ export type ConsoleCommandInvocationOptions = {
 /**
  * Constructs a command instance, method-injects `handle()`, normalises
  * the result to an exit code, and runs the per-command exception
- * handler — the console sibling of `ControllerActionInvoker`, fulfilling
- * the dedicated-invoker-per-surface TODO on `InvocationParameterResolver`.
+ * handler — the console sibling of `ControllerActionInvoker`: each
+ * dispatchable surface owns a dedicated invoker over the shared
+ * `InvocationParameterResolver`.
  *
  * Argument resolution mirrors controller actions: when class metadata
  * exists (userland commands inside the scan roots), every `handle()`
