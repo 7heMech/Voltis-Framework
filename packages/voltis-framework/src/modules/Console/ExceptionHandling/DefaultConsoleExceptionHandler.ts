@@ -1,0 +1,110 @@
+import type { CommandContext } from "@voltis/modules/Console/CommandContext";
+import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
+import { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCancelledError";
+import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
+import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
+
+/**
+ * The framework's console safety floor — always runs last, always
+ * produces an exit code, so no exception ever escapes an invocation
+ * unrendered. Userland handlers are purely additive on top.
+ *
+ * Outcome mapping:
+ *
+ * - `ValidationException` → styled per-field errors, exit 2
+ *   (`INVALID` — a known command given bad input).
+ * - `CommandFailedError` (a deliberate `this.fail(...)`) → its
+ *   message, its chosen exit code, no stack trace.
+ * - `PromptCancelledError` (Ctrl+C mid-prompt) → a muted `Cancelled.`
+ *   line, exit 130 — a user decision, not an error.
+ * - Anything else → error line (stack trace at `-v` and above), exit 1.
+ *
+ * The deliberate outcomes (fail, cancel, invalid input) suppress log
+ * reporting — they are results, not application failures. Genuine
+ * crashes report at error level with the stack attached.
+ */
+export class DefaultConsoleExceptionHandler
+{
+    public static readonly displayName: string = "DefaultConsoleExceptionHandler";
+
+    public report(error: unknown, _context: CommandContext): ExceptionReport
+    {
+        if (
+            error instanceof ValidationException
+            || error instanceof CommandFailedError
+            || error instanceof PromptCancelledError
+        )
+        {
+            return ExceptionReport.suppress();
+        }
+
+        const message = error instanceof Error ? error.message : String(error);
+        const reportContext: Record<string, unknown> = { error: message };
+
+        if (error instanceof Error && error.stack !== undefined)
+        {
+            reportContext.stack = error.stack;
+        }
+
+        return ExceptionReport.error(message, reportContext);
+    }
+
+    public render(error: unknown, context: CommandContext): number
+    {
+        if (error instanceof ValidationException)
+        {
+            return this.renderValidationException(error, context);
+        }
+
+        if (error instanceof PromptCancelledError)
+        {
+            context.io.comment("Cancelled.");
+
+            return error.exitCode;
+        }
+
+        if (error instanceof CommandFailedError)
+        {
+            context.io.error(error.message);
+
+            return error.exitCode;
+        }
+
+        return this.renderUnexpectedError(error, context);
+    }
+
+    private renderValidationException(error: ValidationException, context: CommandContext): number
+    {
+        context.io.error("Invalid input:");
+
+        for (const [fieldPath, messages] of Object.entries(error.errors))
+        {
+            for (const message of messages)
+            {
+                context.io.error(`  ${fieldPath}: ${message}`);
+            }
+        }
+
+        return ExitCode.Invalid;
+    }
+
+    private renderUnexpectedError(error: unknown, context: CommandContext): number
+    {
+        if (error instanceof Error)
+        {
+            context.io.error(`${error.name}: ${error.message}`);
+
+            if (context.io.isVerbose() && error.stack !== undefined)
+            {
+                context.io.error(error.stack);
+            }
+        }
+        else
+        {
+            context.io.error(String(error));
+        }
+
+        return ExitCode.Failure;
+    }
+}
