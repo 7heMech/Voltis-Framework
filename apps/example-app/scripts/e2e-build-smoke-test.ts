@@ -1249,13 +1249,107 @@ if (proxyForwardedPassed)
 }
 
 // ---------------------------------------------------------------------------
+// Step 8: console channel — bundle purity + in-bundle command dispatch
+// ---------------------------------------------------------------------------
+
+log("Step 8 — console channel checks (bundle purity + command dispatch)");
+
+let consolePassed = true;
+
+// Purity: the console-only UX libraries are dynamically imported and marked
+// --external, so their import SPECIFIERS remain in the bundle but their
+// IMPLEMENTATIONS must not be inlined. Each marker below is a distinctive
+// implementation string: cli-spinners/ora ship the braille dots frames,
+// figlet's parser carries the FLF font magic.
+const bundleText = await Bun.file(bundlePath).text();
+const inlinedImplementationMarkers: readonly (readonly [string, string])[] = [
+    ["⠋⠙⠹", "cli-spinners/ora braille frames"],
+    ["flf2a", "figlet FLF font magic"],
+];
+
+for (const [marker, markerLabel] of inlinedImplementationMarkers)
+{
+    if (bundleText.includes(marker))
+    {
+        console.error(`  FAIL [bundle purity]: found inlined ${markerLabel} in dist/main.compiled.js`);
+        consolePassed = false;
+    }
+    else
+    {
+        log(`  PASS — no inlined ${markerLabel} in the bundle`);
+    }
+}
+
+// Dispatch: the compiled bundle is argv-aware — `bun dist/main.compiled.js
+// <command>` must resolve userland commands from the embedded manifest and
+// dispatch them with constructor + method DI, no source tree needed.
+async function runBundleCommand(
+    commandArguments: readonly string[]
+): Promise<{ exitCode: number; stdout: string }>
+{
+    const commandProcess = Bun.spawn(
+        ["bun", bundlePath, ...commandArguments],
+        {
+            cwd: exampleAppBasePath,
+            env: { ...process.env, APP_PORT: "0", APP_HOSTNAME: "127.0.0.1" },
+            stdout: "pipe",
+            stderr: "pipe",
+        }
+    );
+
+    const stdout = await new Response(commandProcess.stdout).text();
+    const exitCode = await commandProcess.exited;
+
+    return { exitCode: exitCode, stdout: stdout };
+}
+
+const bundleListResult = await runBundleCommand(["list", "--no-ansi"]);
+
+if (bundleListResult.exitCode === 0 && bundleListResult.stdout.includes("calendar:sync"))
+{
+    log("  PASS — bundle `list` exits 0 and shows the manifest-discovered calendar:sync");
+}
+else
+{
+    console.error(
+        `  FAIL [bundle list]: exit ${bundleListResult.exitCode}; ` +
+        `calendar:sync ${bundleListResult.stdout.includes("calendar:sync") ? "present" : "MISSING"}`
+    );
+    consolePassed = false;
+}
+
+const bundleSyncResult = await runBundleCommand(["calendar:sync", "--dry-run", "--no-ansi"]);
+
+if (
+    bundleSyncResult.exitCode === 0
+    && bundleSyncResult.stdout.includes("Conflict checker resolved via DI: true")
+    && bundleSyncResult.stdout.includes("Calendar sync for 'google' complete.")
+)
+{
+    log("  PASS — bundle `calendar:sync --dry-run` dispatches with DI and exits 0");
+}
+else
+{
+    console.error(
+        `  FAIL [bundle calendar:sync]: exit ${bundleSyncResult.exitCode}. ` +
+        `Stdout tail: ${JSON.stringify(bundleSyncResult.stdout.slice(-400))}`
+    );
+    consolePassed = false;
+}
+
+if (consolePassed)
+{
+    log("Step 8 PASSED — bundle purity + in-bundle command dispatch verified");
+}
+
+// ---------------------------------------------------------------------------
 // Teardown
 // ---------------------------------------------------------------------------
 
 // Clean up generated build artefacts so the next dev run starts clean.
 await rm(resolvePath(exampleAppBasePath, "storage/framework/cache"), { recursive: true, force: true });
 
-if (!directPassed || !proxyXForwardedPassed || !proxyForwardedPassed)
+if (!directPassed || !proxyXForwardedPassed || !proxyForwardedPassed || !consolePassed)
 {
     fail("One or more smoke tests failed — see above for details.");
 }
