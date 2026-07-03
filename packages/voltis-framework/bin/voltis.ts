@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 
-import { CommandDispatcher } from "@voltis/modules/Console/CommandDispatcher";
+import { ConsoleBootstrap } from "@voltis/modules/Console/ConsoleBootstrap";
 
-const commandDispatcher = new CommandDispatcher();
-const exitCode = await commandDispatcher.dispatch({
+const consoleBootstrap = new ConsoleBootstrap();
+const exitCode = await consoleBootstrap.run({
     currentWorkingDirectory: process.cwd(),
     argumentVector: process.argv.slice(2),
 });
