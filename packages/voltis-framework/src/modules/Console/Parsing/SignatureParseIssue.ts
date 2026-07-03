@@ -1,11 +1,4 @@
-/**
- * One problem found while parsing argv against a command signature.
- *
- * Issues are collected, not thrown — the kernel decides what to do
- * with them: every-issue-is-a-missing-required-argument may open the
- * auto-prompt window; anything else renders and exits with code 2
- * (`ExitCode.INVALID`).
- */
+/** The closed set of ways argv can fail to satisfy a command signature. */
 export const SignatureParseIssueKind = {
     MissingRequiredArgument: "missing-required-argument",
     UnexpectedArgument: "unexpected-argument",
@@ -18,6 +11,14 @@ export const SignatureParseIssueKind = {
 
 export type SignatureParseIssueKind = (typeof SignatureParseIssueKind)[keyof typeof SignatureParseIssueKind];
 
+/**
+ * Describes a single parse problem the parser found in argv.
+ *
+ * Issues are collected, not thrown — the kernel decides what to do
+ * with them: when every issue is a missing required argument it may
+ * open the auto-prompt window; anything else renders and exits with
+ * code 2 (`ExitCode.INVALID`).
+ */
 export type SignatureParseIssue = {
     readonly kind: SignatureParseIssueKind;
     /** Ready-to-print, names the offending field or token. */
