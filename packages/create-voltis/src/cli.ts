@@ -172,6 +172,10 @@ async function run(): Promise<void>
     console.log('Next steps:\n');
     console.log(`  cd "${projectName}"`);
     console.log('  bun install');
+    console.log('  cp .env.example .env');
+    // A fresh app cannot boot without APP_KEY — generating it belongs in
+    // the first-run steps, before the dev server ever starts.
+    console.log('  bun voltis key:generate');
     console.log('  bun run dev\n');
 }
 
