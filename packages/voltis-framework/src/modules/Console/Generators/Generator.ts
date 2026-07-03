@@ -1,0 +1,222 @@
+import { mkdir } from "node:fs/promises";
+import { dirname as dirnamePath } from "node:path";
+
+import { Command } from "@voltis/modules/Console/Command";
+import { GeneratorTargetExistsError } from "@voltis/modules/Console/Errors/GeneratorTargetExistsError";
+import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
+import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
+import { StubRenderer } from "@voltis/modules/Console/Generators/StubRenderer";
+import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
+import type { Input } from "@voltis/modules/Console/Input/Input";
+
+/**
+ * Abstract base for every `create:*` scaffolding command — the
+ * framework's own generators and (later) package-shipped ones sit on
+ * this same class. Owns the whole generation workflow:
+ *
+ * 1. assert the working directory is a Voltis app root (fail loud
+ *    otherwise);
+ * 2. derive a PascalCase class name with the artefact's suffix from
+ *    the raw name argument;
+ * 3. resolve the target module — `--module=<Name>`, the only module
+ *    when exactly one exists, or an interactive pick (`--shared`
+ *    targets the shared tree for generators that support it);
+ * 4. render the stub (string-constant templates, `{{ token }}`
+ *    replacement, unknown tokens throw);
+ * 5. run the write steps through `io.tasks()` — an existing target
+ *    without `--force` fails loud, never overwrites;
+ * 6. print the created path and any next-step command hints.
+ *
+ * Concrete generators declare WHAT to generate (stub, suffix, target
+ * directory kind, extra tokens); this base owns HOW.
+ */
+export abstract class Generator extends Command
+{
+    public static override readonly displayName: string = "Generator";
+
+    private readonly stubRenderer = new StubRenderer();
+
+    /** Human label for output lines — "Command", "Controller", ... */
+    protected abstract artefactLabel(): string;
+
+    /** Class-name suffix appended when absent — "Command", "Controller", ... */
+    protected abstract classNameSuffix(): string;
+
+    /** The Interface/ subdirectory the artefact lands in — "Commands", "Controllers", ... */
+    protected abstract interfaceKind(): string;
+
+    /** The stub template constant to render. */
+    protected abstract stubTemplate(): string;
+
+    /**
+     * Token map for the stub. The base supplies `className`; override
+     * to add artefact-specific tokens (call `super.stubTokens(...)`
+     * and spread).
+     */
+    protected stubTokens(className: string, _targetModuleName: string | null): Readonly<Record<string, string>>
+    {
+        return { className: className };
+    }
+
+    /** Whether `--shared` may target `shared/Interface/<kind>/` (commands only, by default off). */
+    protected supportsSharedTarget(): boolean
+    {
+        return false;
+    }
+
+    /** Follow-up shell commands rendered via `io.commandHint()` after generation. */
+    protected nextSteps(_className: string, _targetModuleName: string | null): readonly string[]
+    {
+        return [];
+    }
+
+    public async handle(input: Input): Promise<number>
+    {
+        const pathResolver = new TargetPathResolver(this.context.basePath);
+        await pathResolver.assertVoltisAppRoot();
+
+        const rawValues = input.raw();
+        const rawName = String(rawValues.name ?? "");
+        const force = rawValues.force === true;
+        const useSharedTarget = this.supportsSharedTarget() && rawValues.shared === true;
+
+        const className = this.deriveClassName(rawName);
+
+        const targetModuleName = useSharedTarget
+            ? null
+            : await this.resolveTargetModule(rawValues.module, pathResolver);
+
+        const targetAbsolutePath = targetModuleName === null
+            ? pathResolver.sharedInterfacePath(this.interfaceKind(), `${className}.ts`)
+            : pathResolver.moduleInterfacePath(targetModuleName, this.interfaceKind(), `${className}.ts`);
+
+        const targetRelativePath = pathResolver.relativeToBase(targetAbsolutePath);
+        const renderedStub = this.stubRenderer.render(
+            this.stubTemplate(),
+            this.stubTokens(className, targetModuleName)
+        );
+
+        await this.io.tasks([
+            {
+                title: `Resolving ${targetRelativePath}`,
+                task: async () => {
+                    if (force === false && await Bun.file(targetAbsolutePath).exists())
+                    {
+                        throw new GeneratorTargetExistsError(targetRelativePath);
+                    }
+                },
+            },
+            {
+                title: "Creating directories",
+                task: async () => {
+                    await mkdir(dirnamePath(targetAbsolutePath), { recursive: true });
+                },
+            },
+            {
+                title: `Writing ${targetRelativePath}`,
+                task: async () => {
+                    await Bun.write(targetAbsolutePath, renderedStub);
+                },
+            },
+        ]);
+
+        this.io.success(`${this.artefactLabel()} created: ${targetRelativePath}`);
+
+        const nextStepCommands = this.nextSteps(className, targetModuleName);
+
+        if (nextStepCommands.length > 0)
+        {
+            this.io.commandHint(nextStepCommands);
+        }
+
+        return Command.SUCCESS;
+    }
+
+    /**
+     * `"sync-calendar"` → `SyncCalendarCommand` (PascalCase words +
+     * the artefact suffix, never doubled). Rejects anything that does
+     * not reduce to a valid TypeScript identifier.
+     */
+    protected deriveClassName(rawName: string): string
+    {
+        const nameParts = rawName
+            .split(/[^A-Za-z0-9]+/)
+            .filter((part) => part.length > 0)
+            .map((part) => part.charAt(0).toUpperCase() + part.slice(1));
+
+        const joinedName = nameParts.join("");
+
+        if (/^[A-Za-z][A-Za-z0-9]*$/.test(joinedName) === false)
+        {
+            throw new InvalidGeneratorNameError(rawName);
+        }
+
+        const suffix = this.classNameSuffix();
+
+        return joinedName.endsWith(suffix) ? joinedName : `${joinedName}${suffix}`;
+    }
+
+    /**
+     * `SendEmailsCommand` → `send-emails` (suffix stripped, camel
+     * boundaries kebab-cased) — the CLI-name suggestion generators
+     * embed in stubs.
+     */
+    protected deriveKebabName(className: string): string
+    {
+        const suffix = this.classNameSuffix();
+        const withoutSuffix = className.endsWith(suffix)
+            ? className.slice(0, className.length - suffix.length)
+            : className;
+
+        return withoutSuffix
+            .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+            .toLowerCase();
+    }
+
+    private async resolveTargetModule(
+        moduleOptionValue: unknown,
+        pathResolver: TargetPathResolver
+    ): Promise<string>
+    {
+        const discoveredModuleNames = await pathResolver.discoverModuleNames();
+
+        if (typeof moduleOptionValue === "string" && moduleOptionValue.length > 0)
+        {
+            if (discoveredModuleNames.includes(moduleOptionValue) === false)
+            {
+                this.fail(
+                    `Module '${moduleOptionValue}' does not exist under modules/. ` +
+                    (discoveredModuleNames.length > 0
+                        ? `Available modules: ${discoveredModuleNames.join(", ")}.`
+                        : "No modules exist yet — create the module directory first.")
+                );
+            }
+
+            return moduleOptionValue;
+        }
+
+        if (discoveredModuleNames.length === 0)
+        {
+            this.fail(
+                "No modules exist under modules/ yet. Create a module directory first, " +
+                "or pass --shared where supported."
+            );
+        }
+
+        if (discoveredModuleNames.length === 1)
+        {
+            const onlyModuleName = discoveredModuleNames[0] as string;
+
+            this.io.comment(`Targeting the only module: ${onlyModuleName}`);
+
+            return onlyModuleName;
+        }
+
+        if (this.io.interactive === false)
+        {
+            throw new NonInteractivePromptError("--module");
+        }
+
+        return this.io.suggest("Which module should this land in?", discoveredModuleNames);
+    }
+}
