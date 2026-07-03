@@ -62,6 +62,15 @@ export const envSchema = defineEnvSchema({
         default: 'info',
     },
 
+    // Console — deployment-shaped defaults for CLI output and prompts
+    CONSOLE_ANSI: {
+        type: 'enum',
+        values: ['auto', 'always', 'never'] as const,
+        default: 'auto',
+    },
+    CONSOLE_INTERACTIVE: { type: 'boolean', default: true },
+    CONSOLE_BANNER:      { type: 'boolean', default: true },
+
     // Hashing — password algorithm + pepper + per-host calibration
     APP_HASH_DRIVER: {
         type: 'enum',
