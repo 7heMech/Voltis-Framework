@@ -53,10 +53,14 @@ export type {
     ValidationFailureResult,
 } from "@voltis/modules/Validation/ValidationResult";
 
-// Type-inference helpers — payload side
+// Type-inference helpers — payload side. `InferValidation` is the
+// channel-agnostic form (any ValidationDefinition subclass, including
+// the console channel's CommandValidation); `InferRequest` is its
+// HTTP-named alias.
 export type {
     InferSchema,
     InferRequest,
+    InferValidation,
     InferFieldOutput,
 } from "@voltis/modules/Validation/Types/InferSchema";
 
