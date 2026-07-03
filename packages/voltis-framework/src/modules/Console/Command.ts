@@ -76,19 +76,11 @@ export abstract class Command
      */
     public static readonly validation: CommandValidationClass | null = null;
 
+    // Assigned by ConsoleCommandInvoker immediately after construction,
+    // before validation or handle() — always set by the time any
+    // userland code on this class runs.
     protected io!: ConsoleIo;
     protected context!: CommandContext;
-
-    /**
-     * Framework-internal — **DO NOT call.** The invoker assigns the
-     * per-invocation context and IO immediately after construction,
-     * before any validation or `handle()` arguments resolve.
-     */
-    public initialiseConsole(context: CommandContext): void
-    {
-        this.context = context;
-        this.io = context.io;
-    }
 
     public abstract handle(...handleArguments: readonly unknown[]): Promise<number | void> | number | void;
 

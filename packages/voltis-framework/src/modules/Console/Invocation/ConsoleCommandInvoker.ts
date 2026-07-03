@@ -3,6 +3,7 @@ import type { CommandContext } from "@voltis/modules/Console/CommandContext";
 import type { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
 import { writeConsoleExceptionReport } from "@voltis/modules/Console/ExceptionHandling/writeConsoleExceptionReport";
 import type { Input } from "@voltis/modules/Console/Input/Input";
+import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
@@ -56,7 +57,7 @@ export class ConsoleCommandInvoker
     public async invoke(options: ConsoleCommandInvocationOptions): Promise<number>
     {
         const command = await options.createInstance(options.requestScopedInstanceStore);
-        command.initialiseConsole(options.context);
+        this.bindConsoleContext(command, options.context);
 
         try
         {
@@ -86,6 +87,21 @@ export class ConsoleCommandInvoker
         {
             options.context.signalTrapRegistry.dispose();
         }
+    }
+
+    /**
+     * Assigns the per-invocation `context` and `io` fields that the
+     * `Command` base declares as definitely-assigned protected state.
+     * Written through a structural cast so the base class needs no
+     * public initialiser — this lifecycle step stays entirely off the
+     * userland `Command` API, and this method is its only writer.
+     */
+    private bindConsoleContext(command: Command, context: CommandContext): void
+    {
+        const consoleFields = command as unknown as { io: ConsoleIo; context: CommandContext };
+
+        consoleFields.context = context;
+        consoleFields.io = context.io;
     }
 
     private async resolveHandleArguments(options: ConsoleCommandInvocationOptions): Promise<readonly unknown[]>
