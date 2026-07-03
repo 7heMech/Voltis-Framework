@@ -29,8 +29,8 @@ export const appConfig = {
     // derivation is HKDF'd from. Required by env.schema.ts; boot
     // fails loud if missing or empty (see the schema-is-the-sole-
     // enforcement-point note above for why there's no call-site
-    // fallback here). Generate with the future `voltis key:generate`
-    // CLI, or manually with:
+    // fallback here). Generate with `bun voltis key:generate`
+    // (rotate later with `bun voltis key:rotate`), or manually with:
     //   bun -e "console.log('base64:'+require('crypto').randomBytes(32).toString('base64'))"
     key: env<string>('APP_KEY'),
     // Comma-separated list of rotated-out APP_KEY values. Lets the
