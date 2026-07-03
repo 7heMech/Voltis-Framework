@@ -1,87 +1,132 @@
 import { mkdir } from "node:fs/promises";
 import { dirname as dirnamePath, resolve as resolvePath } from "node:path";
-import { CompileCommand } from "@voltis/modules/Console/Commands/CompileCommand";
+
+import { Command } from "@voltis/modules/Console/Command";
+import type { Input } from "@voltis/modules/Console/Input/Input";
+import { CommandManifestCompiler } from "@voltis/modules/Console/Manifest/CommandManifestCompiler";
+import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
 import { RelativeEsmImportSpecifier } from "@voltis/modules/Container/MapCompilation/RelativeEsmImportSpecifier";
 
-export type BuildCommandOptions = {
-    readonly basePath: string;
-    readonly outputDirectory: string;
-    readonly entryRelativePath: string;
-    readonly minify: boolean;
-    readonly compileExecutable: boolean;
-};
-
+const defaultEntryRelativePath = "main.ts";
 const wrapperRelativePath = "storage/framework/cache/main.compiled.ts";
 const dependencyMapRelativePath = "storage/framework/cache/dependency-map.json";
 const classRegistryRelativePath = "storage/framework/cache/class-registry.generated.ts";
+const commandManifestRelativePath = "storage/framework/cache/command-manifest.json";
+
+/**
+ * Console-only UX libraries stay OUT of the production bundle: they
+ * are dynamically imported behind ConsoleIo's degradation paths, so a
+ * bundle that never decorates never needs them — and interactive prod
+ * sessions simply install node_modules. Chalk is deliberately absent:
+ * it is a framework-wide dependency (Logging) and bundles normally.
+ */
+const externalConsolePackages: readonly string[] = [
+    "@clack/prompts",
+    "figlet",
+    "ora",
+    "cli-spinners",
+    "cli-progress",
+    "listr2",
+];
 
 /**
  * Implements the `voltis build` subcommand.
  *
  * Produces a deployable bundle by:
  *
- * 1. Running `voltis compile` to refresh the dependency-map JSON and the
- *    generated class registry under `storage/framework/cache/`.
- * 2. Writing a small wrapper entry (`main.compiled.ts`) that installs the
- *    compiled artefacts via `setCompiledArtefacts(...)` before importing the
- *    user's real `main.ts`. The wrapper exists purely so the user's `main.ts`
- *    stays untouched and their dev workflow (`bun run main.ts`) is byte-for-
- *    byte unchanged.
- * 3. Spawning `bun build` against the wrapper. The bundler follows static
- *    imports through the registry and inlines every userland class plus the
- *    framework into the output bundle.
+ * 1. Compiling the dependency-map JSON and the generated class
+ *    registry under `storage/framework/cache/`.
+ * 2. Writing a small wrapper entry (`main.compiled.ts`) that installs
+ *    the compiled artefacts via `setCompiledArtefacts(...)` before
+ *    importing the user's real `main.ts`. The wrapper exists purely so
+ *    the user's `main.ts` stays untouched and their dev workflow
+ *    (`bun run main.ts`) is byte-for-byte unchanged.
+ * 3. Spawning `bun build` against the wrapper. The bundler follows
+ *    static imports through the registry and inlines every userland
+ *    class plus the framework into the output bundle.
+ *
+ * Bootless tier: runs without a booted application (and without a
+ * valid `.env`) so CI images can build before any runtime secrets
+ * exist.
  */
-export class BuildCommand
+export class BuildCommand extends Command
 {
-    public async run(buildCommandOptions: BuildCommandOptions): Promise<void>
+    public static override readonly displayName: string = "BuildCommand";
+
+    public static readonly signature = defineSignature("build")
+        .flag("minify", { description: "Minify the output bundle." })
+        .flag("compile", { description: "Produce a single self-contained executable (experimental)." })
+        .option("outdir", { default: "dist", description: "Output directory." });
+
+    public static readonly description = "Compile artefacts and bundle the application for production.";
+
+    public async handle(input: Input<typeof BuildCommand.signature>): Promise<number>
     {
-        console.log(`[voltis build] Starting production build for '${buildCommandOptions.basePath}'`);
+        const basePath = this.context.basePath;
 
-        const compileCommand = new CompileCommand();
-        await compileCommand.run({ basePath: buildCommandOptions.basePath });
+        this.io.info(`Starting production build for '${basePath}'`);
 
-        const wrapperAbsolutePath = await this.writeWrapperEntry(
-            buildCommandOptions.basePath,
-            buildCommandOptions.entryRelativePath
-        );
+        await this.compileArtefacts(basePath);
 
-        const outputDirectoryAbsolutePath = resolvePath(
-            buildCommandOptions.basePath,
-            buildCommandOptions.outputDirectory
-        );
+        const wrapperAbsolutePath = await this.writeWrapperEntry(basePath, defaultEntryRelativePath);
+        const outputDirectoryAbsolutePath = resolvePath(basePath, input.option("outdir"));
 
         await mkdir(outputDirectoryAbsolutePath, { recursive: true });
 
         const bunBuildArguments = this.composeBunBuildArguments(
             wrapperAbsolutePath,
             outputDirectoryAbsolutePath,
-            buildCommandOptions
+            input.option("minify"),
+            input.option("compile")
         );
 
-        console.log(`[voltis build] Spawning: bun ${bunBuildArguments.join(" ")}`);
+        this.io.comment(`Spawning: bun ${bunBuildArguments.join(" ")}`);
 
         const bunBuildProcess = Bun.spawn(["bun", ...bunBuildArguments], {
-            cwd: buildCommandOptions.basePath,
+            cwd: basePath,
             stdout: "inherit",
             stderr: "inherit",
         });
 
-        const exitCode = await bunBuildProcess.exited;
+        const buildExitCode = await bunBuildProcess.exited;
 
-        if (exitCode !== 0)
+        if (buildExitCode !== 0)
         {
-            throw new Error(`bun build exited with code ${exitCode}.`);
+            this.fail(`bun build exited with code ${buildExitCode}.`);
         }
 
-        console.log(`[voltis build] Build complete. Output at '${outputDirectoryAbsolutePath}'.`);
+        this.io.success(`Build complete. Output at '${outputDirectoryAbsolutePath}'.`);
 
-        if (buildCommandOptions.compileExecutable)
+        if (input.option("compile"))
         {
-            console.log(
-                "[voltis build] Note: --compile (single-executable output) is experimental in this " +
-                "release. Verify the produced binary against your deployment target before relying on it."
+            this.io.warn(
+                "--compile (single-executable output) is experimental in this release. " +
+                "Verify the produced binary against your deployment target before relying on it."
             );
         }
+
+        return this.succeed();
+    }
+
+    private async compileArtefacts(basePath: string): Promise<void>
+    {
+        this.io.info(`Compiling dependency map for '${basePath}'...`);
+
+        const dependencyMapCompiler = new DependencyMapCompiler();
+        const compiledArtefacts = await dependencyMapCompiler.compile({
+            basePath: basePath,
+            emitClassRegistry: true,
+        });
+
+        this.io.info(`Compiled dependency map with ${compiledArtefacts.dependencyMap.size} classes.`);
+
+        // The command manifest ships as a compiled artefact so the bundle
+        // can dispatch userland commands (`bun dist/main.compiled.js
+        // some:command`) with no filesystem scan.
+        const commandManifest = await new CommandManifestCompiler().compile(basePath);
+
+        this.io.info(`Compiled command manifest with ${commandManifest.allCommands().length} command(s).`);
     }
 
     private async writeWrapperEntry(basePath: string, entryRelativePath: string): Promise<string>
@@ -112,6 +157,10 @@ export class BuildCommand
             wrapperDirectory,
             classRegistryRelativePath
         );
+        const commandManifestImportPath = RelativeEsmImportSpecifier.fromDirectoryToTarget(
+            wrapperDirectory,
+            commandManifestRelativePath
+        );
         const entryImportPath = RelativeEsmImportSpecifier.fromDirectoryToTarget(
             wrapperDirectory,
             entryRelativePath
@@ -131,12 +180,14 @@ export class BuildCommand
             "/* eslint-disable */",
             "",
             `import dependencyMapPayload from ${JSON.stringify(dependencyMapImportPath)};`,
+            `import commandManifestPayload from ${JSON.stringify(commandManifestImportPath)};`,
             `import { compiledClassRegistry } from ${JSON.stringify(classRegistryImportPath)};`,
             'import { setCompiledArtefacts } from "voltis/system";',
             "",
             "setCompiledArtefacts({",
             "    classRegistry: compiledClassRegistry,",
             "    dependencyMapPayload: dependencyMapPayload as any,",
+            "    commandManifestPayload: commandManifestPayload as any,",
             `    applicationBasePath: ${embeddedBasePath},`,
             "});",
             "",
@@ -148,7 +199,8 @@ export class BuildCommand
     private composeBunBuildArguments(
         wrapperAbsolutePath: string,
         outputDirectoryAbsolutePath: string,
-        buildCommandOptions: BuildCommandOptions
+        minify: boolean,
+        compileExecutable: boolean
     ): readonly string[]
     {
         const bunBuildArguments: string[] = [
@@ -157,7 +209,12 @@ export class BuildCommand
             "--target=bun",
         ];
 
-        if (buildCommandOptions.compileExecutable)
+        for (const externalPackage of externalConsolePackages)
+        {
+            bunBuildArguments.push("--external", externalPackage);
+        }
+
+        if (compileExecutable)
         {
             bunBuildArguments.push("--compile");
             // `--compile` produces a single executable named after the entry
@@ -171,7 +228,7 @@ export class BuildCommand
             bunBuildArguments.push("--outdir", outputDirectoryAbsolutePath);
         }
 
-        if (buildCommandOptions.minify)
+        if (minify)
         {
             bunBuildArguments.push("--minify");
         }
@@ -186,8 +243,7 @@ export class BuildCommand
 }
 
 // TODO: support `--entry <file>` once main.ts naming becomes configurable per
-// project. For now the build command pins the entry to a relative path
-// supplied by the dispatcher (which defaults to `main.ts`).
+// project. For now the build command pins the entry to `main.ts`.
 
 // TODO (VOLT-228): route signatures of class-name collisions ("Ambiguous class name") via
 // findClassKeyForConstructor through a structured warning channel during
