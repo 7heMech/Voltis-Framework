@@ -12,6 +12,13 @@ import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transf
 import type { MiddlewareReference } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ConsoleConfigShape } from "@voltis/modules/Console/Config/ConsoleConfig";
+import { ConsoleKernel } from "@voltis/modules/Console/ConsoleKernel";
+import type { ConsoleExceptionHandlerMapping } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
+import { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
+import { CommandManifestCompiler } from "@voltis/modules/Console/Manifest/CommandManifestCompiler";
+import { FrameworkCommandRegistry } from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
+import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
 import { LoggerBootstrapper } from "@voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
 import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigurator";
 import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
@@ -56,6 +63,14 @@ export class Application
     private readonly loggerConfigurator: LoggerConfigurator;
     private readonly registeredExceptionHandlers: ExceptionHandlerMapping[] = [];
     private readonly registeredKernels: KernelDefinition[] = [];
+    private readonly registeredConsoleCommands: CommandClass[] = [];
+    private readonly registeredConsoleExceptionHandlers: ConsoleExceptionHandlerMapping[] = [];
+    private registeredConsoleAliases: Readonly<Record<string, string>> = {};
+    private consoleCommandDiscoveryEnabled = true;
+
+    // Built lazily by handleCommand() because it needs the booted container,
+    // the merged config tree, and (in dev) a compiled command manifest.
+    private consoleKernel: ConsoleKernel | null = null;
 
     // Lazily assigned during boot(). Accessed through requireConfigRepository()
     // so every code path that reads config after boot gets a safe, typed value
@@ -309,6 +324,119 @@ export class Application
         return this;
     }
 
+    /**
+     * Register command classes that live OUTSIDE the conventional scan
+     * roots (e.g. shipped by a package). Commands inside
+     * `modules/<M>/Interface/Commands/` or `shared/Interface/Commands/`
+     * are auto-discovered and never need explicit registration. The
+     * console kernel definition funnels its declared `commands` field
+     * through here.
+     */
+    public consoleCommands(...commandClasses: CommandClass[]): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register console commands after the application has booted.");
+        }
+
+        this.registeredConsoleCommands.push(...commandClasses);
+
+        return this;
+    }
+
+    /**
+     * Register console-channel exception handler mappings — the CLI
+     * analogue of `exceptionHandlers()`. Same dispatch semantics:
+     * prototype-chain matching, closest registered ancestor wins,
+     * duplicates rejected at boot.
+     */
+    public consoleExceptionHandlers(...mappings: ConsoleExceptionHandlerMapping[]): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register console exception handlers after the application has booted.");
+        }
+
+        this.registeredConsoleExceptionHandlers.push(...mappings);
+
+        return this;
+    }
+
+    /** Register shorthand → full command name aliases (e.g. `{ migrate: "db:migrate" }`). */
+    public consoleCommandAliases(aliases: Readonly<Record<string, string>>): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register console command aliases after the application has booted.");
+        }
+
+        this.registeredConsoleAliases = { ...this.registeredConsoleAliases, ...aliases };
+
+        return this;
+    }
+
+    /**
+     * Disable the command-manifest auto-discovery scan entirely; only
+     * framework commands and explicitly registered classes dispatch.
+     */
+    public disableConsoleCommandDiscovery(): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot change console command discovery after the application has booted.");
+        }
+
+        this.consoleCommandDiscoveryEnabled = false;
+
+        return this;
+    }
+
+    /**
+     * The console channel's entry point: turns one argv into one exit
+     * code through the runtime console kernel. The application must be
+     * booted first — and `run()` is deliberately NOT required: console
+     * commands never bind the HTTP socket.
+     *
+     * Long-running commands (`serve`) keep the returned promise pending
+     * for the lifetime of the process, so `process.exit(await
+     * app.handleCommand(argv))` in an entry file is safe for every
+     * command shape.
+     */
+    public async handleCommand(argumentVector: readonly string[]): Promise<number>
+    {
+        if (!this.booted)
+        {
+            throw new Error(
+                "Cannot handle a console command before the application has booted. Call app.boot() first."
+            );
+        }
+
+        const consoleKernel = await this.resolveConsoleKernel();
+
+        return consoleKernel.handle(argumentVector);
+    }
+
+    /**
+     * Programmatic command invocation from application code (a route, a
+     * job, a scheduler): `await app.callCommand("email:send", ["42"])`.
+     */
+    public async callCommand(
+        commandName: string,
+        parameters: readonly string[] = []
+    ): Promise<{ readonly exitCode: number }>
+    {
+        if (!this.booted)
+        {
+            throw new Error(
+                "Cannot call a console command before the application has booted. Call app.boot() first."
+            );
+        }
+
+        const consoleKernel = await this.resolveConsoleKernel();
+
+        return consoleKernel.call(commandName, parameters);
+    }
+
     public async boot(): Promise<void>
     {
         if (this.booted)
@@ -461,6 +589,63 @@ export class Application
         })();
 
         return this.activeShutdown;
+    }
+
+    /**
+     * Builds the runtime console kernel once per process: userland
+     * commands come from the compiled artefacts' manifest in production
+     * or a (cache-backed) manifest compile in development, merged with
+     * the framework registry and everything the console kernel
+     * definition declared. Memoised — repeated `callCommand()` chains
+     * never recompile.
+     */
+    private async resolveConsoleKernel(): Promise<ConsoleKernel>
+    {
+        if (this.consoleKernel !== null)
+        {
+            return this.consoleKernel;
+        }
+
+        const commandManifest = await this.resolveCommandManifest();
+
+        const consoleConfig = this.requireConfigRepository().getOrFail<ConsoleConfigShape>("console");
+
+        this.consoleKernel = new ConsoleKernel({
+            basePath: this.basePath,
+            frameworkCommandRegistry: FrameworkCommandRegistry.standard(),
+            consoleConfig: consoleConfig,
+            serviceContainer: this.container,
+            application: this,
+            explicitCommands: this.registeredConsoleCommands,
+            exceptionHandlers: this.registeredConsoleExceptionHandlers,
+            aliases: this.registeredConsoleAliases,
+            commandManifest: commandManifest,
+        });
+
+        return this.consoleKernel;
+    }
+
+    /**
+     * Userland commands come from the compiled artefacts' embedded
+     * manifest in a production bundle (no filesystem, no AST — names
+     * resolve to class keys, class keys resolve through the registry
+     * by identity) or a cache-backed manifest compile in development.
+     */
+    private async resolveCommandManifest(): Promise<CommandManifest>
+    {
+        if (this.consoleCommandDiscoveryEnabled === false)
+        {
+            return CommandManifest.empty();
+        }
+
+        const installedArtefacts = getCompiledArtefacts();
+
+        if (installedArtefacts?.commandManifestPayload !== undefined)
+        {
+            return new CommandManifest(installedArtefacts.commandManifestPayload);
+        }
+
+        return new CommandManifestCompiler().compile(this.basePath);
     }
 
     private requireConfigRepository(): ConfigRepository

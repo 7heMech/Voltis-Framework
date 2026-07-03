@@ -1,4 +1,5 @@
 import type { DependencyMapCacheFile } from "@voltis/modules/Container/Cache/DependencyMapCacheEntry";
+import type { CommandManifestFile } from "@voltis/modules/Console/Manifest/CommandManifestEntry";
 import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/CompiledClassRegistry";
 
 /**
@@ -17,11 +18,17 @@ import type { CompiledClassRegistry } from "@voltis/modules/Container/Types/Comp
  *   constructor never has to walk the filesystem to find `env.schema.ts` and
  *   `config/` — the path is always exact, even when `import.meta.dir` in the
  *   compiled bundle resolves to the output directory (e.g. `dist/`).
+ * - `commandManifestPayload` is the contents of `command-manifest.json`
+ *   embedded the same way, so `bun dist/main.compiled.js <command>` can
+ *   resolve userland commands with no filesystem scan — the manifest names
+ *   map to class keys, and class keys resolve through the registry by
+ *   identity. Optional so wrappers produced by older builds stay valid.
  */
 export type CompiledArtefacts = {
     readonly classRegistry: CompiledClassRegistry;
     readonly dependencyMapPayload: DependencyMapCacheFile;
     readonly applicationBasePath: string;
+    readonly commandManifestPayload?: CommandManifestFile;
 };
 
 let installedCompiledArtefacts: CompiledArtefacts | null = null;
