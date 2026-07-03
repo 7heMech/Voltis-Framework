@@ -1,0 +1,130 @@
+/**
+ * One step in a multi-step task sequence rendered by `io.tasks()`.
+ * `skip` returning a string skips the step with that reason.
+ */
+export type ConsoleTask = {
+    readonly title: string;
+    readonly task: () => Promise<void>;
+    readonly skip?: () => string | false;
+};
+
+/**
+ * How the sequence renders: `decorated` is listr2's animated renderer,
+ * `simple` its line-per-state renderer (plain TTYs / no-ansi), and
+ * `silent` bypasses the library entirely — steps still run in order,
+ * skips are honoured, and the first failure still throws, with no
+ * output at all (`--quiet`).
+ */
+export const TaskListRenderMode = {
+    Decorated: "decorated",
+    Simple: "simple",
+    Silent: "silent",
+} as const;
+
+export type TaskListRenderMode = (typeof TaskListRenderMode)[keyof typeof TaskListRenderMode];
+
+export type TaskListFallbackWriters = {
+    readonly writeStep: (title: string) => void;
+    readonly writeSucceed: (title: string) => void;
+    readonly writeFail: (title: string) => void;
+    readonly writeSkip: (title: string, reason: string) => void;
+};
+
+/**
+ * Multi-step orchestration behind `io.tasks()`: `listr2` when the
+ * terminal can render it, and a sequential fallback loop when it is
+ * unavailable (externalised production bundle) or the run is silent.
+ * The first failing step's error is rethrown in every mode.
+ */
+export class TaskList
+{
+    public static readonly displayName: string = "TaskList";
+
+    public static async run(
+        tasks: readonly ConsoleTask[],
+        renderMode: TaskListRenderMode,
+        fallbackWriters: TaskListFallbackWriters
+    ): Promise<void>
+    {
+        if (renderMode !== TaskListRenderMode.Silent)
+        {
+            const ranViaListr = await TaskList.tryRunViaListr(tasks, renderMode);
+
+            if (ranViaListr)
+            {
+                return;
+            }
+        }
+
+        await TaskList.runSequentially(tasks, fallbackWriters);
+    }
+
+    /**
+     * Returns `false` only when the library itself cannot be loaded —
+     * a task failure inside a successfully-created runner is a real
+     * error and propagates to the caller unchanged.
+     */
+    private static async tryRunViaListr(
+        tasks: readonly ConsoleTask[],
+        renderMode: TaskListRenderMode
+    ): Promise<boolean>
+    {
+        let listrModule: typeof import("listr2");
+
+        try
+        {
+            listrModule = await import("listr2");
+        }
+        catch
+        {
+            return false;
+        }
+
+        const runner = new listrModule.Listr(
+            tasks.map((consoleTask) => ({
+                title: consoleTask.title,
+                task: async () => consoleTask.task(),
+                ...(consoleTask.skip === undefined ? {} : { skip: consoleTask.skip }),
+            })),
+            {
+                renderer: renderMode === TaskListRenderMode.Decorated ? "default" : "simple",
+                exitOnError: true,
+            }
+        );
+
+        await runner.run();
+
+        return true;
+    }
+
+    private static async runSequentially(
+        tasks: readonly ConsoleTask[],
+        fallbackWriters: TaskListFallbackWriters
+    ): Promise<void>
+    {
+        for (const consoleTask of tasks)
+        {
+            const skipReason = consoleTask.skip?.();
+
+            if (typeof skipReason === "string")
+            {
+                fallbackWriters.writeSkip(consoleTask.title, skipReason);
+                continue;
+            }
+
+            fallbackWriters.writeStep(`${consoleTask.title}...`);
+
+            try
+            {
+                await consoleTask.task();
+            }
+            catch (taskError)
+            {
+                fallbackWriters.writeFail(consoleTask.title);
+                throw taskError;
+            }
+
+            fallbackWriters.writeSucceed(consoleTask.title);
+        }
+    }
+}
