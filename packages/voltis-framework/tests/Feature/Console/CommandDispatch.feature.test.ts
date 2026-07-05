@@ -1,4 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { Command } from "@voltis/modules/Console/Command";
+import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import type { Application } from "@voltis/modules/System/main";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
@@ -207,6 +209,35 @@ describe("Console command dispatch through a booted application (feature)", () =
 
             expect(result).toEqual({ exitCode: 0 });
             expect(stdoutText).toContain("recorded entry:7");
+        });
+
+        test("callCommand() accepts the command class reference — the name derives from the class's own signature", async () => {
+            const featureApp = await bootConsoleApp();
+            const { RecordEntryCommand } = await import(
+                "../fixtures/console-app/modules/Ledger/Interface/Commands/RecordEntryCommand"
+            );
+
+            const result = await featureApp.app.callCommand(RecordEntryCommand, ["7"]);
+
+            expect(result).toEqual({ exitCode: 0 });
+        });
+
+        test("callCommand() with a class whose command is not registered resolves the derived name through the normal unknown-command path (exit 1)", async () => {
+            const featureApp = await bootConsoleApp();
+
+            class UnregisteredCommand extends Command
+            {
+                public static readonly signature = defineSignature("ledger:unregistered");
+
+                public async handle(): Promise<number>
+                {
+                    return 0;
+                }
+            }
+
+            const result = await featureApp.app.callCommand(UnregisteredCommand, []);
+
+            expect(result.exitCode).toBe(1);
         });
     });
 

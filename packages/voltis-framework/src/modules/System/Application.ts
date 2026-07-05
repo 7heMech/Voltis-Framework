@@ -417,10 +417,18 @@ export class Application
 
     /**
      * Programmatic command invocation from application code (a route, a
-     * job, a scheduler): `await app.callCommand("email:send", ["42"])`.
+     * job, a scheduler). Prefer passing the command class — reference-first
+     * wiring that survives renames and minification because the name is
+     * read from the class's own `signature` literal — and fall back to the
+     * raw command name string for genuinely dynamic dispatch:
+     *
+     * ```ts
+     * await app.callCommand(SendEmailsCommand, ["42", "--queue=priority"]);
+     * await app.callCommand("email:send", ["42"]);
+     * ```
      */
     public async callCommand(
-        commandName: string,
+        command: string | CommandClass,
         parameters: readonly string[] = []
     ): Promise<{ readonly exitCode: number }>
     {
@@ -431,6 +439,7 @@ export class Application
             );
         }
 
+        const commandName = typeof command === "string" ? command : command.signature.commandName;
         const consoleKernel = await this.resolveConsoleKernel();
 
         return consoleKernel.call(commandName, parameters);
