@@ -66,7 +66,14 @@ export class MissingInputResolver
             io: io,
         });
 
-        const overlaidValues: Record<string, ParsedArgumentValue> = { ...parseOutcome.values };
+        // Null-prototype container, matching the prompter's answers
+        // record: argument names are assigned as keys, so a
+        // prototype-member name from a hand-built grammar must land as
+        // inert own data rather than hitting an inherited setter.
+        const overlaidValues: Record<string, ParsedArgumentValue> = Object.assign(
+            Object.create(null),
+            parseOutcome.values
+        );
 
         for (const argumentName of missingArgumentNames)
         {

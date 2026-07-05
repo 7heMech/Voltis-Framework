@@ -59,6 +59,22 @@ export class CommandSignature<
 {
     public static readonly displayName: string = "CommandSignature";
 
+    /**
+     * Field names become record keys throughout the pipeline (parsed
+     * values, validation input, prompt answers), so names that collide
+     * with `Object.prototype` members are rejected outright — they are
+     * never legitimate CLI fields and would otherwise need defensive
+     * handling at every record construction downstream.
+     */
+    private static readonly prototypeCollidingFieldNames: ReadonlySet<string> = new Set([
+        "__proto__",
+        "constructor",
+        "prototype",
+    ]);
+
+    /** Kebab-case: lowercase letter/digit runs separated by single dashes, starting with a letter. */
+    private static readonly fieldNamePattern: RegExp = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
     declare public readonly argumentsShape: ArgumentsShape;
     declare public readonly optionsShape: OptionsShape;
 
@@ -191,6 +207,24 @@ export class CommandSignature<
 
     private assertFieldNameAvailable(fieldName: string): void
     {
+        if (CommandSignature.prototypeCollidingFieldNames.has(fieldName))
+        {
+            throw new InvalidSignatureDefinitionError(
+                `Command '${this.commandName}' declares the field '${fieldName}', which collides with a ` +
+                `JavaScript object prototype member ('__proto__', 'constructor', 'prototype'). ` +
+                `Prototype-colliding field names are never valid.`
+            );
+        }
+
+        if (CommandSignature.fieldNamePattern.test(fieldName) === false)
+        {
+            throw new InvalidSignatureDefinitionError(
+                `Command '${this.commandName}' declares the field '${fieldName}', which is not a valid ` +
+                `field name. Field names are kebab-case: lowercase letters and digits separated by ` +
+                `single dashes, starting with a letter (e.g. 'user', 'dry-run').`
+            );
+        }
+
         const collidesWithArgument = this.argumentDefinitionList.some((definition) => definition.name === fieldName);
         const collidesWithOption = this.optionDefinitionList.some((definition) => definition.name === fieldName);
 

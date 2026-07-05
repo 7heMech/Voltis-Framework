@@ -387,27 +387,56 @@ describe("CommandSignature", () => {
     });
 
     describe("adversarial names, shortcuts and descriptions", () => {
-        test("prototype-polluting field names are stored as plain list entries and still deduplicated", () => {
-            const signature = defineSignature("audit").argument("__proto__").option("constructor");
+        test.each(["__proto__", "constructor", "prototype"])(
+            "the prototype-member field name '%s' is rejected outright — and by the prototype-collision check, not the shape check",
+            (prototypeMemberName) => {
+                // Field names become record keys throughout the pipeline
+                // (parsed values, prompt answers), so prototype-member
+                // names are never valid — rejecting them at declaration
+                // time removes the pollution hazard at its only entrance.
+                const error = captureSignatureError(() =>
+                    defineSignature("audit").argument(prototypeMemberName)
+                );
 
-            expect(signature.argumentDefinitions[0]?.name).toBe("__proto__");
-            expect(signature.optionDefinitions[0]?.name).toBe("constructor");
+                expect(error.message).toContain(`declares the field '${prototypeMemberName}'`);
+                expect(error.message).toContain("collides with a JavaScript object prototype member");
+            }
+        );
 
-            const error = captureSignatureError(() =>
-                defineSignature("audit").argument("__proto__").flag("__proto__")
-            );
-
-            expect(error.message).toContain("declares the field '__proto__' more than once");
+        test("prototype-member names are rejected on every declaration method, not just argument()", () => {
+            for (const declareField of [
+                () => defineSignature("audit").array("__proto__"),
+                () => defineSignature("audit").option("constructor"),
+                () => defineSignature("audit").flag("prototype"),
+            ])
+            {
+                expect(captureSignatureError(declareField).message).toContain(
+                    "collides with a JavaScript object prototype member"
+                );
+            }
         });
 
-        test("field names are not charset-policed at declaration time — dash-shaped and empty names pass the builder", () => {
-            // The builder guards duplicates, reserved names and ordering;
-            // token shape is the argv parser's concern. This pins the
-            // currently accepted declaration domain.
-            const signature = defineSignature("probe").argument("").option("--weird");
+        test.each(["", "--weird", "Foo", "dryRun", "user_id", "-lead", "trail-", "a--b", "9lives", "café"])(
+            "the malformed field name '%s' is rejected by the kebab-case shape check",
+            (malformedName) => {
+                const error = captureSignatureError(() =>
+                    defineSignature("probe").argument(malformedName)
+                );
 
-            expect(signature.argumentDefinitions[0]?.name).toBe("");
-            expect(signature.optionDefinitions[0]?.name).toBe("--weird");
+                expect(error.message).toContain("is not a valid field name");
+                expect(error.message).toContain("kebab-case");
+            }
+        );
+
+        test("kebab-case field names are the accepted declaration domain — single letters, digit runs and dashed runs all pass", () => {
+            const signature = defineSignature("probe")
+                .argument("v")
+                .argument("utf8-mode")
+                .option("dry-run")
+                .flag("no-colour2");
+
+            expect(signature.argumentDefinitions.map((definition) => definition.name)).toEqual(["v", "utf8-mode"]);
+            expect(signature.optionDefinitions.map((definition) => definition.name)).toEqual(["dry-run", "no-colour2"]);
         });
 
         test("an empty-string shortcut is rejected by the one-character check, not silently dropped", () => {

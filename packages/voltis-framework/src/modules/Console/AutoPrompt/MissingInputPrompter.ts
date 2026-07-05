@@ -40,7 +40,14 @@ export class MissingInputPrompter
 
     public async collect(options: MissingInputCollectionOptions): Promise<Readonly<Record<string, string>>>
     {
-        const answers: Record<string, string> = {};
+        // Null-prototype answers + own-key promptText reads mirror the
+        // coercer's prototype-safety contract: argument names flow in as
+        // record keys, and the signature builder's field-name rejection
+        // is backed up here so even a hand-built grammar with a
+        // prototype-member name can neither drop an answer into an
+        // inherited setter nor pull `Object.prototype` state as a
+        // question.
+        const answers: Record<string, string> = Object.create(null);
 
         for (const argumentName of options.missingArgumentNames)
         {
@@ -48,7 +55,11 @@ export class MissingInputPrompter
                 (definition) => definition.name === argumentName
             );
 
-            const question = options.promptText[argumentName]
+            const promptTextOverride = Object.hasOwn(options.promptText, argumentName)
+                ? options.promptText[argumentName]
+                : undefined;
+
+            const question = promptTextOverride
                 ?? argumentDefinition?.description
                 ?? `What is the ${argumentName}?`;
 

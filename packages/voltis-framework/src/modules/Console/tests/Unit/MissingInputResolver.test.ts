@@ -378,16 +378,14 @@ describe("MissingInputResolver", () => {
             expect((resolved.values["target"] as string).length).toBe(13);
         });
 
-        // TODO: an argument named "__proto__" loses its answer: the
-        // `overlaidValues[argumentName] = ...` assignment on a plain
-        // object is a silent no-op for string values (the __proto__
-        // setter ignores them), so the collected answer never reaches
-        // the parse outcome. Same root cause as the skipped case in
-        // MissingInputPrompter.test.ts — the fix needs a judgement call
-        // (reject prototype-key field names in CommandSignature, or use
-        // null-prototype records here and in the prompter). Unskip once
-        // one lands.
-        test.skip("an argument named __proto__ has its answer overlaid under a literal own key", async () => {
+        // Regression: defence-in-depth for prototype-member argument
+        // names. The signature builder rejects '__proto__' at
+        // declaration time, so a grammar like this can only be
+        // hand-built — and even then the null-prototype overlay record
+        // must land the collected answer as inert own data instead of
+        // losing it to the inherited '__proto__' setter (the
+        // pre-hardening failure mode).
+        test("an argument named __proto__ has its answer overlaid under a literal own key", async () => {
             const resolver = new MissingInputResolver();
             const commandClass = commandClassOf({
                 grammar: grammarOf(singleArgument("__proto__")),

@@ -654,6 +654,37 @@ export class BadOrderingCommand
             expect(error.message).toContain("declares required argument 'target' after the optional argument 'source'");
         });
 
+        test("a prototype-member field name surfaces the builder's prototype-collision rule — the manifest path inherits the gate", () => {
+            // Field names in a static signature reach the same builder via
+            // replay, so a '__proto__' argument can never enter the
+            // manifest — the declaration-time rejection covers commands
+            // that are only ever seen by the AST extractor too.
+            const source = `
+export class PrototypeFieldCommand
+{
+    public static readonly signature = defineSignature("audit:run").argument("__proto__");
+}
+`;
+
+            const error = extractionErrorFor(source);
+
+            expect(error.message).toContain("collides with a JavaScript object prototype member");
+        });
+
+        test("a malformed field name surfaces the builder's kebab-case shape rule at extraction time", () => {
+            const source = `
+export class MalformedFieldCommand
+{
+    public static readonly signature = defineSignature("audit:run").option("--weird");
+}
+`;
+
+            const error = extractionErrorFor(source);
+
+            expect(error.message).toContain("is not a valid field name");
+            expect(error.message).toContain("kebab-case");
+        });
+
         test("a shortcut reserved by a global flag surfaces the builder's reserved-shortcut rule", () => {
             const source = `
 export class ReservedShortcutCommand

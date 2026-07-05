@@ -371,17 +371,15 @@ describe("MissingInputPrompter", () => {
             expect((answers["target"] as string).length).toBe(10);
         });
 
-        // TODO: an argument named "__proto__" loses its answer: the
-        // `answers[argumentName] = ...` assignment on a plain object is
-        // a silent no-op (the __proto__ setter ignores string values),
-        // and the `promptText[argumentName]` lookup surfaces
-        // Object.prototype as the question. The signature builder does
-        // not currently reject prototype-key field names, so this is
-        // reachable in principle. Candidate fixes need a judgement
-        // call — reject such names in CommandSignature, or build the
-        // answers record (here and in MissingInputResolver.resolve)
-        // with a null prototype. Unskip once one lands.
-        test.skip("an argument named __proto__ has its answer collected under a literal own key", async () => {
+        // Regression: defence-in-depth for prototype-member argument
+        // names. The signature builder rejects '__proto__' at
+        // declaration time, so a grammar like this can only be
+        // hand-built — and even then the null-prototype answers record
+        // must collect the answer as inert own data instead of losing
+        // it to the inherited '__proto__' setter, and the own-key
+        // promptText lookup must fall through to the plain fallback
+        // question instead of surfacing Object.prototype state.
+        test("an argument named __proto__ has its answer collected under a literal own key", async () => {
             const scripted = createScriptedIo(["polluting-answer"]);
 
             const answers = await new MissingInputPrompter().collect(
