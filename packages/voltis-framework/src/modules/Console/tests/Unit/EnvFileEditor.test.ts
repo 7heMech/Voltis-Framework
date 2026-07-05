@@ -411,31 +411,83 @@ describe("EnvFileEditor", () => {
             expect(await readEnvFile()).toBe("APP_NAME=demo\nNEW_KEY=1\n");
         });
 
-        test("CRLF assignment lines are not recognised as keys — reads return null and set() appends a fresh LF-terminated line, leaving the CRLF original untouched", async () => {
-            // Pinned behaviour: `.` in the assignment pattern does not match
-            // the carriage return, so a `KEY=value\r` line parses as a
-            // non-assignment line. The editor therefore sees a fully-CRLF
-            // file as having no keys: has()/get() miss them, and set()
-            // appends a new LF assignment instead of editing in place.
-            // Dotenv loaders resolve the resulting duplicate last-wins, so
-            // the new value is effective, but the stale CRLF line remains —
-            // and callers guarding on has()/get() (e.g. the APP_KEY
-            // overwrite confirmation) cannot see a CRLF-terminated key.
-            // TODO: decide whether EnvFileEditor should recognise CRLF
-            // assignments; the fix involves behavioural choices (preserving
-            // \r on edited lines, duplicate detection across ending styles)
-            // and is deliberately not patched from the test suite.
+        test("a CRLF-authored file is normalised on open — keys are visible to has()/get() and set() edits in place instead of appending a duplicate", async () => {
+            // Regression: before open() normalised CRLF endings, a
+            // `KEY=value\r\n` line was invisible to has()/get() (the
+            // assignment pattern's `.` cannot match `\r`), so guards
+            // like the APP_KEY overwrite confirmation were silently
+            // bypassed and set() stacked a duplicate LF line under the
+            // stale CRLF one.
             await writeEnvFile("APP_NAME=demo\r\nAPP_KEY=old\r\n");
 
             const editor = await EnvFileEditor.open(envFilePath());
 
-            expect(editor.has("APP_KEY")).toBe(false);
-            expect(editor.get("APP_KEY")).toBeNull();
+            expect(editor.has("APP_KEY")).toBe(true);
+            expect(editor.get("APP_KEY")).toBe("old");
 
             editor.set("APP_KEY", "new");
             await editor.save();
 
-            expect(await readEnvFile()).toBe("APP_NAME=demo\r\nAPP_KEY=old\r\nAPP_KEY=new\n");
+            expect(await readEnvFile()).toBe("APP_NAME=demo\nAPP_KEY=new\n");
+        });
+
+        test("saving a CRLF-authored file rewrites it fully LF-normalised, comments and blank lines included", async () => {
+            await writeEnvFile("# comment\r\n\r\nexport APP_NAME=demo\r\nAPP_KEY=old\r\n");
+
+            const editor = await EnvFileEditor.open(envFilePath());
+            editor.set("APP_KEY", "new");
+            await editor.save();
+
+            expect(await readEnvFile()).toBe("# comment\n\nexport APP_NAME=demo\nAPP_KEY=new\n");
+        });
+
+        test("mixed CRLF and LF endings in one file normalise to a single consistent form", async () => {
+            await writeEnvFile("APP_NAME=demo\r\nAPP_KEY=old\nAPP_DEBUG=true\r\n");
+
+            const editor = await EnvFileEditor.open(envFilePath());
+
+            expect(editor.has("APP_NAME")).toBe(true);
+            expect(editor.has("APP_KEY")).toBe(true);
+            expect(editor.has("APP_DEBUG")).toBe(true);
+
+            editor.set("APP_DEBUG", "false");
+            await editor.save();
+
+            expect(await readEnvFile()).toBe("APP_NAME=demo\nAPP_KEY=old\nAPP_DEBUG=false\n");
+        });
+
+        test("a leading UTF-8 BOM is stripped on open so the first assignment is readable, and never written back", async () => {
+            await writeEnvFile("\uFEFFAPP_KEY=first\nAPP_NAME=demo\n");
+
+            const editor = await EnvFileEditor.open(envFilePath());
+
+            expect(editor.has("APP_KEY")).toBe(true);
+            expect(editor.get("APP_KEY")).toBe("first");
+
+            editor.set("APP_NAME", "renamed");
+            await editor.save();
+
+            const savedContents = await readEnvFile();
+            expect(savedContents.charCodeAt(0)).not.toBe(0xFEFF);
+            expect(savedContents).toBe("APP_KEY=first\nAPP_NAME=renamed\n");
+        });
+
+        test("a lone carriage return inside a line is not a line ending — the normalisation touches CRLF pairs only and the line stays unparseable", async () => {
+            // Boundary of the deliberate normalisation: a bare \r mid-line
+            // is not Windows line-ending debris, and rewriting it could
+            // split an (already malformed) value into two lines. The line
+            // round-trips byte-identical as a non-assignment line.
+            await writeEnvFile("BROKEN=va\rlue\nAPP_NAME=demo\n");
+
+            const editor = await EnvFileEditor.open(envFilePath());
+
+            expect(editor.has("BROKEN")).toBe(false);
+            expect(editor.has("APP_NAME")).toBe(true);
+
+            editor.set("APP_NAME", "renamed");
+            await editor.save();
+
+            expect(await readEnvFile()).toBe("BROKEN=va\rlue\nAPP_NAME=renamed\n");
         });
 
         test("unicode values round-trip byte-identical — no normalisation is applied to combining marks or emoji", async () => {

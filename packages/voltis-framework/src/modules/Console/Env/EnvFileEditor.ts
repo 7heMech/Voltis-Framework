@@ -26,6 +26,14 @@ const assignmentLinePattern = /^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)(\s*=
  *   editing a duplicated key is ambiguous; `set()` throws rather than
  *   guessing.
  *
+ * One deliberate normalisation qualifies the byte-identical guarantee:
+ * `open()` strips a leading UTF-8 BOM and converts CRLF line endings
+ * to LF, so a Windows-authored file parses and edits like any other
+ * and is rewritten fully LF-normalised on the next `save()`. Without
+ * it, `KEY=value\r\n` lines are invisible to `has()`/`get()` and
+ * `set()` appends a duplicate instead of editing in place — on
+ * Voltis's Linux targets, LF files (the norm) round-trip untouched.
+ *
  * The editor is a pure file transform — it never reads or writes
  * `process.env`.
  */
@@ -53,8 +61,14 @@ export class EnvFileEditor
             throw new EnvFileMissingError(filePath);
         }
 
-        const contents = await envFile.text();
+        const rawContents = await envFile.text();
         const fileStat = await stat(filePath);
+
+        // Normalise Windows authoring artefacts before parsing: a leading
+        // UTF-8 BOM and CRLF line endings (see the class contract). Lone
+        // CR bytes are NOT touched — they are not line endings here, and
+        // rewriting them could split a (already malformed) value.
+        const contents = rawContents.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
 
         const lines: EnvFileLine[] = contents.split("\n").map((rawLine) => {
             const match = assignmentLinePattern.exec(rawLine);

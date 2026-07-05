@@ -242,6 +242,45 @@ describe("KeyGenerateCommand", () => {
             expect(harness.stdout().includes("successfully")).toBe(false);
         });
 
+        test("the guard sees an existing APP_KEY in a CRLF-authored .env — refusal, not a silent duplicate append", async () => {
+            // Regression: before EnvFileEditor normalised CRLF endings on
+            // open, a `APP_KEY=...\r\n` line was invisible to has(), so
+            // this exact run bypassed the overwrite guard and appended a
+            // duplicate APP_KEY line that dotenv's last-wins resolution
+            // then silently activated.
+            const existingKey = ApplicationKeyGenerator.generate();
+            const originalContents = `APP_NAME=demo\r\nAPP_KEY=${existingKey.raw}\r\n`;
+            await writeEnvFile(originalContents);
+            const harness = createKeyGenerateHarness(appDirectoryPath);
+
+            const failure = await expectRejection(harness.execute, CommandFailedError);
+
+            expect(failure.message).toBe("APP_KEY is already set. Pass --force to overwrite it.");
+
+            // The refusal path never saves, so the on-disk file is untouched
+            // (still CRLF) and contains exactly one APP_KEY line.
+            const savedContents = await readEnvFile();
+            expect(savedContents).toBe(originalContents);
+            expect(savedContents.match(/^APP_KEY=/gm)?.length).toBe(1);
+        });
+
+        test("--force on a CRLF-authored .env replaces the key in place and saves the file LF-normalised", async () => {
+            const existingKey = ApplicationKeyGenerator.generate();
+            await writeEnvFile(`# secrets\r\nAPP_NAME=demo\r\nAPP_KEY=${existingKey.raw}\r\n`);
+            const harness = createKeyGenerateHarness(appDirectoryPath, { force: true });
+
+            const exitCode = await harness.execute();
+
+            expect(exitCode).toBe(ExitCode.Success);
+
+            const savedContents = await readEnvFile();
+            const writtenRaw = extractAppKey(savedContents);
+
+            expect(savedContents).toBe(`# secrets\nAPP_NAME=demo\nAPP_KEY=${writtenRaw}\n`);
+            expect(savedContents.includes(existingKey.raw)).toBe(false);
+            expect(savedContents.match(/^APP_KEY=/gm)?.length).toBe(1);
+        });
+
         test("--force overwrites the existing key in place, preserving every other line", async () => {
             const existingKey = ApplicationKeyGenerator.generate();
             await writeEnvFile(`# secrets\nAPP_NAME=demo\nAPP_KEY=${existingKey.raw}\n`);
