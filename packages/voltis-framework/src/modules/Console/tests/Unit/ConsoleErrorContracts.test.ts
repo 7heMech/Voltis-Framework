@@ -10,6 +10,7 @@ import { DuplicateCommandNameError } from "@voltis/modules/Console/Errors/Duplic
 import { DuplicateEnvKeyError } from "@voltis/modules/Console/Errors/DuplicateEnvKeyError";
 import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
 import { GeneratorTargetExistsError } from "@voltis/modules/Console/Errors/GeneratorTargetExistsError";
+import { InvalidEnvKeyError } from "@voltis/modules/Console/Errors/InvalidEnvKeyError";
 import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
 import { InvalidSignatureDefinitionError } from "@voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
 import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
@@ -81,6 +82,13 @@ const errorContractEntries: readonly ErrorContractEntry[] = [
         createWithCause: (cause) => new InvalidGeneratorNameError("123-not-a-class", { cause: cause }),
     },
     {
+        errorClass: InvalidEnvKeyError,
+        expectedName: "InvalidEnvKeyError",
+        expectedCode: "invalid-env-key",
+        create: () => new InvalidEnvKeyError("MY KEY", "/srv/app/.env"),
+        createWithCause: (cause) => new InvalidEnvKeyError("MY KEY", "/srv/app/.env", { cause: cause }),
+    },
+    {
         errorClass: InvalidSignatureDefinitionError,
         expectedName: "InvalidSignatureDefinitionError",
         expectedCode: "invalid-signature-definition",
@@ -135,6 +143,7 @@ const expectedErrorsDirectoryFiles: readonly string[] = [
     "DuplicateEnvKeyError.ts",
     "EnvFileMissingError.ts",
     "GeneratorTargetExistsError.ts",
+    "InvalidEnvKeyError.ts",
     "InvalidGeneratorNameError.ts",
     "InvalidSignatureDefinitionError.ts",
     "NonInteractivePromptError.ts",

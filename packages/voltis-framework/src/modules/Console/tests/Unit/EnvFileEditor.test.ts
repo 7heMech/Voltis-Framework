@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { EnvFileEditor } from "@voltis/modules/Console/Env/EnvFileEditor";
 import { DuplicateEnvKeyError } from "@voltis/modules/Console/Errors/DuplicateEnvKeyError";
 import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
+import { InvalidEnvKeyError } from "@voltis/modules/Console/Errors/InvalidEnvKeyError";
 
 /**
  * The line-preserving `.env` editor behind the key commands. The three
@@ -274,6 +275,75 @@ describe("EnvFileEditor", () => {
             // still round-trips the original file byte-identical.
             await editor.save();
             expect(await readEnvFile()).toBe(original);
+        });
+    });
+
+    describe("set — key validation fails loud", () => {
+        test.each([
+            ["MY KEY", "a space"],
+            ["9KEY", "a leading digit"],
+            ["KEY-NAME", "a dash"],
+            ["KEY=EXTRA", "an equals sign that would mutate the key/value split"],
+            ["", "an empty string"],
+            ["café", "a non-ASCII letter"],
+            [" APP_KEY", "leading whitespace"],
+        ])(
+            "the key %j is rejected with InvalidEnvKeyError (%s) — no line is written that would re-parse differently",
+            async (invalidKey) => {
+                const original = "APP_NAME=demo\n";
+                await writeEnvFile(original);
+
+                const editor = await EnvFileEditor.open(envFilePath());
+
+                const error = await expectRejection(
+                    async () => editor.set(invalidKey, "value"),
+                    InvalidEnvKeyError
+                );
+
+                expect(error.code).toBe("invalid-env-key");
+                expect(error.key).toBe(invalidKey);
+                expect(error.message).toContain("letters, digits and underscores");
+
+                // The throw happens before any mutation — a save still
+                // round-trips the original file byte-identical.
+                await editor.save();
+                expect(await readEnvFile()).toBe(original);
+            }
+        );
+
+        test("a key containing a newline is rejected — the injection is refused and the diagnostic shows the escaped key, not a corrupted two-line message", async () => {
+            // Without validation, set("A\nB", "x") would write a raw line
+            // break into the file, injecting a bogus 'B=x' assignment.
+            await writeEnvFile("APP_NAME=demo\n");
+
+            const editor = await EnvFileEditor.open(envFilePath());
+
+            const error = await expectRejection(
+                async () => editor.set("A\nB", "x"),
+                InvalidEnvKeyError
+            );
+
+            expect(error.key).toBe("A\nB");
+            // JSON.stringify in the message keeps the control character
+            // visible as a two-character escape.
+            expect(error.message).toContain("\"A\\nB\"");
+            expect(error.message.includes("A\nB")).toBe(false);
+        });
+
+        test("underscore-led and digit-bearing keys are valid — the guard accepts the full assignment grammar", async () => {
+            await writeEnvFile("APP_NAME=demo\n");
+
+            const editor = await EnvFileEditor.open(envFilePath());
+            editor.set("_PRIVATE", "1");
+            editor.set("KEY_2", "two");
+            await editor.save();
+
+            expect(await readEnvFile()).toBe("APP_NAME=demo\n_PRIVATE=1\nKEY_2=two\n");
+
+            // Round-trip proof: what set() accepted, open() can read back.
+            const reopened = await EnvFileEditor.open(envFilePath());
+            expect(reopened.get("_PRIVATE")).toBe("1");
+            expect(reopened.get("KEY_2")).toBe("two");
         });
     });
 

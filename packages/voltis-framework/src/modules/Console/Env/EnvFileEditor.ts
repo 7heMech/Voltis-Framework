@@ -2,6 +2,7 @@ import { rename, stat, writeFile } from "node:fs/promises";
 
 import { DuplicateEnvKeyError } from "@voltis/modules/Console/Errors/DuplicateEnvKeyError";
 import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
+import { InvalidEnvKeyError } from "@voltis/modules/Console/Errors/InvalidEnvKeyError";
 
 type EnvFileLine = {
     /** The line exactly as read — unknown lines round-trip byte-identical. */
@@ -10,7 +11,12 @@ type EnvFileLine = {
     readonly key: string | null;
 };
 
-const assignmentLinePattern = /^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)(\s*=\s*)(.*)$/;
+// Single source of truth for what an env key looks like: the assignment
+// parser and set()'s key validation must never drift apart, or a key the
+// editor writes could be one the parser cannot read back.
+const envKeySource = "[A-Za-z_][A-Za-z0-9_]*";
+const envKeyPattern = new RegExp(`^${envKeySource}$`);
+const assignmentLinePattern = new RegExp(`^(\\s*(?:export\\s+)?)(${envKeySource})(\\s*=\\s*)(.*)$`);
 
 /**
  * Line-preserving editor for the project `.env` file, used by the key
@@ -116,11 +122,17 @@ export class EnvFileEditor
 
     /**
      * Replaces the key's value in place, or appends `KEY=value` at the
-     * end of the file when absent. Throws {@link DuplicateEnvKeyError}
-     * when the key appears more than once.
+     * end of the file when absent. Throws {@link InvalidEnvKeyError}
+     * for a key the assignment grammar cannot represent, and
+     * {@link DuplicateEnvKeyError} when the key appears more than once.
      */
     public set(key: string, value: string): void
     {
+        if (envKeyPattern.test(key) === false)
+        {
+            throw new InvalidEnvKeyError(key, this.filePath);
+        }
+
         const matchingIndexes = this.lines
             .map((line, lineIndex) => (line.key === key ? lineIndex : -1))
             .filter((lineIndex) => lineIndex !== -1);
