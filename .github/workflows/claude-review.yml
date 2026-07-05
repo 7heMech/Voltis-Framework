@@ -274,7 +274,7 @@ jobs:
           claude_args: |
             --model claude-opus-4-8[1m]
             --effort max
-            --max-turns 150
+            --max-turns 80
             --allowedTools "Agent,Read,Grep,Glob,mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr checks:*),Bash(grep:*),Bash(git log:*),Bash(git show:*),Bash(git diff:*),Bash(git blame:*),Bash(ls:*)"
             --disallowedTools "Write,Edit,MultiEdit"
           prompt: ${{ steps.build-prompt.outputs.prompt }}
