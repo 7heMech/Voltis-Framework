@@ -11,9 +11,11 @@ export type ConsoleTask = {
 /**
  * How the sequence renders: `decorated` is listr2's animated renderer,
  * `simple` its line-per-state renderer (plain TTYs / no-ansi), and
- * `silent` bypasses the library entirely — steps still run in order,
- * skips are honoured, and the first failure still throws, with no
- * output at all (`--quiet`).
+ * `silent` bypasses the library entirely (`--quiet`) — steps still run
+ * in order, skips are honoured, and the first failure still throws.
+ * Silent suppresses the step, success and skip lines only: a failing
+ * step still reports on stderr through the io error verb, because
+ * quiet silences noise, never failures.
  */
 export const TaskListRenderMode = {
     Decorated: "decorated",
