@@ -25,7 +25,7 @@ export type ConsoleBootstrapOptions = {
  * dynamically imported userland module.
  */
 type BootableApplication = {
-    boot(): Promise<void>;
+    bootForCommand(argumentVector: readonly string[]): Promise<void>;
     handleCommand(argumentVector: readonly string[]): Promise<number>;
 };
 
@@ -157,7 +157,10 @@ export class ConsoleBootstrap
 
         try
         {
-            await application.boot();
+            // bootForCommand caps the console log transport per the boot
+            // logging policy (full narrative for serve, warnings-only for
+            // one-shot commands unless -v/-vv raises it).
+            await application.bootForCommand(options.argumentVector);
         }
         catch
         {

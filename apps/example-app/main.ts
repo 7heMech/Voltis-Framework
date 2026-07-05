@@ -10,10 +10,15 @@ const app = createApplication(import.meta.dir);
 
 try
 {
-    await app.boot();
-
     const argumentVector = process.argv.slice(2);
-    const exitCode = await app.handleCommand(argumentVector.length > 0 ? argumentVector : ['serve']);
+    const consoleArgumentVector = argumentVector.length > 0 ? argumentVector : ['serve'];
+
+    // bootForCommand keeps the boot narrative out of one-shot command
+    // output (`-v`/`-vv` restore it per run; file logs always get
+    // everything); `serve` keeps the full narrative on the terminal.
+    await app.bootForCommand(consoleArgumentVector);
+
+    const exitCode = await app.handleCommand(consoleArgumentVector);
 
     process.exit(exitCode);
 }

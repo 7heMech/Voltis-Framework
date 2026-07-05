@@ -147,6 +147,40 @@ describe("ConsoleBootstrap", () => {
         });
     });
 
+    describe("application tier — boot and dispatch wiring", () => {
+        test("a userland command boots via bootForCommand with the full argv, then hands the same argv to handleCommand", async () => {
+            // The stub factory writes markers to stdout so the wiring is
+            // observable through the same captured streams as every other
+            // bootstrap test — no real Application ever boots here.
+            await writeAppBootstrap(tempRoot, `
+export function createApplication()
+{
+    return {
+        bootForCommand: async function (argumentVector)
+        {
+            process.stdout.write("BOOT_FOR_COMMAND:" + JSON.stringify(argumentVector) + "\\n");
+        },
+        handleCommand: async function (argumentVector)
+        {
+            process.stdout.write("HANDLE_COMMAND:" + JSON.stringify(argumentVector) + "\\n");
+
+            return 0;
+        },
+    };
+}
+`);
+
+            const run = await runBootstrapCaptured(tempRoot, ["ledger:record", "42", "--dry-run"]);
+
+            expect(run.exitCode).toBe(0);
+            // bootForCommand receives the FULL argv (flags included) so the
+            // boot logging policy can read verbosity and the command name.
+            expect(run.stdout).toContain("BOOT_FOR_COMMAND:[\"ledger:record\",\"42\",\"--dry-run\"]");
+            expect(run.stdout).toContain("HANDLE_COMMAND:[\"ledger:record\",\"42\",\"--dry-run\"]");
+            expect(run.stdout.indexOf("BOOT_FOR_COMMAND:")).toBeLessThan(run.stdout.indexOf("HANDLE_COMMAND:"));
+        });
+    });
+
     describe("application tier — boot failures are contained, never unhandled", () => {
         test("a bootstrap/App.ts that throws at import time yields exit 1 with the load failure on stderr", async () => {
             await writeAppBootstrap(tempRoot, `throw new Error("kaboom at import time");\n`);
