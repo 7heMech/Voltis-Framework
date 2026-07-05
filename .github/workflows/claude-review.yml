@@ -279,6 +279,50 @@ jobs:
             --disallowedTools "Write,Edit,MultiEdit"
           prompt: ${{ steps.build-prompt.outputs.prompt }}
 
+      - name: Summarise Claude run result
+        if: always() && steps.claude.outputs.execution_file != ''
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        # Best-effort diagnostics printed straight into the step log. Pulls the terminal
+        # `result` object from the execution file and echoes the fields that explain WHY a
+        # run ended: `subtype` distinguishes a clean finish (`success`) from turn exhaustion
+        # (`error_max_turns`) from a mid-run error (`error_during_execution`); `num_turns`
+        # against the `--max-turns` cap shows whether the budget was actually hit. Fail-soft:
+        # a missing file or a changed shape prints a pointer to the uploaded artifact instead
+        # of failing. This step never affects the job result.
+        run: |
+          set +e
+          if [ ! -f "$EXECUTION_FILE" ]; then
+            echo "No execution file at $EXECUTION_FILE — nothing to summarise."
+            exit 0
+          fi
+
+          result=$(jq -c '[.. | objects | select(.type? == "result")] | last // {}' "$EXECUTION_FILE" 2>/dev/null)
+          if [ -z "$result" ] || [ "$result" = "{}" ]; then
+            echo "Could not locate a result object (execution-file shape may differ) — download the 'claude-execution-output' artifact to inspect."
+            exit 0
+          fi
+
+          echo "$result" | jq -r '"Claude run result → subtype=\(.subtype // "?"), is_error=\(.is_error // "?"), num_turns=\(.num_turns // "?"), duration_ms=\(.duration_ms // "?"), cost_usd=\(.total_cost_usd // "?")"'
+          exit 0
+
+      - name: Upload Claude execution log
+        if: always() && steps.claude.outputs.execution_file != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        # The full JSON transcript of the Claude run (every message, tool call, and the
+        # terminal result block) is written by claude-code-action to a runner temp path and
+        # otherwise discarded when the runner is torn down. Persisting it as an artifact is
+        # what makes a "no comment posted" failure diagnosable after the fact — without it,
+        # the only evidence is the wall-clock time and the empty PR. Runs on `always()` so it
+        # captures the file even when the format gate below fails (the interesting case).
+        with:
+          name: claude-execution-output
+          path: ${{ steps.claude.outputs.execution_file }}
+          if-no-files-found: warn
+          retention-days: 2
+
       - name: Verify summary comment format
         if: success()
         uses: actions/github-script@v7
