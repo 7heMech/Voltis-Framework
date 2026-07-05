@@ -21,13 +21,15 @@ export type GlobalFlagExtraction = {
 };
 
 /**
- * Strips the framework-owned global flags (`--help/-h`, `--quiet/-q`,
+ * Collects the framework-owned global flags (`--help/-h`, `--quiet/-q`,
  * `--no-interaction/-n`, `-v/-vv/-vvv/--verbose`, `--ansi/--no-ansi`,
  * `--version/-V`) from anywhere in argv before the `--` terminator,
- * leaving the command name and its own arguments untouched for the
- * signature parser.
+ * returning them as a typed flag set alongside `remainingArgv` — the
+ * command name and its own arguments with the global-flag tokens
+ * removed. The input vector is never mutated, and the `--` terminator
+ * itself stays in the remainder for the signature parser to honour.
  *
- * `--quiet` wins over any `-v` stacking: a quiet run stays quiet no 
+ * `--quiet` wins over any `-v` stacking: a quiet run stays quiet no
  * matter how verbose it also claims to be.
  */
 export class GlobalFlagExtractor

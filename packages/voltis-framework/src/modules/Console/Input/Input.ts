@@ -30,6 +30,10 @@ export class Input<SignatureType extends AnyCommandSignature = AnyCommandSignatu
     private readonly signature: SignatureType;
     private readonly values: ParsedArgumentValues;
 
+    // Backing state for validate()'s per-class memoisation.
+    private memoisedValidationClass: (new () => CommandValidation) | null = null;
+    private memoisedValidationRun: Promise<unknown> | null = null;
+
     public constructor(options: InputOptions<SignatureType>)
     {
         this.signature = options.signature;
@@ -112,7 +116,4 @@ export class Input<SignatureType extends AnyCommandSignature = AnyCommandSignatu
 
         return validationRun;
     }
-
-    private memoisedValidationClass: (new () => CommandValidation) | null = null;
-    private memoisedValidationRun: Promise<unknown> | null = null;
 }

@@ -26,6 +26,21 @@ export type OptionValueFor<DeclaredOptions extends OptionDeclarationOptions> =
                 : string | undefined;
 
 /**
+ * The widened signature shape used where any command's signature is
+ * accepted (kernel, parser, manifest) without caring about its
+ * accumulated field types.
+ */
+export type AnyCommandSignature = CommandSignature<Record<string, unknown>, Record<string, unknown>>;
+
+/**
+ * Starts a typed signature chain for a command. See {@link CommandSignature}.
+ */
+export function defineSignature(commandName: string): CommandSignature<{}, {}>
+{
+    return new CommandSignature(commandName);
+}
+
+/**
  * The typed command-signature builder — the chained expression IS the
  * signature value assigned to `static signature`; there is no
  * `.build()` step.
@@ -355,18 +370,3 @@ export class CommandSignature<
         }
     }
 }
-
-/**
- * Starts a typed signature chain for a command. See {@link CommandSignature}.
- */
-export function defineSignature(commandName: string): CommandSignature<{}, {}>
-{
-    return new CommandSignature(commandName);
-}
-
-/**
- * The widened signature shape used where any command's signature is
- * accepted (kernel, parser, manifest) without caring about its
- * accumulated field types.
- */
-export type AnyCommandSignature = CommandSignature<Record<string, unknown>, Record<string, unknown>>;
