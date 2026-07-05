@@ -384,6 +384,44 @@ describe("CommandSignature", () => {
             expect(error.message).toContain("declares required argument 'region' after the optional argument 'target'");
             expect(error.message).toContain("Positional parsing cannot tell");
         });
+
+        test("a required array argument after an optional one is rejected — and the message names the two shapes that actually work", () => {
+            // `email:send [<channel>] <files...>` is a trap: positionals
+            // fill in declaration order, so files could never be supplied
+            // without channel — the "optional" argument would be
+            // effectively mandatory. Reordering is not offered as a remedy
+            // because the array must stay last.
+            const error = captureSignatureError(() =>
+                defineSignature("email:send")
+                    .argument("channel", { default: "mail" })
+                    .array("files")
+            );
+
+            expect(error.message).toContain(
+                "declares the required array argument 'files' after the optional argument 'channel'"
+            );
+            expect(error.message).toContain("could never be supplied without 'channel'");
+            expect(error.message).toContain("{ optional: true }");
+            expect(error.message).toContain("make 'channel' required");
+        });
+
+        test("an optional array argument after an optional single argument is accepted — both omittable, no trap", () => {
+            const signature = defineSignature("email:send")
+                .argument("channel", { default: "mail" })
+                .array("files", { optional: true });
+
+            expect(signature.argumentDefinitions.map((definition) => definition.name)).toEqual(["channel", "files"]);
+            expect(signature.argumentDefinitions[1]?.required).toBe(false);
+        });
+
+        test("a required array argument after a required single argument is accepted — the ordering guard only fires on the optional-then-required trap", () => {
+            const signature = defineSignature("email:send")
+                .argument("user")
+                .array("files");
+
+            expect(signature.argumentDefinitions.map((definition) => definition.name)).toEqual(["user", "files"]);
+            expect(signature.argumentDefinitions[1]?.required).toBe(true);
+        });
     });
 
     describe("adversarial names, shortcuts and descriptions", () => {

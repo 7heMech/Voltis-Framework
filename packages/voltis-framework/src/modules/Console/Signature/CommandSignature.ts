@@ -136,10 +136,13 @@ export class CommandSignature<
         this.assertFieldNameAvailable(fieldName);
         this.assertNoArrayArgumentDeclaredYet(fieldName);
 
+        const isRequired = declarationOptions?.optional !== true;
+        this.assertArrayOrderingSound(fieldName, isRequired);
+
         this.argumentDefinitionList.push({
             name: fieldName,
             kind: ArgumentKind.Array,
-            required: declarationOptions?.optional !== true,
+            required: isRequired,
             defaultValue: null,
             description: declarationOptions?.description ?? null,
         });
@@ -291,6 +294,36 @@ export class CommandSignature<
                 `Command '${this.commandName}' declares '${fieldName}' after the array argument ` +
                 `'${existingArrayArgument.name}'. The array argument consumes every remaining positional ` +
                 `value, so it must be declared last (and at most once).`
+            );
+        }
+    }
+
+    /**
+     * The array sibling of {@link assertPositionalOrderingSound}. The
+     * remedies differ because an array argument must stay last: the
+     * single-argument advice of "reorder the declarations" is
+     * impossible here, so the message offers the two shapes that
+     * actually work.
+     */
+    private assertArrayOrderingSound(fieldName: string, isRequired: boolean): void
+    {
+        if (isRequired === false)
+        {
+            return;
+        }
+
+        const precedingOptionalArgument = this.argumentDefinitionList.find(
+            (definition) => definition.required === false
+        );
+
+        if (precedingOptionalArgument !== undefined)
+        {
+            throw new InvalidSignatureDefinitionError(
+                `Command '${this.commandName}' declares the required array argument '${fieldName}' after ` +
+                `the optional argument '${precedingOptionalArgument.name}'. Positional values fill in ` +
+                `declaration order, so '${fieldName}' could never be supplied without ` +
+                `'${precedingOptionalArgument.name}' also being given — declare the array with ` +
+                `{ optional: true }, or make '${precedingOptionalArgument.name}' required.`
             );
         }
     }

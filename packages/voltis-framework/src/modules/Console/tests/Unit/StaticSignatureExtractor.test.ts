@@ -685,6 +685,24 @@ export class MalformedFieldCommand
             expect(error.message).toContain("kebab-case");
         });
 
+        test("a required array argument after an optional one surfaces the builder's array-ordering rule", () => {
+            const source = `
+export class BadArrayOrderingCommand
+{
+    public static readonly signature = defineSignature("email:send")
+        .argument("channel", { default: "mail" })
+        .array("files");
+}
+`;
+
+            const error = extractionErrorFor(source);
+
+            expect(error.message).toContain(
+                "declares the required array argument 'files' after the optional argument 'channel'"
+            );
+            expect(error.message).toContain("{ optional: true }");
+        });
+
         test("a shortcut reserved by a global flag surfaces the builder's reserved-shortcut rule", () => {
             const source = `
 export class ReservedShortcutCommand
