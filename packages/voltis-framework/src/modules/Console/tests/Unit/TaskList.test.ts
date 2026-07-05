@@ -146,6 +146,14 @@ function createQuietIo(streams: ConsoleIoStreams): ConsoleIo
     );
 }
 
+function createAnsiForcedNonTtyIo(streams: ConsoleIoStreams): ConsoleIo
+{
+    return new ConsoleIo(
+        { verbosity: Verbosity.Normal, interactive: false, ansiMode: AnsiMode.Always },
+        streams
+    );
+}
+
 function createNormalNonTtyIo(streams: ConsoleIoStreams): ConsoleIo
 {
     return new ConsoleIo(
@@ -434,10 +442,43 @@ describe("TaskList", () => {
             expect(captured.stderr()).toContain("deploy");
         });
 
-        test("a normal-verbosity non-TTY io selects simple mode and renders through listr2", async () => {
+        test("an ANSI-off io selects plain mode: the io's own palette lines carry the run with zero escape codes", async () => {
+            // Regression: listr2's renderers colour their output regardless
+            // of the run's ANSI preference, so an ANSI-off run must bypass
+            // the library entirely — previously `--no-ansi` task lists
+            // leaked raw escape codes into pipes.
             const order: string[] = [];
             const captured = createCapturedStreams();
             const io = createNormalNonTtyIo(captured.streams);
+            const capture = captureProcessStreams();
+
+            try
+            {
+                await io.tasks([
+                    { title: "compile", task: async () => { order.push("compile"); } },
+                    { title: "publish", task: async () => {}, skip: () => "nothing to publish" },
+                ]);
+            }
+            finally
+            {
+                capture.restore();
+            }
+
+            expect(order).toEqual(["compile"]);
+
+            // The io's own streams carry the narration; listr2 (which
+            // writes to the real process streams) was never engaged.
+            expect(capture.stdout()).toBe("");
+            expect(captured.stdout()).toContain("compile");
+            expect(captured.stdout()).toContain("nothing to publish");
+            expect(captured.stdout().includes("\u001B")).toBe(false);
+            expect(captured.stderr().includes("\u001B")).toBe(false);
+        });
+
+        test("a forced-ANSI non-TTY io selects simple mode and renders through listr2", async () => {
+            const order: string[] = [];
+            const captured = createCapturedStreams();
+            const io = createAnsiForcedNonTtyIo(captured.streams);
             const capture = captureProcessStreams();
 
             try

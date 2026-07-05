@@ -258,11 +258,16 @@ export class ConsoleIo
 
     public async tasks(taskSequence: readonly ConsoleTask[]): Promise<void>
     {
+        // Plain (our own palette lines) whenever ANSI is off: listr2's
+        // renderers colour their output regardless of the run's ANSI
+        // preference, so the library is only used when styling is wanted.
         const renderMode = this.isQuiet()
             ? TaskListRenderMode.Silent
             : this.canDecorate()
                 ? TaskListRenderMode.Decorated
-                : TaskListRenderMode.Simple;
+                : this.ansiEnabled
+                    ? TaskListRenderMode.Simple
+                    : TaskListRenderMode.Plain;
 
         await TaskList.run(taskSequence, renderMode, {
             writeStep: (title) => this.line(title),

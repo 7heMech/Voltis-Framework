@@ -12,16 +12,20 @@ export type ConsoleTask = {
 
 /**
  * How the sequence renders: `decorated` is listr2's animated renderer,
- * `simple` its line-per-state renderer (plain TTYs / no-ansi), and
- * `silent` bypasses the library entirely (`--quiet`) — steps still run
- * in order, skips are honoured, and the first failure still throws.
- * Silent suppresses the step, success and skip lines only: a failing
- * step still reports on stderr through the io error verb, because
- * quiet silences noise, never failures.
+ * `simple` its line-per-state renderer (styled TTY output without
+ * animation), `plain` bypasses the library and writes one palette line
+ * per state — the ANSI-off mode, because listr2's renderers colour
+ * their output regardless of the run's ANSI preference — and `silent`
+ * (`--quiet`) is the plain loop with the noise verbs suppressed. In
+ * every mode steps run in order, skips are honoured, and the first
+ * failure still throws; under silent a failing step still reports on
+ * stderr through the io error verb, because quiet silences noise,
+ * never failures.
  */
 export const TaskListRenderMode = {
     Decorated: "decorated",
     Simple: "simple",
+    Plain: "plain",
     Silent: "silent",
 } as const;
 
@@ -56,7 +60,10 @@ export class TaskList
         importLibrary: () => Promise<typeof import("listr2")> = () => import("listr2")
     ): Promise<void>
     {
-        if (renderMode !== TaskListRenderMode.Silent)
+        const usesListrRenderer = renderMode === TaskListRenderMode.Decorated
+            || renderMode === TaskListRenderMode.Simple;
+
+        if (usesListrRenderer)
         {
             const ranViaListr = await TaskList.tryRunViaListr(
                 tasks,
