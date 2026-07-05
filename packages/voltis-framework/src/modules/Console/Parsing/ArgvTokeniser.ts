@@ -98,8 +98,14 @@ export class ArgvTokeniser
 
     private shortOptionToken(rawToken: string): ArgvToken
     {
-        const shortcut = rawToken.charAt(1);
-        const remainder = rawToken.slice(2);
+        // String iteration is code-point-aware, so the shortcut is the
+        // whole first character after the dash — a charAt/slice split
+        // would cut a surrogate pair in half and leak a lone surrogate
+        // (mojibake on UTF-8 output) into parse issues that embed the
+        // name, e.g. the smushed-option suggestion for `-🙂value`.
+        const afterDash = rawToken.slice(1);
+        const [shortcut = ""] = afterDash;
+        const remainder = afterDash.slice(shortcut.length);
 
         if (remainder.length === 0)
         {

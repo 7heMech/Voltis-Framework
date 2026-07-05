@@ -156,17 +156,38 @@ describe("ArgvTokeniser", () => {
             expect(tokens[0]?.smushed).toBe(true);
         });
 
-        test("a multi-code-unit character after the dash splits at the UTF-16 code unit, keeping the raw token intact", () => {
-            // "🙂" is a surrogate pair, so charAt(1) isolates the high
-            // surrogate as the shortcut and the low surrogate reads as
-            // smushed trailing text. The raw token stays verbatim, which
-            // is what error rendering falls back to.
+        test("a multi-code-unit character after the dash is taken whole — the name is never a lone surrogate", () => {
+            // Regression: "🙂" is a surrogate pair, and a charAt/slice
+            // split used to isolate the high surrogate as the name and
+            // read the low surrogate as smushed trailing text — the lone
+            // surrogate then rendered as U+FFFD mojibake in parse-issue
+            // messages that embed the name. The split is code-point-aware,
+            // so the whole emoji is the name and nothing trails it.
             const tokens = tokeniser.tokenise(["-\u{1F642}"]);
 
             expect(tokens[0]?.kind).toBe(ArgvTokenKind.ShortOption);
-            expect(tokens[0]?.smushed).toBe(true);
-            expect(tokens[0]?.name).toBe("\uD83D");
+            expect(tokens[0]?.smushed).toBe(false);
+            expect(tokens[0]?.name).toBe("\u{1F642}");
+            expect(tokens[0]?.name?.isWellFormed()).toBe(true);
             expect(tokens[0]?.raw).toBe("-\u{1F642}");
+        });
+
+        test("an emoji shortcut with smushed trailing text keeps the whole emoji as the name and the tail as the smushed remainder", () => {
+            const tokens = tokeniser.tokenise(["-\u{1F642}redis"]);
+
+            expect(tokens[0]?.kind).toBe(ArgvTokenKind.ShortOption);
+            expect(tokens[0]?.smushed).toBe(true);
+            expect(tokens[0]?.name).toBe("\u{1F642}");
+            expect(tokens[0]?.name?.isWellFormed()).toBe(true);
+        });
+
+        test("an emoji shortcut with an inline =value splits cleanly at the equals sign", () => {
+            const tokens = tokeniser.tokenise(["-\u{1F642}=redis"]);
+
+            expect(tokens[0]?.kind).toBe(ArgvTokenKind.ShortOption);
+            expect(tokens[0]?.smushed).toBe(false);
+            expect(tokens[0]?.name).toBe("\u{1F642}");
+            expect(tokens[0]?.inlineValue).toBe("redis");
         });
     });
 

@@ -90,12 +90,13 @@ describe("CommandContext", () => {
             expect(context.signalTrapRegistry).toBe(signalTrapRegistry);
         });
 
-        test("a command name containing non-ASCII characters is carried through untouched", () => {
-            // The context is a value carrier — no normalisation, no
-            // truncation, even for surrogate-pair characters.
-            const context = createContext({ commandName: "sync:🗓️-events" });
+        test("a base path containing non-ASCII characters is carried through untouched", () => {
+            // basePath's domain genuinely includes unicode (a user's home
+            // directory, say) — the context is a value carrier: no
+            // normalisation, no truncation, even for surrogate pairs.
+            const context = createContext({ basePath: "/Users/José/🗂️-projects/app" });
 
-            expect(context.commandName).toBe("sync:🗓️-events");
+            expect(context.basePath).toBe("/Users/José/🗂️-projects/app");
         });
     });
 

@@ -45,22 +45,41 @@ describe("CommandSignature", () => {
             expect(defineSignature("cache-clear").commandName).toBe("cache-clear");
         });
 
-        test("rejects an empty command name via the non-empty-token check", () => {
+        test("rejects an empty command name via the command-name shape check", () => {
             const error = captureSignatureError(() => defineSignature(""));
 
-            expect(error.message).toContain("must be a non-empty token without whitespace");
+            expect(error.message).toContain("Command name '' is invalid");
+            expect(error.message).toContain("lowercase kebab-case segments joined by colons");
         });
 
         test("rejects command names containing any whitespace, including tab, newline and NBSP", () => {
-            // \u00A0 (no-break space) matches JavaScript's \s class, so the
-            // guard also rejects whitespace that is invisible in a diff.
+            // \u00A0 (no-break space) is invisible in a diff \u2014 the shape
+            // check rejects it like any other character outside the
+            // kebab-and-colons charset.
             const invalidNames = ["key generate", "key\tgenerate", "key\ngenerate", "key\u00A0generate"];
 
             for (const invalidName of invalidNames)
             {
                 const error = captureSignatureError(() => defineSignature(invalidName));
 
-                expect(error.message).toContain("must be a non-empty token without whitespace");
+                expect(error.message).toContain("lowercase kebab-case segments joined by colons");
+            }
+        });
+
+        test.each(["Reports:Generate", "deploy:\u{1F680}", "caf\u00E9:brew", "key_generate", ":run", "key:", "a::b", "-lead", "9key"])(
+            "rejects the command name %j \u2014 the token is typed at a shell and embedded in output, so only ASCII kebab-and-colons is accepted",
+            (invalidName) => {
+                const error = captureSignatureError(() => defineSignature(invalidName));
+
+                expect(error.message).toContain(`Command name '${invalidName}' is invalid`);
+                expect(error.message).toContain("lowercase kebab-case segments joined by colons");
+            }
+        );
+
+        test("accepts kebab-and-colons shapes \u2014 plain, namespaced, multi-segment, dashed and digit-bearing", () => {
+            for (const validName of ["serve", "key:generate", "queue:work:retry", "cache:forget-all", "utf8:convert", "v"])
+            {
+                expect(defineSignature(validName).commandName).toBe(validName);
             }
         });
     });
@@ -496,8 +515,11 @@ describe("CommandSignature", () => {
             expect(error.message).toContain("shortcuts must be exactly one character");
         });
 
-        test("unicode command names without whitespace are accepted", () => {
-            expect(defineSignature("café:brew").commandName).toBe("café:brew");
+        test("non-ASCII command names are rejected by the shape check — unicode belongs in descriptions, not the token", () => {
+            const error = captureSignatureError(() => defineSignature("café:brew"));
+
+            expect(error.message).toContain("Command name 'café:brew' is invalid");
+            expect(error.message).toContain("lowercase kebab-case segments joined by colons");
         });
 
         test("unicode in descriptions and defaults passes through unharmed", () => {

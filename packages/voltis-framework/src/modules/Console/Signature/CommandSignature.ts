@@ -75,6 +75,16 @@ export class CommandSignature<
     /** Kebab-case: lowercase letter/digit runs separated by single dashes, starting with a letter. */
     private static readonly fieldNamePattern: RegExp = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
+    /**
+     * Command names are kebab-case segments joined by colons. The
+     * charset is deliberately ASCII-only — names are typed at a shell,
+     * matched byte-exact against the manifest, and embedded in help
+     * and error output; emoji and other non-ASCII belong in
+     * descriptions, never in the token itself.
+     */
+    private static readonly commandNamePattern: RegExp =
+        /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?::[a-z][a-z0-9]*(?:-[a-z0-9]+)*)*$/;
+
     declare public readonly argumentsShape: ArgumentsShape;
     declare public readonly optionsShape: OptionsShape;
 
@@ -85,11 +95,12 @@ export class CommandSignature<
 
     public constructor(commandName: string)
     {
-        if (commandName.length === 0 || /\s/.test(commandName))
+        if (CommandSignature.commandNamePattern.test(commandName) === false)
         {
             throw new InvalidSignatureDefinitionError(
-                `Command name '${commandName}' is invalid: it must be a non-empty token without whitespace ` +
-                `(convention: lowercase with an optional colon namespace, e.g. 'key:generate').`
+                `Command name '${commandName}' is invalid: command names are lowercase kebab-case ` +
+                `segments joined by colons, each starting with a letter ` +
+                `(e.g. 'serve', 'key:generate', 'calendar:sync').`
             );
         }
 

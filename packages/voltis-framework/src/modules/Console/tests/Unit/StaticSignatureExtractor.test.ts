@@ -172,7 +172,7 @@ export class ClearCacheCommand
             expect(commands[0]?.commandName).toBe("cache:clear");
         });
 
-        test("a command name containing an emoji (surrogate pair) is captured intact", () => {
+        test("a command name containing an emoji is rejected at extraction — the builder's ASCII kebab-and-colons rule replays here", () => {
             const source = `
 export class LaunchCommand
 {
@@ -180,10 +180,10 @@ export class LaunchCommand
 }
 `;
 
-            const commands = extractCommands(source);
+            const error = extractionErrorFor(source);
 
-            expect(commands).toHaveLength(1);
-            expect(commands[0]?.commandName).toBe("deploy:\u{1F680}");
+            expect(error.message).toContain("Command name 'deploy:\u{1F680}' is invalid");
+            expect(error.message).toContain("lowercase kebab-case segments joined by colons");
         });
     });
 
@@ -727,10 +727,10 @@ export class EmptyNameCommand
             const error = extractionErrorFor(source);
 
             expect(error.message).toContain("Command name '' is invalid");
-            expect(error.message).toContain("non-empty token without whitespace");
+            expect(error.message).toContain("lowercase kebab-case segments joined by colons");
         });
 
-        test("a command name containing whitespace surfaces the builder's non-empty-token rule", () => {
+        test("a command name containing whitespace surfaces the builder's command-name shape rule", () => {
             const source = `
 export class WhitespaceNameCommand
 {
@@ -741,7 +741,7 @@ export class WhitespaceNameCommand
             const error = extractionErrorFor(source);
 
             expect(error.message).toContain("Command name 'bad name' is invalid");
-            expect(error.message).toContain("non-empty token without whitespace");
+            expect(error.message).toContain("lowercase kebab-case segments joined by colons");
         });
     });
 

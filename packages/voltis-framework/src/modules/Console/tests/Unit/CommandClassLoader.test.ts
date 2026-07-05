@@ -145,22 +145,5 @@ describe("CommandClassLoader", () => {
             );
         });
 
-        test("command names are compared exactly — a casing drift alone triggers the stale-manifest rejection", async () => {
-            class CasingDriftCommandStandIn
-            {
-                public static readonly signature = defineSignature("Reports:Generate");
-            }
-
-            const container = createContainerServing(
-                manifestClassKey,
-                "GenerateReportCommand",
-                CasingDriftCommandStandIn
-            );
-            const loader = new CommandClassLoader(container);
-
-            await expect(loader.load(createManifestCommand())).rejects.toThrow(
-                /now declares command name 'Reports:Generate' but the manifest recorded 'reports:generate'/
-            );
-        });
     });
 });
