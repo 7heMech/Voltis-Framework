@@ -1,3 +1,5 @@
+import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
+
 /**
  * One step in a multi-step task sequence rendered by `io.tasks()`.
  * `skip` returning a string skips the step with that reason.
@@ -30,6 +32,8 @@ export type TaskListFallbackWriters = {
     readonly writeSucceed: (title: string) => void;
     readonly writeFail: (title: string) => void;
     readonly writeSkip: (title: string, reason: string) => void;
+    /** Surfaces a present-but-broken library before degrading — see {@link OptionalLibraryImporter}. */
+    readonly writeWarning: (text: string) => void;
 };
 
 /**
@@ -45,12 +49,21 @@ export class TaskList
     public static async run(
         tasks: readonly ConsoleTask[],
         renderMode: TaskListRenderMode,
-        fallbackWriters: TaskListFallbackWriters
+        fallbackWriters: TaskListFallbackWriters,
+        // The literal specifier stays here so the bundler's static
+        // analysis (and --external marking) sees it; tests inject a
+        // failing importer through this seam.
+        importLibrary: () => Promise<typeof import("listr2")> = () => import("listr2")
     ): Promise<void>
     {
         if (renderMode !== TaskListRenderMode.Silent)
         {
-            const ranViaListr = await TaskList.tryRunViaListr(tasks, renderMode);
+            const ranViaListr = await TaskList.tryRunViaListr(
+                tasks,
+                renderMode,
+                importLibrary,
+                fallbackWriters.writeWarning
+            );
 
             if (ranViaListr)
             {
@@ -68,16 +81,14 @@ export class TaskList
      */
     private static async tryRunViaListr(
         tasks: readonly ConsoleTask[],
-        renderMode: TaskListRenderMode
+        renderMode: TaskListRenderMode,
+        importLibrary: () => Promise<typeof import("listr2")>,
+        writeWarning: (text: string) => void
     ): Promise<boolean>
     {
-        let listrModule: typeof import("listr2");
+        const listrModule = await OptionalLibraryImporter.import("listr2", importLibrary, writeWarning);
 
-        try
-        {
-            listrModule = await import("listr2");
-        }
-        catch
+        if (listrModule === null)
         {
             return false;
         }

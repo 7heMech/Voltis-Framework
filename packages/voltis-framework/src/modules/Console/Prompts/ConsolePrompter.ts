@@ -1,5 +1,6 @@
 import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
 import { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCancelledError";
+import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
 
 export type AskOptions = {
     readonly default?: string;
@@ -49,11 +50,22 @@ export class ConsolePrompter
     public static readonly displayName: string = "ConsolePrompter";
 
     private readonly interactive: boolean;
+    private readonly writeWarning: (message: string) => void;
+    private readonly importLibrary: () => Promise<ClackModule>;
     private clackModulePromise: Promise<ClackModule | null> | null = null;
 
-    public constructor(interactive: boolean)
+    public constructor(
+        interactive: boolean,
+        writeWarning: (message: string) => void,
+        // The literal specifier stays here so the bundler's static
+        // analysis (and --external marking) sees it; tests inject a
+        // failing importer through this seam.
+        importLibrary: () => Promise<ClackModule> = () => import("@clack/prompts")
+    )
     {
         this.interactive = interactive;
+        this.writeWarning = writeWarning;
+        this.importLibrary = importLibrary;
     }
 
     public async ask(question: string, options?: AskOptions): Promise<string>
@@ -196,9 +208,10 @@ export class ConsolePrompter
 
         if (this.clackModulePromise === null)
         {
-            this.clackModulePromise = import("@clack/prompts").then(
-                (clackModule) => clackModule,
-                () => null
+            this.clackModulePromise = OptionalLibraryImporter.import(
+                "@clack/prompts",
+                this.importLibrary,
+                this.writeWarning
             );
         }
 

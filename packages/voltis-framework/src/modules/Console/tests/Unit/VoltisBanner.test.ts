@@ -57,10 +57,13 @@ function createIo(verbosity: Verbosity, streams: ConsoleIoStreams): ConsoleIo
     return new ConsoleIo({ verbosity: verbosity, interactive: false, ansiMode: AnsiMode.Never }, streams);
 }
 
+/** Broken-library warnings are exercised in LazyLibraryDegradation.test.ts — these tests discard them. */
+const discardWarning = (_message: string): void => {};
+
 describe("VoltisBanner", () => {
     describe("render", () => {
         test("renders multi-line figlet art for the default \"Voltis\" text", async () => {
-            const banner = await new VoltisBanner().render();
+            const banner = await new VoltisBanner(discardWarning).render();
 
             expect(banner).not.toBeNull();
 
@@ -76,7 +79,7 @@ describe("VoltisBanner", () => {
         });
 
         test("renders the supplied text rather than a hardcoded banner", async () => {
-            const bannerRenderer = new VoltisBanner();
+            const bannerRenderer = new VoltisBanner(discardWarning);
             const defaultArt = await bannerRenderer.render();
             const customArt = await bannerRenderer.render("Hi");
 
@@ -88,7 +91,7 @@ describe("VoltisBanner", () => {
             // Figlet's Standard font has no CJK glyphs; it degrades to an
             // empty string — the null fallback is reserved for the library
             // itself being unavailable.
-            const banner = await new VoltisBanner().render("漢");
+            const banner = await new VoltisBanner(discardWarning).render("漢");
 
             expect(banner).toBe("");
         });

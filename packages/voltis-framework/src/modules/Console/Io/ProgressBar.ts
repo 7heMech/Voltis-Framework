@@ -1,5 +1,7 @@
 import type { SingleBar } from "cli-progress";
 
+import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
+
 /**
  * The Voltis-defined progress surface handed back by `io.progress()` —
  * structural, so `cli-progress` never leaks into public signatures.
@@ -13,6 +15,8 @@ export type ProgressHandle = {
 export type ProgressFallbackWriters = {
     readonly writeStart: (text: string) => void;
     readonly writeFinish: (text: string) => void;
+    /** Surfaces a present-but-broken library before degrading — see {@link OptionalLibraryImporter}. */
+    readonly writeWarning: (text: string) => void;
 };
 
 /**
@@ -50,30 +54,48 @@ export class ProgressBar implements ProgressHandle
         total: number,
         label: string,
         decorated: boolean,
-        fallbackWriters: ProgressFallbackWriters
+        fallbackWriters: ProgressFallbackWriters,
+        // The literal specifier stays here so the bundler's static
+        // analysis (and --external marking) sees it; tests inject a
+        // failing importer through this seam.
+        importLibrary: () => Promise<typeof import("cli-progress")> = () => import("cli-progress")
     ): Promise<ProgressBar>
     {
         if (decorated)
         {
-            try
-            {
-                const progressModule = await import("cli-progress");
-                const bar = new progressModule.SingleBar(
-                    {
-                        format: `${label} {bar} {value}/{total}`,
-                        hideCursor: true,
-                        clearOnComplete: false,
-                    },
-                    progressModule.Presets.shades_classic
-                );
+            const progressModule = await OptionalLibraryImporter.import(
+                "cli-progress",
+                importLibrary,
+                fallbackWriters.writeWarning
+            );
 
-                bar.start(total, 0);
-
-                return new ProgressBar(bar, fallbackWriters, label, total);
-            }
-            catch
+            if (progressModule !== null)
             {
-                // Library unavailable — plain start/finish lines below.
+                try
+                {
+                    const bar = new progressModule.SingleBar(
+                        {
+                            format: `${label} {bar} {value}/{total}`,
+                            hideCursor: true,
+                            clearOnComplete: false,
+                        },
+                        progressModule.Presets.shades_classic
+                    );
+
+                    bar.start(total, 0);
+
+                    return new ProgressBar(bar, fallbackWriters, label, total);
+                }
+                catch (barStartError)
+                {
+                    // A cosmetic component must never take a command down:
+                    // surface the failure, then degrade like every other
+                    // plain-mode path.
+                    const reason = barStartError instanceof Error ? barStartError.message : String(barStartError);
+                    fallbackWriters.writeWarning(
+                        `The 'cli-progress' bar failed to start — falling back to plain output. Reason: ${reason}`
+                    );
+                }
             }
         }
 

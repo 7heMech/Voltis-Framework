@@ -27,7 +27,7 @@ class WorkProbeError extends Error
 }
 
 type SpinnerEvent = {
-    readonly kind: "start" | "succeed" | "fail";
+    readonly kind: "start" | "succeed" | "fail" | "warning";
     readonly text: string;
 };
 
@@ -44,13 +44,14 @@ function createSpinnerWriterLog(): SpinnerWriterLog
         writeStart: (text) => { events.push({ kind: "start", text: text }); },
         writeSucceed: (text) => { events.push({ kind: "succeed", text: text }); },
         writeFail: (text) => { events.push({ kind: "fail", text: text }); },
+        writeWarning: (text) => { events.push({ kind: "warning", text: text }); },
     };
 
     return { writers: writers, events: events };
 }
 
 type ProgressEvent = {
-    readonly kind: "start" | "finish";
+    readonly kind: "start" | "finish" | "warning";
     readonly text: string;
 };
 
@@ -66,6 +67,7 @@ function createProgressWriterLog(): ProgressWriterLog
     const writers: ProgressFallbackWriters = {
         writeStart: (text) => { events.push({ kind: "start", text: text }); },
         writeFinish: (text) => { events.push({ kind: "finish", text: text }); },
+        writeWarning: (text) => { events.push({ kind: "warning", text: text }); },
     };
 
     return { writers: writers, events: events };

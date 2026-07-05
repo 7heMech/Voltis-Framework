@@ -1,5 +1,7 @@
 import type { Ora } from "ora";
 
+import { OptionalLibraryImporter } from "@voltis/modules/Console/Io/OptionalLibraryImporter";
+
 /**
  * The Voltis-defined spinner surface handed back by `io.spinner()` —
  * a structural type so the wrapped library never leaks into public
@@ -23,6 +25,8 @@ export type SpinnerFallbackWriters = {
     readonly writeStart: (text: string) => void;
     readonly writeSucceed: (text: string) => void;
     readonly writeFail: (text: string) => void;
+    /** Surfaces a present-but-broken library before degrading — see {@link OptionalLibraryImporter}. */
+    readonly writeWarning: (text: string) => void;
 };
 
 /**
@@ -49,22 +53,35 @@ export class Spinner implements SpinnerHandle
     public static async start(
         text: string,
         decorated: boolean,
-        fallbackWriters: SpinnerFallbackWriters
+        fallbackWriters: SpinnerFallbackWriters,
+        // The literal specifier stays here so the bundler's static
+        // analysis (and --external marking) sees it; tests inject a
+        // failing importer through this seam.
+        importLibrary: () => Promise<typeof import("ora")> = () => import("ora")
     ): Promise<Spinner>
     {
         if (decorated)
         {
-            try
-            {
-                const oraModule = await import("ora");
-                const oraSpinner = oraModule.default({ text: text }).start();
+            const oraModule = await OptionalLibraryImporter.import("ora", importLibrary, fallbackWriters.writeWarning);
 
-                return new Spinner(oraSpinner, fallbackWriters, text);
-            }
-            catch
+            if (oraModule !== null)
             {
-                // Library unavailable (externalised production bundle) —
-                // degrade to plain-line mode below.
+                try
+                {
+                    return new Spinner(oraModule.default({ text: text }).start(), fallbackWriters, text);
+                }
+                catch (spinnerStartError)
+                {
+                    // A cosmetic component must never take a command down:
+                    // surface the failure, then degrade like every other
+                    // plain-mode path.
+                    const reason = spinnerStartError instanceof Error
+                        ? spinnerStartError.message
+                        : String(spinnerStartError);
+                    fallbackWriters.writeWarning(
+                        `The 'ora' spinner failed to start — falling back to plain output. Reason: ${reason}`
+                    );
+                }
             }
         }
 

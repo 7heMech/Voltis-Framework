@@ -30,7 +30,7 @@ class TaskProbeError extends Error
 }
 
 type WriterEvent = {
-    readonly kind: "step" | "succeed" | "fail" | "skip";
+    readonly kind: "step" | "succeed" | "fail" | "skip" | "warning";
     readonly text: string;
 };
 
@@ -48,6 +48,7 @@ function createWriterLog(): WriterLog
         writeSucceed: (title) => { events.push({ kind: "succeed", text: title }); },
         writeFail: (title) => { events.push({ kind: "fail", text: title }); },
         writeSkip: (title, reason) => { events.push({ kind: "skip", text: `${title}|${reason}` }); },
+        writeWarning: (text) => { events.push({ kind: "warning", text: text }); },
     };
 
     return { writers: writers, events: events };

@@ -8,6 +8,9 @@ import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/Con
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import { ConsolePrompter, type ChoiceOption } from "@voltis/modules/Console/Prompts/ConsolePrompter";
 
+/** Broken-library warnings are exercised in LazyLibraryDegradation.test.ts — these tests discard them. */
+const discardWarning = (_message: string): void => {};
+
 /**
  * ConsolePrompter coverage: non-interactive semantics for every prompt
  * kind, the lazy-clack degradation path, delegation to the clack
@@ -97,7 +100,7 @@ function createInteractivePrompter(scriptedAnswers: readonly unknown[]): FakeCla
         },
     };
 
-    const prompter = new ConsolePrompter(true);
+    const prompter = new ConsolePrompter(true, discardWarning);
     primeClackCache(prompter, fakeClackModule);
 
     return { prompter: prompter, calls: calls, isCancelInputs: isCancelInputs };
@@ -133,7 +136,7 @@ function createNonTtyStreams(): ConsoleIoStreams
 describe("ConsolePrompter", () => {
     describe("non-interactive prompts with a declared default answer silently", () => {
         test("ask returns the default without ever touching the clack import cache", async () => {
-            const prompter = new ConsolePrompter(false);
+            const prompter = new ConsolePrompter(false, discardWarning);
 
             const answer = await prompter.ask("Deploy target?", { default: "production" });
 
@@ -144,7 +147,7 @@ describe("ConsolePrompter", () => {
         });
 
         test("an empty-string default is a declared default, not an absence — ask returns it", async () => {
-            const prompter = new ConsolePrompter(false);
+            const prompter = new ConsolePrompter(false, discardWarning);
 
             const answer = await prompter.ask("Optional suffix?", { default: "" });
 
@@ -152,7 +155,7 @@ describe("ConsolePrompter", () => {
         });
 
         test("suggest returns the default and never consults the suggestion list", async () => {
-            const prompter = new ConsolePrompter(false);
+            const prompter = new ConsolePrompter(false, discardWarning);
 
             const answer = await prompter.suggest("Which region?", ["eu-west", "us-east"], { default: "eu-west" });
 
@@ -161,7 +164,7 @@ describe("ConsolePrompter", () => {
         });
 
         test("choice returns the declared default value", async () => {
-            const prompter = new ConsolePrompter(false);
+            const prompter = new ConsolePrompter(false, discardWarning);
 
             const answer = await prompter.choice("Which queue?", ["default", "priority"], { default: "priority" });
 
@@ -169,7 +172,7 @@ describe("ConsolePrompter", () => {
         });
 
         test("a multiple choice returns the declared default selection — even an empty one", async () => {
-            const prompter = new ConsolePrompter(false);
+            const prompter = new ConsolePrompter(false, discardWarning);
 
             const populated = await prompter.choice("Which features?", ["a", "b", "c"], {
                 multiple: true,
@@ -185,7 +188,7 @@ describe("ConsolePrompter", () => {
         });
 
         test("confirm honours its default and falls back to false without one — it never throws", async () => {
-            const prompter = new ConsolePrompter(false);
+            const prompter = new ConsolePrompter(false, discardWarning);
 
             expect(await prompter.confirm("Overwrite?", { default: true })).toBe(true);
             expect(await prompter.confirm("Overwrite?", { default: false })).toBe(false);
@@ -195,7 +198,7 @@ describe("ConsolePrompter", () => {
 
     describe("non-interactive prompts without a fallback fail loud with NonInteractivePromptError", () => {
         test("ask without a default names the question and the remediation in the error", async () => {
-            const prompter = new ConsolePrompter(false);
+            const prompter = new ConsolePrompter(false, discardWarning);
 
             const error = await captureRejection(() => prompter.ask("Deploy target?"));
 
@@ -207,7 +210,7 @@ describe("ConsolePrompter", () => {
         });
 
         test("secret always throws — a secret has no default channel", async () => {
-            const prompter = new ConsolePrompter(false);
+            const prompter = new ConsolePrompter(false, discardWarning);
 
             const error = await captureRejection(() => prompter.secret("Signing key?"));
 
@@ -216,7 +219,7 @@ describe("ConsolePrompter", () => {
         });
 
         test("suggest without a default throws", async () => {
-            const prompter = new ConsolePrompter(false);
+            const prompter = new ConsolePrompter(false, discardWarning);
 
             const error = await captureRejection(() => prompter.suggest("Which region?", ["eu-west"]));
 
@@ -225,7 +228,7 @@ describe("ConsolePrompter", () => {
         });
 
         test("choice without a default throws — single and multiple alike", async () => {
-            const prompter = new ConsolePrompter(false);
+            const prompter = new ConsolePrompter(false, discardWarning);
 
             const singleError = await captureRejection(() => prompter.choice("Which queue?", ["default"]));
             const multipleError = await captureRejection(() =>
@@ -244,7 +247,7 @@ describe("ConsolePrompter", () => {
         // value pre-seeded here — so an externalised bundle answers from
         // defaults instead of crashing.
         test("with a default the prompt answers silently", async () => {
-            const prompter = new ConsolePrompter(true);
+            const prompter = new ConsolePrompter(true, discardWarning);
             primeClackCache(prompter, null);
 
             const answer = await prompter.ask("Deploy target?", { default: "production" });
@@ -253,7 +256,7 @@ describe("ConsolePrompter", () => {
         });
 
         test("without a default it fails loud with NonInteractivePromptError", async () => {
-            const prompter = new ConsolePrompter(true);
+            const prompter = new ConsolePrompter(true, discardWarning);
             primeClackCache(prompter, null);
 
             const askError = await captureRejection(() => prompter.ask("Deploy target?"));

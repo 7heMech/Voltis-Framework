@@ -81,7 +81,7 @@ export class ConsoleIo
 
         this.outputStream = new OutputStream(this.verbosityLevel, resolvedStreams.stdout, resolvedStreams.stderr);
         this.palette = new StylePalette(this.ansiEnabledValue);
-        this.prompter = new ConsolePrompter(this.interactiveEnabled);
+        this.prompter = new ConsolePrompter(this.interactiveEnabled, (warningText) => this.warn(warningText));
         this.boxRenderer = new BoxRenderer(this.palette);
         this.tableRenderer = new TableRenderer(this.palette);
     }
@@ -224,6 +224,7 @@ export class ConsoleIo
             writeStart: (startText) => this.line(startText),
             writeSucceed: (succeedText) => this.success(succeedText),
             writeFail: (failText) => this.error(failText),
+            writeWarning: (warningText) => this.warn(warningText),
         });
     }
 
@@ -251,6 +252,7 @@ export class ConsoleIo
         return ProgressBar.start(total, options?.label ?? "Progress", this.canDecorate(), {
             writeStart: (startText) => this.line(startText),
             writeFinish: (finishText) => this.success(finishText),
+            writeWarning: (warningText) => this.warn(warningText),
         });
     }
 
@@ -267,6 +269,7 @@ export class ConsoleIo
             writeSucceed: (title) => this.success(title),
             writeFail: (title) => this.error(title),
             writeSkip: (title, reason) => this.comment(`${title} — skipped (${reason})`),
+            writeWarning: (warningText) => this.warn(warningText),
         });
     }
 
@@ -294,7 +297,7 @@ export class ConsoleIo
             return;
         }
 
-        const bannerText = await new VoltisBanner().render();
+        const bannerText = await new VoltisBanner((warningText) => this.warn(warningText)).render();
 
         if (bannerText === null)
         {
