@@ -90,7 +90,9 @@ Keep this dependency map in your working context — you will embed it in every 
 
 **Fallback for extreme PR scale:** If the PR has an extreme review surface (e.g. 300+ files OR many unrelated concerns that genuinely cannot be reduced to ≤14 sensible clusters), OR Phase 0 itself consumed an unusually heavy share of your turn budget, **skip the subagent orchestration entirely** and review the diff directly as the orchestrator. Record this in the summary's `PR Review Logs` (e.g. "Reviewed without subagent orchestration due to PR scale — cross-file coverage is reduced."). A degraded direct review is always preferable to running out of turn budget mid-orchestration with no posted output. This fallback should be rare — the standard path handles 10k–20k line PRs (typically 100–200 files) comfortably.
 
-**Issue all cluster subagent spawns in a single message** — call the Agent tool multiple times in parallel within one assistant turn, one call per cluster. This minimises orchestrator turn consumption (the spawn batch is 1 turn regardless of cluster count) and runs the subagents concurrently for faster wall-clock time. Sequential spawning wastes turn budget and is unnecessary.
+**Issue all cluster subagent spawns as blocking calls in a single message** — call the Agent tool multiple times within one assistant turn, one call per cluster. Multiple tool calls in a single message already run **concurrently**, so you keep the fast wall-clock time — but they are **blocking**: every subagent's findings return to you within this same turn, and the whole batch counts as 1 orchestrator turn regardless of cluster count.
+
+**Never spawn cluster reviewers as background tasks.** Do NOT set `run_in_background` (or any async / detached / background flag) on the Agent tool, and **never end your turn to "await", "wait for", or "pause until" subagent completions.** Background agents detach and do NOT return their results into your turn — if you spawn them that way and then yield your turn, this run terminates with zero findings collected and nothing posted, which is a total review failure. Blocking parallel calls are the only correct pattern: issue them together in one message, let them run concurrently, and receive every result in-turn before you proceed to Phase 2. Sequential spawning wastes turn budget and is unnecessary.
 
 For each cluster, the subagent must receive a **self-contained prompt** that includes ALL of the following sections, assembled by you before spawning:
 
@@ -141,6 +143,8 @@ Collect each subagent's JSON response before moving to Phase 2.
 ## Phase 2 — Cross-cluster verification
 
 **Important: verification spawns are sequential, not parallel.** Unlike Phase 1's batch spawn, each verification subagent costs 1 orchestrator turn against your remaining budget. To stay safe when many flags are raised, **consolidate related flags into a single verification subagent** wherever possible — group flags by the file, module, or theme they touch, and pass the consolidated set to one subagent that reviews them together. **Aim for at most 5 verification subagents total across Phase 2.** If you have more flags than fit, batch the related ones aggressively or drop the least-critical concerns (record any dropped concerns in the summary's `PR Review Logs`).
+
+Like Phase 1, every verification spawn is a **blocking** Agent call: never set `run_in_background` (or any async / background flag) on it, and never end your turn to await a verification subagent — its findings must return in-turn. The spawns are sequential across turns only because each is a *separate* blocking call, not because any of them detaches.
 
 For each verification subagent (consolidated or single):
 1. Fetch the diffs and/or full contents of the referenced files.
