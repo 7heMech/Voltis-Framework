@@ -22,8 +22,9 @@ export class StubRenderer
         const missingTokens = new Set<string>();
 
         const rendered = stubTemplate.replace(stubTokenPattern, (placeholder, tokenName: string) => {
-            
-            const tokenValue = tokens[tokenName];
+            // Own entries only — inherited `Object.prototype` properties
+            // (`constructor`, `toString`, ...) are not token values.
+            const tokenValue = Object.hasOwn(tokens, tokenName) ? tokens[tokenName] : undefined;
 
             if (tokenValue === undefined)
             {

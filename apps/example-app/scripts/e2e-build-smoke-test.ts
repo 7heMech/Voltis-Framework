@@ -1337,6 +1337,70 @@ else
     consolePassed = false;
 }
 
+// Help renders from the manifest EMBEDDED in the bundle — the command class
+// is never loaded for --help — so the argument and option rows can only come
+// from the compiled artefacts carrying the full grammar, not just the names.
+const bundleHelpResult = await runBundleCommand(["calendar:sync", "--help", "--no-ansi"]);
+
+if (
+    bundleHelpResult.exitCode === 0
+    && bundleHelpResult.stdout.includes("provider")
+    && bundleHelpResult.stdout.includes("--dry-run")
+)
+{
+    log("  PASS — bundle `calendar:sync --help` renders the embedded-manifest grammar (provider + --dry-run) and exits 0");
+}
+else
+{
+    console.error(
+        `  FAIL [bundle calendar:sync --help]: exit ${bundleHelpResult.exitCode}. ` +
+        `Stdout tail: ${JSON.stringify(bundleHelpResult.stdout.slice(-400))}`
+    );
+    consolePassed = false;
+}
+
+// A known command given an unknown flag must exit 2 (INVALID) from the
+// bundle. The parse issue itself prints to stderr; the usage hint prints to
+// stdout — asserting the usage line pins the parse-issue branch rather than
+// accepting any non-zero outcome.
+const bundleInvalidResult = await runBundleCommand(["calendar:sync", "--frobnicate", "--no-ansi"]);
+
+if (
+    bundleInvalidResult.exitCode === 2
+    && bundleInvalidResult.stdout.includes("Usage: voltis calendar:sync")
+)
+{
+    log("  PASS — bundle `calendar:sync --frobnicate` exits 2 (INVALID) with the usage hint");
+}
+else
+{
+    console.error(
+        `  FAIL [bundle calendar:sync --frobnicate]: exit ${bundleInvalidResult.exitCode}. ` +
+        `Stdout tail: ${JSON.stringify(bundleInvalidResult.stdout.slice(-400))}`
+    );
+    consolePassed = false;
+}
+
+// An unknown command exits 1, and the did-you-mean suggester — fed by the
+// embedded manifest's command names — offers the real command on stdout.
+const bundleUnknownResult = await runBundleCommand(["calendar:snyc", "--no-ansi"]);
+
+if (
+    bundleUnknownResult.exitCode === 1
+    && bundleUnknownResult.stdout.includes("calendar:sync")
+)
+{
+    log("  PASS — bundle unknown `calendar:snyc` exits 1 and suggests calendar:sync");
+}
+else
+{
+    console.error(
+        `  FAIL [bundle calendar:snyc]: exit ${bundleUnknownResult.exitCode}. ` +
+        `Stdout tail: ${JSON.stringify(bundleUnknownResult.stdout.slice(-400))}`
+    );
+    consolePassed = false;
+}
+
 if (consolePassed)
 {
     log("Step 8 PASSED — bundle purity + in-bundle command dispatch verified");

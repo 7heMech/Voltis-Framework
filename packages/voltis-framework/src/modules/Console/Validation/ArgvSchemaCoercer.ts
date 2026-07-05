@@ -25,11 +25,21 @@ export class ArgvSchemaCoercer
     ): Record<string, unknown>
     {
         const shape = schema.shape as Record<string, unknown>;
-        const coercedValues: Record<string, unknown> = {};
+
+        // Null-prototype target + own-key shape lookup are the two halves
+        // of the prototype-safety contract shared with the HTTP sibling
+        // (`SchemaGuidedCoercer.coerceRecord`): parsed keys are
+        // caller-controlled, so a `__proto__` key must land as inert own
+        // data (no inherited setter on a null-prototype container), and
+        // `shape[fieldName]` must never fall through to `Object.prototype`
+        // members masquerading as field validators.
+        const coercedValues: Record<string, unknown> = Object.create(null);
 
         for (const [fieldName, rawValue] of Object.entries(parsedValues))
         {
-            coercedValues[fieldName] = ArgvSchemaCoercer.coerceValue(rawValue, shape[fieldName]);
+            const fieldValidator = Object.hasOwn(shape, fieldName) ? shape[fieldName] : undefined;
+
+            coercedValues[fieldName] = ArgvSchemaCoercer.coerceValue(rawValue, fieldValidator);
         }
 
         return coercedValues;

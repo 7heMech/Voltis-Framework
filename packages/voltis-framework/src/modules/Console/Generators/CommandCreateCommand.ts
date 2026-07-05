@@ -41,6 +41,11 @@ export class CommandCreateCommand extends Generator
         return commandStub;
     }
 
+    protected override supportsSharedTarget(): boolean
+    {
+        return true;
+    }
+
     protected override stubTokens(className: string, targetModuleName: string | null): Readonly<Record<string, string>>
     {
         const kebabName = this.deriveKebabName(className);

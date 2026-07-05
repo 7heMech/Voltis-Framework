@@ -1,0 +1,170 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname as dirnamePath, join as joinPath } from "node:path";
+
+import packageDefinition from "../../../../../package.json" with { type: "json" };
+
+import { ConsoleBootstrap } from "@voltis/modules/Console/ConsoleBootstrap";
+
+/**
+ * ConsoleBootstrap has no stream seam by design — it IS the process
+ * entry — so these tests run it in-process and capture the real
+ * process streams around each call. The write methods are restored in
+ * a finally block, so a failing assertion can never leak the patch.
+ *
+ * Filesystem state (a non-project directory, a project whose
+ * `bootstrap/App.ts` misbehaves) cannot be committed, so every test
+ * builds it in a temp dir and tears it down in afterEach.
+ */
+type CapturedRun = {
+    readonly exitCode: number;
+    readonly stdout: string;
+    readonly stderr: string;
+};
+
+async function runBootstrapCaptured(
+    currentWorkingDirectory: string,
+    argumentVector: readonly string[]
+): Promise<CapturedRun>
+{
+    let stdoutText = "";
+    let stderrText = "";
+
+    const originalStdoutWrite = process.stdout.write;
+    const originalStderrWrite = process.stderr.write;
+
+    process.stdout.write = (function (chunk: string | Uint8Array): boolean
+    {
+        stdoutText += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
+
+        return true;
+    }) as typeof process.stdout.write;
+
+    process.stderr.write = (function (chunk: string | Uint8Array): boolean
+    {
+        stderrText += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
+
+        return true;
+    }) as typeof process.stderr.write;
+
+    try
+    {
+        const exitCode = await new ConsoleBootstrap().run({
+            currentWorkingDirectory: currentWorkingDirectory,
+            argumentVector: argumentVector,
+        });
+
+        return { exitCode: exitCode, stdout: stdoutText, stderr: stderrText };
+    }
+    finally
+    {
+        process.stdout.write = originalStdoutWrite;
+        process.stderr.write = originalStderrWrite;
+    }
+}
+
+async function writeFixtureFile(absolutePath: string, contents: string): Promise<void>
+{
+    await mkdir(dirnamePath(absolutePath), { recursive: true });
+    await writeFile(absolutePath, contents, "utf-8");
+}
+
+/** Marks `root` as a Voltis project by creating `bootstrap/App.ts` with the given source. */
+async function writeAppBootstrap(root: string, source: string): Promise<void>
+{
+    await writeFixtureFile(joinPath(root, "bootstrap", "App.ts"), source);
+}
+
+let tempRoot: string;
+
+beforeEach(async () => {
+    tempRoot = await mkdtemp(joinPath(tmpdir(), "voltis-console-bootstrap-"));
+});
+
+afterEach(async () => {
+    await rm(tempRoot, { recursive: true, force: true });
+});
+
+describe("ConsoleBootstrap", () => {
+    describe("--version short-circuit", () => {
+        test("--version prints exactly `voltis <version> (bun <version>)` and exits 0 from any directory", async () => {
+            const run = await runBootstrapCaptured(tempRoot, ["--version"]);
+
+            expect(run.exitCode).toBe(0);
+            expect(run.stdout.trim()).toBe(`voltis ${packageDefinition.version} (bun ${Bun.version})`);
+            expect(run.stderr).toBe("");
+        });
+
+        test("-V is the short form of the same answer", async () => {
+            const run = await runBootstrapCaptured(tempRoot, ["-V"]);
+
+            expect(run.exitCode).toBe(0);
+            expect(run.stdout.trim()).toBe(`voltis ${packageDefinition.version} (bun ${Bun.version})`);
+        });
+
+        test("--version wins even when a command name is also present — nothing else runs", async () => {
+            const run = await runBootstrapCaptured(tempRoot, ["build", "--version"]);
+
+            expect(run.exitCode).toBe(0);
+            expect(run.stdout.trim()).toBe(`voltis ${packageDefinition.version} (bun ${Bun.version})`);
+        });
+    });
+
+    describe("outside a Voltis project", () => {
+        test("an application-tier command fails with guidance to run inside a project, exit 1", async () => {
+            const run = await runBootstrapCaptured(tempRoot, ["serve"]);
+
+            expect(run.exitCode).toBe(1);
+            expect(run.stderr).toContain("Command 'serve' needs a booted Voltis application");
+            expect(run.stderr).toContain("run it from inside a Voltis project directory");
+        });
+    });
+
+    describe("inside a Voltis project — paths that never import bootstrap/App.ts", () => {
+        test("a bare invocation renders the command list on the bootless kernel without importing bootstrap/App.ts", async () => {
+            // The App.ts throws at import time — if the bare list view
+            // imported it, this run would fail loudly instead of
+            // rendering the list.
+            await writeAppBootstrap(tempRoot, `throw new Error("kaboom at import time");\n`);
+
+            const run = await runBootstrapCaptured(tempRoot, []);
+
+            expect(run.exitCode).toBe(0);
+            expect(run.stdout).toContain("Available commands");
+            expect(run.stdout).toContain("build");
+            expect(run.stderr).not.toContain("kaboom");
+        });
+
+        test("`<command> --help` renders help from the bootless kernel without importing bootstrap/App.ts", async () => {
+            await writeAppBootstrap(tempRoot, `throw new Error("kaboom at import time");\n`);
+
+            const run = await runBootstrapCaptured(tempRoot, ["serve", "--help"]);
+
+            expect(run.exitCode).toBe(0);
+            expect(run.stdout).toContain("voltis serve");
+            expect(run.stderr).not.toContain("kaboom");
+        });
+    });
+
+    describe("application tier — boot failures are contained, never unhandled", () => {
+        test("a bootstrap/App.ts that throws at import time yields exit 1 with the load failure on stderr", async () => {
+            await writeAppBootstrap(tempRoot, `throw new Error("kaboom at import time");\n`);
+
+            const run = await runBootstrapCaptured(tempRoot, ["serve"]);
+
+            expect(run.exitCode).toBe(1);
+            expect(run.stderr).toContain("Failed to load '");
+            expect(run.stderr).toContain("kaboom at import time");
+        });
+
+        test("a bootstrap/App.ts without a createApplication export yields exit 1 with the export guidance", async () => {
+            await writeAppBootstrap(tempRoot, `export const notTheFactory = true;\n`);
+
+            const run = await runBootstrapCaptured(tempRoot, ["serve"]);
+
+            expect(run.exitCode).toBe(1);
+            expect(run.stderr).toContain("does not export a createApplication(basePath) function");
+        });
+    });
+});

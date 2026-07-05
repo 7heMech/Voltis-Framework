@@ -1,9 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { Command } from "@voltis/modules/Console/Command";
 import { defaultConsoleConfig } from "@voltis/modules/Console/Config/ConsoleConfig";
-import { ConsoleKernel } from "@voltis/modules/Console/ConsoleKernel";
+import { ConsoleKernel, type ConsoleKernelOptions } from "@voltis/modules/Console/ConsoleKernel";
+import { DuplicateCommandNameError } from "@voltis/modules/Console/Errors/DuplicateCommandNameError";
+import { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
 import type { ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
+import { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
 import { FrameworkCommandRegistry } from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
+import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinitions";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
+import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 
 /**
  * Kernel routing and exit-code coverage — the dispatch behaviours
@@ -12,8 +21,10 @@ import { FrameworkCommandRegistry } from "@voltis/modules/Console/Registry/Frame
  * `--help` renders help (0), an unknown command fails (1), and a known
  * command given bad input is INVALID (2).
  *
- * Every case here short-circuits before a command runs, so no compile
- * or bun-build side effects can occur.
+ * No case here ever runs a real framework command, so no compile or
+ * bun-build side effects can occur: routing cases short-circuit before
+ * dispatch, and the alias / exception-chain cases dispatch only the
+ * throwaway probe commands declared in this file.
  */
 type CapturedStreams = {
     readonly streams: ConsoleIoStreams;
@@ -61,6 +72,231 @@ function createKernel(streams: ConsoleIoStreams): ConsoleKernel
         consoleConfig: { ...defaultConsoleConfig, banner: false },
         streams: streams,
     });
+}
+
+function createKernelWith(streams: ConsoleIoStreams, overrides: Partial<ConsoleKernelOptions>): ConsoleKernel
+{
+    return new ConsoleKernel({
+        basePath: "/tmp",
+        frameworkCommandRegistry: FrameworkCommandRegistry.standard(),
+        consoleConfig: { ...defaultConsoleConfig, banner: false },
+        streams: streams,
+        ...overrides,
+    });
+}
+
+/**
+ * The narrow container surface the kernel's dispatch path actually
+ * touches: `resolve` constructs no-argument classes directly, and the
+ * absent class metadata makes the invoker fall back to the fixed
+ * `handle(input, context)` pair. Everything wider than this is real
+ * container behaviour owned by the Container module's own tests.
+ */
+class FakeServiceContainer
+{
+    public async resolve<InstanceType>(token: new () => InstanceType): Promise<InstanceType>
+    {
+        return new token();
+    }
+
+    public findClassMetadataByConstructor(): null
+    {
+        return null;
+    }
+}
+
+function createFakeServiceContainer(): ServiceContainer
+{
+    return new FakeServiceContainer() as unknown as ServiceContainer;
+}
+
+/**
+ * A manifest whose single command carries a deliberately unloadable
+ * `classKey`. Any path that tried to load the class would blow up, so
+ * an invocation that succeeds against this manifest has provably
+ * rendered from the serialised grammar alone.
+ */
+function createManifestWithUnloadableCommand(): CommandManifest
+{
+    return new CommandManifest({
+        schemaVersion: 1,
+        basePath: "/tmp/fake-app",
+        entries: [
+            {
+                fileRelativePath: "modules/Reporting/Interface/Commands/ReportStatsCommand.ts",
+                sha256Hash: "0".repeat(64),
+                commands: [
+                    {
+                        commandName: "report:stats",
+                        description: "Send usage statistics to a team.",
+                        classKey: "modules/DoesNotExist/Nowhere.ts#MissingCommand",
+                        className: "MissingCommand",
+                        exportKind: ClassExportKind.NAMED,
+                        registryNamedExportIdentifier: "MissingCommand",
+                        promptForMissingInput: false,
+                        signature: {
+                            arguments: [
+                                {
+                                    name: "user",
+                                    kind: ArgumentKind.Single,
+                                    required: true,
+                                    defaultValue: null,
+                                    description: "The user id",
+                                },
+                            ],
+                            options: [
+                                {
+                                    name: "to",
+                                    shortcut: "t",
+                                    takesValue: true,
+                                    array: false,
+                                    required: false,
+                                    defaultValue: "ops",
+                                    description: "Recipient team",
+                                },
+                            ],
+                        },
+                    },
+                ],
+            },
+        ],
+    });
+}
+
+// ── Exception-chain probes ───────────────────────────────────────────
+// Run counters let the precedence tests assert which layer fired AND
+// which layers never ran. Reset in the owning describe's beforeEach.
+
+let perCommandRenderRunCount = 0;
+let globalRenderRunCount = 0;
+let aliasTargetRunCount = 0;
+
+class ChainProbeError extends Error
+{
+    public constructor(message: string)
+    {
+        super(message);
+        this.name = "ChainProbeError";
+    }
+}
+
+class PerCommandRenderHandler extends ConsoleExceptionHandler
+{
+    public override report(): ExceptionReport
+    {
+        return ExceptionReport.suppress();
+    }
+
+    public override async render(): Promise<number | null>
+    {
+        perCommandRenderRunCount += 1;
+
+        return 21;
+    }
+}
+
+class GlobalRenderHandler extends ConsoleExceptionHandler
+{
+    public override report(): ExceptionReport
+    {
+        return ExceptionReport.suppress();
+    }
+
+    public override async render(): Promise<number | null>
+    {
+        globalRenderRunCount += 1;
+
+        return 22;
+    }
+}
+
+class CrashingReportGlobalHandler extends ConsoleExceptionHandler
+{
+    public override report(): ExceptionReport
+    {
+        throw new Error("handler exploded mid-report");
+    }
+}
+
+/** Reports (suppressed) but leaves the base `render()` returning null. */
+class ReportingOnlyPerCommandHandler extends ConsoleExceptionHandler
+{
+    public override report(): ExceptionReport
+    {
+        return ExceptionReport.suppress();
+    }
+}
+
+class AliasTargetCommand extends Command
+{
+    public static readonly signature = defineSignature("alias:target");
+    public static readonly description = "Alias-expansion probe target.";
+
+    public handle(): number
+    {
+        aliasTargetRunCount += 1;
+
+        return Command.SUCCESS;
+    }
+}
+
+class ChainExplodingCommand extends Command
+{
+    public static readonly signature = defineSignature("chain:explode");
+
+    public handle(): void
+    {
+        throw new ChainProbeError("kernel chain probe boom");
+    }
+}
+
+class ChainExplodingOwnHandlerCommand extends Command
+{
+    public static readonly signature = defineSignature("chain:explode-own");
+    public static override readonly exceptionHandler = PerCommandRenderHandler;
+
+    public handle(): void
+    {
+        throw new ChainProbeError("kernel chain probe boom");
+    }
+}
+
+class ChainReportingOnlyCommand extends Command
+{
+    public static readonly signature = defineSignature("chain:reporting-only");
+    public static override readonly exceptionHandler = ReportingOnlyPerCommandHandler;
+
+    public handle(): void
+    {
+        throw new ChainProbeError("reporting-only probe boom");
+    }
+}
+
+class CollidingBuildCommand extends Command
+{
+    public static readonly signature = defineSignature("build");
+
+    public handle(): void
+    {
+    }
+}
+
+class FirstDuplicateCommand extends Command
+{
+    public static readonly signature = defineSignature("dupe:name");
+
+    public handle(): void
+    {
+    }
+}
+
+class SecondDuplicateCommand extends Command
+{
+    public static readonly signature = defineSignature("dupe:name");
+
+    public handle(): void
+    {
+    }
 }
 
 describe("ConsoleKernel", () => {
@@ -167,6 +403,252 @@ describe("ConsoleKernel", () => {
             const result = await kernel.call("frobnicate");
 
             expect(result.exitCode).toBe(1);
+        });
+    });
+
+    describe("handle — alias expansion happens before resolution", () => {
+        beforeEach(() => {
+            aliasTargetRunCount = 0;
+        });
+
+        test("an aliased invocation dispatches the expanded target command and exits 0", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernelWith(captured.streams, {
+                serviceContainer: createFakeServiceContainer(),
+                explicitCommands: [AliasTargetCommand],
+                aliases: { sync: "alias:target" },
+            });
+
+            const exitCode = await kernel.handle(["sync"]);
+
+            expect(exitCode).toBe(0);
+            expect(aliasTargetRunCount).toBe(1);
+        });
+
+        test("a bootless alias to a manifest command reports the EXPANDED name in the needs-application error", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernelWith(captured.streams, {
+                commandManifest: createManifestWithUnloadableCommand(),
+                aliases: { stats: "report:stats" },
+            });
+
+            const exitCode = await kernel.handle(["stats"]);
+
+            // The error names 'report:stats', not the alias the user
+            // typed — proof the alias expanded before resolution ran.
+            expect(exitCode).toBe(1);
+            expect(captured.stderr()).toContain("Command 'report:stats' needs a booted Voltis application");
+        });
+
+        test("an aliased invocation with --help renders help for the expanded target", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernelWith(captured.streams, {
+                commandManifest: createManifestWithUnloadableCommand(),
+                aliases: { stats: "report:stats" },
+            });
+
+            const exitCode = await kernel.handle(["stats", "--help"]);
+
+            expect(exitCode).toBe(0);
+            expect(captured.stdout()).toContain("voltis report:stats");
+        });
+
+        test("an alias pointing at a name nothing defines reports the expanded name as unknown", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernelWith(captured.streams, {
+                aliases: { ghost: "missing:cmd" },
+            });
+
+            const exitCode = await kernel.handle(["ghost"]);
+
+            expect(exitCode).toBe(1);
+            expect(captured.stderr()).toContain("Command \"missing:cmd\" is not defined.");
+        });
+    });
+
+    describe("handle — per-command help renders from the manifest grammar without loading the class", () => {
+        test("`<manifest command> --help` succeeds even though the entry's classKey is unloadable", async () => {
+            const captured = createCapturedStreams();
+
+            // A container IS present, so dispatch would normally reach the
+            // class loader — and this manifest entry's classKey points at
+            // nothing. Exit 0 with rendered help therefore proves the help
+            // path read the serialised grammar and never touched the class.
+            const kernel = createKernelWith(captured.streams, {
+                serviceContainer: createFakeServiceContainer(),
+                commandManifest: createManifestWithUnloadableCommand(),
+            });
+
+            const exitCode = await kernel.handle(["report:stats", "--help"]);
+
+            expect(exitCode).toBe(0);
+            expect(captured.stdout()).toContain("Send usage statistics to a team.");
+            expect(captured.stdout()).toContain("voltis report:stats <user> [options]");
+            expect(captured.stdout()).toContain("The user id [required]");
+            expect(captured.stdout()).toContain("-t, --to=<value>");
+            expect(captured.stdout()).toContain("[default: ops]");
+        });
+
+        test("--help on an unknown command still reports it is not defined and exits 1", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernel(captured.streams);
+
+            const exitCode = await kernel.handle(["frobnicate", "--help"]);
+
+            expect(exitCode).toBe(1);
+            expect(captured.stderr()).toContain("\"frobnicate\" is not defined");
+        });
+    });
+
+    describe("handle — application-tier commands on the bootless tier exit 1", () => {
+        test("a framework Application-tier command (serve) fails with the pinned guidance message", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernel(captured.streams);
+
+            const exitCode = await kernel.handle(["serve"]);
+
+            expect(exitCode).toBe(1);
+            expect(captured.stderr()).toContain(
+                "Command 'serve' needs a booted Voltis application — run it from inside a Voltis project directory."
+            );
+        });
+
+        test("a manifest command without a container fails the same way instead of attempting a class load", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernelWith(captured.streams, {
+                commandManifest: createManifestWithUnloadableCommand(),
+            });
+
+            const exitCode = await kernel.handle(["report:stats", "42"]);
+
+            expect(exitCode).toBe(1);
+            expect(captured.stderr()).toContain("Command 'report:stats' needs a booted Voltis application");
+        });
+    });
+
+    describe("constructor — explicit command registrations fail loud on name collisions", () => {
+        test("an explicit command colliding with a framework command name throws DuplicateCommandNameError", () => {
+            const captured = createCapturedStreams();
+
+            try
+            {
+                createKernelWith(captured.streams, { explicitCommands: [CollidingBuildCommand] });
+                throw new Error("Expected DuplicateCommandNameError to be thrown");
+            }
+            catch (error)
+            {
+                expect(error).toBeInstanceOf(DuplicateCommandNameError);
+                const duplicateError = error as DuplicateCommandNameError;
+                expect(duplicateError.commandName).toBe("build");
+                expect(duplicateError.message).toContain("the Voltis framework");
+            }
+        });
+
+        test("two explicit commands sharing one name throw DuplicateCommandNameError naming the shared name", () => {
+            const captured = createCapturedStreams();
+
+            try
+            {
+                createKernelWith(captured.streams, {
+                    explicitCommands: [FirstDuplicateCommand, SecondDuplicateCommand],
+                });
+                throw new Error("Expected DuplicateCommandNameError to be thrown");
+            }
+            catch (error)
+            {
+                expect(error).toBeInstanceOf(DuplicateCommandNameError);
+                const duplicateError = error as DuplicateCommandNameError;
+                expect(duplicateError.commandName).toBe("dupe:name");
+                expect(duplicateError.message).toContain("another explicit kernel registration");
+            }
+        });
+    });
+
+    describe("handle — exception chain order: per-command handler → userland mappings → framework default", () => {
+        beforeEach(() => {
+            perCommandRenderRunCount = 0;
+            globalRenderRunCount = 0;
+        });
+
+        test("a per-command static handler claims the exit code before any userland kernel mapping runs", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernelWith(captured.streams, {
+                serviceContainer: createFakeServiceContainer(),
+                explicitCommands: [ChainExplodingOwnHandlerCommand],
+                exceptionHandlers: [{ exceptions: [ChainProbeError], handler: GlobalRenderHandler }],
+            });
+
+            const exitCode = await kernel.handle(["chain:explode-own"]);
+
+            expect(exitCode).toBe(21);
+            expect(perCommandRenderRunCount).toBe(1);
+            expect(globalRenderRunCount).toBe(0);
+        });
+
+        test("without a per-command handler, the userland kernel mapping claims the exit code before the default", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernelWith(captured.streams, {
+                serviceContainer: createFakeServiceContainer(),
+                explicitCommands: [ChainExplodingCommand],
+                exceptionHandlers: [{ exceptions: [ChainProbeError], handler: GlobalRenderHandler }],
+            });
+
+            const exitCode = await kernel.handle(["chain:explode"]);
+
+            expect(exitCode).toBe(22);
+            expect(globalRenderRunCount).toBe(1);
+            // The default handler never ran — its rendering of the
+            // original error would have landed on stderr.
+            expect(captured.stderr()).not.toContain("ChainProbeError:");
+        });
+
+        test("with no handler anywhere, the framework default renders the original error and exits 1", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernelWith(captured.streams, {
+                serviceContainer: createFakeServiceContainer(),
+                explicitCommands: [ChainExplodingCommand],
+            });
+
+            const exitCode = await kernel.handle(["chain:explode"]);
+
+            expect(exitCode).toBe(1);
+            expect(captured.stderr()).toContain("ChainProbeError: kernel chain probe boom");
+        });
+
+        test("a crashing userland handler is contained — the crash is surfaced and the ORIGINAL error reaches the default", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernelWith(captured.streams, {
+                serviceContainer: createFakeServiceContainer(),
+                explicitCommands: [ChainExplodingCommand],
+                exceptionHandlers: [{ exceptions: [ChainProbeError], handler: CrashingReportGlobalHandler }],
+            });
+
+            const exitCode = await kernel.handle(["chain:explode"]);
+
+            expect(exitCode).toBe(1);
+            expect(captured.stderr()).toContain(
+                "Console exception handler crashed (handler exploded mid-report) — using the framework default."
+            );
+            // The handler's crash never replaced the original exception.
+            expect(captured.stderr()).toContain("ChainProbeError: kernel chain probe boom");
+        });
+
+        test("an AlreadyReportedError from the per-command layer is unwrapped — the default renders the ORIGINAL error", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernelWith(captured.streams, {
+                serviceContainer: createFakeServiceContainer(),
+                explicitCommands: [ChainReportingOnlyCommand],
+            });
+
+            const exitCode = await kernel.handle(["chain:reporting-only"]);
+
+            // A reporting-only per-command handler reports, renders null,
+            // and escalates the original wrapped in AlreadyReportedError.
+            // The kernel must unwrap it: the default renders the original
+            // error's name and message, never the opaque marker object.
+            expect(exitCode).toBe(1);
+            expect(captured.stderr()).toContain("ChainProbeError: reporting-only probe boom");
+            expect(captured.stderr()).not.toContain("[object");
         });
     });
 });

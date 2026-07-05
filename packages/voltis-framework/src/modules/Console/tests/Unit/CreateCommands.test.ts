@@ -1,0 +1,456 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname as dirnamePath, join as joinPath } from "node:path";
+
+import { CommandContext } from "@voltis/modules/Console/CommandContext";
+import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
+import { GeneratorTargetExistsError } from "@voltis/modules/Console/Errors/GeneratorTargetExistsError";
+import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
+import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
+import { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVoltisAppRootError";
+import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
+import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
+import type { Generator } from "@voltis/modules/Console/Generators/Generator";
+import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
+import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
+import { Input } from "@voltis/modules/Console/Input/Input";
+import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
+import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
+import type { ConsoleTask } from "@voltis/modules/Console/Io/TaskList";
+import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
+import type { AnyCommandSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+
+type GeneratorClass = (new () => Generator) & { readonly signature: AnyCommandSignature };
+
+type SuggestCall = {
+    readonly question: string;
+    readonly suggestions: readonly string[];
+};
+
+/**
+ * Captures the exact `ConsoleIo` surface `Generator.handle()` drives:
+ * the tasks pipeline, the success/comment write verbs, the next-step
+ * command hint, and the interactive/suggest prompt pair.
+ */
+class FakeConsoleIo
+{
+    public interactive: boolean = false;
+    public suggestAnswer: string | null = null;
+
+    public readonly startedTaskTitles: string[] = [];
+    public readonly successLines: string[] = [];
+    public readonly commentLines: string[] = [];
+    public readonly commandHints: string[] = [];
+    public readonly suggestCalls: SuggestCall[] = [];
+
+    /** Mirrors TaskList silent-mode semantics: steps run in declared order and the first failure propagates unchanged. */
+    public async tasks(taskSequence: readonly ConsoleTask[]): Promise<void>
+    {
+        for (const consoleTask of taskSequence)
+        {
+            this.startedTaskTitles.push(consoleTask.title);
+            await consoleTask.task();
+        }
+    }
+
+    public success(message: string): void
+    {
+        this.successLines.push(message);
+    }
+
+    public comment(message: string): void
+    {
+        this.commentLines.push(message);
+    }
+
+    public commandHint(command: string | readonly string[]): void
+    {
+        const commands = typeof command === "string" ? [command] : command;
+        this.commandHints.push(...commands);
+    }
+
+    public async suggest(question: string, suggestions: readonly string[]): Promise<string>
+    {
+        this.suggestCalls.push({ question: question, suggestions: suggestions });
+
+        if (this.suggestAnswer === null)
+        {
+            throw new Error("FakeConsoleIo.suggest called without a configured answer.");
+        }
+
+        return this.suggestAnswer;
+    }
+}
+
+let tempBasePath: string;
+
+beforeEach(async () => {
+    tempBasePath = await mkdtemp(joinPath(tmpdir(), "voltis-generators-"));
+});
+
+afterEach(async () => {
+    await rm(tempBasePath, { recursive: true, force: true });
+});
+
+async function writeFixtureFile(absolutePath: string, contents: string): Promise<void>
+{
+    await mkdir(dirnamePath(absolutePath), { recursive: true });
+    await writeFile(absolutePath, contents, "utf-8");
+}
+
+/** Shapes the temp dir as a real userland app root: package.json + bootstrap/App.ts + modules/<PascalCase>/. */
+async function shapeAsVoltisApp(moduleNames: readonly string[]): Promise<void>
+{
+    await writeFixtureFile(joinPath(tempBasePath, "package.json"), "{ \"name\": \"fixture-app\" }\n");
+    await writeFixtureFile(joinPath(tempBasePath, "bootstrap", "App.ts"), "export const app = true;\n");
+
+    for (const moduleName of moduleNames)
+    {
+        await mkdir(joinPath(tempBasePath, "modules", moduleName), { recursive: true });
+    }
+}
+
+async function runGenerator(
+    generatorClass: GeneratorClass,
+    values: ParsedArgumentValues,
+    io: FakeConsoleIo = new FakeConsoleIo()
+): Promise<number>
+{
+    const command = new generatorClass();
+    const input = new Input({ signature: generatorClass.signature, values: values });
+
+    const commandContext = new CommandContext({
+        commandName: generatorClass.signature.commandName,
+        basePath: tempBasePath,
+        input: input,
+        io: io as unknown as ConsoleIo,
+        application: null,
+        signalTrapRegistry: new SignalTrapRegistry(),
+    });
+
+    // The invoker assigns these protected fields after construction;
+    // driving handle() directly means doing that assignment here.
+    Object.assign(command, { io: io as unknown as ConsoleIo, context: commandContext });
+
+    const exitCode = await command.handle(input);
+
+    return exitCode ?? 0;
+}
+
+async function runGeneratorExpectingError<ErrorType extends Error>(
+    generatorClass: GeneratorClass,
+    values: ParsedArgumentValues,
+    errorClass: abstract new (...constructorArguments: never[]) => ErrorType,
+    io: FakeConsoleIo = new FakeConsoleIo()
+): Promise<ErrorType>
+{
+    try
+    {
+        await runGenerator(generatorClass, values, io);
+    }
+    catch (error)
+    {
+        expect(error).toBeInstanceOf(errorClass);
+
+        return error as ErrorType;
+    }
+
+    throw new Error(`Expected ${generatorClass.signature.commandName} to throw, but it returned normally.`);
+}
+
+async function readGeneratedFile(relativePath: string): Promise<string>
+{
+    return readFile(joinPath(tempBasePath, relativePath), "utf-8");
+}
+
+/** A generated file must parse as TypeScript — a stub that does not compile is a generator bug. */
+function expectValidTypeScript(source: string): void
+{
+    const transpiler = new Bun.Transpiler({ loader: "ts" });
+
+    expect(() => transpiler.transformSync(source)).not.toThrow();
+}
+
+describe("create:* generator commands", () => {
+    describe("create:command", () => {
+        test("writes the command class into the module's Interface/Commands/ with the module-prefixed command name", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(CommandCreateCommand, { name: "send-emails", module: "Billing" }, io);
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("modules/Billing/Interface/Commands/SendEmailsCommand.ts");
+
+            expect(generated).toContain("export class SendEmailsCommand extends ConsoleCommand");
+            expect(generated).toContain("import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';");
+            expect(generated).toContain("import { defineSignature, type Input } from 'voltis/console';");
+            expect(generated).toContain("defineSignature('billing:send-emails')");
+            expect(generated).toContain("public async handle(input: Input<typeof SendEmailsCommand.signature>): Promise<number>");
+            expectValidTypeScript(generated);
+
+            expect(io.successLines.some((line) => line.includes("modules/Billing/Interface/Commands/SendEmailsCommand.ts"))).toBe(true);
+            expect(io.commandHints).toEqual(["bun voltis billing:send-emails"]);
+        });
+
+        test("--shared targets shared/Interface/Commands/ with no module prefix on the command name — even in an app with no modules", async () => {
+            await shapeAsVoltisApp([]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(CommandCreateCommand, { name: "audit-log", shared: true }, io);
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("shared/Interface/Commands/AuditLogCommand.ts");
+
+            expect(generated).toContain("export class AuditLogCommand extends ConsoleCommand");
+            expect(generated).toContain("defineSignature('audit-log')");
+            expectValidTypeScript(generated);
+
+            expect(io.commandHints).toEqual(["bun voltis audit-log"]);
+        });
+    });
+
+    describe("create:controller", () => {
+        test("writes the definition-class + bindController pair into Interface/Controllers/ and hints at route registration", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(ControllerCreateCommand, { name: "link", module: "Billing" }, io);
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("modules/Billing/Interface/Controllers/LinkController.ts");
+
+            expect(generated).toContain("import { Context, Controller, HttpResponse, bindController } from 'voltis/http';");
+            expect(generated).toContain("export class LinkControllerDefinition extends Controller");
+            expect(generated).toContain("export const LinkController = bindController(LinkControllerDefinition);");
+            expectValidTypeScript(generated);
+
+            expect(io.commandHints).toEqual(["Register a route for LinkController in modules/Billing/Interface/Routes/"]);
+        });
+
+        test("a --shared flag is ignored by generators without shared-target support — the file still lands in the module", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            await runGenerator(ControllerCreateCommand, { name: "link", module: "Billing", shared: true });
+
+            expect(await Bun.file(joinPath(tempBasePath, "modules/Billing/Interface/Controllers/LinkController.ts")).exists()).toBe(true);
+            expect(await Bun.file(joinPath(tempBasePath, "shared/Interface/Controllers/LinkController.ts")).exists()).toBe(false);
+        });
+    });
+
+    describe("create:middleware", () => {
+        test("writes the middleware class into Interface/Middleware/ with no next-step hint", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(MiddlewareCreateCommand, { name: "audit", module: "Billing" }, io);
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("modules/Billing/Interface/Middleware/AuditMiddleware.ts");
+
+            expect(generated).toContain("import { Middleware } from 'voltis/http';");
+            expect(generated).toContain("export class AuditMiddleware extends Middleware");
+            expect(generated).toContain("public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>");
+            expectValidTypeScript(generated);
+
+            expect(io.commandHints).toEqual([]);
+        });
+    });
+
+    describe("create:request", () => {
+        test("writes the RequestValidation class into Interface/Requests/", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            const exitCode = await runGenerator(RequestCreateCommand, { name: "create-user", module: "Billing" });
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("modules/Billing/Interface/Requests/CreateUserRequest.ts");
+
+            expect(generated).toContain("import { RequestValidation, v } from 'voltis/validation';");
+            expect(generated).toContain("export class CreateUserRequest extends RequestValidation");
+            expect(generated).toContain("return v.schema({");
+            expectValidTypeScript(generated);
+        });
+    });
+
+    describe("target collisions", () => {
+        test("an existing target without --force throws GeneratorTargetExistsError and never reaches the write step", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const existingContents = "// original contents — must survive\n";
+            const targetRelativePath = "modules/Billing/Interface/Commands/SendEmailsCommand.ts";
+            await writeFixtureFile(joinPath(tempBasePath, targetRelativePath), existingContents);
+
+            const io = new FakeConsoleIo();
+            const error = await runGeneratorExpectingError(
+                CommandCreateCommand,
+                { name: "send-emails", module: "Billing" },
+                GeneratorTargetExistsError,
+                io
+            );
+
+            expect(error.code).toBe("generator-target-exists");
+            expect(error.targetPath).toBe(targetRelativePath);
+            expect(error.message).toContain("already exists. Pass --force to overwrite it.");
+
+            // The pipeline failed at the resolve step, so the write step never started...
+            expect(io.startedTaskTitles).toEqual([`Resolving ${targetRelativePath}`]);
+            // ...and the existing file is byte-for-byte untouched.
+            expect(await readGeneratedFile(targetRelativePath)).toBe(existingContents);
+        });
+
+        test("--force overwrites the existing file with the freshly rendered stub", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const targetRelativePath = "modules/Billing/Interface/Commands/SendEmailsCommand.ts";
+            await writeFixtureFile(joinPath(tempBasePath, targetRelativePath), "// stale contents\n");
+
+            const exitCode = await runGenerator(CommandCreateCommand, { name: "send-emails", module: "Billing", force: true });
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile(targetRelativePath);
+
+            expect(generated).not.toContain("stale contents");
+            expect(generated).toContain("export class SendEmailsCommand extends ConsoleCommand");
+        });
+    });
+
+    describe("module resolution", () => {
+        test("with exactly one module and no --module, the generator auto-targets it and says so", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            await runGenerator(CommandCreateCommand, { name: "send-emails" }, io);
+
+            expect(io.commentLines).toContain("Targeting the only module: Billing");
+            expect(await Bun.file(joinPath(tempBasePath, "modules/Billing/Interface/Commands/SendEmailsCommand.ts")).exists()).toBe(true);
+        });
+
+        test("with several modules, no --module, and a non-interactive session, the generator demands --module via NonInteractivePromptError", async () => {
+            await shapeAsVoltisApp(["Billing", "Crm"]);
+            const io = new FakeConsoleIo();
+            io.interactive = false;
+
+            const error = await runGeneratorExpectingError(
+                CommandCreateCommand,
+                { name: "send-emails" },
+                NonInteractivePromptError,
+                io
+            );
+
+            expect(error.code).toBe("non-interactive-prompt");
+            expect(error.message).toContain("Cannot prompt for '--module' while running non-interactively.");
+            expect(io.startedTaskTitles).toEqual([]);
+        });
+
+        test("with several modules and an interactive session, the module comes from the suggest prompt over the discovered names", async () => {
+            await shapeAsVoltisApp(["Billing", "Crm"]);
+            const io = new FakeConsoleIo();
+            io.interactive = true;
+            io.suggestAnswer = "Crm";
+
+            await runGenerator(CommandCreateCommand, { name: "send-emails" }, io);
+
+            expect(io.suggestCalls).toHaveLength(1);
+            expect(io.suggestCalls[0]?.question).toBe("Which module should this land in?");
+            expect(io.suggestCalls[0]?.suggestions).toEqual(["Billing", "Crm"]);
+            expect(await Bun.file(joinPath(tempBasePath, "modules/Crm/Interface/Commands/SendEmailsCommand.ts")).exists()).toBe(true);
+        });
+
+        test("with no modules at all and no --shared, the generator fails loud telling the user to create a module first", async () => {
+            await shapeAsVoltisApp([]);
+
+            const error = await runGeneratorExpectingError(
+                CommandCreateCommand,
+                { name: "send-emails" },
+                CommandFailedError
+            );
+
+            expect(error.message).toContain("No modules exist under modules/ yet.");
+            expect(error.exitCode).toBe(1);
+        });
+
+        test("a --module value that matches no discovered module fails loud listing the modules that do exist — including traversal-shaped values", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            const ghostError = await runGeneratorExpectingError(
+                CommandCreateCommand,
+                { name: "send-emails", module: "Ghost" },
+                CommandFailedError
+            );
+
+            expect(ghostError.message).toContain("Module 'Ghost' does not exist under modules/.");
+            expect(ghostError.message).toContain("Available modules: Billing.");
+
+            // A path-traversal-shaped module name is rejected by the same
+            // membership check, so nothing can be written outside the app root.
+            await runGeneratorExpectingError(
+                CommandCreateCommand,
+                { name: "send-emails", module: "../Escape" },
+                CommandFailedError
+            );
+
+            expect(await Bun.file(joinPath(dirnamePath(tempBasePath), "Escape", "Interface", "Commands", "SendEmailsCommand.ts")).exists()).toBe(false);
+        });
+
+        test("a missing --module in a module-less app names the real problem — no modules — not an unknown module", async () => {
+            await shapeAsVoltisApp([]);
+
+            const error = await runGeneratorExpectingError(
+                CommandCreateCommand,
+                { name: "send-emails", module: "Ghost" },
+                CommandFailedError
+            );
+
+            expect(error.message).toContain("Module 'Ghost' does not exist under modules/.");
+            expect(error.message).toContain("No modules exist yet — create the module directory first.");
+        });
+    });
+
+    describe("preconditions fail before any filesystem work", () => {
+        test("a working directory that is not a Voltis app root throws NotAVoltisAppRootError from handle()", async () => {
+            // tempBasePath is a bare directory — no package.json, no bootstrap/App.ts.
+            const error = await runGeneratorExpectingError(
+                CommandCreateCommand,
+                { name: "send-emails", module: "Billing" },
+                NotAVoltisAppRootError
+            );
+
+            expect(error.code).toBe("not-a-voltis-app-root");
+            expect(error.message).toContain(tempBasePath);
+        });
+
+        test("an underivable name is rejected by InvalidGeneratorNameError before module resolution or any write", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const error = await runGeneratorExpectingError(
+                CommandCreateCommand,
+                { name: "2fast", module: "Billing" },
+                InvalidGeneratorNameError,
+                io
+            );
+
+            expect(error.message).toContain("Cannot derive a class name from '2fast'");
+            expect(io.startedTaskTitles).toEqual([]);
+            expect(await Bun.file(joinPath(tempBasePath, "modules/Billing/Interface/Commands")).exists()).toBe(false);
+        });
+
+        test("an omitted name argument is rejected as an empty name, not written as an empty class", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            const error = await runGeneratorExpectingError(
+                CommandCreateCommand,
+                { module: "Billing" },
+                InvalidGeneratorNameError
+            );
+
+            expect(error.message).toContain("Cannot derive a class name from ''");
+        });
+    });
+});
