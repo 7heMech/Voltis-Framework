@@ -16,7 +16,7 @@ bootstrap/
   App.ts            ← creates the App and registers the kernels
   HttpKernel.ts     ← HTTP channel definition
   JobKernel.ts      ← Job channel definition (placeholder until the Job runtime lands)
-  ConsoleKernel.ts  ← Console channel definition (placeholder until the Console runtime lands)
+  ConsoleKernel.ts  ← Console channel definition
 ```
 
 Each kernel definition file holds one class with the same name as the file. The class extends a channel-specific framework abstract that owns the wiring — userland only declares fields.
@@ -95,9 +95,35 @@ If a handler crashes inside `render()` or `report()`, the request never hangs �
 
 See [Exception handling](../core-concepts/exception-handling.md) for the full handler class hierarchy (`HttpExceptionHandler`, `ControllerExceptionHandler`), the `ExceptionReport` contract, and the rules for writing domain vs application exceptions.
 
-## `JobKernel` and `ConsoleKernel`
+## `ConsoleKernel`
 
-Both are placeholders today. They give you a stable bootstrap shape so you don't have to restructure your app when the Job and Console runtimes land in future versions.
+The console kernel definition customises the [console channel](../console/index.md). Commands are auto-discovered from the conventional paths, so every field is optional:
+
+```typescript
+// bootstrap/ConsoleKernel.ts
+import type { CommandClass, ConsoleExceptionHandlerMapping } from 'voltis/console';
+import { ConsoleKernelDefinition } from 'voltis/console';
+
+export class ConsoleKernel extends ConsoleKernelDefinition
+{
+    // Explicit command classes OUTSIDE the scanned paths (e.g. shipped by a
+    // package). Auto-discovered commands never need listing here.
+    protected override readonly commands: readonly CommandClass[] = [];
+
+    // Console-channel exception handlers — the CLI analogue of HttpKernel's
+    // exceptionHandlers field, with identical prototype-chain dispatch.
+    protected override readonly exceptionHandlers: readonly ConsoleExceptionHandlerMapping[] = [];
+
+    // Shorthand aliases, expanded before command resolution.
+    protected override readonly aliases: Readonly<Record<string, string>> = {};
+}
+```
+
+A fourth field, `discoverCommands`, defaults to `true` and disables the auto-discovery scan when set `false`. The fields are covered in depth in [Console configuration](../console/configuration.md#the-userland-consolekernel).
+
+## `JobKernel`
+
+A placeholder today. It gives you a stable bootstrap shape so you don't have to restructure your app when the Job runtime lands in a future version.
 
 ```typescript
 // bootstrap/JobKernel.ts
@@ -110,18 +136,7 @@ export class JobKernel extends JobKernelDefinition
 }
 ```
 
-```typescript
-// bootstrap/ConsoleKernel.ts
-import { ConsoleKernelDefinition } from 'voltis/console';
-
-export class ConsoleKernel extends ConsoleKernelDefinition
-{
-    // Console-channel exception handlers, command registrations, and other
-    // concerns will live here once the Console runtime module is built.
-}
-```
-
-Until those runtimes are real, both classes are empty subclasses with no fields. They cost you nothing and you won't have to rewrite anything when the runtimes ship.
+Until that runtime is real, the class is an empty subclass with no fields. It costs you nothing and you won't have to rewrite anything when the runtime ships.
 
 ## Wiring it up — `App.ts`
 
@@ -171,14 +186,15 @@ Most apps never override this. Default to leaving it alone unless you have a spe
 ## Why this shape
 
 - **Framework-owned wiring.** Userland doesn't know which fluent method on `Application` corresponds to which declared field. Adding a new HTTP-channel concern in a framework version bump means updating one abstract — every existing userland kernel picks it up automatically.
-- **Per-channel separation.** HTTP middleware lives only on the HTTP kernel definition. Future Job exception handlers will live only on `JobKernel`. The shared base (`KernelDefinition`) has no channel-specific surface, so the channels never bleed into each other.
+- **Per-channel separation.** HTTP middleware lives only on the HTTP kernel definition; console exception handlers live only on `ConsoleKernel`. The shared base (`KernelDefinition`) has no channel-specific surface, so the channels never bleed into each other.
 - **Typed slots.** Naming the slots `http`, `job`, `console` makes intent explicit and prevents the kind of mistake an unordered array would allow ("did I put the right kernel in the right place?"). The compiler answers that question for you.
-- **Stable shape ahead of runtime.** The Job and Console runtimes don't ship in this pass, but the bootstrap structure does. Apps written today will compose with those runtimes without restructuring.
+- **Stable shape ahead of runtime.** The Job runtime doesn't ship yet, but its bootstrap structure does. Apps written today will compose with it without restructuring — exactly as apps written before the Console runtime composed with that one when it shipped.
 
 ## Related reading
 
 - [Middleware](../core-concepts/middleware.md) — how middleware references registered on `HttpKernel.globalBeforeMiddleware` and `globalAfterMiddleware` are resolved.
 - [Exception handling](../core-concepts/exception-handling.md) — the handler types you can register on `HttpKernel.exceptionHandlers`.
+- [Console](../console/index.md) — the channel the `ConsoleKernel` definition configures.
 - [Request logging](../logging/request-logging.md) — where `RequestLoggingMiddleware` typically lives in a real app.
 - [Request lifecycle](../architecture/request-lifecycle.md) — what the runtime kernel does on every request once boot is complete.
 - [Application boot](./application-boot.md) — where kernel definitions' `register()` and `boot()` run in the overall boot sequence.

@@ -12,9 +12,12 @@ The structure follows Voltis's opinionated **MVC + DDD hybrid** architecture. Th
 ## Running the app
 
 ```bash
-bun run dev     # same as start until Bun --watch is validated for Voltis
-bun run start   # run entrypoint directly
+bun voltis serve        # boot the app and start the HTTP server
+bun voltis list         # every available console command
+bun voltis calendar:sync --dry-run   # the showcase console command
 ```
+
+The package scripts (`bun run dev`, `bun run start`) remain as thin wrappers over the same entry points.
 
 The server starts on `http://localhost:80` by default. Test routes:
 

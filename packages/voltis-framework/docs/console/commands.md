@@ -1,0 +1,157 @@
+# Writing commands
+
+A command is a class extending the `Command` base (through your app's `ConsoleCommand` extension point), declaring its CLI surface as statics and implementing `handle()`.
+
+## Anatomy
+
+```ts
+import { Input } from 'voltis/console';
+import { defineSignature } from 'voltis/console';
+import { ConsoleCommand } from '@shared/Interface/Commands/ConsoleCommand';
+import { CalendarEventConflictChecker } from '@modules/Calendar/Domain/Services/CalendarEventConflictChecker';
+
+export class SyncCalendarCommand extends ConsoleCommand
+{
+    public static readonly signature = defineSignature('calendar:sync')
+        .argument('provider', { default: 'google', description: 'The calendar provider to sync from' })
+        .flag('dry-run', { description: 'Resolve conflicts without writing events' });
+
+    public static readonly description = 'Synchronise calendar events from an external provider.';
+
+    // Constructor dependencies resolve through the container, exactly
+    // like a controller's.
+    public constructor(private readonly conflictChecker: CalendarEventConflictChecker)
+    {
+        super();
+    }
+
+    public async handle(input: Input<typeof SyncCalendarCommand.signature>): Promise<number>
+    {
+        this.io.info(`Syncing calendar events from '${input.argument('provider')}'...`);
+
+        if (input.option('dry-run'))
+        {
+            this.io.comment('Dry run — no events will be written.');
+        }
+
+        return this.succeed(`Calendar sync for '${input.argument('provider')}' complete.`);
+    }
+}
+```
+
+## Where commands live — auto-discovery
+
+Commands are discovered from two conventional locations:
+
+- `modules/<Module>/Interface/Commands/`
+- `shared/Interface/Commands/`
+
+Drop a class there with a `static signature = defineSignature(...)` and it exists — `voltis list` shows it, `--help` renders it, and it dispatches by name. There is no registration step. Discovery reads the static signature from the source AST into a cached manifest (`storage/framework/cache/command-manifest.json`), which is why listing and help never need to load or instantiate your classes.
+
+Two consequences of the static scan:
+
+- **The class must be exported.** A non-exported class is invisible to discovery (and to production bundling).
+- **Signature declarations must be literal.** Names, descriptions, defaults, and shortcuts are read from the source text without executing it, so a computed value (a variable, an interpolated template, a spread) fails the manifest compile loudly, naming the file and class. See [Signatures](./signatures.md#literal-declarations-only).
+
+Commands outside the scanned paths (for example, shipped by a package) register explicitly on the userland `ConsoleKernel` — see [Configuration](./configuration.md#the-userland-consolekernel).
+
+## Dependency injection
+
+Both ends of a command inject:
+
+- **The constructor** resolves through the container — declare your services as parameters, exactly like a controller.
+- **`handle()` parameters** resolve by declared type: `Input`, `CommandContext`, and `ConsoleIo` are framework-provided, and anything else resolves from the container.
+
+```ts
+public async handle(
+    input: Input<typeof SyncCalendarCommand.signature>,
+    context: CommandContext,
+    io: ConsoleIo,
+    checker: CalendarEventConflictChecker
+): Promise<number>
+```
+
+Every parameter is optional — declare only what the command needs, in any order. `this.io` and `this.context` are always available as instance fields regardless.
+
+## Exit codes
+
+`handle()` may return a number, return nothing, or throw:
+
+| Outcome | Exit code |
+| --- | --- |
+| `return 0` / `return Command.SUCCESS` / return nothing | `0` |
+| `return Command.FAILURE` (or any number) | that number |
+| Parse or validation failure | `2` (`Command.INVALID`) |
+| Uncaught error | decided by the [exception chain](./exception-handling.md) — `1` by default |
+| Prompt cancelled with Ctrl+C | `130` |
+
+Two helpers cover the common endings:
+
+```ts
+return this.succeed('Import complete.');      // prints a success line, returns 0
+
+this.fail('Provider rejected the batch.');     // throws CommandFailedError → exit 1
+this.fail('Nothing to do.', 3);                // custom exit code
+```
+
+`fail()` renders as a plain error line without a stack trace — a deliberate failure is an outcome, not a crash.
+
+## Optional statics
+
+Beyond `signature` and `description`, a command may declare:
+
+| Static | Purpose |
+| --- | --- |
+| `promptForMissingInput = true` | Opt in to [auto-prompting](./prompts.md#auto-prompting-for-missing-arguments) for missing required arguments. |
+| `promptText = { user: 'Which user id?' }` | Per-argument question text for auto-prompt. |
+| `validation = SendEmailsValidation` | A [`CommandValidation`](./input-and-validation.md#commandvalidation) class run before `handle()`. |
+| `exceptionHandler = RetryAdviceHandler` | A per-command [exception handler](./exception-handling.md#per-command-handlers). |
+
+## Trapping signals
+
+Long-running commands (workers, watchers) can trap OS signals for the duration of the invocation:
+
+```ts
+public async handle(): Promise<void>
+{
+    this.trap(['SIGINT', 'SIGTERM'], (signal) => {
+        this.io.warn(`Received ${signal} — finishing the current job before exiting.`);
+        this.stopAcceptingWork();
+    });
+
+    await this.runWorkLoop();
+}
+```
+
+Trappable signals: `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, `SIGUSR1`, `SIGUSR2`. Every trapped listener is removed automatically once `handle()` settles, so traps never leak into later invocations in the same process.
+
+## Calling commands from application code
+
+A route handler, job, or scheduler can invoke a command programmatically on the booted app:
+
+```ts
+import { app } from 'voltis/system';
+import { SyncCalendarCommand } from '@modules/Calendar/Interface/Commands/SyncCalendarCommand';
+
+const { exitCode } = await app().callCommand(SyncCalendarCommand, ['google', '--dry-run']);
+```
+
+Prefer passing the command class — the name derives from the class's own signature, so the call site survives renames and minification. A raw name string is also accepted for genuinely dynamic dispatch:
+
+```ts
+await app().callCommand('calendar:sync', ['google']);
+```
+
+Parameters are argv-style strings, exactly what you would type after the command name in a terminal. The call runs the full pipeline — parse, validation, DI, exception handling — and returns `{ exitCode }` instead of exiting the process. The command's output writes to the process's stdout/stderr.
+
+`app().handleCommand(argv)` is the lower-level sibling used by entry files: it takes one whole argv (command name included) and returns the exit code.
+
+---
+
+## Related
+
+- [Signatures](./signatures.md) — everything `defineSignature` accepts, and the rules the builder enforces at declaration time.
+- [Input and validation](./input-and-validation.md) — reading parsed argv through the typed `Input`, and validating it with a schema.
+- [Output](./output.md) — the `ConsoleIo` facade behind `this.io`.
+- [Exception handling](./exception-handling.md) — what happens when `handle()` throws, and how to shape it.
+- [Serve and production](./serve-and-production.md) — how commands dispatch from a compiled production bundle.

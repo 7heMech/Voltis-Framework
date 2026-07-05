@@ -176,7 +176,7 @@ async function run(): Promise<void>
     // A fresh app cannot boot without APP_KEY — generating it belongs in
     // the first-run steps, before the dev server ever starts.
     console.log('  bun voltis key:generate');
-    console.log('  bun run dev\n');
+    console.log('  bun voltis serve\n');
 }
 
 run();
