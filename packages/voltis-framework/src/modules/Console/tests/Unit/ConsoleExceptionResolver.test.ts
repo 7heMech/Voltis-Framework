@@ -29,16 +29,12 @@ import {
 
 ensureTestLoggerBootstrapped();
 
-// TODO: Open bug — `ConsoleError` is abstract, but the shared
-// `ExceptionConstructor` type (`new (...args: never[]) => unknown`) rejects
-// abstract classes, so the family-wide registration documented on
-// ConsoleError's own JSDoc — `{ exceptions: [ConsoleError], handler: ... }` —
-// fails to typecheck in userland. Runtime dispatch is unaffected (the index
-// only walks prototype chains, never constructs). The candidate fix is
-// widening ExceptionConstructor to `abstract new (...args: never[]) =>
-// unknown` in the shared ExceptionHandling module — a framework decision.
-// Remove this bridge once that lands.
-const consoleErrorFamilyClass = ConsoleError as unknown as ExceptionConstructor;
+// ConsoleError is abstract. Assigning it to ExceptionConstructor without a
+// cast is a deliberate compile-level pin: the shared type must keep
+// accepting abstract exception bases (`abstract new`), or the documented
+// family-wide registration `{ exceptions: [ConsoleError], ... }` stops
+// typechecking in userland — this file fails tsc if that regresses.
+const consoleErrorFamilyClass: ExceptionConstructor = ConsoleError;
 
 // ---------------------------------------------------------------------------
 // Test handlers
@@ -398,18 +394,12 @@ describe("ConsoleExceptionResolver", () => {
             }
         });
 
-        // TODO: Open bug — the duplicate-mapping diagnostic reports
-        // 'ConsoleExceptionHandler' for BOTH handler names instead of the
-        // concrete subclass names. The abstract ConsoleExceptionHandler base
-        // declares `static displayName = "ConsoleExceptionHandler"`, which
-        // subclasses inherit via static inheritance, and readConstructorName
-        // prefers (inherited) displayName over the subclass's own `.name`.
-        // The HTTP sibling (HttpExceptionHandler) declares no displayName and
-        // its duplicate diagnostics name the concrete handlers correctly.
-        // Candidate fixes with different trade-offs (remove the base's
-        // displayName vs. make readConstructorName honour only own-property
-        // displayName) — left for a framework decision. Un-skip once fixed.
-        test.skip("the duplicate error names the concrete existing and conflicting handler classes", () => {
+        // Regression: statics are inherited, so before readConstructorName
+        // honoured only an OWN displayName, both handler names here reported
+        // as the abstract base 'ConsoleExceptionHandler' (its inherited
+        // displayName shadowed each subclass's real name) — a duplicate
+        // diagnostic that named neither conflicting class.
+        test("the duplicate error names the concrete existing and conflicting handler classes", () => {
             const container = buildContainer([ConsoleErrorFamilyHandler, CommandFailedSpecificHandler]);
             const mappings: ConsoleExceptionHandlerMapping[] = [
                 { exceptions: [CommandFailedError], handler: ConsoleErrorFamilyHandler },
