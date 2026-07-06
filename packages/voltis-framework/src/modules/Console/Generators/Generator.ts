@@ -153,6 +153,20 @@ export abstract class Generator extends Command
 
         const suffix = this.classNameSuffix();
 
+        // A name that reduces to the artefact suffix alone ('command',
+        // 'Middleware') would generate a class named after its own kind:
+        // self-extending stubs that cannot compile, or an empty CLI name
+        // for commands. Naming the thing itself is the fix.
+        if (joinedName === suffix)
+        {
+            throw new InvalidGeneratorNameError(rawName, {
+                guidance:
+                    `'${rawName}' names only the artefact type — nothing remains once the ` +
+                    `'${suffix}' suffix is applied. Name the thing itself ` +
+                    `(e.g. 'SyncOrders' becomes SyncOrders${suffix}).`,
+            });
+        }
+
         return joinedName.endsWith(suffix) ? joinedName : `${joinedName}${suffix}`;
     }
 

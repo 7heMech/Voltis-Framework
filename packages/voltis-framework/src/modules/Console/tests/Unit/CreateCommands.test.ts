@@ -441,6 +441,22 @@ describe("create:* generator commands", () => {
             expect(await Bun.file(joinPath(tempBasePath, "modules/Billing/Interface/Commands")).exists()).toBe(false);
         });
 
+        test("a suffix-only name is rejected before any write — 'create:command command' must not emit defineSignature('')", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const error = await runGeneratorExpectingError(
+                CommandCreateCommand,
+                { name: "command", module: "Billing" },
+                InvalidGeneratorNameError,
+                io
+            );
+
+            expect(error.message).toContain("names only the artefact type");
+            expect(io.startedTaskTitles).toEqual([]);
+            expect(await Bun.file(joinPath(tempBasePath, "modules/Billing/Interface/Commands")).exists()).toBe(false);
+        });
+
         test("an omitted name argument is rejected as an empty name, not written as an empty class", async () => {
             await shapeAsVoltisApp(["Billing"]);
 

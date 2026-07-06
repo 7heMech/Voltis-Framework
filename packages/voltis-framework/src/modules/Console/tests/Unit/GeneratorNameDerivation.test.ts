@@ -117,8 +117,20 @@ describe("Generator name derivation", () => {
             expect(new CommandNameProbe().derive("sync-users-command")).toBe("SyncUsersCommand");
         });
 
-        test("a name equal to the suffix itself passes through unchanged", () => {
-            expect(new CommandNameProbe().derive("command")).toBe("Command");
+        test("a name equal to the suffix itself is rejected — the class would be named after its own artefact kind", () => {
+            for (const suffixOnlyName of ["command", "Command", "COMMAND".toLowerCase()])
+            {
+                const error = deriveExpectingInvalidNameError(suffixOnlyName);
+
+                expect(error.message).toContain("names only the artefact type");
+                expect(error.message).toContain("'Command' suffix");
+            }
+        });
+
+        test("every artefact rejects its own suffix word — controller, middleware, and request generators included", () => {
+            expect(() => new ControllerNameProbe().derive("controller")).toThrow(InvalidGeneratorNameError);
+            expect(() => new MiddlewareNameProbe().derive("middleware")).toThrow(InvalidGeneratorNameError);
+            expect(() => new RequestNameProbe().derive("request")).toThrow(InvalidGeneratorNameError);
         });
 
         test("the suffix is only recognised at the end — a mid-name occurrence still gains the suffix", () => {

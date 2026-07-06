@@ -11,12 +11,13 @@ export class InvalidGeneratorNameError extends ConsoleError
 
     public override readonly code = "invalid-generator-name" as const;
 
-    public constructor(rawName: string, options?: { cause?: unknown })
+    public constructor(rawName: string, options?: { cause?: unknown; guidance?: string })
     {
         super(
             `Cannot derive a class name from '${rawName}'. ` +
-            `Use letters, digits, dashes, or underscores, starting with a letter ` +
-            `(e.g. 'SendEmails' or 'send-emails').`,
+            (options?.guidance ??
+                "Use letters, digits, dashes, or underscores, starting with a letter " +
+                "(e.g. 'SendEmails' or 'send-emails')."),
             options
         );
         this.name = "InvalidGeneratorNameError";

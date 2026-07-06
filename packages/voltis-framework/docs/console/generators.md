@@ -15,7 +15,7 @@ Every generator accepts:
 
 | Input | Meaning |
 | --- | --- |
-| `name` (argument) | The class name — accepted in any casing (`SyncCalendar`, `sync-calendar`, `syncCalendar` all derive the same class). The artefact suffix is appended when missing and never doubled: `SyncCalendar` and `SyncCalendarCommand` both produce `SyncCalendarCommand`. |
+| `name` (argument) | The class name — accepted in any casing (`SyncCalendar`, `sync-calendar`, `syncCalendar` all derive the same class). The artefact suffix is appended when missing and never doubled: `SyncCalendar` and `SyncCalendarCommand` both produce `SyncCalendarCommand`. A name that is only the artefact word (`command`, `Middleware`) is rejected — nothing would remain once the suffix is applied, so name the thing itself. |
 | `--module`, `-m` | The target module. When omitted in an interactive run, the generator scans `modules/` and asks; with a single module it targets it automatically; non-interactive runs must pass it explicitly. |
 | `--force` | Overwrite an existing file. Without it, an existing target fails loudly and the file is untouched. |
 
