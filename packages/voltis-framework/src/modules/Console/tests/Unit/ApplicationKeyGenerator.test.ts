@@ -1,4 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+
+import * as nodeCrypto from "node:crypto";
 
 import { ApplicationKeyGenerator } from "@voltis/modules/Console/Env/ApplicationKeyGenerator";
 import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
@@ -57,6 +59,35 @@ describe("ApplicationKeyGenerator", () => {
             const generatedKey = ApplicationKeyGenerator.generate();
 
             expect(generatedKey.material.kid).toMatch(/^[0-9a-f]{16}$/);
+        });
+    });
+
+    describe("generate — entropy source", () => {
+        test("draws exactly 32 bytes from node:crypto randomBytes, and the key embeds those exact bytes", () => {
+            // Shape and distinctness checks cannot tell a CSPRNG from
+            // Math.random() filler — this is the guard that pins the
+            // SOURCE. The spy passes through to the real randomBytes,
+            // so the generated key stays real entropy.
+            const randomBytesSpy = spyOn(nodeCrypto, "randomBytes");
+
+            try
+            {
+                const generatedKey = ApplicationKeyGenerator.generate();
+
+                expect(randomBytesSpy).toHaveBeenCalledTimes(1);
+                expect(randomBytesSpy).toHaveBeenCalledWith(32);
+
+                // The emitted key is the spy's exact bytes — the output
+                // genuinely derives from the CSPRNG draw, with no other
+                // entropy path in between.
+                const drawnBytes = randomBytesSpy.mock.results[0]?.value as Buffer;
+
+                expect(generatedKey.raw).toBe(`base64:${drawnBytes.toString("base64")}`);
+            }
+            finally
+            {
+                randomBytesSpy.mockRestore();
+            }
         });
     });
 
