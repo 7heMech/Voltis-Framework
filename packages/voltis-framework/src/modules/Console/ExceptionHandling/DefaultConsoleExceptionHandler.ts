@@ -1,6 +1,7 @@
 import type { CommandContext } from "@voltis/modules/Console/CommandContext";
 import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
 import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
+import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
 import { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCancelledError";
 import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
@@ -24,9 +25,15 @@ import { ValidationException } from "@voltis/modules/Validation/Exceptions/Valid
  *   and stack trace at `-v` and above), exit 1.
  * - Anything else → error line (stack trace at `-v` and above), exit 1.
  *
- * The deliberate outcomes (fail, cancel, invalid input) suppress log
- * reporting — they are results, not application failures. Genuine
- * crashes report at error level with the stack attached.
+ * The expected outcomes (fail, cancel, invalid input, and a prompt
+ * refused in a non-interactive run) suppress log reporting — they are
+ * results, not application failures, exactly as HTTP's default handler
+ * treats expected 4xx outcomes. Every other `ConsoleError` keeps its
+ * error-level entry DELIBERATELY: what remains reachable on the
+ * logging (application) tier — invalid exit codes, authoring and
+ * invariant failures — is a programmer error, and a loud log is the
+ * point. Genuine crashes report at error level with the stack
+ * attached.
  *
  * Every error-derived string renders through
  * `ControlCharacterSanitiser.sanitiseMultiline`: exception text that
@@ -43,6 +50,7 @@ export class DefaultConsoleExceptionHandler
             error instanceof ValidationException
             || error instanceof CommandFailedError
             || error instanceof PromptCancelledError
+            || error instanceof NonInteractivePromptError
         )
         {
             return ExceptionReport.suppress();

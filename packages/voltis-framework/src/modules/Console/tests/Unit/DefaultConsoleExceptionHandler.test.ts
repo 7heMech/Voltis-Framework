@@ -4,6 +4,7 @@ import { CommandContext } from "@voltis/modules/Console/CommandContext";
 import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
 import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
 import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
+import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
 import { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCancelledError";
 import { DefaultConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/DefaultConsoleExceptionHandler";
 import { Input } from "@voltis/modules/Console/Input/Input";
@@ -371,6 +372,15 @@ describe("DefaultConsoleExceptionHandler", () => {
             expect(report.isSuppressed).toBe(true);
         });
 
+        test("a NonInteractivePromptError is suppressed — a prompt refused in CI is a usage outcome, not a crash to page on", () => {
+            const handler = new DefaultConsoleExceptionHandler();
+            const captured = createCapturedContext();
+
+            const report = handler.report(new NonInteractivePromptError("the 'user' argument"), captured.context);
+
+            expect(report.isSuppressed).toBe(true);
+        });
+
         test("a generic Error reports at error level with the message and stack in context", () => {
             const handler = new DefaultConsoleExceptionHandler();
             const captured = createCapturedContext();
@@ -385,7 +395,7 @@ describe("DefaultConsoleExceptionHandler", () => {
             expect(typeof report.context.stack).toBe("string");
         });
 
-        test("a non-deliberate ConsoleError still reports — only the three deliberate outcomes are exempt", () => {
+        test("a non-expected ConsoleError still reports at error level — only the four expected outcomes are exempt", () => {
             const handler = new DefaultConsoleExceptionHandler();
             const captured = createCapturedContext();
             const error = new EnvFileMissingError("/app/.env");

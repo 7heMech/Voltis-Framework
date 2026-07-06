@@ -89,7 +89,7 @@ The floor beneath everything unclaimed. Its contract:
 | Any other `ConsoleError` (framework console errors) | its curated message (class name + stack from `-v`) | `1` |
 | Anything else | error line (stack trace from `-v`) | `1` |
 
-Deliberate outcomes stay quiet in the logs; unexpected crashes report at error level with the stack attached. On the bootless tier (no booted application) rendering still happens but nothing is logged — there is no logger to write to.
+Expected outcomes — bad input, a deliberate `fail()`, a cancelled prompt, a prompt refused in a non-interactive run — stay quiet in the logs, mirroring how the HTTP handler treats expected 4xx outcomes; unexpected crashes report at error level with the stack attached. On the bootless tier (no booted application) rendering still happens but nothing is logged — there is no logger to write to.
 
 Everything the default handler prints is defanged before it reaches the terminal: control characters (the ANSI/CSI/OSC escape introducers) are stripped from error messages and stack traces, so an exception that embeds untrusted input cannot inject escape sequences. Genuine newlines and tab alignment in multi-line messages are preserved. Handlers you write yourself should do the same with [`io.sanitise()`](./output.md#echoing-untrusted-input) when a message embeds input the command did not author.
 
