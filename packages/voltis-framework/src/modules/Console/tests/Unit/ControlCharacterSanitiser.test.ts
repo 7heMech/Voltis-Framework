@@ -80,6 +80,31 @@ describe("ControlCharacterSanitiser", () => {
         });
     });
 
+    describe("sanitiseMultiline — the layout-preserving variant for block text", () => {
+        test("newlines and tabs survive while the escape introducer is stripped", () => {
+            const guidance = "Missing .env file.\n\tRun: cp .env.example .env\u001B[31m";
+
+            expect(ControlCharacterSanitiser.sanitiseMultiline(guidance)).toBe(
+                "Missing .env file.\n\tRun: cp .env.example .env[31m"
+            );
+        });
+
+        test("carriage returns are stripped — a lone CR is a line-overwrite primitive, and CRLF collapses to a plain newline", () => {
+            const crafted = "shown\roverwritten\r\nnext";
+
+            expect(ControlCharacterSanitiser.sanitiseMultiline(crafted)).toBe("shownoverwritten\nnext");
+        });
+
+        test("NUL, DEL, and the single-byte C1 CSI are removed exactly as in the inline variant", () => {
+            expect(ControlCharacterSanitiser.sanitiseMultiline("\u0000a\u007Fb\u009Bc")).toBe("abc");
+        });
+
+        test("the two variants differ only on layout characters: sanitise() strips the newline this variant keeps", () => {
+            expect(ControlCharacterSanitiser.sanitise("a\nb")).toBe("ab");
+            expect(ControlCharacterSanitiser.sanitiseMultiline("a\nb")).toBe("a\nb");
+        });
+    });
+
     test("sanitising is idempotent — a second pass changes nothing", () => {
         const once = ControlCharacterSanitiser.sanitise("\u001B[31mx\u0000y");
 

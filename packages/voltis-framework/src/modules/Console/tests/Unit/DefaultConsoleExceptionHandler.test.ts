@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { CommandContext } from "@voltis/modules/Console/CommandContext";
 import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
+import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
 import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
 import { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCancelledError";
 import { DefaultConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/DefaultConsoleExceptionHandler";
@@ -71,6 +72,24 @@ function createCapturedContext(verbosity: Verbosity = Verbosity.Normal): Capture
         stdout: () => stdoutText,
         stderr: () => stderrText,
     };
+}
+
+/**
+ * Minimal concrete ConsoleError for exercising the curated-message
+ * path with attacker-shaped message text (the shipped subclasses all
+ * carry fixed, authored messages).
+ */
+class ProbeConsoleError extends ConsoleError
+{
+    public static override readonly displayName: string = "ProbeConsoleError";
+
+    public readonly code = "probe";
+
+    public constructor(message: string)
+    {
+        super(message);
+        this.name = "ProbeConsoleError";
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -258,6 +277,69 @@ describe("DefaultConsoleExceptionHandler", () => {
                 expect(exitCode).toBe(ExitCode.Failure);
                 expect(captured.stderr()).toBe(expectedLine);
             }
+        });
+    });
+
+    describe("render — error-derived text is defanged before it reaches the terminal", () => {
+        test("an escape sequence in an unexpected error's message is stripped; the printable remainder still renders", () => {
+            const handler = new DefaultConsoleExceptionHandler();
+            const captured = createCapturedContext();
+
+            const exitCode = handler.render(new Error("\u001B]0;pwned\u0007boom"), captured.context);
+
+            expect(exitCode).toBe(ExitCode.Failure);
+            expect(captured.stderr()).toContain("Error: ]0;pwnedboom");
+            expect(captured.stderr().includes("\u001B")).toBe(false);
+            expect(captured.stderr().includes("\u0007")).toBe(false);
+        });
+
+        test("a genuinely multi-line failure message keeps its newlines and tab alignment — defanging never mangles real layout", () => {
+            const handler = new DefaultConsoleExceptionHandler();
+            const captured = createCapturedContext();
+
+            const exitCode = handler.render(
+                new CommandFailedError("Import aborted.\n\t3 rows were invalid.", 3),
+                captured.context
+            );
+
+            expect(exitCode).toBe(3);
+            expect(captured.stderr()).toContain("Import aborted.\n\t3 rows were invalid.");
+        });
+
+        test("an injected single-byte C1 CSI in a ConsoleError's curated message is defanged", () => {
+            const handler = new DefaultConsoleExceptionHandler();
+            const captured = createCapturedContext();
+
+            const exitCode = handler.render(new ProbeConsoleError("wipe\u009B2Jattempt"), captured.context);
+
+            expect(exitCode).toBe(ExitCode.Failure);
+            expect(captured.stderr()).toContain("wipe2Jattempt");
+            expect(captured.stderr().includes("\u009B")).toBe(false);
+        });
+
+        test("a crafted validation message is defanged while the '  field: message' shape survives (exit 2)", () => {
+            const handler = new DefaultConsoleExceptionHandler();
+            const captured = createCapturedContext();
+            const error = new ValidationException({ year: ["\u001B[31mnot a year"] });
+
+            const exitCode = handler.render(error, captured.context);
+
+            expect(exitCode).toBe(ExitCode.Invalid);
+            expect(captured.stderr()).toContain("  year: [31mnot a year");
+            expect(captured.stderr().includes("\u001B")).toBe(false);
+        });
+
+        test("a stack trace rendered at -v is defanged too — the message inside the stack cannot re-arm the injection", () => {
+            const handler = new DefaultConsoleExceptionHandler();
+            const captured = createCapturedContext(Verbosity.Verbose);
+
+            const exitCode = handler.render(new Error("boom \u001B[31mred"), captured.context);
+
+            expect(exitCode).toBe(ExitCode.Failure);
+            // The stack rendered (frame lines survive the defang pass)…
+            expect(captured.stderr()).toContain("at ");
+            // …and no escape introducer reached stderr anywhere.
+            expect(captured.stderr().includes("\u001B")).toBe(false);
         });
     });
 

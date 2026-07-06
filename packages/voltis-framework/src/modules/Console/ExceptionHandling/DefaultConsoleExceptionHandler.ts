@@ -2,6 +2,7 @@ import type { CommandContext } from "@voltis/modules/Console/CommandContext";
 import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
 import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
 import { PromptCancelledError } from "@voltis/modules/Console/Errors/PromptCancelledError";
+import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
@@ -26,6 +27,11 @@ import { ValidationException } from "@voltis/modules/Validation/Exceptions/Valid
  * The deliberate outcomes (fail, cancel, invalid input) suppress log
  * reporting — they are results, not application failures. Genuine
  * crashes report at error level with the stack attached.
+ *
+ * Every error-derived string renders through
+ * `ControlCharacterSanitiser.sanitiseMultiline`: exception text that
+ * embeds untrusted input cannot inject terminal escape sequences,
+ * while genuine newlines and tab alignment survive untouched.
  */
 export class DefaultConsoleExceptionHandler
 {
@@ -69,7 +75,7 @@ export class DefaultConsoleExceptionHandler
 
         if (error instanceof CommandFailedError)
         {
-            context.io.error(error.message);
+            context.io.error(ControlCharacterSanitiser.sanitiseMultiline(error.message));
 
             return error.exitCode;
         }
@@ -90,7 +96,7 @@ export class DefaultConsoleExceptionHandler
         {
             for (const message of messages)
             {
-                context.io.error(`  ${fieldPath}: ${message}`);
+                context.io.error(ControlCharacterSanitiser.sanitiseMultiline(`  ${fieldPath}: ${message}`));
             }
         }
 
@@ -105,11 +111,11 @@ export class DefaultConsoleExceptionHandler
      */
     private renderConsoleError(error: ConsoleError, context: CommandContext): number
     {
-        context.io.error(error.message);
+        context.io.error(ControlCharacterSanitiser.sanitiseMultiline(error.message));
 
         if (context.io.isVerbose() && error.stack !== undefined)
         {
-            context.io.error(error.stack);
+            context.io.error(ControlCharacterSanitiser.sanitiseMultiline(error.stack));
         }
 
         return ExitCode.Failure;
@@ -119,16 +125,16 @@ export class DefaultConsoleExceptionHandler
     {
         if (error instanceof Error)
         {
-            context.io.error(`${error.name}: ${error.message}`);
+            context.io.error(ControlCharacterSanitiser.sanitiseMultiline(`${error.name}: ${error.message}`));
 
             if (context.io.isVerbose() && error.stack !== undefined)
             {
-                context.io.error(error.stack);
+                context.io.error(ControlCharacterSanitiser.sanitiseMultiline(error.stack));
             }
         }
         else
         {
-            context.io.error(String(error));
+            context.io.error(ControlCharacterSanitiser.sanitiseMultiline(String(error)));
         }
 
         return ExitCode.Failure;

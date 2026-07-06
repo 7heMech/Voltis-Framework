@@ -35,7 +35,7 @@ this.io.error(`No user named "${this.io.sanitise(providedName)}" exists.`);
 
 Only the escape introducers are removed — a sequence remainder such as `[31m` stays visible as plain text, so the echo still shows what was actually passed. Printable Unicode (accents, emoji, RTL text) passes through untouched.
 
-Sanitise the untrusted **value**, never your whole styled message: the write verbs apply their own palette styling after interpolation, so framework styling is unaffected either way. The framework already defangs its own echoes — unknown command names and argv parse issues — the same way.
+Sanitise the untrusted **value**, never your whole styled message: the write verbs apply their own palette styling after interpolation, so framework styling is unaffected either way. The framework already defangs its own echoes the same way — unknown command names, argv parse issues, and everything the [default exception handler](./exception-handling.md#the-default-handler) renders (there with newlines and tabs preserved, so genuine multi-line messages survive intact).
 
 ## Verbosity and quiet
 
