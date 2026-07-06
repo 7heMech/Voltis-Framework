@@ -34,6 +34,7 @@ import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
+import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
 import type { Application } from "@voltis/modules/System/Application";
 
 export type ConsoleKernelOptions = {
@@ -614,7 +615,30 @@ export class ConsoleKernel
                     ? resolverCrashError.message
                     : String(resolverCrashError);
 
-                context.io.error(`Console exception handler crashed (${crashSummary}) — using the framework default.`);
+                // The crash gets its own ERROR log entry (mirroring the
+                // HTTP kernel) — without it the failure would be
+                // invisible to the log pipeline in production.
+                writeConsoleExceptionReport(
+                    ExceptionReport.error("Console exception handler crashed — using the framework default.", {
+                        error: crashSummary,
+                        stack: resolverCrashError instanceof Error ? resolverCrashError.stack : undefined,
+                    }),
+                    context
+                );
+
+                // The resolver reports before it renders, so a render()
+                // crash has already written the original's single log
+                // entry — the floor must not write it again. When the
+                // crash was in report() itself, the original's entry is
+                // forfeited and the crash entry above is the loud
+                // signal: the same under-report-over-double-report trade
+                // the HTTP kernel makes.
+                alreadyReported = true;
+
+                context.io.error(
+                    `Console exception handler crashed (${context.io.sanitise(crashSummary)}) — ` +
+                    "using the framework default."
+                );
             }
         }
 

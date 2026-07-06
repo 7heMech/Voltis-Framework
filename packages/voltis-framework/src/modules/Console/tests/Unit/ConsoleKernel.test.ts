@@ -13,6 +13,8 @@ import { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinit
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import type { Application } from "@voltis/modules/System/Application";
+import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * Kernel routing and exit-code coverage — the dispatch behaviours
@@ -243,6 +245,30 @@ class CrashingReportGlobalHandler extends ConsoleExceptionHandler
     {
         throw new Error("handler exploded mid-report");
     }
+}
+
+/** Reports successfully, then crashes while rendering — the original's log entry is already written when the crash escapes. */
+class CrashingRenderGlobalHandler extends ConsoleExceptionHandler
+{
+    public override report(): ExceptionReport
+    {
+        return ExceptionReport.error("recorded by the global handler");
+    }
+
+    public override async render(): Promise<number | null>
+    {
+        throw new Error("handler exploded mid-render");
+    }
+}
+
+/**
+ * `writeConsoleExceptionReport` only null-checks the application before
+ * writing through the global logger — a structural stand-in is enough
+ * to open the log path in a unit test.
+ */
+function createFakeApplication(): Application
+{
+    return {} as unknown as Application;
 }
 
 /** Reports (suppressed) but leaves the base `render()` returning null. */
@@ -717,6 +743,81 @@ describe("ConsoleKernel", () => {
             );
             // The handler's crash never replaced the original exception.
             expect(captured.stderr()).toContain("ChainProbeError: kernel chain probe boom");
+        });
+
+        test("a handler that crashes in render() after reporting keeps the single-log-entry rule — the floor renders without re-reporting", async () => {
+            const capturingLogger = installCapturingLogger();
+
+            try
+            {
+                const captured = createCapturedStreams();
+                const kernel = createKernelWith(captured.streams, {
+                    serviceContainer: createFakeServiceContainer(),
+                    application: createFakeApplication(),
+                    explicitCommands: [ChainExplodingCommand],
+                    exceptionHandlers: [{ exceptions: [ChainProbeError], handler: CrashingRenderGlobalHandler }],
+                });
+
+                const exitCode = await kernel.handle(["chain:explode"]);
+                await flushTestLogger();
+
+                expect(exitCode).toBe(1);
+                expect(captured.stderr()).toContain(
+                    "Console exception handler crashed (handler exploded mid-render) — using the framework default."
+                );
+                expect(captured.stderr()).toContain("ChainProbeError: kernel chain probe boom");
+
+                const loggedMessages = capturingLogger.transport.records().map((record) => record.message);
+
+                // The handler's report wrote the original's entry exactly once…
+                expect(loggedMessages.filter((message) => message === "recorded by the global handler")).toHaveLength(1);
+
+                // …the floor did not write a second entry for the original…
+                expect(loggedMessages.filter((message) => message === "kernel chain probe boom")).toHaveLength(0);
+
+                // …and the crash itself reached the log pipeline.
+                expect(
+                    loggedMessages.filter((message) => message.startsWith("Console exception handler crashed"))
+                ).toHaveLength(1);
+            }
+            finally
+            {
+                capturingLogger.restore();
+            }
+        });
+
+        test("a crash inside report() forfeits the original's log entry — the crash entry is the signal, never a double report", async () => {
+            const capturingLogger = installCapturingLogger();
+
+            try
+            {
+                const captured = createCapturedStreams();
+                const kernel = createKernelWith(captured.streams, {
+                    serviceContainer: createFakeServiceContainer(),
+                    application: createFakeApplication(),
+                    explicitCommands: [ChainExplodingCommand],
+                    exceptionHandlers: [{ exceptions: [ChainProbeError], handler: CrashingReportGlobalHandler }],
+                });
+
+                const exitCode = await kernel.handle(["chain:explode"]);
+                await flushTestLogger();
+
+                expect(exitCode).toBe(1);
+
+                const loggedMessages = capturingLogger.transport.records().map((record) => record.message);
+
+                expect(
+                    loggedMessages.filter((message) => message.startsWith("Console exception handler crashed"))
+                ).toHaveLength(1);
+                expect(loggedMessages.filter((message) => message === "kernel chain probe boom")).toHaveLength(0);
+
+                // stderr still carries the original for the operator.
+                expect(captured.stderr()).toContain("ChainProbeError: kernel chain probe boom");
+            }
+            finally
+            {
+                capturingLogger.restore();
+            }
         });
 
         test("an AlreadyReportedError from the per-command layer is unwrapped — the default renders the ORIGINAL error", async () => {
