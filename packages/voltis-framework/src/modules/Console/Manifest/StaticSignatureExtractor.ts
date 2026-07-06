@@ -92,13 +92,23 @@ export class StaticSignatureExtractor
 
             extractedCommands.push({
                 commandName: commandSignature.commandName,
-                description: this.readStaticStringLiteral(classDefinition.classDeclaration, "description"),
+                description: this.readStaticStringLiteral(
+                    parsedFile,
+                    classDefinition.className,
+                    classDefinition.classDeclaration,
+                    "description"
+                ),
                 classKey: `${parsedFile.relativePath}#${classDefinition.className}`,
                 className: classDefinition.className,
                 exportKind: classDefinition.exportKind,
                 registryNamedExportIdentifier: classDefinition.registryNamedExportIdentifier,
                 promptForMissingInput:
-                    this.readStaticBooleanLiteral(classDefinition.classDeclaration, "promptForMissingInput") ?? false,
+                    this.readStaticBooleanLiteral(
+                        parsedFile,
+                        classDefinition.className,
+                        classDefinition.classDeclaration,
+                        "promptForMissingInput"
+                    ) ?? false,
                 signature: {
                     arguments: commandSignature.argumentDefinitions,
                     options: commandSignature.optionDefinitions,
@@ -380,7 +390,18 @@ export class StaticSignatureExtractor
         return null;
     }
 
-    private readStaticStringLiteral(classDeclaration: ts.ClassDeclaration, propertyName: string): string | null
+    /**
+     * An absent static is a graceful default; a present-but-computed
+     * one throws. Collapsing the two would let the manifest silently
+     * diverge from source intent (a computed description vanishing
+     * from help, a computed prompt opt-in recorded as false).
+     */
+    private readStaticStringLiteral(
+        parsedFile: ParsedSourceFile,
+        className: string,
+        classDeclaration: ts.ClassDeclaration,
+        propertyName: string
+    ): string | null
     {
         const initialiser = this.findStaticPropertyInitialiser(classDeclaration, propertyName);
 
@@ -394,10 +415,19 @@ export class StaticSignatureExtractor
             return initialiser.text;
         }
 
-        return null;
+        throw this.declarationError(
+            parsedFile,
+            className,
+            `the '${propertyName}' static must be a literal string, or omitted`
+        );
     }
 
-    private readStaticBooleanLiteral(classDeclaration: ts.ClassDeclaration, propertyName: string): boolean | null
+    private readStaticBooleanLiteral(
+        parsedFile: ParsedSourceFile,
+        className: string,
+        classDeclaration: ts.ClassDeclaration,
+        propertyName: string
+    ): boolean | null
     {
         const initialiser = this.findStaticPropertyInitialiser(classDeclaration, propertyName);
 
@@ -416,7 +446,11 @@ export class StaticSignatureExtractor
             return false;
         }
 
-        return null;
+        throw this.declarationError(
+            parsedFile,
+            className,
+            `the '${propertyName}' static must be the literal true or false, or omitted`
+        );
     }
 
     private declarationError(

@@ -202,7 +202,7 @@ export class BareCommand
             expect(commands[0]?.promptForMissingInput).toBe(false);
         });
 
-        test("a computed (non-literal) description static reads as null rather than an error — only literal statics are visible", () => {
+        test("a computed (non-literal) description static fails the compile — a silent null would vanish from help without a trace", () => {
             const source = `
 function describeCommand(): string
 {
@@ -216,12 +216,13 @@ export class ComputedDescriptionCommand
 }
 `;
 
-            const commands = extractCommands(source);
+            const extractionError = extractionErrorFor(source);
 
-            expect(commands[0]?.description).toBeNull();
+            expect(extractionError.message).toContain("ComputedDescriptionCommand");
+            expect(extractionError.message).toContain("the 'description' static must be a literal string, or omitted");
         });
 
-        test("a non-literal promptForMissingInput static reads as false rather than an error", () => {
+        test("a non-literal promptForMissingInput static fails the compile — recording false would silently switch prompting off", () => {
             const source = `
 const shouldPrompt = true;
 
@@ -232,9 +233,12 @@ export class ComputedPromptCommand
 }
 `;
 
-            const commands = extractCommands(source);
+            const extractionError = extractionErrorFor(source);
 
-            expect(commands[0]?.promptForMissingInput).toBe(false);
+            expect(extractionError.message).toContain("ComputedPromptCommand");
+            expect(extractionError.message).toContain(
+                "the 'promptForMissingInput' static must be the literal true or false, or omitted"
+            );
         });
     });
 

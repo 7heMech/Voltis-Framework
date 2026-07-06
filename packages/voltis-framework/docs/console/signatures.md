@@ -101,6 +101,8 @@ public static readonly signature = defineSignature(commandNameFromConfig)
     .option('queue', { default: `${prefix}-queue` });
 ```
 
+The same rule covers the optional metadata statics: `static description` must be a literal string and `static promptForMissingInput` a literal `true` / `false` — or omitted entirely. A computed value fails the manifest compile rather than silently recording the default (a vanished description, prompting quietly switched off).
+
 The extractor replays the chain through the real builder, so every rule on this page is enforced identically whether the class is loaded at runtime or only ever seen by the scanner.
 
 ---
