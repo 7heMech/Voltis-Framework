@@ -80,10 +80,12 @@ Every parameter is optional — declare only what the command needs, in any orde
 | Outcome | Exit code |
 | --- | --- |
 | `return 0` / `return Command.SUCCESS` / return nothing | `0` |
-| `return Command.FAILURE` (or any number) | that number |
+| `return Command.FAILURE` (or any integer 0–255) | that number |
 | Parse or validation failure | `2` (`Command.INVALID`) |
 | Uncaught error | decided by the [exception chain](./exception-handling.md) — `1` by default |
 | Prompt cancelled with Ctrl+C | `130` |
+
+Exit codes are one POSIX byte: `handle()` must return an integer from 0 to 255, or nothing. Anything else — `256`, a negative, a fraction, `NaN` — is rejected loud rather than silently truncated by `process.exit` (256 would wrap to 0 and report success). The same rule applies to the exit code passed to `this.fail(...)`.
 
 Two helpers cover the common endings:
 

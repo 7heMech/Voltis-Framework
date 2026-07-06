@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { Command } from "@voltis/modules/Console/Command";
+import { InvalidExitCodeError } from "@voltis/modules/Console/Errors/InvalidExitCodeError";
 import { CommandContext } from "@voltis/modules/Console/CommandContext";
 import { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
 import { Input } from "@voltis/modules/Console/Input/Input";
@@ -225,19 +226,20 @@ describe("ConsoleCommandInvoker", () => {
             expect(await harness.invoke(AsyncVoidCommand)).toBe(0);
         });
 
-        test("any number passes through untouched — negative, fractional, and NaN values are the caller's concern, not the invoker's", async () => {
-            // The coded contract is a typeof check: every number is a
-            // valid handle() result. Clamping to the OS exit-code range
-            // happens at the process boundary, not here.
+        test("out-of-range and non-integer exit codes are rejected — the POSIX exit byte would truncate them into lies", async () => {
+            // process.exit(256) reports 0 — a failure silently becoming
+            // success. NaN, fractions, and negatives are equally
+            // unrepresentable in the single exit-status byte.
             const harness = createInvocationHarness();
-            const oddNumericReturns = [-5, 3.5, Number.NaN];
-            const observedExitCodes: number[] = [];
+            const invalidNumericReturns = [256, -5, 3.5, Number.NaN];
 
-            for (const numericReturn of oddNumericReturns)
+            for (const numericReturn of invalidNumericReturns)
             {
-                class OddNumberCommand extends Command
+                class OutOfRangeCommand extends Command
                 {
-                    public static readonly signature = defineSignature("test:odd");
+                    public static override readonly displayName: string = "OutOfRangeCommand";
+
+                    public static readonly signature = defineSignature("test:out-of-range");
 
                     public handle(): number
                     {
@@ -245,12 +247,39 @@ describe("ConsoleCommandInvoker", () => {
                     }
                 }
 
-                observedExitCodes.push(await harness.invoke(OddNumberCommand));
-            }
+                const outcome = await settleInvocation(harness.invoke(OutOfRangeCommand));
 
-            expect(observedExitCodes[0]).toBe(-5);
-            expect(observedExitCodes[1]).toBe(3.5);
-            expect(Number.isNaN(observedExitCodes[2])).toBe(true);
+                expect(outcome.resolved).toBe(false);
+
+                if (outcome.resolved === true)
+                {
+                    throw new Error("unreachable");
+                }
+
+                expect(outcome.thrown).toBeInstanceOf(InvalidExitCodeError);
+                expect((outcome.thrown as Error).message).toContain("exit codes must be integers from 0 to 255");
+                expect((outcome.thrown as Error).message).toContain(`(${numericReturn})`);
+            }
+        });
+
+        test("the range boundaries pass — 0, the 130 cancellation convention, and 255 are all valid returns", async () => {
+            const harness = createInvocationHarness();
+            const validReturns = [0, 130, 255];
+
+            for (const validReturn of validReturns)
+            {
+                class BoundaryCommand extends Command
+                {
+                    public static readonly signature = defineSignature("test:boundary");
+
+                    public handle(): number
+                    {
+                        return validReturn;
+                    }
+                }
+
+                expect(await harness.invoke(BoundaryCommand)).toBe(validReturn);
+            }
         });
 
         test("a handle() returning a string is rejected with the exit-code contract error naming the command and the received type", async () => {
@@ -279,7 +308,7 @@ describe("ConsoleCommandInvoker", () => {
                 throw new Error("unreachable");
             }
 
-            expect(outcome.thrown).toBeInstanceOf(Error);
+            expect(outcome.thrown).toBeInstanceOf(InvalidExitCodeError);
             expect((outcome.thrown as Error).message).toContain(
                 "Command 'StringExitCommand.handle()' must return an exit code number or nothing (success)."
             );

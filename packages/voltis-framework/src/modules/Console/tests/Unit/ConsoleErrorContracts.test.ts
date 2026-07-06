@@ -11,6 +11,7 @@ import { DuplicateEnvKeyError } from "@voltis/modules/Console/Errors/DuplicateEn
 import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
 import { GeneratorTargetExistsError } from "@voltis/modules/Console/Errors/GeneratorTargetExistsError";
 import { InvalidEnvKeyError } from "@voltis/modules/Console/Errors/InvalidEnvKeyError";
+import { InvalidExitCodeError } from "@voltis/modules/Console/Errors/InvalidExitCodeError";
 import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
 import { InvalidSignatureDefinitionError } from "@voltis/modules/Console/Errors/InvalidSignatureDefinitionError";
 import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInteractivePromptError";
@@ -89,6 +90,13 @@ const errorContractEntries: readonly ErrorContractEntry[] = [
         createWithCause: (cause) => new InvalidEnvKeyError("MY KEY", "/srv/app/.env", { cause: cause }),
     },
     {
+        errorClass: InvalidExitCodeError,
+        expectedName: "InvalidExitCodeError",
+        expectedCode: "invalid-exit-code",
+        create: () => new InvalidExitCodeError("Command 'DeployCommand.handle()' returned an invalid exit code (256) — exit codes must be integers from 0 to 255."),
+        createWithCause: (cause) => new InvalidExitCodeError("Invalid exit code.", { cause: cause }),
+    },
+    {
         errorClass: InvalidSignatureDefinitionError,
         expectedName: "InvalidSignatureDefinitionError",
         expectedCode: "invalid-signature-definition",
@@ -144,6 +152,7 @@ const expectedErrorsDirectoryFiles: readonly string[] = [
     "EnvFileMissingError.ts",
     "GeneratorTargetExistsError.ts",
     "InvalidEnvKeyError.ts",
+    "InvalidExitCodeError.ts",
     "InvalidGeneratorNameError.ts",
     "InvalidSignatureDefinitionError.ts",
     "NonInteractivePromptError.ts",

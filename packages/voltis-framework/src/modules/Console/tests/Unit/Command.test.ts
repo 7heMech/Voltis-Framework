@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { Command } from "@voltis/modules/Console/Command";
 import { CommandContext } from "@voltis/modules/Console/CommandContext";
 import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
+import { InvalidExitCodeError } from "@voltis/modules/Console/Errors/InvalidExitCodeError";
 import { Input } from "@voltis/modules/Console/Input/Input";
 import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
@@ -184,6 +185,14 @@ describe("Command", () => {
                 expect(failure.message).toBe("Command failed.");
                 expect(failure.exitCode).toBe(ExitCode.Failure);
             }
+        });
+
+        test("an out-of-range exit code is rejected at construction — fail('...', 256) must not truncate to a success exit", () => {
+            const probe = createBoundProbe();
+
+            expect(() => probe.command.callFail("Deploy failed.", 256)).toThrow(InvalidExitCodeError);
+            expect(() => probe.command.callFail("Deploy failed.", -1)).toThrow(InvalidExitCodeError);
+            expect(() => probe.command.callFail("Deploy failed.", 1.5)).toThrow(InvalidExitCodeError);
         });
 
         test("carries both a custom message and a custom exit code", () => {

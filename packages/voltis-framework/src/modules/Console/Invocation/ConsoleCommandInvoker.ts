@@ -1,5 +1,6 @@
 import type { Command } from "@voltis/modules/Console/Command";
 import type { CommandContext } from "@voltis/modules/Console/CommandContext";
+import { InvalidExitCodeError } from "@voltis/modules/Console/Errors/InvalidExitCodeError";
 import type { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
 import { writeConsoleExceptionReport } from "@voltis/modules/Console/ExceptionHandling/writeConsoleExceptionReport";
 import type { Input } from "@voltis/modules/Console/Input/Input";
@@ -179,10 +180,20 @@ export class ConsoleCommandInvoker
 
         if (typeof handleResult === "number")
         {
+            // Exit statuses are a single POSIX byte — process.exit(256)
+            // truncates to 0 and a failure silently reports success.
+            if (Number.isInteger(handleResult) === false || handleResult < 0 || handleResult > 255)
+            {
+                throw new InvalidExitCodeError(
+                    `Command '${readConstructorName(commandClass)}.handle()' returned an invalid exit code ` +
+                    `(${handleResult}) — exit codes must be integers from 0 to 255.`
+                );
+            }
+
             return handleResult;
         }
 
-        throw new Error(
+        throw new InvalidExitCodeError(
             `Command '${readConstructorName(commandClass)}.handle()' must return an exit code number ` +
             `or nothing (success). Received '${typeof handleResult}' instead.`
         );

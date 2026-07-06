@@ -1,4 +1,5 @@
 import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
+import { InvalidExitCodeError } from "@voltis/modules/Console/Errors/InvalidExitCodeError";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 
 /**
@@ -19,6 +20,16 @@ export class CommandFailedError extends ConsoleError
     {
         super(message, options);
         this.name = "CommandFailedError";
+
+        // Same POSIX single-byte contract the invoker enforces on
+        // handle() results — fail('...', 256) must not truncate to 0.
+        if (Number.isInteger(exitCode) === false || exitCode < 0 || exitCode > 255)
+        {
+            throw new InvalidExitCodeError(
+                `A CommandFailedError exit code must be an integer from 0 to 255 — received ${exitCode}.`
+            );
+        }
+
         this.exitCode = exitCode;
     }
 }
