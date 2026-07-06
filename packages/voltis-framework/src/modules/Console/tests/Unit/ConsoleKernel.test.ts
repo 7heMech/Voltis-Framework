@@ -111,6 +111,33 @@ function createFakeServiceContainer(): ServiceContainer
 }
 
 /**
+ * A container whose class-key loading fails the way a command file
+ * with a broken import fails in dev: the dynamic import throws before
+ * a constructor is ever returned.
+ */
+function createBrokenClassLoadingContainer(): ServiceContainer
+{
+    const container = {
+        resolve: async function (): Promise<never>
+        {
+            throw new Error("unreachable — class loading fails first");
+        },
+        findClassMetadataByConstructor: function (): null
+        {
+            return null;
+        },
+        loadConstructorByClassKey: async function (): Promise<never>
+        {
+            throw new Error(
+                "Cannot find module './PdfExporter' from 'modules/Reporting/Interface/Commands/ReportStatsCommand.ts'"
+            );
+        },
+    };
+
+    return container as unknown as ServiceContainer;
+}
+
+/**
  * A manifest whose single command carries a deliberately unloadable
  * `classKey`. Any path that tried to load the class would blow up, so
  * an invocation that succeeds against this manifest has provably
@@ -429,6 +456,37 @@ describe("ConsoleKernel", () => {
             const kernel = createKernel(captured.streams);
 
             const result = await kernel.call("frobnicate");
+
+            expect(result.exitCode).toBe(1);
+        });
+    });
+
+    describe("handle — dispatch failures before invocation resolve to exit codes, never rejections", () => {
+        test("a command class that fails to load renders through the default handler and exits 1 — the promise resolves", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernelWith(captured.streams, {
+                commandManifest: createManifestWithUnloadableCommand(),
+                serviceContainer: createBrokenClassLoadingContainer(),
+            });
+
+            const exitCode = await kernel.handle(["report:stats", "42"]);
+
+            expect(exitCode).toBe(1);
+
+            // The default handler's unexpected-error line — proof the
+            // failure took the exception chain rather than escaping
+            // handle() as a rejection.
+            expect(captured.stderr()).toContain("Error: Cannot find module './PdfExporter'");
+        });
+
+        test("call() resolves { exitCode: 1 } for the same class-load failure instead of rejecting", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernelWith(captured.streams, {
+                commandManifest: createManifestWithUnloadableCommand(),
+                serviceContainer: createBrokenClassLoadingContainer(),
+            });
+
+            const result = await kernel.call("report:stats", ["42"]);
 
             expect(result.exitCode).toBe(1);
         });

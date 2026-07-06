@@ -10,6 +10,8 @@ Three layers get a chance at every uncaught error, closest first:
 2. **App-wide mappings** — declared on the userland `ConsoleKernel` in `bootstrap/ConsoleKernel.ts`.
 3. **The framework default** — always runs as the safety floor for anything unclaimed.
 
+The guarantee covers the whole dispatch pipeline, not just your `handle()` method: a failure during command resolution, class loading (a command file with a broken import), argv parsing, or the list/help views still renders cleanly and produces a deterministic exit code. Those pre-command failures go straight to the framework default handler — layers 1 and 2 interpret failures of a *running* command, and no command was running yet.
+
 ## Writing a handler
 
 A console handler extends `ConsoleExceptionHandler` and follows the same two-method contract as every Voltis exception handler: `report()` declares the log entry, `render()` shapes the outcome — here, an **exit code** instead of an HTTP response. Returning `null` from `render()` passes the error to the next layer.

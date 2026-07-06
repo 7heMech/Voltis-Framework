@@ -16,7 +16,7 @@ import { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifes
 import { ConsoleEnvironmentPolicy } from "@voltis/modules/Console/Invocation/ConsoleEnvironmentPolicy";
 import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
 import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
-import { GlobalFlagExtractor } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
+import { GlobalFlagExtractor, type GlobalFlagExtraction } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
 import { SignatureArgvParser } from "@voltis/modules/Console/Parsing/SignatureArgvParser";
 import type { SignatureParseIssue } from "@voltis/modules/Console/Parsing/SignatureParseIssue";
 import {
@@ -26,6 +26,7 @@ import {
 import { CommandHelpRenderer } from "@voltis/modules/Console/Rendering/CommandHelpRenderer";
 import { CommandListRenderer, type CommandListEntry } from "@voltis/modules/Console/Rendering/CommandListRenderer";
 import { DidYouMean } from "@voltis/modules/Console/Rendering/DidYouMean";
+import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import type { SignatureGrammarView } from "@voltis/modules/Console/Signature/SignatureDefinitions";
 import { SignatureUsageComposer } from "@voltis/modules/Console/Signature/SignatureUsageComposer";
 import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
@@ -97,6 +98,12 @@ export class ConsoleKernel
 {
     public static readonly displayName: string = "ConsoleKernel";
 
+    /**
+     * Placeholder signature for the context handed to the exception
+     * chain when dispatch fails before any command's input was parsed.
+     */
+    private static readonly dispatchFailureSignature = defineSignature("voltis");
+
     private readonly basePath: string;
     private readonly frameworkCommandRegistry: FrameworkCommandRegistry;
     private readonly consoleConfig: ConsoleConfigShape;
@@ -140,6 +147,24 @@ export class ConsoleKernel
         const preferences = this.environmentPolicy.resolve(extraction.flags, this.consoleConfig);
         const io = new ConsoleIo(preferences, this.streams);
 
+        try
+        {
+            return await this.dispatch(extraction, io);
+        }
+        catch (thrown)
+        {
+            return this.renderDispatchFailure(thrown, extraction, io);
+        }
+    }
+
+    /**
+     * Everything between io construction and the exit code: the
+     * list/help views, alias expansion, command resolution (including
+     * dynamic class loading), argv parsing, auto-prompting, and the
+     * invocation itself.
+     */
+    private async dispatch(extraction: GlobalFlagExtraction, io: ConsoleIo): Promise<number>
+    {
         const requestedCommandName = extraction.remainingArgv[0];
 
         if (requestedCommandName === undefined || requestedCommandName === "list")
@@ -248,6 +273,37 @@ export class ConsoleKernel
         {
             requestScopedInstanceStore?.dispose();
         }
+    }
+
+    /**
+     * The dispatch pipeline's outer belt. Resolution, class loading
+     * (a command file with a broken import), parsing, and the
+     * list/help renderers all run before a `CommandContext` exists,
+     * so the per-invocation catch cannot cover them. A throw from any
+     * of those phases still renders through the default handler (with
+     * its report/logging semantics) and resolves to an exit code —
+     * `handle()` never rejects for a dispatch failure.
+     *
+     * Userland exception handlers are deliberately not consulted here
+     * (the resolver is bypassed by the `null` store): they interpret
+     * failures of a running command, and no command was running yet.
+     */
+    private async renderDispatchFailure(
+        thrown: unknown,
+        extraction: GlobalFlagExtraction,
+        io: ConsoleIo
+    ): Promise<number>
+    {
+        const context = new CommandContext({
+            commandName: extraction.remainingArgv[0] ?? "voltis",
+            basePath: this.basePath,
+            input: new Input({ signature: ConsoleKernel.dispatchFailureSignature, values: {} }),
+            io: io,
+            application: this.application,
+            signalTrapRegistry: new SignalTrapRegistry(),
+        });
+
+        return this.runExceptionChain(thrown, context, null);
     }
 
     /**
