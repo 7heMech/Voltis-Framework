@@ -443,6 +443,21 @@ describe("create:* generator commands", () => {
             expect(await Bun.file(joinPath(tempBasePath, "modules/Billing/Interface/Commands")).exists()).toBe(false);
         });
 
+        test("a module directory that is not a clean identifier still yields a valid literal command name in the stub", async () => {
+            // Directory names are only membership-checked, never shaped —
+            // a quote or space in one must not reach defineSignature(...)
+            // and emit a stub that cannot compile.
+            await shapeAsVoltisApp(['Bil"li ng']);
+
+            const exitCode = await runGenerator(CommandCreateCommand, { name: "send-emails", module: 'Bil"li ng' });
+
+            expect(exitCode).toBe(0);
+
+            const generatedSource = await readGeneratedFile('modules/Bil"li ng/Interface/Commands/SendEmailsCommand.ts');
+
+            expect(generatedSource).toContain("defineSignature('bil-li-ng:send-emails')");
+        });
+
         test("a suffix-only name is rejected before any write — 'create:command command' must not emit defineSignature('')", async () => {
             await shapeAsVoltisApp(["Billing"]);
             const io = new FakeConsoleIo();

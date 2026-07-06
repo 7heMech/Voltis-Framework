@@ -9,6 +9,7 @@ import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
 import { DuplicateCommandNameError } from "@voltis/modules/Console/Errors/DuplicateCommandNameError";
 import { DuplicateEnvKeyError } from "@voltis/modules/Console/Errors/DuplicateEnvKeyError";
 import { EnvFileMissingError } from "@voltis/modules/Console/Errors/EnvFileMissingError";
+import { GeneratorPathEscapeError } from "@voltis/modules/Console/Errors/GeneratorPathEscapeError";
 import { GeneratorTargetExistsError } from "@voltis/modules/Console/Errors/GeneratorTargetExistsError";
 import { InvalidEnvKeyError } from "@voltis/modules/Console/Errors/InvalidEnvKeyError";
 import { InvalidExitCodeError } from "@voltis/modules/Console/Errors/InvalidExitCodeError";
@@ -67,6 +68,13 @@ const errorContractEntries: readonly ErrorContractEntry[] = [
         expectedCode: "env-file-missing",
         create: () => new EnvFileMissingError("/srv/app/.env"),
         createWithCause: (cause) => new EnvFileMissingError("/srv/app/.env", { cause: cause }),
+    },
+    {
+        errorClass: GeneratorPathEscapeError,
+        expectedName: "GeneratorPathEscapeError",
+        expectedCode: "generator-path-escape",
+        create: () => new GeneratorPathEscapeError("/tmp/evil/x.ts", "/srv/app"),
+        createWithCause: (cause) => new GeneratorPathEscapeError("/tmp/evil/x.ts", "/srv/app", { cause: cause }),
     },
     {
         errorClass: GeneratorTargetExistsError,
@@ -150,6 +158,7 @@ const expectedErrorsDirectoryFiles: readonly string[] = [
     "DuplicateCommandNameError.ts",
     "DuplicateEnvKeyError.ts",
     "EnvFileMissingError.ts",
+    "GeneratorPathEscapeError.ts",
     "GeneratorTargetExistsError.ts",
     "InvalidEnvKeyError.ts",
     "InvalidExitCodeError.ts",

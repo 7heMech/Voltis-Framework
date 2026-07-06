@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 
+import { GeneratorPathEscapeError } from "@voltis/modules/Console/Errors/GeneratorPathEscapeError";
 import { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVoltisAppRootError";
 import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
 
@@ -58,6 +59,32 @@ describe("TargetPathResolver", () => {
                 .toBe("/srv/app/modules/Billing/Interface/Middleware/AuditMiddleware.ts");
             expect(resolver.moduleInterfacePath("Billing", "Requests", "CreateInvoiceRequest.ts"))
                 .toBe("/srv/app/modules/Billing/Interface/Requests/CreateInvoiceRequest.ts");
+        });
+
+        test("a traversal in the module name is refused — the containment belt holds even if upstream validation loosens", () => {
+            const resolver = new TargetPathResolver(tempBasePath);
+
+            expect(() => resolver.moduleInterfacePath("../../outside", "Commands", "EvilCommand.ts"))
+                .toThrow(GeneratorPathEscapeError);
+        });
+
+        test("a traversal in the file name is refused on both the module and shared paths", () => {
+            const resolver = new TargetPathResolver(tempBasePath);
+
+            expect(() => resolver.moduleInterfacePath("Billing", "Commands", "../../../../escape.ts"))
+                .toThrow(GeneratorPathEscapeError);
+            expect(() => resolver.sharedInterfacePath("Commands", "../../../../escape.ts"))
+                .toThrow(GeneratorPathEscapeError);
+        });
+
+        test("a sibling directory sharing the branch's name as a prefix is refused — the check is separator-aware", () => {
+            // '<root>/modules-evil' starts with '<root>/modules' as a
+            // plain string but is NOT inside it; the trailing-separator
+            // comparison must catch exactly this.
+            const resolver = new TargetPathResolver(tempBasePath);
+
+            expect(() => resolver.moduleInterfacePath("../modules-evil", "Commands", "EvilCommand.ts"))
+                .toThrow(GeneratorPathEscapeError);
         });
 
         test("sharedInterfacePath places an artefact under shared/Interface/<Kind>/", () => {

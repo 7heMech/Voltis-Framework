@@ -48,24 +48,38 @@ export class CommandCreateCommand extends Generator
 
     protected override stubTokens(className: string, targetModuleName: string | null): Readonly<Record<string, string>>
     {
-        const kebabName = this.deriveKebabName(className);
-        const commandName = targetModuleName === null
-            ? kebabName
-            : `${targetModuleName.toLowerCase()}:${kebabName}`;
-
         return {
             ...super.stubTokens(className, targetModuleName),
-            commandName: commandName,
+            commandName: this.deriveCommandName(className, targetModuleName),
         };
     }
 
     protected override nextSteps(className: string, targetModuleName: string | null): readonly string[]
     {
-        const kebabName = this.deriveKebabName(className);
-        const commandName = targetModuleName === null
-            ? kebabName
-            : `${targetModuleName.toLowerCase()}:${kebabName}`;
+        return [`bun voltis ${this.deriveCommandName(className, targetModuleName)}`];
+    }
 
-        return [`bun voltis ${commandName}`];
+    /**
+     * `<module>:<kebab-name>` — the module segment is sanitised to
+     * kebab characters because a directory name is not guaranteed to
+     * be a clean identifier; the stub's `defineSignature(...)` must
+     * always receive a valid literal command name.
+     */
+    private deriveCommandName(className: string, targetModuleName: string | null): string
+    {
+        const kebabName = this.deriveKebabName(className);
+
+        if (targetModuleName === null)
+        {
+            return kebabName;
+        }
+
+        const moduleSegment = targetModuleName
+            .split(/[^A-Za-z0-9]+/)
+            .filter((part) => part.length > 0)
+            .join("-")
+            .toLowerCase();
+
+        return `${moduleSegment}:${kebabName}`;
     }
 }
