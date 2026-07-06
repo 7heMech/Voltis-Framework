@@ -1,5 +1,6 @@
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
 import { BoxRenderer, type BoxLine } from "@voltis/modules/Console/Io/BoxRenderer";
+import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import type { OutputPreferences } from "@voltis/modules/Console/Io/OutputPreferences";
 import { OutputStream } from "@voltis/modules/Console/Io/OutputStream";
 import { ProgressBar, type ProgressHandle } from "@voltis/modules/Console/Io/ProgressBar";
@@ -146,6 +147,20 @@ export class ConsoleIo
     public error(message: string): void
     {
         this.outputStream.toStderr(this.palette.error(message), { ignoreQuiet: true });
+    }
+
+    /**
+     * Strips terminal control characters (C0 controls, DEL, and C1
+     * controls — the ANSI/CSI/OSC escape introducers) from text the
+     * command did not author, so it can be interpolated into any write
+     * verb safely. Without it, a crafted argv value, prompt answer, or
+     * file line echoed back to the terminal can recolour output,
+     * retitle the window, or spoof extra lines. Sanitising the value
+     * before a verb styles it leaves the palette's own escapes intact.
+     */
+    public sanitise(untrustedText: string): string
+    {
+        return ControlCharacterSanitiser.sanitise(untrustedText);
     }
 
     /**

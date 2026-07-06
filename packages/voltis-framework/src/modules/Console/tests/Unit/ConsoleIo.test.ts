@@ -628,6 +628,31 @@ describe("ConsoleIo", () => {
         });
     });
 
+    describe("sanitise — the untrusted-echo guard", () => {
+        test("strips control characters from an untrusted value so it can be interpolated into a verb", () => {
+            const captured = createCapturedStreams();
+            const io = createIo({}, captured);
+
+            expect(io.sanitise("a\u0000b\u001B[2Kc")).toBe("ab[2Kc");
+        });
+
+        test("sanitising the value keeps the verb's own palette styling intact — only the injected introducer is defanged", () => {
+            const captured = createCapturedStreams({ stdoutIsTty: true, stderrIsTty: true });
+            const io = createIo({ ansiMode: AnsiMode.Always }, captured);
+
+            io.error(io.sanitise("\u001B[31minjected"));
+
+            // The defanged remainder is visible as plain text…
+            expect(captured.stderr()).toContain("[31minjected");
+
+            // …the injected sequence never appears armed…
+            expect(captured.stderr().includes("\u001B[31minjected")).toBe(false);
+
+            // …and the palette's own styling escapes still wrap the line.
+            expect(captured.stderr().includes("\u001B")).toBe(true);
+        });
+    });
+
     describe("identity", () => {
         test("the static displayName survives minification as the class's readable name", () => {
             expect(ConsoleIo.displayName).toBe("ConsoleIo");

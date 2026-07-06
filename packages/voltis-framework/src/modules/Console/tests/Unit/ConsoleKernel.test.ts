@@ -370,6 +370,20 @@ describe("ConsoleKernel", () => {
             expect(exitCode).toBe(1);
             expect(captured.stdout()).toContain("build");
         });
+
+        test("terminal control characters in the unknown name are stripped from the echo — crafted argv cannot inject escape sequences", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernel(captured.streams);
+
+            // ESC ] 0 ; … BEL is an OSC window-title sequence; only its
+            // printable remainder may reach the stream.
+            const exitCode = await kernel.handle(["\u001B]0;pwned\u0007ghost"]);
+
+            expect(exitCode).toBe(1);
+            expect(captured.stderr()).toContain('Command "]0;pwnedghost" is not defined.');
+            expect(captured.stderr().includes("\u001B")).toBe(false);
+            expect(captured.stderr().includes("\u0007")).toBe(false);
+        });
     });
 
     describe("handle — parse failures exit 2 (INVALID), before the command runs", () => {
@@ -392,6 +406,20 @@ describe("ConsoleKernel", () => {
 
             expect(exitCode).toBe(2);
             expect(captured.stderr()).toContain("--frobnicate");
+        });
+
+        test("an escape sequence inside a rejected argv token is defanged in the issue echo", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernel(captured.streams);
+
+            // `build` declares no positional arguments, so the token is
+            // rejected as unexpected — and its ESC introducer must not
+            // reach the stream with it.
+            const exitCode = await kernel.handle(["build", "\u001B[2Kextra"]);
+
+            expect(exitCode).toBe(2);
+            expect(captured.stderr()).toContain("Unexpected argument '[2Kextra'");
+            expect(captured.stderr().includes("\u001B")).toBe(false);
         });
     });
 

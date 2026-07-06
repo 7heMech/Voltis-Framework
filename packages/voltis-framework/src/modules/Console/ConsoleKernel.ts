@@ -177,7 +177,7 @@ export class ConsoleKernel
         if (resolution.kind === "needs-application")
         {
             io.error(
-                `Command '${commandName}' needs a booted Voltis application — ` +
+                `Command '${io.sanitise(commandName)}' needs a booted Voltis application — ` +
                 "run it from inside a Voltis project directory."
             );
 
@@ -472,7 +472,7 @@ export class ConsoleKernel
 
     private renderUnknownCommand(commandName: string, io: ConsoleIo): number
     {
-        io.error(`Command "${commandName}" is not defined.`);
+        io.error(`Command "${io.sanitise(commandName)}" is not defined.`);
 
         const suggestions = DidYouMean.suggest(commandName, this.knownCommandNames());
 
@@ -498,7 +498,10 @@ export class ConsoleKernel
     {
         for (const issue of issues)
         {
-            io.error(issue.message);
+            // Issue messages embed raw argv tokens — sanitise the whole
+            // single-line message at the echo boundary so every current
+            // and future issue kind is covered by one choke point.
+            io.error(io.sanitise(issue.message));
         }
 
         io.newline();
