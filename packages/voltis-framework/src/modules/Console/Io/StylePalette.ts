@@ -1,4 +1,4 @@
-import chalk, { Chalk } from "chalk";
+import chalk, { Chalk, supportsColor } from "chalk";
 import type { ChalkInstance } from "chalk";
 
 /**
@@ -94,6 +94,40 @@ export class StylePalette
     public successGlyph(): string
     {
         return this.ansiEnabled ? "✔ " : "";
+    }
+
+    /**
+     * Chalk's capability detection for the real process stdout —
+     * `FORCE_COLOR`, `TERM`, and CI awareness. `false` from a stream
+     * that IS a TTY means the terminal cannot render colour (e.g.
+     * `TERM=dumb`). Chalk 5's vendored detection does NOT implement
+     * the `NO_COLOR` convention — that gap is covered separately by
+     * {@link isNoColorRequested}.
+     */
+    public static processStdoutSupportsColour(): boolean
+    {
+        return supportsColor !== false && supportsColor.level > 0;
+    }
+
+    /**
+     * The `NO_COLOR` convention (spec: https://github.com/jcs/no_color):
+     * colour is disabled when the variable is present with any
+     * non-empty value.
+     *
+     * This is a deliberate, single-purpose direct environment read —
+     * an exception to the validated-`env()` rule, mirroring the
+     * intentional read documented in `Testing/Internal/SlowTestGate`.
+     * It cannot go through the config pipeline: `NO_COLOR` is a
+     * cross-tool user convention (never declared in an app's
+     * `env.schema.ts`), and it must work on the bootless tier before
+     * any config tree exists. Chalk 5 does not implement the
+     * convention itself, so without this read it would go unhonoured.
+     */
+    public static isNoColorRequested(): boolean
+    {
+        const noColorValue = process.env["NO_COLOR"];
+
+        return noColorValue !== undefined && noColorValue.length > 0;
     }
 
     private static resolveColourDepth(): 1 | 2 | 3

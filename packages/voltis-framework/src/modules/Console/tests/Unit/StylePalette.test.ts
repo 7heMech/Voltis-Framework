@@ -183,6 +183,45 @@ describe("StylePalette", () => {
         });
     });
 
+    describe("isNoColorRequested — the NO_COLOR convention probe", () => {
+        let originalNoColour: string | undefined;
+
+        beforeEach(() => {
+            originalNoColour = process.env.NO_COLOR;
+        });
+
+        afterEach(() => {
+            if (originalNoColour === undefined)
+            {
+                delete process.env.NO_COLOR;
+            }
+            else
+            {
+                process.env.NO_COLOR = originalNoColour;
+            }
+        });
+
+        test("any non-empty value requests no colour — the convention says the value itself is irrelevant", () => {
+            process.env.NO_COLOR = "1";
+            expect(StylePalette.isNoColorRequested()).toBe(true);
+
+            process.env.NO_COLOR = "false";
+            expect(StylePalette.isNoColorRequested()).toBe(true);
+        });
+
+        test("an empty string does not request it — the convention requires a non-empty value", () => {
+            process.env.NO_COLOR = "";
+
+            expect(StylePalette.isNoColorRequested()).toBe(false);
+        });
+
+        test("an unset variable does not request it", () => {
+            delete process.env.NO_COLOR;
+
+            expect(StylePalette.isNoColorRequested()).toBe(false);
+        });
+    });
+
     describe("identity", () => {
         test("the static displayName survives minification as the class's readable name", () => {
             expect(StylePalette.displayName).toBe("StylePalette");

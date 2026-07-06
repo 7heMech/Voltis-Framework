@@ -206,7 +206,10 @@ describe("ConsoleEnvironmentPolicy", () => {
 
         test("falls back to Auto when neither an ansi flag nor a console config supplies a mode", () => {
             givenTtyStreams(true, true);
-            const policy = new ConsoleEnvironmentPolicy();
+
+            // No environment veto injected — hermetic against the test
+            // machine's own NO_COLOR / terminal state.
+            const policy = new ConsoleEnvironmentPolicy(() => false);
 
             const preferences = policy.resolve(createFlags(), null);
 
@@ -224,6 +227,47 @@ describe("ConsoleEnvironmentPolicy", () => {
 
             expect(preferences.interactive).toBe(true);
             expect(preferences.ansiMode).toBe(AnsiMode.Never);
+        });
+    });
+
+    describe("environment colour veto — NO_COLOR and friends via chalk's detection", () => {
+        test("an environment veto downgrades Auto to Never — a TTY with NO_COLOR set stays colour-free", () => {
+            givenTtyStreams(true, true);
+            const policy = new ConsoleEnvironmentPolicy(() => true);
+
+            const preferences = policy.resolve(createFlags(), createConsoleConfig({ ansi: AnsiMode.Auto }));
+
+            expect(preferences.ansiMode).toBe(AnsiMode.Never);
+        });
+
+        test("no veto leaves Auto untouched — the io still decides per stream", () => {
+            givenTtyStreams(true, true);
+            const policy = new ConsoleEnvironmentPolicy(() => false);
+
+            const preferences = policy.resolve(createFlags(), createConsoleConfig({ ansi: AnsiMode.Auto }));
+
+            expect(preferences.ansiMode).toBe(AnsiMode.Auto);
+        });
+
+        test("--ansi beats the veto — an explicit per-run flag outranks the environment", () => {
+            givenTtyStreams(true, true);
+            const policy = new ConsoleEnvironmentPolicy(() => true);
+
+            const preferences = policy.resolve(
+                createFlags({ ansiMode: AnsiMode.Always }),
+                createConsoleConfig({ ansi: AnsiMode.Auto })
+            );
+
+            expect(preferences.ansiMode).toBe(AnsiMode.Always);
+        });
+
+        test("a configured console.ansi of Always is deliberate intent — the veto only ever downgrades Auto", () => {
+            givenTtyStreams(true, true);
+            const policy = new ConsoleEnvironmentPolicy(() => true);
+
+            const preferences = policy.resolve(createFlags(), createConsoleConfig({ ansi: AnsiMode.Always }));
+
+            expect(preferences.ansiMode).toBe(AnsiMode.Always);
         });
     });
 
