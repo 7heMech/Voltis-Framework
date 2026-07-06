@@ -130,7 +130,10 @@ export class ConsoleKernel
         this.consoleConfig = options.consoleConfig;
         this.serviceContainer = options.serviceContainer ?? null;
         this.application = options.application ?? null;
-        this.aliases = options.aliases ?? {};
+        // Null-prototype copy: a raw argv token indexes this map, so
+        // inherited object members (__proto__, constructor, toString)
+        // must never resolve as if they were aliases.
+        this.aliases = Object.assign(Object.create(null) as Record<string, string>, options.aliases ?? {});
         this.commandManifest = options.commandManifest ?? CommandManifest.empty();
         this.explicitCommandsByName = this.indexExplicitCommands(options.explicitCommands ?? []);
         this.streams = options.streams;

@@ -537,6 +537,26 @@ describe("ConsoleKernel", () => {
             expect(aliasTargetRunCount).toBe(1);
         });
 
+        test("prototype members are never treated as aliases — __proto__, constructor, and toString stay unknown commands", async () => {
+            // The alias map is indexed with a raw argv token. Without a
+            // null-prototype copy, these tokens resolve inherited object
+            // members (Object.prototype, the Object function, a method)
+            // and a non-string command name leaks into the pipeline.
+            for (const prototypeMemberToken of ["__proto__", "constructor", "toString"])
+            {
+                const captured = createCapturedStreams();
+                const kernel = createKernelWith(captured.streams, {
+                    aliases: { sync: "alias:target" },
+                });
+
+                const exitCode = await kernel.handle([prototypeMemberToken]);
+
+                expect(exitCode).toBe(1);
+                expect(captured.stderr()).toContain(`Command "${prototypeMemberToken}" is not defined.`);
+                expect(captured.stderr()).not.toContain("[object");
+            }
+        });
+
         test("a bootless alias to a manifest command reports the EXPANDED name in the needs-application error", async () => {
             const captured = createCapturedStreams();
             const kernel = createKernelWith(captured.streams, {
