@@ -11,9 +11,18 @@ import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator
  * fields only — argv is flat by construction — nudging strings to
  * numbers/booleans where the schema expects them.
  *
- * Non-fixing contract, exactly like the form side: an uncoercible
+ * The non-fixing contract matches the form side: an uncoercible
  * string passes through unchanged so the field's own type check fires
- * with a message that references the real input.
+ * with a message that references the real input. The coercion tables,
+ * however, deliberately diverge: this side is stricter than the HTTP
+ * `SchemaGuidedCoercer` — `"Infinity"` / `"1e1000"` stay strings
+ * (numbers coerce finite-only) and `""` coerces to `false` for flags,
+ * where the form side lets `"Infinity"` become an IEEE number and
+ * passes `""` through. Argv is a hand-typed operator boundary;
+ * failing closed beats convenience here.
+ *
+ * TODO (VOLT-370): unify both sides into a single Validation-owned coercer with
+ * one canonical table (the schema-guided coercion unification).
  */
 export class ArgvSchemaCoercer
 {
