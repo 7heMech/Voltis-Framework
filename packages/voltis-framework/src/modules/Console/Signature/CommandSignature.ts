@@ -63,6 +63,14 @@ export function defineSignature(commandName: string): CommandSignature<{}, {}>
  * extractor reads these chains from the AST without executing them and
  * fails loud on anything computed.
  *
+ * The builder is single-use and mutates in place: every fluent call
+ * appends to THIS instance and returns it re-typed, so a partially
+ * built builder must never be shared across two chains — the second
+ * chain would keep appending to the first's definitions while the
+ * phantom types claim otherwise. Write each signature as one literal
+ * chain (the manifest extractor enforces exactly that shape for
+ * discovered commands).
+ *
  * Global flags (`--help`, `--quiet`, `-v`, ...) never appear in the
  * accumulated shapes — they are injected into the parse separately and
  * surface on `CommandContext`, not `Input`.
