@@ -280,7 +280,7 @@ describe("create:* generator commands", () => {
     });
 
     describe("target collisions", () => {
-        test("an existing target without --force throws GeneratorTargetExistsError and never reaches the write step", async () => {
+        test("an existing target without --force throws GeneratorTargetExistsError from the atomic exclusive-create write", async () => {
             await shapeAsVoltisApp(["Billing"]);
             const existingContents = "// original contents — must survive\n";
             const targetRelativePath = "modules/Billing/Interface/Commands/SendEmailsCommand.ts";
@@ -298,9 +298,11 @@ describe("create:* generator commands", () => {
             expect(error.targetPath).toBe(targetRelativePath);
             expect(error.message).toContain("already exists. Pass --force to overwrite it.");
 
-            // The pipeline failed at the resolve step, so the write step never started...
-            expect(io.startedTaskTitles).toEqual([`Resolving ${targetRelativePath}`]);
-            // ...and the existing file is byte-for-byte untouched.
+            // The refusal comes from the write step itself — the 'wx'
+            // flag folds the exists-check and the write into one atomic
+            // operation, so there is no separate resolve step to race.
+            expect(io.startedTaskTitles).toEqual(["Creating directories", `Writing ${targetRelativePath}`]);
+            // The existing file is byte-for-byte untouched.
             expect(await readGeneratedFile(targetRelativePath)).toBe(existingContents);
         });
 

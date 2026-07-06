@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname as dirnamePath } from "node:path";
 
 import { Command } from "@voltis/modules/Console/Command";
@@ -98,15 +98,6 @@ export abstract class Generator extends Command
 
         await this.io.tasks([
             {
-                title: `Resolving ${targetRelativePath}`,
-                task: async () => {
-                    if (force === false && await Bun.file(targetAbsolutePath).exists())
-                    {
-                        throw new GeneratorTargetExistsError(targetRelativePath);
-                    }
-                },
-            },
-            {
                 title: "Creating directories",
                 task: async () => {
                     await mkdir(dirnamePath(targetAbsolutePath), { recursive: true });
@@ -115,7 +106,26 @@ export abstract class Generator extends Command
             {
                 title: `Writing ${targetRelativePath}`,
                 task: async () => {
-                    await Bun.write(targetAbsolutePath, renderedStub);
+                    // Exclusive create ('wx') makes the filesystem itself
+                    // the no-clobber authority: the exists-check and the
+                    // write are one atomic step, so nothing can slip in
+                    // between them. --force downgrades to a plain write.
+                    try
+                    {
+                        await writeFile(targetAbsolutePath, renderedStub, {
+                            encoding: "utf-8",
+                            flag: force === true ? "w" : "wx",
+                        });
+                    }
+                    catch (writeError)
+                    {
+                        if ((writeError as { code?: unknown }).code === "EEXIST")
+                        {
+                            throw new GeneratorTargetExistsError(targetRelativePath, { cause: writeError });
+                        }
+
+                        throw writeError;
+                    }
                 },
             },
         ]);
