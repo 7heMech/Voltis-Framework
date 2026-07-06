@@ -7,6 +7,7 @@ import { defaultConsoleConfig } from "@voltis/modules/Console/Config/ConsoleConf
 import { ConsoleKernel } from "@voltis/modules/Console/ConsoleKernel";
 import { ConsoleEnvironmentPolicy } from "@voltis/modules/Console/Invocation/ConsoleEnvironmentPolicy";
 import { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
+import { ControlCharacterSanitiser } from "@voltis/modules/Console/Io/ControlCharacterSanitiser";
 import type { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
 import { CommandManifestCompiler } from "@voltis/modules/Console/Manifest/CommandManifestCompiler";
 import type { GlobalFlagSet } from "@voltis/modules/Console/Parsing/GlobalFlagExtractor";
@@ -59,53 +60,78 @@ export class ConsoleBootstrap
             return ExitCode.Success;
         }
 
-        const isVoltisProject = await this.isVoltisProject(options.currentWorkingDirectory);
-        let commandManifest: CommandManifest | null = null;
-
-        if (isVoltisProject)
-        {
-            try
-            {
-                commandManifest = await new CommandManifestCompiler().compile(options.currentWorkingDirectory);
-            }
-            catch (manifestError)
-            {
-                // Authoring errors in command declarations (non-literal
-                // signatures, duplicate names) are the developer's to fix
-                // — render them loud and stop rather than listing a
-                // half-true command set.
-                const io = this.createIo(extraction.flags);
-
-                io.error(manifestError instanceof Error ? manifestError.message : String(manifestError));
-
-                return ExitCode.Failure;
-            }
-        }
-
         const frameworkCommandRegistry = FrameworkCommandRegistry.standard();
         const commandName = extraction.remainingArgv[0];
 
-        // Everything that must not (or need not) boot the app runs on the
-        // bootless kernel: bootless-tier commands (build runs in CI with no
-        // .env), the bare/list view, and --help (which renders from the
-        // manifest grammar without loading anything).
-        const isBareInvocation = commandName === undefined || commandName === "list";
-        const isBootlessCommand = commandName !== undefined
-            && frameworkCommandRegistry.findBootless(commandName) !== null;
-
-        if (isBareInvocation || isBootlessCommand || extraction.flags.help || isVoltisProject === false)
+        // Bootless framework commands dispatch before any project or
+        // manifest work: they are the recovery tier — build and the key
+        // commands must work precisely when the app or a userland
+        // command declaration is broken — and they never consult the
+        // manifest.
+        if (commandName !== undefined && frameworkCommandRegistry.findBootless(commandName) !== null)
         {
-            const kernel = new ConsoleKernel({
-                basePath: options.currentWorkingDirectory,
-                frameworkCommandRegistry: frameworkCommandRegistry,
-                consoleConfig: defaultConsoleConfig,
-                ...(commandManifest === null ? {} : { commandManifest: commandManifest }),
-            });
+            return this.runBootlessKernel(options, frameworkCommandRegistry, null);
+        }
 
-            return kernel.handle(options.argumentVector);
+        const isVoltisProject = await this.isVoltisProject(options.currentWorkingDirectory);
+        const isBareInvocation = commandName === undefined || commandName === "list";
+        const consultsManifest = isBareInvocation || extraction.flags.help;
+
+        // The bare/list view and --help are the only bootless paths that
+        // consult the manifest (list shows userland commands; help
+        // renders manifest grammar). Outside a project there is no
+        // manifest and everything stays on the bootless kernel.
+        if (consultsManifest || isVoltisProject === false)
+        {
+            let commandManifest: CommandManifest | null = null;
+
+            if (isVoltisProject)
+            {
+                try
+                {
+                    commandManifest = await new CommandManifestCompiler().compile(options.currentWorkingDirectory);
+                }
+                catch (manifestError)
+                {
+                    // Authoring errors in command declarations (non-literal
+                    // signatures, duplicate names) are the developer's to fix
+                    // — render them loud and stop rather than listing a
+                    // half-true command set.
+                    const io = this.createIo(extraction.flags);
+
+                    io.error(ControlCharacterSanitiser.sanitiseMultiline(
+                        manifestError instanceof Error ? manifestError.message : String(manifestError)
+                    ));
+
+                    return ExitCode.Failure;
+                }
+            }
+
+            return this.runBootlessKernel(options, frameworkCommandRegistry, commandManifest);
         }
 
         return this.runOnBootedApplication(options, extraction.flags);
+    }
+
+    /**
+     * Construct and dispatch on the bootless kernel — no config tree,
+     * no container, no application. The manifest is present only for
+     * the bare/list/help views; bootless commands never consult it.
+     */
+    private runBootlessKernel(
+        options: ConsoleBootstrapOptions,
+        frameworkCommandRegistry: FrameworkCommandRegistry,
+        commandManifest: CommandManifest | null
+    ): Promise<number>
+    {
+        const kernel = new ConsoleKernel({
+            basePath: options.currentWorkingDirectory,
+            frameworkCommandRegistry: frameworkCommandRegistry,
+            consoleConfig: defaultConsoleConfig,
+            ...(commandManifest === null ? {} : { commandManifest: commandManifest }),
+        });
+
+        return kernel.handle(options.argumentVector);
     }
 
     /**
@@ -147,10 +173,10 @@ export class ConsoleBootstrap
         {
             const io = this.createIo(flags);
 
-            io.error(
+            io.error(ControlCharacterSanitiser.sanitiseMultiline(
                 `Failed to load '${appBootstrapPath}': ` +
                 (importError instanceof Error ? importError.message : String(importError))
-            );
+            ));
 
             return ExitCode.Failure;
         }
@@ -170,7 +196,24 @@ export class ConsoleBootstrap
             return ExitCode.Failure;
         }
 
-        return application.handleCommand(options.argumentVector);
+        try
+        {
+            return await application.handleCommand(options.argumentVector);
+        }
+        catch (dispatchSetupError)
+        {
+            // The kernel guards its own dispatch pipeline, so a throw
+            // landing here failed before the runtime kernel existed — a
+            // command-manifest authoring error or a duplicate explicit
+            // registration. Render the curated message, not a raw stack.
+            const io = this.createIo(flags);
+
+            io.error(ControlCharacterSanitiser.sanitiseMultiline(
+                dispatchSetupError instanceof Error ? dispatchSetupError.message : String(dispatchSetupError)
+            ));
+
+            return ExitCode.Failure;
+        }
     }
 
     private async isVoltisProject(currentWorkingDirectory: string): Promise<boolean>

@@ -76,6 +76,41 @@ async function writeAppBootstrap(root: string, source: string): Promise<void>
     await writeFixtureFile(joinPath(root, "bootstrap", "App.ts"), source);
 }
 
+/**
+ * Plants a command source file whose two classes share one command
+ * name — a manifest authoring error that makes the compiler throw
+ * `DuplicateCommandNameError`. The file is only ever AST-scanned,
+ * never imported, so the unresolvable import specifier is harmless.
+ */
+async function writeDuplicateCommandDeclarations(root: string): Promise<void>
+{
+    await writeFixtureFile(
+        joinPath(root, "modules", "Ledger", "Interface", "Commands", "DupeCommands.ts"),
+        `import { Command, defineSignature } from "voltis/console";
+
+export class FirstDupeCommand extends Command
+{
+    public static readonly signature = defineSignature("dupe:name");
+
+    public async handle(): Promise<number>
+    {
+        return 0;
+    }
+}
+
+export class SecondDupeCommand extends Command
+{
+    public static readonly signature = defineSignature("dupe:name");
+
+    public async handle(): Promise<number>
+    {
+        return 0;
+    }
+}
+`
+    );
+}
+
 let tempRoot: string;
 
 beforeEach(async () => {
@@ -199,6 +234,72 @@ export function createApplication()
 
             expect(run.exitCode).toBe(1);
             expect(run.stderr).toContain("does not export a createApplication(basePath) function");
+        });
+    });
+
+    describe("bootless commands route before manifest compilation", () => {
+        test("a bootless command dispatches even when a userland command declaration is broken — the recovery tier stays available", async () => {
+            await writeAppBootstrap(tempRoot, `throw new Error("kaboom at import time");\n`);
+            await writeDuplicateCommandDeclarations(tempRoot);
+
+            const run = await runBootstrapCaptured(tempRoot, ["build", "--help"]);
+
+            expect(run.exitCode).toBe(0);
+            expect(run.stdout).toContain("voltis build");
+            expect(run.stderr).not.toContain("dupe:name");
+        });
+
+        test("the list view still fails loud on the same broken declaration — a half-true command list never renders", async () => {
+            await writeAppBootstrap(tempRoot, `throw new Error("kaboom at import time");\n`);
+            await writeDuplicateCommandDeclarations(tempRoot);
+
+            const run = await runBootstrapCaptured(tempRoot, ["list"]);
+
+            expect(run.exitCode).toBe(1);
+            expect(run.stderr).toContain("dupe:name");
+        });
+
+        test("an application-tier dispatch compiles no manifest in the bootstrap — the booted app owns its own", async () => {
+            await writeDuplicateCommandDeclarations(tempRoot);
+            await writeAppBootstrap(tempRoot, `
+export function createApplication()
+{
+    return {
+        bootForCommand: async function () {},
+        handleCommand: async function ()
+        {
+            return 0;
+        },
+    };
+}
+`);
+
+            const run = await runBootstrapCaptured(tempRoot, ["ledger:record"]);
+
+            expect(run.exitCode).toBe(0);
+            expect(run.stderr).not.toContain("dupe:name");
+        });
+    });
+
+    describe("application tier — dispatch-setup failures are contained, never unhandled", () => {
+        test("a throw escaping the application's handleCommand renders its message and exits 1", async () => {
+            await writeAppBootstrap(tempRoot, `
+export function createApplication()
+{
+    return {
+        bootForCommand: async function () {},
+        handleCommand: async function ()
+        {
+            throw new Error("Duplicate command name 'dupe:name' is declared twice.");
+        },
+    };
+}
+`);
+
+            const run = await runBootstrapCaptured(tempRoot, ["ledger:record"]);
+
+            expect(run.exitCode).toBe(1);
+            expect(run.stderr).toContain("Duplicate command name 'dupe:name' is declared twice.");
         });
     });
 });

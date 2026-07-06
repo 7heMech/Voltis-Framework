@@ -25,7 +25,7 @@ Serve is the one command that calls `Application.run()` — every other command 
 
 `bin/voltis` routes every invocation through one of two tiers:
 
-- **Bootless** — `build`, `compile`, `key:generate`, `key:rotate`, and the `create:*` generators run with no config, no `.env`, and no `Application` at all. This is what lets `voltis build` run in CI and `key:generate` run before the app is even bootable.
+- **Bootless** — `build`, `compile`, `key:generate`, `key:rotate`, and the `create:*` generators run with no config, no `.env`, and no `Application` at all. This is what lets `voltis build` run in CI and `key:generate` run before the app is even bootable. Bootless commands dispatch before the command manifest is even compiled, so a broken userland command declaration (a duplicate name, a non-literal signature) can never block the recovery tier.
 - **Application** — `serve` and every userland command boot the app first (config, container, modules), then dispatch. Run these from inside a project directory; outside one, the CLI explains rather than guessing.
 
 Bare `voltis`, `voltis list`, and `--help` render entirely from the command manifest — your command classes are never loaded or instantiated just to be listed.
