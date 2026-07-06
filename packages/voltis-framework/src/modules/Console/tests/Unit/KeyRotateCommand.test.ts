@@ -15,8 +15,13 @@ import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
 import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
 import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
+import {
+    getGlobalLogger,
+    hasGlobalLogger,
+    resetGlobalLogger,
+    setGlobalLogger,
+} from "@voltis/modules/Logging/GlobalLoggerAccessor";
 
 /**
  * `voltis key:rotate` driven directly through `handle()` on the
@@ -330,16 +335,57 @@ describe("KeyRotateCommand", () => {
             expect(await readEnvFile()).toBe("APP_KEY=not-a-real-key\n");
         });
 
-        test("a malformed APP_PREVIOUS_KEYS entry surfaces InvalidKeyFormatError naming the entry index, before anything is written", async () => {
+        test("a malformed APP_PREVIOUS_KEYS entry fails with guidance naming the entry index — the same friendly shape as a malformed APP_KEY", async () => {
             const currentKey = ApplicationKeyGenerator.generate();
             const originalContents = `APP_KEY=${currentKey.raw}\nAPP_PREVIOUS_KEYS=garbage\n`;
             await writeEnvFile(originalContents);
             const harness = createKeyRotateHarness(appDirectoryPath, { force: true });
 
-            const error = await expectRejection(harness.execute, InvalidKeyFormatError);
+            const failure = await expectRejection(harness.execute, CommandFailedError);
 
-            expect(error.message).toContain("APP_PREVIOUS_KEYS entry #1 is malformed");
+            expect(failure.exitCode).toBe(ExitCode.Failure);
+            expect(failure.message).toContain("APP_PREVIOUS_KEYS is malformed");
+            expect(failure.message).toContain("entry #1");
             expect(await readEnvFile()).toBe(originalContents);
+        });
+
+        test("a duplicated APP_PREVIOUS_KEYS entry fails with remove-the-duplicate guidance — never the framework-bug diagnosis", async () => {
+            const currentKey = ApplicationKeyGenerator.generate();
+            const previousKey = ApplicationKeyGenerator.generate();
+            const originalContents =
+                `APP_KEY=${currentKey.raw}\nAPP_PREVIOUS_KEYS=${previousKey.raw},${previousKey.raw}\n`;
+            await writeEnvFile(originalContents);
+            const harness = createKeyRotateHarness(appDirectoryPath, { force: true });
+
+            // The real CLI runs bootless with no global logger bound —
+            // pin that reality even when another suite in this process
+            // has left one installed.
+            const previousLogger = hasGlobalLogger() ? getGlobalLogger() : null;
+            resetGlobalLogger();
+
+            try
+            {
+                const failure = await expectRejection(harness.execute, CommandFailedError);
+
+                expect(failure.exitCode).toBe(ExitCode.Failure);
+                expect(failure.message).toContain("APP_PREVIOUS_KEYS contains the same key more than once");
+                expect(failure.message).toContain("remove the duplicate entry");
+
+                // The misdiagnosis this guards against: blaming a
+                // framework module-order bug and pointing at a test
+                // helper for an operator's .env edit.
+                expect(failure.message.includes("framework-level bug")).toBe(false);
+                expect(failure.message.includes("installCapturingLogger")).toBe(false);
+
+                expect(await readEnvFile()).toBe(originalContents);
+            }
+            finally
+            {
+                if (previousLogger !== null)
+                {
+                    setGlobalLogger(previousLogger);
+                }
+            }
         });
     });
 });

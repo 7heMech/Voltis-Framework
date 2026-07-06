@@ -5,6 +5,7 @@ import { ApplicationKeyGenerator } from "@voltis/modules/Console/Env/Application
 import { EnvFileEditor } from "@voltis/modules/Console/Env/EnvFileEditor";
 import type { Input } from "@voltis/modules/Console/Input/Input";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { InvalidKeyFormatError } from "@voltis/modules/Encryption/Errors/InvalidKeyFormatError";
 import { KeyManager } from "@voltis/modules/Encryption/KeyManager";
 import type { KeyMaterial } from "@voltis/modules/Encryption/Types/KeyMaterial";
 
@@ -38,7 +39,7 @@ export class KeyRotateCommand extends Command
         }
 
         const currentMaterial = this.parseCurrentKey(currentRawKey);
-        const previousMaterials = KeyManager.parsePreviousKeysList(envFileEditor.get("APP_PREVIOUS_KEYS") ?? "");
+        const previousMaterials = this.parsePreviousKeys(envFileEditor.get("APP_PREVIOUS_KEYS") ?? "");
 
         if (input.option("force") === false)
         {
@@ -101,6 +102,43 @@ export class KeyRotateCommand extends Command
                 `(${parseError instanceof Error ? parseError.message : String(parseError)}) — ` +
                 "fix it, or run 'voltis key:generate --force' to replace it."
             );
+        }
+    }
+
+    /**
+     * The bootless-tier wrapper around `KeyManager.parsePreviousKeysList`.
+     * With no booted application there is no logger for KeyManager's
+     * duplicate-kid advisory, so it surfaces the duplicate case as a
+     * throw. Both bad states are operator `.env` edits — translate them
+     * into guidance and refuse before anything is written.
+     */
+    private parsePreviousKeys(rawPreviousKeys: string): readonly KeyMaterial[]
+    {
+        try
+        {
+            return KeyManager.parsePreviousKeysList(rawPreviousKeys);
+        }
+        catch (parseError)
+        {
+            if (parseError instanceof InvalidKeyFormatError)
+            {
+                this.fail(
+                    `APP_PREVIOUS_KEYS is malformed (${parseError.message}) — ` +
+                    "fix or remove the offending entry in .env, then rotate again."
+                );
+            }
+
+            // Matches the advisory throw KeyManager emits when a
+            // duplicate is found and no logger is bound to warn through.
+            if (parseError instanceof Error && parseError.message.includes("duplicate-kid advisory"))
+            {
+                this.fail(
+                    "APP_PREVIOUS_KEYS contains the same key more than once — " +
+                    "remove the duplicate entry in .env, then run 'voltis key:rotate' again."
+                );
+            }
+
+            throw parseError;
         }
     }
 }

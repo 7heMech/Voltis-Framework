@@ -29,6 +29,8 @@ Rotation generates a fresh `APP_KEY` and **prepends the outgoing key to `APP_PRE
 
 Output summarises the new and retired key ids — never key material — and warns about the deployment rule that matters: ship the updated `.env` to **every** instance together, because a mixed fleet cannot read each other's fresh payloads. With no current `APP_KEY`, the command points you at `key:generate` instead of guessing.
 
+A hand-edited `.env` in a bad state is refused before anything is written: a malformed `APP_PREVIOUS_KEYS` entry fails with the entry index to fix, and the same key listed twice fails with remove-the-duplicate guidance — mirroring how a malformed `APP_KEY` points at `key:generate --force`.
+
 The full rotation workflow — sweeping old ciphertext, `usesCurrentKey`, recovering from unknown-key errors — lives in [Key rotation](../encryption/key-rotation.md).
 
 ## How `.env` is edited
