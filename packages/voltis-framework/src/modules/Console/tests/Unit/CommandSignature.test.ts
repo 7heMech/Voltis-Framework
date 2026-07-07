@@ -516,10 +516,17 @@ describe("CommandSignature", () => {
         });
 
         test("non-ASCII command names are rejected by the shape check — unicode belongs in descriptions, not the token", () => {
-            const error = captureSignatureError(() => defineSignature("café:brew"));
+            const accentedError = captureSignatureError(() => defineSignature("café:brew"));
 
-            expect(error.message).toContain("Command name 'café:brew' is invalid");
-            expect(error.message).toContain("lowercase kebab-case segments joined by colons");
+            expect(accentedError.message).toContain("Command name 'café:brew' is invalid");
+            expect(accentedError.message).toContain("lowercase kebab-case segments joined by colons");
+
+            // An emoji name trips the identical branch — the token is typed
+            // at a shell and matched byte-exact, so it stays ASCII.
+            const emojiError = captureSignatureError(() => defineSignature("deploy:\u{1F680}"));
+
+            expect(emojiError.message).toContain("is invalid");
+            expect(emojiError.message).toContain("lowercase kebab-case segments joined by colons");
         });
 
         test("unicode in descriptions and defaults passes through unharmed", () => {
