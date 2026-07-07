@@ -39,6 +39,16 @@ export class SyncCalendarCommand extends ConsoleCommand
 }
 ```
 
+## Command namespaces
+
+Command names group into namespaces with a colon: `calendar:sync`, `calendar:sort`, `key:generate`. The convention is `<area>:<action>` — the area is usually the module that owns the command — and deeper nesting is allowed (`queue:work:retry`). Namespacing is more than a naming style; the console understands it:
+
+- **`voltis list` groups by namespace** — commands without a namespace render first, then each namespace as its own block, so related commands read together.
+- **Typing just the namespace suggests its commands** — `voltis calendar` is not a command, so the CLI answers with every `calendar:*` command as a did-you-mean suggestion.
+- **Generators derive the namespace for you** — `voltis create:command SyncOrders --module=Billing` stubs `defineSignature('billing:sync-orders')`; a command generated into `shared/` gets no namespace.
+
+Segments are lowercase kebab-case joined by colons — the full character rules live in [Signatures — naming rules](./signatures.md#naming-rules).
+
 ## Where commands live — auto-discovery
 
 Commands are discovered from two conventional locations:

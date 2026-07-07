@@ -39,22 +39,35 @@ Sanitise the untrusted **value**, never your whole styled message: the write ver
 
 ## Verbosity and quiet
 
-Every run has a verbosity level from the [global flags](./configuration.md#global-flags): `--quiet` sits below normal, and `-v` / `-vv` / `-vvv` stack upwards.
+Every run has a verbosity level, resolved from the [global flags](./configuration.md#global-flags):
 
-- Under `--quiet`, everything is suppressed **except** `error` and `alert` — quiet silences noise, never failures.
-- Any stdout verb (and `warn`) can be gated to a minimum verbosity:
+| Flag | Level | Meaning |
+| --- | --- | --- |
+| `--quiet` / `-q` | `Verbosity.Quiet` | errors and alerts only |
+| *(none)* | `Verbosity.Normal` | the default |
+| `-v` | `Verbosity.Verbose` | extra progress detail |
+| `-vv` | `Verbosity.VeryVerbose` | deep diagnostic detail |
+| `-vvv` | `Verbosity.Debug` | everything, including debug lines |
+
+Each level includes everything below it. Under `--quiet`, every verb is suppressed **except** `error` and `alert` — quiet silences noise, never failures.
+
+To make your own command respect the level, gate individual lines with `WriteOptions.verbosity` — the line emits only at that level and above. `Verbosity` is exported from `voltis/console`:
 
 ```ts
-this.io.line('Resolving manifest...', { verbosity: Verbosity.Verbose });     // shown from -v
-this.io.comment('Cache key: a91f...', { verbosity: Verbosity.Debug });       // shown from -vvv
+import { Verbosity } from 'voltis/console';
+
+this.io.line('Resolving manifest...', { verbosity: Verbosity.Verbose });        // shown from -v
+this.io.comment('Retrying the provider...', { verbosity: Verbosity.VeryVerbose }); // shown from -vv
+this.io.comment('Cache key: a91f...', { verbosity: Verbosity.Debug });          // shown from -vvv
 ```
 
-Branching on the level directly:
+…or branch on the level directly:
 
 ```ts
 if (this.io.isVerbose()) { /* -v and above */ }
+if (this.io.isVeryVerbose()) { /* -vv and above */ }
 if (this.io.isDebug()) { /* -vvv */ }
-this.io.isQuiet();
+this.io.isQuiet();       // true under --quiet
 this.io.verbosity;       // the Verbosity value itself
 ```
 
