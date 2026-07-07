@@ -23,4 +23,5 @@
 > - `/run-ci` to run the full CI workflow for this PR
 > - `/run-eslint` to run ESLint for this PR
 > - `/claude-review` to ask Claude to review this PR
+> - `/claude-review-with-artifact` to run the Claude review and also upload its execution transcript as a run artifact (for debugging failed reviews — artifact expires after 2 days)
 <!-- voltis-pr-commands:end -->

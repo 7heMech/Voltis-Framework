@@ -308,15 +308,25 @@ jobs:
           exit 0
 
       - name: Upload Claude execution log
-        if: always() && steps.claude.outputs.execution_file != ''
+        if: always() && steps.claude.outputs.execution_file != '' && contains(github.event.comment.body, '/claude-review-with-artifact')
         continue-on-error: true
         uses: actions/upload-artifact@v4
+        # OPT-IN ONLY: this step runs solely when the review was triggered with
+        # `/claude-review-with-artifact` (the plain `/claude-review` never uploads anything).
         # The full JSON transcript of the Claude run (every message, tool call, and the
         # terminal result block) is written by claude-code-action to a runner temp path and
         # otherwise discarded when the runner is torn down. Persisting it as an artifact is
         # what makes a "no comment posted" failure diagnosable after the fact — without it,
-        # the only evidence is the wall-clock time and the empty PR. Runs on `always()` so it
-        # captures the file even when the format gate below fails (the interesting case).
+        # the only evidence is the wall-clock time and the empty PR.
+        #
+        # SECURITY: artifacts inherit repo visibility — on a public repo anyone can download
+        # them, and GitHub's secret masking applies to logs only, NOT artifact contents. Gating
+        # on an explicit trigger keeps the transcript ephemeral by default: a maintainer
+        # (the job-level `if:` already restricts triggers to OWNER/MEMBER) opts in per run,
+        # debugs, and the artifact expires after the short retention below — or can be deleted
+        # manually from the run page as soon as the debugging is done. Runs on `always()` so
+        # an opted-in run captures the file even when the format gate below fails (the
+        # interesting case).
         with:
           name: claude-execution-output
           path: ${{ steps.claude.outputs.execution_file }}
