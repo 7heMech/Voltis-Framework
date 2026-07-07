@@ -10,7 +10,13 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
 import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
 import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
 import { Application } from "@voltis/modules/System/Application";
-import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
+import type { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
+import {
+    resetCompiledArtefactsForTesting,
+    setCompiledArtefacts,
+    type CompiledArtefacts,
+} from "@voltis/modules/System/CompiledArtefacts";
+import { flushTestLogger, installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * The CONSOLE half of Application's public surface: the two dispatch
@@ -201,6 +207,59 @@ describe("Application — console surface", () => {
             expect(() => application.disableConsoleCommandDiscovery()).toThrow(
                 "Cannot change console command discovery after the application has booted."
             );
+        });
+    });
+
+    describe("resolveCommandManifest — a compiled bundle without the embedded manifest", () => {
+        function stubArtefactsWithoutManifest(): CompiledArtefacts
+        {
+            return {
+                classRegistry: {
+                    byClassKey: new Map(),
+                    byConstructor: new Map(),
+                    moduleEntries: [],
+                },
+                dependencyMapPayload: {
+                    schemaVersion: 2,
+                    basePath: "/app",
+                    entries: [],
+                },
+                applicationBasePath: "/app",
+            };
+        }
+
+        test("yields an empty manifest with a loud warning instead of silently scanning a source tree that is not deployed", async () => {
+            setCompiledArtefacts(stubArtefactsWithoutManifest());
+
+            // Construct FIRST: the Application constructor binds its own
+            // pre-config global logger, which would displace a capturing
+            // logger installed earlier.
+            const application = createApplication();
+            const capturingLogger = installCapturingLogger();
+
+            try
+            {
+                const manifestResolver = application as unknown as {
+                    resolveCommandManifest(): Promise<CommandManifest>;
+                    compiledBundleLacksManifest: boolean;
+                };
+
+                const commandManifest = await manifestResolver.resolveCommandManifest();
+                await flushTestLogger();
+
+                expect(commandManifest.commandNames()).toEqual([]);
+                expect(manifestResolver.compiledBundleLacksManifest).toBe(true);
+
+                const warnings = capturingLogger.transport
+                    .records()
+                    .filter((record) => record.message.includes("embeds no command manifest"));
+
+                expect(warnings).toHaveLength(1);
+            }
+            finally
+            {
+                capturingLogger.restore();
+            }
         });
     });
 });

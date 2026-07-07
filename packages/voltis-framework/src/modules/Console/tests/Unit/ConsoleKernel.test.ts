@@ -424,6 +424,29 @@ describe("ConsoleKernel", () => {
             expect(captured.stdout()).toContain("build");
         });
 
+        test("a bundle-without-manifest kernel appends rebuild guidance to the unknown-command error — a stale bundle must diagnose itself", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernelWith(captured.streams, {
+                compiledBundleLacksManifest: true,
+            });
+
+            const exitCode = await kernel.handle(["ledger:record"]);
+
+            expect(exitCode).toBe(1);
+            expect(captured.stderr()).toContain('Command "ledger:record" is not defined.');
+            expect(captured.stderr()).toContain("embeds no command manifest");
+            expect(captured.stderr()).toContain("voltis build");
+        });
+
+        test("without the bundle flag the unknown-command error carries no rebuild guidance", async () => {
+            const captured = createCapturedStreams();
+            const kernel = createKernel(captured.streams);
+
+            await kernel.handle(["ledger:record"]);
+
+            expect(captured.stderr()).not.toContain("embeds no command manifest");
+        });
+
         test("terminal control characters in the unknown name are stripped from the echo — crafted argv cannot inject escape sequences", async () => {
             const captured = createCapturedStreams();
             const kernel = createKernel(captured.streams);

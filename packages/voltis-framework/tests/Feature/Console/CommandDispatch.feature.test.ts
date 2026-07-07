@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { Command } from "@voltis/modules/Console/Command";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import type { Application } from "@voltis/modules/System/main";
+import { setCompiledArtefacts, type CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 
@@ -260,6 +261,39 @@ describe("Console command dispatch through a booted application (feature)", () =
             expect(outcome.stdout).toContain("ledger:crash");
             expect(outcome.stdout).toContain("ledger:record");
             expect(outcome.stdout).toContain("Record one ledger entry.");
+        });
+    });
+
+    describe("a production bundle without the embedded manifest", () => {
+        test("dispatching a userland command warns about the stale bundle instead of a bare unknown-command error", async () => {
+            const featureApp = await bootConsoleApp();
+
+            // Simulates a bundle produced by an older build wrapper:
+            // compiled artefacts installed, but no commandManifestPayload.
+            // The app must not scan the filesystem (the source tree is not
+            // deployed beside a real bundle) — commands go unavailable
+            // WITH a diagnosis, never silently.
+            const staleArtefacts: CompiledArtefacts = {
+                classRegistry: {
+                    byClassKey: new Map(),
+                    byConstructor: new Map(),
+                    moduleEntries: [],
+                },
+                dependencyMapPayload: {
+                    schemaVersion: 2,
+                    basePath: "/app",
+                    entries: [],
+                },
+                applicationBasePath: "/app",
+            };
+            setCompiledArtefacts(staleArtefacts);
+
+            const outcome = await dispatch(featureApp.app, ["ledger:record", "42"]);
+
+            expect(outcome.exitCode).toBe(1);
+            expect(outcome.stderr).toContain('Command "ledger:record" is not defined.');
+            expect(outcome.stderr).toContain("embeds no command manifest");
+            expect(outcome.stderr).toContain("voltis build");
         });
     });
 

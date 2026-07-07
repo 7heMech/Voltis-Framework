@@ -42,7 +42,7 @@ bun dist/main.compiled.js key:rotate --force       # deploy-time rotation
 
 Two build-time artefacts make this work:
 
-- **The command manifest is embedded** in the bundle, so discovery, listing, and dispatch need no source tree and no filesystem scan.
+- **The command manifest is embedded** in the bundle, so discovery, listing, and dispatch need no source tree and no filesystem scan. A bundle built by an older wrapper that lacks the embedded manifest never falls back to scanning (the source tree is not deployed beside it): it logs a loud warning at dispatch, and running a userland command explains that commands are unavailable until the app is rebuilt with a current `voltis build`.
 - **The console UX libraries** (`ora`, `cli-progress`, `listr2`, `@clack/prompts`, `figlet`) are marked external and are not installed in production. Spinners, progress bars, and task lists [degrade to plain lines](./output.md#degradation); prompts follow [non-interactive semantics](./prompts.md#non-interactive-runs-never-hang) — which production command usage (deploy scripts, `--force` flags) is anyway.
 
 The build pipeline itself — `voltis compile`, `voltis build`, `--minify`, what must ship next to `dist/` — is covered in [Production builds](../deployment/production-builds.md).

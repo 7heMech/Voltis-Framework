@@ -73,6 +73,7 @@ export class Application
     // Built lazily by handleCommand() because it needs the booted container,
     // the merged config tree, and (in dev) a compiled command manifest.
     private consoleKernel: ConsoleKernel | null = null;
+    private compiledBundleLacksManifest = false;
 
     // Set by bootForCommand() before boot() runs; applyLoggerConfig()
     // threads it into the LoggerConfigurator so the console log transport
@@ -679,6 +680,7 @@ export class Application
             exceptionHandlers: this.registeredConsoleExceptionHandlers,
             aliases: this.registeredConsoleAliases,
             commandManifest: commandManifest,
+            compiledBundleLacksManifest: this.compiledBundleLacksManifest,
         });
 
         return this.consoleKernel;
@@ -699,9 +701,26 @@ export class Application
 
         const installedArtefacts = getCompiledArtefacts();
 
-        if (installedArtefacts?.commandManifestPayload !== undefined)
+        if (installedArtefacts !== null)
         {
-            return new CommandManifest(installedArtefacts.commandManifestPayload);
+            if (installedArtefacts.commandManifestPayload !== undefined)
+            {
+                return new CommandManifest(installedArtefacts.commandManifestPayload);
+            }
+
+            // An installed bundle without the payload comes from an older
+            // build wrapper. The compiled-artefacts contract is "no
+            // filesystem, no AST" — and the source tree is not deployed
+            // beside the bundle anyway, so the dev scan would silently
+            // yield zero commands. Be loud instead.
+            this.compiledBundleLacksManifest = true;
+
+            log().channel("Console").warn(
+                "This compiled bundle embeds no command manifest — userland commands are " +
+                "unavailable. Rebuild the app with a current 'voltis build' to embed it."
+            );
+
+            return CommandManifest.empty();
         }
 
         return new CommandManifestCompiler().compile(this.basePath);

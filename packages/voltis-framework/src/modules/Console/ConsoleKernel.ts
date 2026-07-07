@@ -50,6 +50,8 @@ export type ConsoleKernelOptions = {
     readonly aliases?: Readonly<Record<string, string>>;
     /** Discovered userland commands (compiled or cached manifest). */
     readonly commandManifest?: CommandManifest;
+    /** Set when a compiled bundle is installed without an embedded manifest — userland commands are unavailable. */
+    readonly compiledBundleLacksManifest?: boolean;
     /** Test seam — defaults to the real process streams. */
     readonly streams?: ConsoleIoStreams;
 };
@@ -112,6 +114,7 @@ export class ConsoleKernel
     private readonly application: Application | null;
     private readonly aliases: Readonly<Record<string, string>>;
     private readonly commandManifest: CommandManifest;
+    private readonly compiledBundleLacksManifest: boolean;
     private readonly explicitCommandsByName: ReadonlyMap<string, CommandClass>;
     private readonly streams: ConsoleIoStreams | undefined;
     private readonly consoleExceptionResolver: ConsoleExceptionResolver | null;
@@ -135,6 +138,7 @@ export class ConsoleKernel
         // must never resolve as if they were aliases.
         this.aliases = Object.assign(Object.create(null) as Record<string, string>, options.aliases ?? {});
         this.commandManifest = options.commandManifest ?? CommandManifest.empty();
+        this.compiledBundleLacksManifest = options.compiledBundleLacksManifest ?? false;
         this.explicitCommandsByName = this.indexExplicitCommands(options.explicitCommands ?? []);
         this.streams = options.streams;
 
@@ -533,6 +537,14 @@ export class ConsoleKernel
     private renderUnknownCommand(commandName: string, io: ConsoleIo): number
     {
         io.error(`Command "${io.sanitise(commandName)}" is not defined.`);
+
+        if (this.compiledBundleLacksManifest === true)
+        {
+            io.warn(
+                "This production bundle embeds no command manifest — userland commands are " +
+                "unavailable until the app is rebuilt with a current 'voltis build'."
+            );
+        }
 
         const suggestions = DidYouMean.suggest(commandName, this.knownCommandNames());
 
