@@ -130,4 +130,20 @@ describe("DidYouMean", () => {
             expect(suggestions).toEqual([]);
         });
     });
+
+    describe("input-length short-circuit — the scan is skipped when no candidate could qualify", () => {
+        test("an enormous argv token yields no suggestions — distance is lower-bounded by the length difference", () => {
+            const enormousToken = "x".repeat(100_000);
+
+            expect(DidYouMean.suggest(enormousToken, ["build", "compile", "key:generate"])).toEqual([]);
+        });
+
+        test("the short-circuit is never stricter than the real filter — a boundary-length near-miss still suggests", () => {
+            // length 12 vs candidate length 10: difference 2 is inside the
+            // max(1, floor(12 / 3)) = 4 threshold, and the true distance
+            // (two trailing insertions) is 2 — the guard must let this
+            // reach the scan and suggest.
+            expect(DidYouMean.suggest("abcdefghijxx", ["abcdefghij"])).toEqual(["abcdefghij"]);
+        });
+    });
 });

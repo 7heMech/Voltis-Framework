@@ -18,6 +18,21 @@ export class DidYouMean
 
         const distanceThreshold = Math.max(1, Math.floor(input.length / 3));
 
+        // Levenshtein distance is lower-bounded by the length
+        // difference, so an input longer than every candidate by more
+        // than the threshold can never produce a near-miss — skip the
+        // O(input × candidate) scans entirely. Argv is user-controlled
+        // and can be enormous; command names are short.
+        const longestCandidateLength = candidates.reduce(
+            (longestSoFar, candidate) => Math.max(longestSoFar, candidate.length),
+            0
+        );
+
+        if (input.length - longestCandidateLength > distanceThreshold)
+        {
+            return [...namespaceCompletions.sort()].slice(0, DidYouMean.MAXIMUM_SUGGESTIONS);
+        }
+
         const closeMatches = candidates
             .filter((candidate) => namespaceCompletions.includes(candidate) === false)
             .map((candidate) => ({
