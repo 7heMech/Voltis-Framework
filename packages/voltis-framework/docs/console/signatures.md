@@ -49,7 +49,7 @@ Every valued option accepts four spellings — and only these four:
 --queue redis      --queue=redis      -Q redis      -Q=redis
 ```
 
-A smushed short option (`-Qredis`) is always a parse error (exit `2`) with a suggestion of the `=` form. Everything after a bare `--` is treated as positional values verbatim, so leading-dash values can be passed literally.
+A smushed short option (`-Qredis`) is always a parse error (exit `2`) with a suggestion of the `=` form. Values are whole argv tokens, never re-split — shell-quote a value containing spaces (`--name "Luke James Embrey"` or `--name="Luke James Embrey"`) and it arrives byte-for-byte. Everything after a bare `--` is treated as positional values verbatim, so leading-dash values can be passed literally.
 
 ### Shortcuts
 

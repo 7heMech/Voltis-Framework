@@ -45,6 +45,42 @@ describe("SignatureArgvParser", () => {
             expect(inline.values.queue).toBe("redis");
         });
 
+        test("a shell-quoted value with spaces is one argv token and round-trips byte-for-byte in both forms", () => {
+            // `--name "Luke James Embrey"` reaches the process as TWO argv
+            // tokens (the shell strips the quotes); the parser must treat
+            // the value token as opaque — never re-split it on spaces.
+            const signature = defineSignature("user:create").option("name");
+
+            const spaced = parser.parse(signature, ["--name", "Luke James Embrey"]);
+            const inline = parser.parse(signature, ["--name=Luke James Embrey"]);
+
+            expect(spaced.issues).toHaveLength(0);
+            expect(spaced.values.name).toBe("Luke James Embrey");
+            expect(inline.issues).toHaveLength(0);
+            expect(inline.values.name).toBe("Luke James Embrey");
+        });
+
+        test("an argument value with spaces is likewise preserved whole", () => {
+            const signature = defineSignature("user:create").argument("full-name");
+
+            const outcome = parser.parse(signature, ["Luke James Embrey"]);
+
+            expect(outcome.issues).toHaveLength(0);
+            expect(outcome.values["full-name"]).toBe("Luke James Embrey");
+        });
+
+        test("the same value UNQUOTED at the shell arrives as three tokens — the extras reject as unexpected arguments", () => {
+            // Documents why the quotes matter: quoting is the shell's job,
+            // and without it the surplus words are surplus positionals.
+            const signature = defineSignature("user:create").option("name");
+
+            const outcome = parser.parse(signature, ["--name", "Luke", "James", "Embrey"]);
+
+            expect(outcome.values.name).toBe("Luke");
+            expect(outcome.issues.length).toBeGreaterThan(0);
+            expect(outcome.issues.every((issue) => issue.message.includes("Unexpected argument"))).toBe(true);
+        });
+
         test("an empty inline value (--outdir=) parses through as an empty string, not a parse error", () => {
             const outcome = parser.parse(buildLikeSignature, ["--outdir="]);
 
