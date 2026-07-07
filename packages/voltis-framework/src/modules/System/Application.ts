@@ -12,11 +12,20 @@ import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transf
 import type { MiddlewareReference } from "@voltis/modules/Http/main";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { ConsoleConfigShape } from "@voltis/modules/Console/Config/ConsoleConfig";
+import { ConsoleBootLoggingPolicy } from "@voltis/modules/Console/ConsoleBootLoggingPolicy";
+import { ConsoleKernel } from "@voltis/modules/Console/ConsoleKernel";
+import type { ConsoleExceptionHandlerMapping } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandlerMapping";
+import { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifest";
+import { CommandManifestCompiler } from "@voltis/modules/Console/Manifest/CommandManifestCompiler";
+import { FrameworkCommandRegistry } from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
+import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
 import { LoggerBootstrapper } from "@voltis/modules/Logging/Bootstrap/LoggerBootstrapper";
 import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigurator";
 import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
 import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/LoggingConfigMissingError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { Logger } from "@voltis/modules/Logging/Logger";
 import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
@@ -56,6 +65,24 @@ export class Application
     private readonly loggerConfigurator: LoggerConfigurator;
     private readonly registeredExceptionHandlers: ExceptionHandlerMapping[] = [];
     private readonly registeredKernels: KernelDefinition[] = [];
+    private readonly registeredConsoleCommands: CommandClass[] = [];
+    private readonly registeredConsoleExceptionHandlers: ConsoleExceptionHandlerMapping[] = [];
+    private registeredConsoleAliases: Readonly<Record<string, string>> = {};
+    private consoleCommandDiscoveryEnabled = true;
+
+    // Built lazily by handleCommand() because it needs the booted container,
+    // the merged config tree, and (in dev) a compiled command manifest.
+    private consoleKernel: ConsoleKernel | null = null;
+    private compiledBundleLacksManifest = false;
+
+    // Set by bootForCommand() before boot() runs; applyLoggerConfig()
+    // threads it into the LoggerConfigurator so the console log transport
+    // is capped for the whole command run. Null (the default, and always
+    // for serve/HTTP boots) leaves the configured levels untouched.
+    private consoleTransportLevelFloor: LogLevel | null = null;
+
+    // Captured at construction, logged at boot start (see boot()).
+    private readonly configuredKernelChannels: readonly string[];
 
     // Lazily assigned during boot(). Accessed through requireConfigRepository()
     // so every code path that reads config after boot gets a safe, typed value
@@ -82,8 +109,6 @@ export class Application
         // output. Phase 2 reconfigures this same instance from
         // config('logging.*') after the repository is available.
         this.logger = new LoggerBootstrapper().bootDefault();
-
-        log().channel("Application").info("Initialising application...");
 
         // In a production bundle, `voltis build` embeds the absolute app root
         // in the compiled artefacts. In dev (bun run main.ts), no artefacts are
@@ -136,17 +161,7 @@ export class Application
             configuredKernelChannels.push("console");
         }
 
-        // Surface which channels are wired so a missing kernel is visible at
-        // boot rather than silently producing no userland config. Optional
-        // slots make adding new channels (WebSocket, etc.) non-breaking; this
-        // log is the developer's "did I forget one?" check.
-        log().channel("Application").info(
-            configuredKernelChannels.length === 0
-                ? "Configured kernels: (none)"
-                : `Configured kernels: ${configuredKernelChannels.join(", ")}`
-        );
-
-        log().channel("Application").info("Application initialised successfully...");
+        this.configuredKernelChannels = configuredKernelChannels;
     }
 
     public get applicationName(): string
@@ -309,6 +324,159 @@ export class Application
         return this;
     }
 
+    /**
+     * Register command classes that live OUTSIDE the conventional scan
+     * roots (e.g. shipped by a package). Commands inside
+     * `modules/<M>/Interface/Commands/` or `shared/Interface/Commands/`
+     * are auto-discovered and never need explicit registration. The
+     * console kernel definition funnels its declared `commands` field
+     * through here.
+     */
+    public consoleCommands(...commandClasses: CommandClass[]): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register console commands after the application has booted.");
+        }
+
+        this.registeredConsoleCommands.push(...commandClasses);
+
+        return this;
+    }
+
+    /**
+     * Register console-channel exception handler mappings — the CLI
+     * analogue of `exceptionHandlers()`. Same dispatch semantics:
+     * prototype-chain matching, closest registered ancestor wins,
+     * duplicates rejected at boot.
+     */
+    public consoleExceptionHandlers(...mappings: ConsoleExceptionHandlerMapping[]): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register console exception handlers after the application has booted.");
+        }
+
+        this.registeredConsoleExceptionHandlers.push(...mappings);
+
+        return this;
+    }
+
+    /** Register shorthand → full command name aliases (e.g. `{ migrate: "db:migrate" }`). */
+    public consoleCommandAliases(aliases: Readonly<Record<string, string>>): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot register console command aliases after the application has booted.");
+        }
+
+        this.registeredConsoleAliases = { ...this.registeredConsoleAliases, ...aliases };
+
+        return this;
+    }
+
+    /**
+     * Disable the command-manifest auto-discovery scan entirely; only
+     * framework commands and explicitly registered classes dispatch.
+     */
+    public disableConsoleCommandDiscovery(): this
+    {
+        if (this.booted)
+        {
+            throw new Error("Cannot change console command discovery after the application has booted.");
+        }
+
+        this.consoleCommandDiscoveryEnabled = false;
+
+        return this;
+    }
+
+    /**
+     * The console channel's entry point: turns one argv into one exit
+     * code through the runtime console kernel. The application must be
+     * booted first — and `run()` is deliberately NOT required: console
+     * commands never bind the HTTP socket.
+     *
+     * Long-running commands (`serve`) keep the returned promise pending
+     * for the lifetime of the process, so `process.exit(await
+     * app.handleCommand(argv))` in an entry file is safe for every
+     * command shape.
+     */
+    public async handleCommand(argumentVector: readonly string[]): Promise<number>
+    {
+        if (!this.booted)
+        {
+            throw new Error(
+                "Cannot handle a console command before the application has booted. Call app.boot() first."
+            );
+        }
+
+        const consoleKernel = await this.resolveConsoleKernel();
+
+        return consoleKernel.handle(argumentVector);
+    }
+
+    /**
+     * Programmatic command invocation from application code (a route, a
+     * job, a scheduler). Prefer passing the command class — reference-first
+     * wiring that survives renames and minification because the name is
+     * read from the class's own `signature` literal — and fall back to the
+     * raw command name string for genuinely dynamic dispatch:
+     *
+     * ```ts
+     * await app.callCommand(SendEmailsCommand, ["42", "--queue=priority"]);
+     * await app.callCommand("email:send", ["42"]);
+     * ```
+     */
+    public async callCommand(
+        command: string | CommandClass,
+        parameters: readonly string[] = []
+    ): Promise<{ readonly exitCode: number }>
+    {
+        if (!this.booted)
+        {
+            throw new Error(
+                "Cannot call a console command before the application has booted. Call app.boot() first."
+            );
+        }
+
+        const commandName = typeof command === "string" ? command : command.signature.commandName;
+        const consoleKernel = await this.resolveConsoleKernel();
+
+        return consoleKernel.call(commandName, parameters);
+    }
+
+    /**
+     * Boots the application for a console-command dispatch: identical to
+     * {@link boot} except that the console log transport is capped so the
+     * boot narrative stays out of the command's terminal output. The cap
+     * derives from the argv's global verbosity flags (default WARN; `-v`
+     * restores INFO, `-vv`/`-vvv` the full narrative, `--quiet` errors
+     * only) and is skipped entirely for `serve`, where the terminal is
+     * the dev server console. File transports always receive the full
+     * boot log regardless.
+     *
+     * Entry points that dispatch commands (`bin/voltis`, the argv-aware
+     * `main.ts`) call this instead of `boot()`; plain HTTP entry points
+     * keep calling `boot()`.
+     */
+    public async bootForCommand(argumentVector: readonly string[]): Promise<void>
+    {
+        this.consoleTransportLevelFloor = ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(argumentVector);
+
+        if (this.consoleTransportLevelFloor !== null)
+        {
+            // Phase 1 of the logger bootstrap is console-only, so its
+            // global minimum IS the console minimum. The floor is always
+            // at least INFO (the phase-1 default), so this never lowers
+            // the pre-config verbosity. Phase 2 re-applies the floor per
+            // transport via applyLoggerConfig().
+            this.logger.setLevel(this.consoleTransportLevelFloor);
+        }
+
+        await this.boot();
+    }
+
     public async boot(): Promise<void>
     {
         if (this.booted)
@@ -318,6 +486,26 @@ export class Application
 
         try
         {
+            // The initialisation narrative logs here rather than in the
+            // constructor — construction and boot are immediate neighbours
+            // in every entry point, and logging after boot begins lets
+            // pre-boot policy (bootForCommand's console log floor) gate
+            // these lines like the rest of the boot narrative.
+            log().channel("Application").info("Initialising application...");
+
+            // Surface which channels are wired so a missing kernel is
+            // visible at boot rather than silently producing no userland
+            // config. Optional slots make adding new channels (WebSocket,
+            // etc.) non-breaking; this log is the developer's "did I
+            // forget one?" check.
+            log().channel("Application").info(
+                this.configuredKernelChannels.length === 0
+                    ? "Configured kernels: (none)"
+                    : `Configured kernels: ${this.configuredKernelChannels.join(", ")}`
+            );
+
+            log().channel("Application").info("Application initialised successfully...");
+
             log().channel("Application").info("Application boot process started...");
 
             log().channel("Application").info("Loading configuration...");
@@ -463,6 +651,81 @@ export class Application
         return this.activeShutdown;
     }
 
+    /**
+     * Builds the runtime console kernel once per process: userland
+     * commands come from the compiled artefacts' manifest in production
+     * or a (cache-backed) manifest compile in development, merged with
+     * the framework registry and everything the console kernel
+     * definition declared. Memoised — repeated `callCommand()` chains
+     * never recompile.
+     */
+    private async resolveConsoleKernel(): Promise<ConsoleKernel>
+    {
+        if (this.consoleKernel !== null)
+        {
+            return this.consoleKernel;
+        }
+
+        const commandManifest = await this.resolveCommandManifest();
+
+        const consoleConfig = this.requireConfigRepository().getOrFail<ConsoleConfigShape>("console");
+
+        this.consoleKernel = new ConsoleKernel({
+            basePath: this.basePath,
+            frameworkCommandRegistry: FrameworkCommandRegistry.standard(),
+            consoleConfig: consoleConfig,
+            serviceContainer: this.container,
+            application: this,
+            explicitCommands: this.registeredConsoleCommands,
+            exceptionHandlers: this.registeredConsoleExceptionHandlers,
+            aliases: this.registeredConsoleAliases,
+            commandManifest: commandManifest,
+            compiledBundleLacksManifest: this.compiledBundleLacksManifest,
+        });
+
+        return this.consoleKernel;
+    }
+
+    /**
+     * Userland commands come from the compiled artefacts' embedded
+     * manifest in a production bundle (no filesystem, no AST — names
+     * resolve to class keys, class keys resolve through the registry
+     * by identity) or a cache-backed manifest compile in development.
+     */
+    private async resolveCommandManifest(): Promise<CommandManifest>
+    {
+        if (this.consoleCommandDiscoveryEnabled === false)
+        {
+            return CommandManifest.empty();
+        }
+
+        const installedArtefacts = getCompiledArtefacts();
+
+        if (installedArtefacts !== null)
+        {
+            if (installedArtefacts.commandManifestPayload !== undefined)
+            {
+                return new CommandManifest(installedArtefacts.commandManifestPayload);
+            }
+
+            // An installed bundle without the payload comes from an older
+            // build wrapper. The compiled-artefacts contract is "no
+            // filesystem, no AST" — and the source tree is not deployed
+            // beside the bundle anyway, so the dev scan would silently
+            // yield zero commands. Be loud instead.
+            this.compiledBundleLacksManifest = true;
+
+            log().channel("Console").warn(
+                "This compiled bundle embeds no command manifest — userland commands are " +
+                "unavailable. Rebuild the app with a current 'voltis build' to embed it."
+            );
+
+            return CommandManifest.empty();
+        }
+
+        return new CommandManifestCompiler().compile(this.basePath);
+    }
+
     private requireConfigRepository(): ConfigRepository
     {
         if (this.configRepository === null)
@@ -531,7 +794,9 @@ export class Application
 
         const loggingConfigShape = this.requireConfigRepository().getOrFail<LoggingConfigShape>("logging");
 
-        this.loggerConfigurator.apply(this.logger, loggingConfigShape);
+        this.loggerConfigurator.apply(this.logger, loggingConfigShape, {
+            consoleTransportMinimumLevelFloor: this.consoleTransportLevelFloor,
+        });
     }
 
     private registerShutdownSignalHandlers(): void

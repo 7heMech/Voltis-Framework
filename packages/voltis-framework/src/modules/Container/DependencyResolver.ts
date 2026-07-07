@@ -677,6 +677,30 @@ export class DependencyResolver
         );
     }
 
+    /**
+     * Framework-internal — resolves a constructor from its canonical
+     * dependency-map key through the same hardened path auto-injection
+     * uses (prod: compiled-registry identity lookup; dev: containment-
+     * guarded dynamic import with per-key memoisation). The console
+     * kernel dispatches manifest-discovered commands through this; it
+     * is deliberately not exposed on the userland container API.
+     */
+    public async loadConstructorByClassKey(classKey: string): Promise<ServiceConstructor>
+    {
+        const classMetadata = this.dependencyMap.get(classKey);
+
+        if (classMetadata === undefined)
+        {
+            throw new Error(
+                `No class metadata found for canonical key '${classKey}'. ` +
+                `The class may have moved or been renamed — re-run the compiler ` +
+                `(or delete storage/framework/cache) so the maps regenerate.`
+            );
+        }
+
+        return this.loadConstructorForClassKey(classKey, classMetadata);
+    }
+
     private async loadConstructorForClassKey(
         classKey: string,
         classMetadata: ClassMetadata

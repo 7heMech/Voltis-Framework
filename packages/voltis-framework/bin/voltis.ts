@@ -1,11 +1,24 @@
 #!/usr/bin/env bun
 
-import { CommandDispatcher } from "@voltis/modules/Console/CommandDispatcher";
+import { ConsoleBootstrap } from "@voltis/modules/Console/ConsoleBootstrap";
+import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
 
-const commandDispatcher = new CommandDispatcher();
-const exitCode = await commandDispatcher.dispatch({
-    currentWorkingDirectory: process.cwd(),
-    argumentVector: process.argv.slice(2),
-});
+try
+{
+    const consoleBootstrap = new ConsoleBootstrap();
+    const exitCode = await consoleBootstrap.run({
+        currentWorkingDirectory: process.cwd(),
+        argumentVector: process.argv.slice(2),
+    });
 
-process.exit(exitCode);
+    process.exit(exitCode);
+}
+catch (fatalError)
+{
+    // Last resort: the kernel guards its own dispatch pipeline, so
+    // anything landing here failed before an io existed. Print the
+    // raw error for diagnostics and exit deterministically instead of
+    // dying on an unhandled rejection.
+    console.error(fatalError);
+    process.exit(ExitCode.Failure);
+}

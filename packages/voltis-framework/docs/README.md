@@ -136,6 +136,22 @@ This documentation covers how to use the framework, understand its architecture,
 
 ---
 
+## Console
+
+- [Overview](./console/index.md) — the command-line channel: what it is, a first command, and the lifecycle from argv to exit code
+- [Writing commands](./console/commands.md) — the `Command` base class, auto-discovery, constructor and `handle()` injection, exit codes, signal trapping, and `callCommand` from application code
+- [Signatures](./console/signatures.md) — the typed `defineSignature` builder: arguments, array arguments, options, flags, shortcuts, the option grammar, and the naming rules enforced at declaration
+- [Input and validation](./console/input-and-validation.md) — the typed `Input` view over parsed argv, `CommandValidation` on the shared schema engine, and non-fixing coercion
+- [Output](./console/output.md) — `ConsoleIo` write verbs, verbosity and `--quiet` gating, colour modes, tables, boxes, spinners, progress bars, task lists, and the degradation contract
+- [Prompts](./console/prompts.md) — `ask` / `secret` / `confirm` / `suggest` / `choice`, non-interactive semantics, Ctrl+C cancellation (exit 130), and auto-prompting for missing arguments
+- [Exception handling](./console/exception-handling.md) — the three-layer console exception chain, per-command handlers, kernel mappings, and the default handler's exit-code contract
+- [Configuration](./console/configuration.md) — `config/console.ts`, the `CONSOLE_*` env vars, the userland `ConsoleKernel` fields, and the global flags
+- [Generators](./console/generators.md) — `create:command` / `create:controller` / `create:middleware` / `create:request`, and extending the `Generator` base
+- [Key management](./console/key-management.md) — `key:generate` / `key:rotate` and the atomic, line-preserving `.env` editor behind them
+- [Serve and production](./console/serve-and-production.md) — `voltis serve`, the bootless vs application dispatch tiers, argv-aware production bundles, and boot-log suppression
+
+---
+
 ## Utilities
 
 - [Result](./utilities/result.md) — Rust-inspired `Result<OkType, ErrorType>` for functions where failure is part of the API surface (opt-in, complements the exception system)

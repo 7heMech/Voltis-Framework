@@ -1,0 +1,103 @@
+# Exception handling
+
+An error thrown from a command routes through the console exception chain — the CLI analogue of the [HTTP exception pipeline](../core-concepts/exceptions.md), with an exit code where HTTP has a response.
+
+## The chain
+
+Three layers get a chance at every uncaught error, closest first:
+
+1. **The command's own handler** — declared via `static exceptionHandler` on the command class.
+2. **App-wide mappings** — declared on the userland `ConsoleKernel` in `bootstrap/ConsoleKernel.ts`.
+3. **The framework default** — always runs as the safety floor for anything unclaimed.
+
+The guarantee covers the whole dispatch pipeline, not just your `handle()` method: a failure during command resolution, class loading (a command file with a broken import), argv parsing, or the list/help views still renders cleanly and produces a deterministic exit code. Those pre-command failures go straight to the framework default handler — layers 1 and 2 interpret failures of a *running* command, and no command was running yet.
+
+A handler that itself crashes is contained: the crash is logged at error level and surfaced to stderr, and the default handler still renders the original error. The original is never logged twice — if the crashing handler had already reported it, the floor skips its own report.
+
+## Writing a handler
+
+A console handler extends `ConsoleExceptionHandler` and follows the same two-method contract as every Voltis exception handler: `report()` declares the log entry, `render()` shapes the outcome — here, an **exit code** instead of an HTTP response. Returning `null` from `render()` passes the error to the next layer.
+
+```ts
+import { CommandContext, ConsoleExceptionHandler } from 'voltis/console';
+import { ExceptionReport } from 'voltis/exceptions';
+
+export class ProviderOutageHandler extends ConsoleExceptionHandler
+{
+    public override report(error: unknown, _context: CommandContext): ExceptionReport
+    {
+        return ExceptionReport.warn('Calendar provider unreachable during sync.');
+    }
+
+    public override async render(error: unknown, context: CommandContext): Promise<number | null>
+    {
+        context.io.error('The provider is unreachable — try again in a few minutes.');
+
+        return 75;      // claim the outcome with an exit code
+    }
+}
+```
+
+Two patterns, exactly as on the HTTP side:
+
+- **Render + report** — override both; `render()` returns the exit code and the default handler is skipped.
+- **Reporting-only** — override only `report()`; the base `render()` returns `null`, so the error falls through to the next layer for rendering while your handler writes its domain-specific log entry.
+
+## Per-command handlers
+
+```ts
+export class SyncCalendarCommand extends ConsoleCommand
+{
+    public static override readonly exceptionHandler = ProviderOutageHandler;
+    // ...
+}
+```
+
+The per-command handler gets first chance at anything thrown from that command. It is inherited by subclasses via static inheritance — declare it once on a base command and every concrete subclass picks it up.
+
+## App-wide mappings
+
+Declared on the userland `ConsoleKernel`, mapping one or more exception classes to a handler:
+
+```ts
+import type { CommandClass, ConsoleExceptionHandlerMapping } from 'voltis/console';
+import { ConsoleKernelDefinition } from 'voltis/console';
+import { DomainException } from 'voltis/exceptions';
+import { AuditConsoleExceptionHandler } from '@shared/Interface/Exceptions/AuditConsoleExceptionHandler';
+
+export class ConsoleKernel extends ConsoleKernelDefinition
+{
+    protected override readonly exceptionHandlers: readonly ConsoleExceptionHandlerMapping[] = [
+        { exceptions: [DomainException], handler: AuditConsoleExceptionHandler },
+    ];
+}
+```
+
+Dispatch walks the thrown exception's prototype chain and runs the **closest registered ancestor** — a specific class always beats its base, regardless of registration order. Registering a base class therefore catches its whole family: `DomainException` above matches every domain exception, and `{ exceptions: [ConsoleError] }` would claim the entire console error family. Mapping the same exception class twice is rejected at boot with a `DuplicateExceptionMappingError` naming both handlers.
+
+Handlers resolve through the container, so they can constructor-inject services.
+
+## The default handler
+
+The floor beneath everything unclaimed. Its contract:
+
+| Thrown | Rendered as | Exit code |
+| --- | --- | --- |
+| `ValidationException` | `Invalid input:` + styled per-field errors | `2` |
+| `CommandFailedError` (a deliberate `this.fail(...)`) | its message, no stack trace | the code it carries (default `1`) |
+| `PromptCancelledError` (Ctrl+C mid-prompt) | a muted `Cancelled.`, not reported | `130` |
+| Any other `ConsoleError` (framework console errors) | its curated message (class name + stack from `-v`) | `1` |
+| Anything else | error line (stack trace from `-v`) | `1` |
+
+Expected outcomes — bad input, a deliberate `fail()`, a cancelled prompt, a prompt refused in a non-interactive run — stay quiet in the logs, mirroring how the HTTP handler treats expected 4xx outcomes; unexpected crashes report at error level with the stack attached. On the bootless tier (no booted application) rendering still happens but nothing is logged — there is no logger to write to.
+
+Everything the default handler prints is defanged before it reaches the terminal: control characters (the ANSI/CSI/OSC escape introducers) are stripped from error messages and stack traces, so an exception that embeds untrusted input cannot inject escape sequences. Genuine newlines and tab alignment in multi-line messages are preserved. Handlers you write yourself should do the same with [`io.sanitise()`](./output.md#echoing-untrusted-input) when a message embeds input the command did not author.
+
+---
+
+## Related
+
+- [Writing commands](./commands.md#exit-codes) — `fail()`, `succeed()`, and the exit-code vocabulary the handlers speak.
+- [Configuration](./configuration.md#the-userland-consolekernel) — where the `exceptionHandlers` field lives alongside the kernel's other declarations.
+- [Exceptions](../core-concepts/exceptions.md) — the channel-agnostic `report()` / `ExceptionReport` contract shared with HTTP handlers.
+- [Prompts](./prompts.md#cancellation-is-one-path) — where `PromptCancelledError` comes from.

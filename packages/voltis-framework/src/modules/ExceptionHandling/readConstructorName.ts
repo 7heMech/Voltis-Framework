@@ -2,11 +2,15 @@
  * Read a human-readable name from a constructor for use in diagnostic
  * messages (error text, log entries).
  *
- * Tries `displayName` first — a string property that is preserved under
- * minification because minifiers only rename identifiers, not string
- * literals. If the class or function does not have `displayName` set, falls
- * back to the native `name` property (which is readable in development and
- * test builds but may be mangled in a minified production bundle).
+ * Tries an OWN `displayName` first — a string property that is preserved
+ * under minification because minifiers only rename identifiers, not string
+ * literals. Inherited `displayName` values are deliberately ignored: statics
+ * are inherited, so a subclass that never declared its own would otherwise
+ * report its BASE class's name in diagnostics (every userland handler
+ * showing as its abstract base, for example). Without an own `displayName`,
+ * falls back to the native `name` property (which is readable in
+ * development and test builds but may be mangled in a minified production
+ * bundle).
  *
  * To guarantee readable diagnostics in all environments, set a static
  * `displayName` property on exception and handler classes:
@@ -28,5 +32,9 @@ export function readConstructorName(constructor: unknown): string
     }
 
     const obj = constructor as { displayName?: string; name?: string };
-    return obj.displayName ?? obj.name ?? "<anonymous>";
+
+    const hasOwnDisplayName = (typeof constructor === "function" || typeof constructor === "object")
+        && Object.hasOwn(constructor, "displayName");
+
+    return (hasOwnDisplayName ? obj.displayName : undefined) ?? obj.name ?? "<anonymous>";
 }

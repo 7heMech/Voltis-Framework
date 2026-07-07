@@ -1,0 +1,85 @@
+import { describe, expect, test } from "bun:test";
+
+import { ConsoleBootLoggingPolicy } from "@voltis/modules/Console/ConsoleBootLoggingPolicy";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+
+/**
+ * The argv → console-log-floor mapping used by `Application.bootForCommand()`:
+ * one-shot command boots cap the console transport (file transports always
+ * keep the full boot log), `serve` keeps the full terminal narrative, and
+ * the global verbosity flags raise the cap per run.
+ */
+describe("ConsoleBootLoggingPolicy", () => {
+    describe("serve keeps the full narrative", () => {
+        test("a serve dispatch returns no floor — the terminal is the dev server console", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["serve"])).toBeNull();
+        });
+
+        test("serve short-circuits before the verbosity mapping — even --quiet leaves serve unfloored", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["serve", "--quiet"])).toBeNull();
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["-q", "serve"])).toBeNull();
+        });
+
+        test("only the exact token 'serve' matches — a similarly named command gets the command floor", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["serves"])).toBe(LogLevel.WARN);
+        });
+
+        test("an alias that expands to serve is not recognised — aliases resolve after boot, so the policy sees only the raw token", () => {
+            // The alias table lives on the booted app's console kernel, but
+            // this policy runs BEFORE boot by necessity. An aliased serve
+            // therefore boots with the command floor — the canonical
+            // `voltis serve` (what the packaged scripts use) is unaffected.
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["s"])).toBe(LogLevel.WARN);
+        });
+    });
+
+    describe("command dispatches map the global verbosity flags onto the floor", () => {
+        test("a plain command run floors the console transport at WARN — boot noise is suppressed, failures stay visible", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["calendar:sync", "--dry-run"])).toBe(
+                LogLevel.WARN
+            );
+        });
+
+        test("--quiet floors at ERROR — quiet silences noise, never failures", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["calendar:sync", "--quiet"])).toBe(
+                LogLevel.ERROR
+            );
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["-q", "calendar:sync"])).toBe(
+                LogLevel.ERROR
+            );
+        });
+
+        test("-v restores INFO boot narrative", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["calendar:sync", "-v"])).toBe(
+                LogLevel.INFO
+            );
+        });
+
+        test("-vv and -vvv remove the floor entirely — the configured level decides", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["calendar:sync", "-vv"])).toBeNull();
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["calendar:sync", "-vvv"])).toBeNull();
+        });
+
+        test("--quiet beats -vvv, matching the global-flag extractor's quiet-wins rule", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["calendar:sync", "-vvv", "--quiet"])).toBe(
+                LogLevel.ERROR
+            );
+        });
+
+        test("global flags before the command name are recognised — position does not matter", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["-v", "calendar:sync"])).toBe(
+                LogLevel.INFO
+            );
+        });
+
+        test("a -v after the -- terminator is a positional value, not a verbosity flag", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(["some:cmd", "--", "-v"])).toBe(
+                LogLevel.WARN
+            );
+        });
+
+        test("empty argv gets the command floor — entry points substitute ['serve'] for no-argument runs before the policy sees them", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor([])).toBe(LogLevel.WARN);
+        });
+    });
+});

@@ -1,6 +1,6 @@
 import type { FieldValidator } from "@voltis/modules/Validation/FieldValidator";
 import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
-import type { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
+import type { ValidationDefinition } from "@voltis/modules/Validation/ValidationDefinition";
 
 /**
  * Type-level inference engine for the validation module.
@@ -11,8 +11,9 @@ import type { RequestValidation } from "@voltis/modules/Validation/Request/Reque
  *  - `InferSchema<Shape>` walks a `{ key: FieldValidator }` shape and
  *    produces the validated payload type, splitting into required keys
  *    and optional keys based on each field's IsOptional flag.
- *  - `InferRequest<RequestType>` extracts the validated payload type from
- *    a RequestValidation subclass — what `request.validate(...)` returns.
+ *  - `InferValidation<DefinitionType>` extracts the validated payload
+ *    type from any `ValidationDefinition` subclass; `InferRequest` is
+ *    its HTTP-named alias — what `request.validate(...)` returns.
  *
  * The phantom markers (`voltisOutputType`, `voltisIsOptional`,
  * `voltisIsNullable`) on `FieldValidator` exist only so these conditional
@@ -55,12 +56,18 @@ export type InferSchema<Shape> = Pretty<
 >;
 
 /**
- * Extract the validated payload type from a RequestValidation subclass.
- *
- * `request.validate(CreateUserRequest)` returns this type — fully inferred
- * from the schema declared inside the request class.
+ * Extract the validated payload type from any `ValidationDefinition`
+ * subclass — fully inferred from the schema declared inside the class.
+ * Both channel entry points resolve to this: `request.validate(...)`
+ * on HTTP and `input.validate(...)` on the console.
  */
-export type InferRequest<RequestType extends RequestValidation> =
-    ReturnType<RequestType["schema"]> extends SchemaValidator<infer Shape>
+export type InferValidation<DefinitionType extends ValidationDefinition> =
+    ReturnType<DefinitionType["schema"]> extends SchemaValidator<infer Shape>
         ? InferSchema<Shape>
         : never;
+
+/**
+ * HTTP-named alias of {@link InferValidation}, kept as the public name
+ * userland form-request code imports.
+ */
+export type InferRequest<RequestType extends ValidationDefinition> = InferValidation<RequestType>;

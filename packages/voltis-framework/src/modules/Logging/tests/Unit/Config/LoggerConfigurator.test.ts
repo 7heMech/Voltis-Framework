@@ -380,6 +380,124 @@ describe("LoggerConfigurator", () => {
         });
     });
 
+    describe("apply — console transport minimum-level floor", () => {
+        // The floor is how console-command boots keep the boot narrative
+        // out of the terminal: Application.bootForCommand() derives it
+        // from argv and threads it through apply(). It applies to console
+        // transports only and only ever raises the effective minimum.
+        function builtTransports(logger: Logger): ReadonlyArray<unknown>
+        {
+            return (logger as unknown as { transports: ReadonlyArray<unknown> }).transports;
+        }
+
+        test("floors an unlevelled console transport at the supplied level", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(
+                logger,
+                makeMinimalConfig({ transports: [{ driver: "console", format: "pretty" }] }),
+                { consoleTransportMinimumLevelFloor: LogLevel.WARN }
+            );
+
+            expect((builtTransports(logger)[0] as ConsoleTransport).minimumLevel).toBe(LogLevel.WARN);
+        });
+
+        test("a stricter config-declared console level wins over a lower floor — the floor only ever raises", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(
+                logger,
+                makeMinimalConfig({ transports: [{ driver: "console", level: "error" } as never] }),
+                { consoleTransportMinimumLevelFloor: LogLevel.WARN }
+            );
+
+            expect((builtTransports(logger)[0] as ConsoleTransport).minimumLevel).toBe(LogLevel.ERROR);
+        });
+
+        test("a looser config-declared console level is raised to the floor", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(
+                logger,
+                makeMinimalConfig({ transports: [{ driver: "console", level: "debug" } as never] }),
+                { consoleTransportMinimumLevelFloor: LogLevel.WARN }
+            );
+
+            expect((builtTransports(logger)[0] as ConsoleTransport).minimumLevel).toBe(LogLevel.WARN);
+        });
+
+        test("a null floor (and absent options) leaves the console transport at its configured or default minimum", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(
+                logger,
+                makeMinimalConfig({ transports: [{ driver: "console" }] }),
+                { consoleTransportMinimumLevelFloor: null }
+            );
+
+            // AbstractTransport defaults to DEBUG when no level is configured.
+            expect((builtTransports(logger)[0] as ConsoleTransport).minimumLevel).toBe(LogLevel.DEBUG);
+
+            const unoptioned = buildLogger();
+            configurator.apply(unoptioned, makeMinimalConfig({ transports: [{ driver: "console" }] }));
+
+            expect((builtTransports(unoptioned)[0] as ConsoleTransport).minimumLevel).toBe(LogLevel.DEBUG);
+        });
+
+        test("file transports are untouched by the floor — the full boot narrative always lands in the log files", () => {
+            const writableBasePath = mkdtempSync(joinPath(tmpdir(), "voltis-configurator-floor-"));
+
+            try
+            {
+                const logger = buildLogger();
+                const configurator = new LoggerConfigurator({ applicationBasePath: writableBasePath });
+
+                configurator.apply(
+                    logger,
+                    makeMinimalConfig({
+                        transports: [
+                            { driver: "console" },
+                            { driver: "file", path: "storage/logs/app.log" } as never,
+                        ],
+                    }),
+                    { consoleTransportMinimumLevelFloor: LogLevel.ERROR }
+                );
+
+                const transports = builtTransports(logger);
+                expect((transports[0] as ConsoleTransport).minimumLevel).toBe(LogLevel.ERROR);
+                expect((transports[1] as FileTransport).minimumLevel).toBe(LogLevel.DEBUG);
+            }
+            finally
+            {
+                rmSync(writableBasePath, { recursive: true, force: true });
+            }
+        });
+
+        test("every console transport in a multi-transport config is floored", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(
+                logger,
+                makeMinimalConfig({
+                    transports: [
+                        { driver: "console", format: "pretty" },
+                        { driver: "console", format: "json" },
+                    ],
+                }),
+                { consoleTransportMinimumLevelFloor: LogLevel.WARN }
+            );
+
+            const transports = builtTransports(logger);
+            expect((transports[0] as ConsoleTransport).minimumLevel).toBe(LogLevel.WARN);
+            expect((transports[1] as ConsoleTransport).minimumLevel).toBe(LogLevel.WARN);
+        });
+    });
+
     describe("apply — processors", () => {
         test("default processor set is [EnvProcessor, RequestIdProcessor] (env on, requestId on)", () => {
             const logger = buildLogger();

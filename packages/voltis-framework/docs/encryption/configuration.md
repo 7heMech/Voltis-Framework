@@ -34,7 +34,14 @@ APP_CIPHER: {
 
 A valid `APP_KEY` is the literal prefix `base64:` followed by 32 bytes of high-entropy random material, base64-encoded. The whole string is what goes in `.env`.
 
-Until the `voltis key:generate` CLI ships, generate one manually:
+The CLI writes one for you — it runs before the app is bootable, precisely because a fresh app has no key yet:
+
+```bash
+bun voltis key:generate            # writes APP_KEY into .env
+bun voltis key:generate --show     # prints a key without writing anything
+```
+
+See [Key management](../console/key-management.md) for the guardrails (existing keys are never overwritten silently) and the `key:rotate` counterpart. To generate a value by hand instead:
 
 ```bash
 bun -e "console.log('base64:'+require('crypto').randomBytes(32).toString('base64'))"

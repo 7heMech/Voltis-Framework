@@ -389,6 +389,18 @@ export class ServiceContainer
         return new RequestScopedInstanceStore();
     }
 
+    /**
+     * Framework-internal — loads a constructor from its canonical
+     * dependency-map key via the resolver's single hardened loading
+     * path (compiled-registry identity in prod, containment-guarded
+     * dynamic import in dev). Used by the console kernel to dispatch
+     * manifest-discovered commands. Not exported from `voltis/container`.
+     */
+    public async loadConstructorByClassKey(classKey: string): Promise<ServiceConstructor>
+    {
+        return this.dependencyResolver.loadConstructorByClassKey(classKey);
+    }
+
     public getInvocationParameterResolver(): InvocationParameterResolver
     {
         return this.invocationParameterResolver;

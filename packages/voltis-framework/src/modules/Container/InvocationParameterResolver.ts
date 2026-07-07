@@ -16,11 +16,11 @@ export type ResolveMethodParametersArguments = {
     readonly requestScopedInstanceStore?: RequestScopedInstanceStore;
 };
 
-// TODO: Currently only used by ControllerActionInvoker. When jobs, console commands, or
-// other dispatchable surfaces are added, create a dedicated invoker for each surface
-// (e.g. JobActionInvoker, ConsoleCommandInvoker) that implements its own
-// FrameworkParameterProvider callback (providing JobContext, CommandContext etc.) and
-// reuses this resolver for the remaining DI-resolved parameters.
+// Each dispatchable surface owns a dedicated invoker that implements its own
+// FrameworkParameterProvider callback and reuses this resolver for the remaining
+// DI-resolved parameters — ControllerActionInvoker (HTTP, providing Context) and
+// ConsoleCommandInvoker (console, providing Input/CommandContext/ConsoleIo).
+// TODO: add a JobActionInvoker (providing JobContext) when the Job runtime module lands.
 export class InvocationParameterResolver
 {
     private readonly dependencyResolver: DependencyResolver;

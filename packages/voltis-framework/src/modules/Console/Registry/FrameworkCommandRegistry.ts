@@ -1,0 +1,143 @@
+import type { Command } from "@voltis/modules/Console/Command";
+import { BuildCommand } from "@voltis/modules/Console/Commands/BuildCommand";
+import { CompileCommand } from "@voltis/modules/Console/Commands/CompileCommand";
+import { KeyGenerateCommand } from "@voltis/modules/Console/Commands/KeyGenerateCommand";
+import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateCommand";
+import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
+import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
+import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
+import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
+import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
+import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
+import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import type { Application } from "@voltis/modules/System/Application";
+
+/**
+ * The two execution tiers a framework-owned command can declare.
+ *
+ * `Bootless` commands run with no Application, no config tree, and no
+ * `.env` — `build` runs in CI before secrets exist, and `key:generate`
+ * must work precisely when boot would fail for a missing APP_KEY.
+ * `Application` commands require the booted app.
+ */
+export const FrameworkCommandTier = {
+    Bootless: "bootless",
+    Application: "application",
+} as const;
+
+export type FrameworkCommandTier = (typeof FrameworkCommandTier)[keyof typeof FrameworkCommandTier];
+
+export type FrameworkCommandCreationContext = {
+    readonly serviceContainer: ServiceContainer | null;
+    readonly application: Application | null;
+    readonly basePath: string;
+};
+
+export type FrameworkCommandEntry = {
+    readonly tier: FrameworkCommandTier;
+    readonly commandClass: CommandClass;
+    /**
+     * Explicit factory — framework commands live outside the userland
+     * AST scan roots, so the container's dependency map never sees
+     * them; their dependencies are wired here by hand instead.
+     */
+    readonly create: (creationContext: FrameworkCommandCreationContext) => Command;
+};
+
+/**
+ * The framework's own commands, keyed by command name. Every entry is
+ * a statically imported class whose name comes from the
+ * `defineSignature("...")` string literal — never from `.name` — so
+ * the registry is minification-safe by construction.
+ */
+export class FrameworkCommandRegistry
+{
+    public static readonly displayName: string = "FrameworkCommandRegistry";
+
+    private readonly entries: ReadonlyMap<string, FrameworkCommandEntry>;
+
+    private constructor(entries: readonly FrameworkCommandEntry[])
+    {
+        const entriesByName = new Map<string, FrameworkCommandEntry>();
+
+        for (const entry of entries)
+        {
+            entriesByName.set(entry.commandClass.signature.commandName, entry);
+        }
+
+        this.entries = entriesByName;
+    }
+
+    public static standard(): FrameworkCommandRegistry
+    {
+        return new FrameworkCommandRegistry([
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: CompileCommand,
+                create: () => new CompileCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: BuildCommand,
+                create: () => new BuildCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Application,
+                commandClass: ServeCommand,
+                create: () => new ServeCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: KeyGenerateCommand,
+                create: () => new KeyGenerateCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: KeyRotateCommand,
+                create: () => new KeyRotateCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: CommandCreateCommand,
+                create: () => new CommandCreateCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: ControllerCreateCommand,
+                create: () => new ControllerCreateCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: MiddlewareCreateCommand,
+                create: () => new MiddlewareCreateCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: RequestCreateCommand,
+                create: () => new RequestCreateCommand(),
+            },
+        ]);
+    }
+
+    public find(commandName: string): FrameworkCommandEntry | null
+    {
+        return this.entries.get(commandName) ?? null;
+    }
+
+    public findBootless(commandName: string): FrameworkCommandEntry | null
+    {
+        const entry = this.find(commandName);
+
+        return entry !== null && entry.tier === FrameworkCommandTier.Bootless ? entry : null;
+    }
+
+    public listEntries(): readonly FrameworkCommandEntry[]
+    {
+        return [...this.entries.values()];
+    }
+
+    public listCommandNames(): readonly string[]
+    {
+        return [...this.entries.keys()];
+    }
+}

@@ -67,8 +67,9 @@ You do not need to run `voltis compile` separately before `voltis build`. The bu
 `voltis build` produces a deployable, self-contained bundle. It:
 
 1. Runs `voltis compile` (always — this refreshes both artefacts).
-2. Writes a thin wrapper entry at `storage/framework/cache/main.compiled.ts`. This wrapper installs the compiled artefacts before delegating to your real `main.ts`.
-3. Spawns `bun build` against the wrapper, producing `dist/main.compiled.js` (or another path if you customise `--outdir`).
+2. Compiles the **command manifest** (`storage/framework/cache/command-manifest.json`) — the metadata that lets console commands dispatch from the bundle without scanning source. See [Console commands and the production bundle](#console-commands-and-the-production-bundle).
+3. Writes a thin wrapper entry at `storage/framework/cache/main.compiled.ts`. This wrapper installs the compiled artefacts before delegating to your real `main.ts`.
+4. Spawns `bun build` against the wrapper, producing `dist/main.compiled.js` (or another path if you customise `--outdir`).
 
 Run from your application root:
 
@@ -109,12 +110,41 @@ dist/
 storage/framework/cache/
   dependency-map.json           ← metadata cache (used by dev-time boots)
   class-registry.generated.ts   ← static class registry (bundled into dist/)
+  command-manifest.json         ← console command manifest (bundled into dist/)
   main.compiled.ts              ← auto-generated wrapper entry (do not edit)
 ```
 
 The `dist/` directory is the only artefact you need to **deploy**. The `storage/` artefacts are intermediate build outputs used during the compile step; they stay on the build machine, not the server.
 
 > **`dist/` is gitignored by default.** The `create-voltis` template and `apps/example-app` both ignore `dist/` so the bundle never enters source control.
+
+---
+
+## Console commands and the production bundle
+
+The production bundle is **argv-aware**: `bun dist/main.compiled.js <command>` dispatches any console command (`key:rotate`, `list`, your own commands), and no arguments means `serve`. The console runtime therefore ships inside the bundle — but the third-party libraries behind its **interactive decoration** (the banner, spinners, progress bars, task lists, and interactive prompts) deliberately do not.
+
+`voltis build` automatically marks those decoration libraries as external, so their code is never inlined into `dist/main.compiled.js`. Three reasons:
+
+- **Some of them do not survive bundling.** They read asset files from their own package directory on disk at runtime — a bundled copy would look for files that no longer exist next to the bundle.
+- **Third-party code and `--minify`.** They are not written to Voltis's minification-safety rules, so keeping them out of the minified bundle removes that entire risk surface.
+- **Production commands are non-interactive.** Deploy scripts, CI, and cron are where bundled commands run — and there the decoration never renders anyway.
+
+Text styling and colour are **not** part of the decoration tier. Styling is a core framework concern used by the always-on runtime (server log output is coloured through the same layer), so it bundles normally and the single-file deployment stays fully self-contained. Styled output works in every tier below — only the decorative layers depend on external packages.
+
+### What happens at runtime
+
+Each decoration library is imported lazily, inside the IO method that uses it, and an import failure routes to the same plain-output paths used for non-TTY output. That gives a three-tier ladder — **with no operator action required at any tier**:
+
+| On the server | Console decoration |
+|---|---|
+| `node_modules` present (a normal `bun install` — the decoration libraries are ordinary dependencies of `voltis`) | Full: banner, spinners, progress bars, task lists, interactive prompts. |
+| No `node_modules`, Bun cache or network available | Still full: Bun's auto-install resolves the external packages on demand. |
+| Nothing resolvable (`bun --no-install`, offline machine, locked-down container) | Plain: banner skipped, spinners and task lists become simple lines, prompts follow non-interactive semantics. |
+
+Commands are **fully functional in all three tiers** — same behaviour, same output content, same exit codes. In the plain tier, prompts behave exactly as under `--no-interaction`: a prompt with a declared default uses it; a prompt with no default fails loudly asking for an explicit flag such as `--force`.
+
+Decoration is opportunistic; function is guaranteed. There is no "make sure `node_modules` exists" step in any deployment checklist — a bare `dist/main.compiled.js` on an offline machine still runs every command correctly.
 
 ---
 
@@ -127,12 +157,14 @@ The `dist/` directory is the only artefact you need to **deploy**. The `storage/
 // Re-run `voltis build` to regenerate it.
 
 import dependencyMapPayload from "./dependency-map.json";
+import commandManifestPayload from "./command-manifest.json";
 import { compiledClassRegistry } from "./class-registry.generated";
 import { setCompiledArtefacts } from "voltis/system";
 
 setCompiledArtefacts({
     classRegistry: compiledClassRegistry,
     dependencyMapPayload: dependencyMapPayload as any,
+    commandManifestPayload: commandManifestPayload as any,
     applicationBasePath: "/absolute/path/to/your/app",
 });
 

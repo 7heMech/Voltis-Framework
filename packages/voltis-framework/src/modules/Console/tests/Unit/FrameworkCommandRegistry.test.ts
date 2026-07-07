@@ -1,0 +1,172 @@
+import { describe, expect, test } from "bun:test";
+
+import { Command } from "@voltis/modules/Console/Command";
+import { BuildCommand } from "@voltis/modules/Console/Commands/BuildCommand";
+import { CompileCommand } from "@voltis/modules/Console/Commands/CompileCommand";
+import { KeyGenerateCommand } from "@voltis/modules/Console/Commands/KeyGenerateCommand";
+import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateCommand";
+import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
+import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
+import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
+import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
+import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
+import {
+    FrameworkCommandRegistry,
+    FrameworkCommandTier,
+    type FrameworkCommandCreationContext,
+} from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
+
+/**
+ * The framework command set is a deliberate, closed contract: exactly
+ * these names, each on exactly this tier. A command silently gaining or
+ * losing bootless status would change what runs in CI with no `.env`,
+ * so the tier table below is asserted name-by-name.
+ */
+const expectedTiersByCommandName: ReadonlyMap<string, FrameworkCommandTier> = new Map([
+    ["compile", FrameworkCommandTier.Bootless],
+    ["build", FrameworkCommandTier.Bootless],
+    ["serve", FrameworkCommandTier.Application],
+    ["key:generate", FrameworkCommandTier.Bootless],
+    ["key:rotate", FrameworkCommandTier.Bootless],
+    ["create:command", FrameworkCommandTier.Bootless],
+    ["create:controller", FrameworkCommandTier.Bootless],
+    ["create:middleware", FrameworkCommandTier.Bootless],
+    ["create:request", FrameworkCommandTier.Bootless],
+]);
+
+/** The bootless tier never has a container or application to offer. */
+const bootlessCreationContext: FrameworkCommandCreationContext = {
+    serviceContainer: null,
+    application: null,
+    basePath: "/tmp",
+};
+
+describe("FrameworkCommandRegistry", () => {
+    describe("standard() — the framework command set", () => {
+        test("contains exactly the expected command names, no more and no fewer", () => {
+            const registry = FrameworkCommandRegistry.standard();
+
+            const actualNames = [...registry.listCommandNames()].sort();
+            const expectedNames = [...expectedTiersByCommandName.keys()].sort();
+
+            expect(actualNames).toEqual(expectedNames);
+        });
+
+        test("every command sits on its declared tier — only serve requires the booted application", () => {
+            const registry = FrameworkCommandRegistry.standard();
+
+            for (const [commandName, expectedTier] of expectedTiersByCommandName)
+            {
+                const entry = registry.find(commandName);
+
+                expect(entry).not.toBeNull();
+                expect(entry?.tier).toBe(expectedTier);
+            }
+        });
+
+        test("`list` is not a registry entry — the list view is owned by the kernel itself", () => {
+            const registry = FrameworkCommandRegistry.standard();
+
+            expect(registry.find("list")).toBeNull();
+        });
+    });
+
+    describe("find()", () => {
+        test("a hit returns the entry carrying the statically imported command class by identity", () => {
+            const registry = FrameworkCommandRegistry.standard();
+
+            expect(registry.find("build")?.commandClass).toBe(BuildCommand);
+            expect(registry.find("compile")?.commandClass).toBe(CompileCommand);
+            expect(registry.find("serve")?.commandClass).toBe(ServeCommand);
+            expect(registry.find("key:generate")?.commandClass).toBe(KeyGenerateCommand);
+            expect(registry.find("key:rotate")?.commandClass).toBe(KeyRotateCommand);
+            expect(registry.find("create:command")?.commandClass).toBe(CommandCreateCommand);
+            expect(registry.find("create:controller")?.commandClass).toBe(ControllerCreateCommand);
+            expect(registry.find("create:middleware")?.commandClass).toBe(MiddlewareCreateCommand);
+            expect(registry.find("create:request")?.commandClass).toBe(RequestCreateCommand);
+        });
+
+        test("a miss returns null rather than throwing", () => {
+            const registry = FrameworkCommandRegistry.standard();
+
+            expect(registry.find("frobnicate")).toBeNull();
+        });
+
+        test("lookup is exact — no case folding and no whitespace tolerance", () => {
+            const registry = FrameworkCommandRegistry.standard();
+
+            expect(registry.find("Build")).toBeNull();
+            expect(registry.find("BUILD")).toBeNull();
+            expect(registry.find("build ")).toBeNull();
+            expect(registry.find(" build")).toBeNull();
+        });
+
+        test("the empty string is not a command name", () => {
+            const registry = FrameworkCommandRegistry.standard();
+
+            expect(registry.find("")).toBeNull();
+        });
+    });
+
+    describe("findBootless()", () => {
+        test("returns the entry for a bootless command", () => {
+            const registry = FrameworkCommandRegistry.standard();
+
+            const entry = registry.findBootless("key:generate");
+
+            expect(entry).not.toBeNull();
+            expect(entry?.commandClass).toBe(KeyGenerateCommand);
+        });
+
+        test("returns null for serve — the tier gate fires, not absence (find() still sees it)", () => {
+            const registry = FrameworkCommandRegistry.standard();
+
+            expect(registry.find("serve")).not.toBeNull();
+            expect(registry.findBootless("serve")).toBeNull();
+        });
+
+        test("returns null for a name the registry does not know at all", () => {
+            const registry = FrameworkCommandRegistry.standard();
+
+            expect(registry.findBootless("frobnicate")).toBeNull();
+        });
+    });
+
+    describe("create() factories", () => {
+        test("every entry's create() returns an instance of its own commandClass, given the minimal bootless context", () => {
+            const registry = FrameworkCommandRegistry.standard();
+
+            for (const entry of registry.listEntries())
+            {
+                const instance = entry.create(bootlessCreationContext);
+
+                expect(instance).toBeInstanceOf(entry.commandClass);
+                expect(instance).toBeInstanceOf(Command);
+            }
+        });
+
+        test("create() returns a fresh instance per call — factories never memoise", () => {
+            const registry = FrameworkCommandRegistry.standard();
+            const entry = registry.find("build");
+
+            expect(entry).not.toBeNull();
+
+            const firstInstance = entry?.create(bootlessCreationContext);
+            const secondInstance = entry?.create(bootlessCreationContext);
+
+            expect(firstInstance).not.toBe(secondInstance);
+        });
+    });
+
+    describe("listEntries() and listCommandNames()", () => {
+        test("both views agree with each other and with the entries' own signatures", () => {
+            const registry = FrameworkCommandRegistry.standard();
+
+            const entries = registry.listEntries();
+            const names = registry.listCommandNames();
+
+            expect(entries.length).toBe(names.length);
+            expect(entries.map((entry) => entry.commandClass.signature.commandName)).toEqual([...names]);
+        });
+    });
+});

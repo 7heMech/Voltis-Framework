@@ -107,6 +107,7 @@ A missing config file is a **deployment error to fix**, never a supported mode â
 | Missing file | Error thrown at boot |
 |---|---|
 | `config/app.ts` | `AppConfigMissingError` |
+| `config/console.ts` | `ConsoleConfigMissingError` |
 | `config/cors.ts` | `CorsConfigMissingError` |
 | `config/datetime.ts` | `DateTimeConfigMissingError` |
 | `config/encryption.ts` | `EncryptionConfigMissingError` |

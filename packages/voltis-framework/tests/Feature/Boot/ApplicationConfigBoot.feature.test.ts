@@ -4,6 +4,7 @@ import { rename, rm } from "node:fs/promises";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { ConsoleConfigMissingError } from "@voltis/modules/Console/Config/ConsoleConfigMissingError";
 import { DateTimeConfigMissingError } from "@voltis/modules/DateTime/Errors/DateTimeConfigMissingError";
 import { EncryptionConfigMissingError } from "@voltis/modules/Encryption/Errors/EncryptionConfigMissingError";
 import { HashingConfigMissingError } from "@voltis/modules/Hashing/Errors/HashingConfigMissingError";
@@ -458,6 +459,21 @@ describe("Application boot (config, feature)", () => {
             expect((error as DateTimeConfigMissingError).missingKey).toBe("datetime.iso.precision");
             expect((error as Error).message).toContain("config/datetime.ts");
             expect((error as Error).message).toContain("datetime.iso.precision");
+        });
+
+        test("missing config/console.ts → ConsoleConfigMissingError naming the absent console.ansi key (no silent default console behaviour)", async () => {
+            // ConsoleFrameworkModule.register() loops REQUIRED_CONSOLE_CONFIG_KEYS
+            // and throws on the first absent key — console.ansi. Booting a
+            // real Application proves the module is actually wired into
+            // FrameworkModules.ts: the unit tier calls register() directly,
+            // so only this case fails if the module is ever dropped from
+            // the boot array.
+            const error = await captureBootErrorWithoutConfigFile("console.ts");
+
+            expect(error).toBeInstanceOf(ConsoleConfigMissingError);
+            expect((error as ConsoleConfigMissingError).missingKey).toBe("console.ansi");
+            expect((error as Error).message).toContain("config/console.ts");
+            expect((error as Error).message).toContain("console.ansi");
         });
 
         test("config/cors.ts stays required even when CORS is configured programmatically via app.cors() — the has(\"cors\") guard runs before the corsConfigured short-circuit", async () => {

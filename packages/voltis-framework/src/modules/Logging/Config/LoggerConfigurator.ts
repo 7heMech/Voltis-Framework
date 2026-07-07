@@ -55,6 +55,17 @@ export type LoggerConfiguratorOptions = {
     readonly verifyDirectoryAccessibility?: boolean;
 };
 
+export type LoggerReconfigurationOptions = {
+    /**
+     * When set, raises every console transport's minimum level to at
+     * least this value — a stricter config-declared transport level
+     * still wins. Console-command boots use this so the boot narrative
+     * stays out of the terminal while file transports keep the full
+     * log; `null` (the default) leaves the config in charge.
+     */
+    readonly consoleTransportMinimumLevelFloor?: LogLevel | null;
+};
+
 /**
  * Reads a {@link LoggingConfigShape} and reconfigures an existing
  * {@link Logger} in place — replacing transports, processors, level
@@ -86,7 +97,7 @@ export class LoggerConfigurator
         return this.sharedRequestIdProcessor;
     }
 
-    public apply(logger: Logger, configShape: LoggingConfigShape): void
+    public apply(logger: Logger, configShape: LoggingConfigShape, options?: LoggerReconfigurationOptions): void
     {
         this.assertNoReservedChannelNames(configShape);
 
@@ -95,8 +106,9 @@ export class LoggerConfigurator
         logger.setFrameworkLevel(this.resolveFrameworkLevel(configShape));
 
         const timestampZone = this.resolveTimestampZone(configShape);
+        const consoleTransportMinimumLevelFloor = options?.consoleTransportMinimumLevelFloor ?? null;
         const transports = configShape.transports.map((transportConfig) =>
-            this.buildTransport(transportConfig, timestampZone)
+            this.buildTransport(transportConfig, timestampZone, consoleTransportMinimumLevelFloor)
         );
         logger.setTransports(transports);
 
@@ -199,7 +211,11 @@ export class LoggerConfigurator
         return rawZone;
     }
 
-    private buildTransport(transportConfig: LoggingTransportConfig, timestampZone: IanaTimeZone): TransportContract
+    private buildTransport(
+        transportConfig: LoggingTransportConfig,
+        timestampZone: IanaTimeZone,
+        consoleTransportMinimumLevelFloor: LogLevel | null
+    ): TransportContract
     {
         if (transportConfig.driver === "null")
         {
@@ -210,6 +226,17 @@ export class LoggerConfigurator
         {
             const formatName = transportConfig.format ?? "pretty";
 
+            // The floor only ever raises the console transport's minimum —
+            // a stricter config-declared level wins over it. File and
+            // rotating-file transports are deliberately untouched so the
+            // full boot narrative always lands in the log files.
+            const configuredMinimumLevel = transportConfig.level !== undefined
+                ? parseLogLevelName(transportConfig.level)
+                : null;
+            const flooredMinimumLevel = consoleTransportMinimumLevelFloor === null
+                ? configuredMinimumLevel
+                : Math.max(configuredMinimumLevel ?? LogLevel.SILENT, consoleTransportMinimumLevelFloor) as LogLevel;
+
             return new ConsoleTransport({
                 formatter: formatName === "pretty"
                     ? new PrettyFormatter({
@@ -217,7 +244,7 @@ export class LoggerConfigurator
                         timestampZone: timestampZone,
                     })
                     : new JsonFormatter(),
-                ...(transportConfig.level !== undefined ? { minimumLevel: parseLogLevelName(transportConfig.level) } : {}),
+                ...(flooredMinimumLevel !== null ? { minimumLevel: flooredMinimumLevel } : {}),
                 ...(transportConfig.bubble !== undefined ? { bubble: transportConfig.bubble } : {}),
             });
         }
