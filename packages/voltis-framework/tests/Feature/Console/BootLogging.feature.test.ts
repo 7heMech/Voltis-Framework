@@ -25,7 +25,9 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  */
 const fixtureName = "console-boot-logging";
 
-FeatureTestHarness.installIsolation();
+FeatureTestHarness.installIsolation({
+    envVars: ["APP_NAME", "APP_HOSTNAME", "APP_PORT", "APP_KEY", "APP_PREVIOUS_KEYS"],
+});
 
 type CapturedBoot = {
     readonly application: Application;
