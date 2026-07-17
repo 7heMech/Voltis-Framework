@@ -92,6 +92,29 @@ export type { CookieAttributes } from "@voltis/modules/Http/Cookies/Cookie";
 export { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
 export { CookieProtection } from "@voltis/modules/Http/Cookies/Enums/CookieProtection";
 
+// Streaming and server-sent events — `stream()` / `eventStream()` live on
+// HttpResponse and the client-disconnect signal on `request.signal`. The
+// writers are framework-constructed (type export only, the Redirector
+// discipline); ServerSentEvent is the constructible value object. The stream
+// engine, heartbeat scheduler, and RequestAbortBroker are framework internals
+// and are deliberately NOT exported.
+export { ServerSentEvent } from "@voltis/modules/Http/Streaming/ServerSentEvent";
+export type { ServerSentEventOptions } from "@voltis/modules/Http/Streaming/ServerSentEvent";
+export type { StreamWriter } from "@voltis/modules/Http/Streaming/StreamWriter";
+export type { EventStreamWriter } from "@voltis/modules/Http/Streaming/EventStreamWriter";
+export type { StreamCallback, EventStreamCallback } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
+export type { StreamOptions, EventStreamOptions } from "@voltis/modules/Http/HttpResponse";
+
+// Streaming errors — mechanism failures (writing after close, an invalid
+// event field, a malformed heartbeat interval), extending Error via
+// HttpStreamingError, not HttpException. Catch the whole family with
+// `{ exceptions: [HttpStreamingError], handler }`.
+export { HttpStreamingError } from "@voltis/modules/Http/Streaming/Errors/HttpStreamingError";
+export { StreamClosedError } from "@voltis/modules/Http/Streaming/Errors/StreamClosedError";
+export { EventStreamClosedError } from "@voltis/modules/Http/Streaming/Errors/EventStreamClosedError";
+export { InvalidServerSentEventError } from "@voltis/modules/Http/Streaming/Errors/InvalidServerSentEventError";
+export { InvalidHeartbeatIntervalError } from "@voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
+
 // Trusted proxy / X-Forwarded-* support. ForwardedHeaderResolver is the
 // injectable trust-check service (its `isTrustedProxy(ip)` convenience is
 // the userland-facing entry point); HttpConfigShape lets userland type
