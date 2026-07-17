@@ -10,6 +10,7 @@
  */
 
 import type { HttpCookieConfigShape } from "@voltis/modules/Http/Cookies/Config/CookieConfig";
+import type { HttpStreamingConfigShape } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 
 /**
  * The canonical list of `X-Forwarded-*` header names the framework can be
@@ -181,6 +182,14 @@ export type HttpConfigShape = {
         /** Maximum number of input entries (fields) processed. Default 1000. */
         readonly maxFields?: number;
     };
+
+    /**
+     * Response-streaming settings — currently the SSE heartbeat interval
+     * for `response.eventStream()`. OPTIONAL: when absent, the framework
+     * default applies (15000 ms, safely below Nginx's 60-second default
+     * `proxy_read_timeout`). See {@link HttpStreamingConfigShape}.
+     */
+    readonly streaming?: HttpStreamingConfigShape;
 };
 
 /**

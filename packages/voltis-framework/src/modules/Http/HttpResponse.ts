@@ -9,7 +9,41 @@ import { XmlSerialiser } from "@voltis/modules/Http/Xml/XmlSerialiser";
 import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
 import { CookieJar } from "@voltis/modules/Http/Cookies/CookieJar";
 import { CookiePrefix } from "@voltis/modules/Http/Cookies/CookiePrefix";
+import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
+import type { StreamCallback, EventStreamCallback } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
+import { DEFAULT_HEARTBEAT_INTERVAL_MS } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
+import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
+import { InvalidHeartbeatIntervalError } from "@voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
 import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
+
+/**
+ * Options for {@link HttpResponse.stream}.
+ */
+export type StreamOptions = {
+    /**
+     * The `Content-Type` for the streamed body. Always wins when provided;
+     * when omitted, an existing `Content-Type` is left untouched and
+     * `application/octet-stream` is set only if none is present.
+     */
+    readonly contentType?: string;
+
+    /** The response status. Defaults to the current status (200 untouched). */
+    readonly status?: HttpStatus;
+};
+
+/**
+ * Options for {@link HttpResponse.eventStream}.
+ */
+export type EventStreamOptions = {
+    /**
+     * Per-route override of the SSE heartbeat interval in milliseconds
+     * (`http.streaming.heartbeatIntervalMs` otherwise; framework default
+     * 15000). `0` disables heartbeats for this stream. A negative or
+     * non-integer value throws {@link InvalidHeartbeatIntervalError}.
+     */
+    readonly heartbeatIntervalMs?: number;
+};
 
 export class HttpResponse
 {
@@ -32,13 +66,25 @@ export class HttpResponse
     private responseHeaders: Headers;
     private responseBody: Bun.BodyInit | null;
     private cookieJar: CookieJar;
+    private abortBroker: RequestAbortBroker | null;
+    private readonly streamingConfig: ResolvedStreamingConfig | null;
 
-    public constructor()
+    /**
+     * Both parameters are framework wiring, threaded by `Context.create` on
+     * real traffic: the per-request abort broker (shared with the request's
+     * `signal`) and the resolved streaming settings. A bare
+     * `new HttpResponse()` — tests, hand-built responses — stays fully
+     * functional: the streaming helpers lazily fall back to a standalone
+     * broker and the framework heartbeat default.
+     */
+    public constructor(abortBroker?: RequestAbortBroker, streamingConfig?: ResolvedStreamingConfig)
     {
         this.responseStatus = HttpStatus.OK;
         this.responseHeaders = new Headers();
         this.responseBody = null;
         this.cookieJar = new CookieJar();
+        this.abortBroker = abortBroker ?? null;
+        this.streamingConfig = streamingConfig ?? null;
     }
 
     /**
@@ -102,11 +148,16 @@ export class HttpResponse
     }
 
     /**
-     * Set the response body
+     * Set the response body. The raw escape hatch: a `ReadableStream` set
+     * here is forwarded to the wire as-is with NONE of the streaming
+     * lifecycle {@link stream} arms (no idle-timeout handling, no
+     * disconnect propagation into `request.signal`, no default
+     * `Content-Type`). Prefer {@link stream} / {@link eventStream} for
+     * streamed responses.
      */
     public setBody(body: Bun.BodyInit | null): this
     {
-        this.responseBody = body;
+        this.replaceBody(body);
         return this;
     }
 
@@ -125,7 +176,7 @@ export class HttpResponse
     public html(content: string, status: HttpStatus = HttpStatus.OK): this
     {
         this.responseStatus = status;
-        this.responseBody = content;
+        this.replaceBody(content);
         this.responseHeaders.set("Content-Type", MediaType.Html + HttpResponse.CHARSET);
         return this;
     }
@@ -136,7 +187,7 @@ export class HttpResponse
     public json(data: unknown, status: HttpStatus = HttpStatus.OK): this
     {
         this.responseStatus = status;
-        this.responseBody = JSON.stringify(data);
+        this.replaceBody(JSON.stringify(data));
         this.responseHeaders.set("Content-Type", MediaType.Json + HttpResponse.CHARSET);
         return this;
     }
@@ -147,7 +198,7 @@ export class HttpResponse
     public text(content: string, status: HttpStatus = HttpStatus.OK): this
     {
         this.responseStatus = status;
-        this.responseBody = content;
+        this.replaceBody(content);
         this.responseHeaders.set("Content-Type", MediaType.Text + HttpResponse.CHARSET);
         return this;
     }
@@ -168,7 +219,7 @@ export class HttpResponse
     public xml(data: object, status: HttpStatus = HttpStatus.OK): this
     {
         this.responseStatus = status;
-        this.responseBody = XmlSerialiser.serialise(data);
+        this.replaceBody(XmlSerialiser.serialise(data));
         this.responseHeaders.set("Content-Type", MediaType.Xml + HttpResponse.CHARSET);
         return this;
     }
@@ -192,7 +243,7 @@ export class HttpResponse
     public xmlRaw(xml: string, status: HttpStatus = HttpStatus.OK): this
     {
         this.responseStatus = status;
-        this.responseBody = xml;
+        this.replaceBody(xml);
         this.responseHeaders.set("Content-Type", MediaType.Xml + HttpResponse.CHARSET);
         return this;
     }
@@ -209,7 +260,7 @@ export class HttpResponse
     public empty(status: HttpStatus = HttpStatus.NO_CONTENT): this
     {
         this.responseStatus = status;
-        this.responseBody = null;
+        this.replaceBody(null);
         return this;
     }
 
@@ -227,6 +278,109 @@ export class HttpResponse
     public noContent(): this
     {
         return this.empty(HttpStatus.NO_CONTENT);
+    }
+
+    /**
+     * Send a streamed response body. Accepts either a producer callback
+     * that receives a {@link StreamWriter}, or an existing `ReadableStream`
+     * (e.g. an upstream `fetch` body) to relay through:
+     *
+     *     // Producer callback — chunked generation:
+     *     return context.response.stream(async (stream) =>
+     *     {
+     *         for await (const row of exportRows())
+     *         {
+     *             await stream.write(serialiseCsvRow(row));
+     *         }
+     *     }, { contentType: "text/csv" });
+     *
+     *     // Relay — pass an upstream body straight through:
+     *     const upstream = await fetch(assetUrl, { signal: context.request.signal });
+     *     return context.response.stream(upstream.body!);
+     *
+     * What this arms beyond a raw `setBody(readable)`: the producer runs
+     * lazily (only once the client actually consumes — never for HEAD or a
+     * discarded body), Bun's idle timeout is disabled for the request,
+     * client disconnect cancels the stream AND aborts `request.signal`
+     * (and any relayed upstream source), and a mid-stream producer failure
+     * is logged once and terminates the stream as detectable truncation.
+     * The response status and all headers are committed before the first
+     * chunk — a producer failure can never become an error response.
+     *
+     * No proxy-buffering headers are set here (buffering is often desirable
+     * for downloads) — that is {@link eventStream}'s job for SSE.
+     */
+    public stream(source: StreamCallback | ReadableStream<Uint8Array | string>, options?: StreamOptions): this
+    {
+        const engine = source instanceof ReadableStream
+            ? StreamedResponseBody.forSource(source, this.resolveAbortBroker())
+            : StreamedResponseBody.forCallback(source, this.resolveAbortBroker());
+
+        if (options?.status !== undefined)
+        {
+            this.responseStatus = options.status;
+        }
+
+        if (options?.contentType !== undefined)
+        {
+            this.responseHeaders.set("Content-Type", options.contentType);
+        }
+        else if (this.responseHeaders.has("Content-Type") === false)
+        {
+            this.responseHeaders.set("Content-Type", MediaType.OctetStream);
+        }
+
+        this.replaceBody(engine.readable);
+        return this;
+    }
+
+    /**
+     * Send a server-sent event stream (`text/event-stream`). The callback
+     * receives an {@link EventStreamWriter}; the stream auto-closes when it
+     * resolves:
+     *
+     *     return context.response.eventStream(async (stream) =>
+     *     {
+     *         const completion = await llm.stream(prompt, { signal: stream.signal });
+     *
+     *         for await (const token of completion)
+     *         {
+     *             await stream.send({ token }, { event: "token" });
+     *         }
+     *     });
+     *
+     * Proxy-safe out of the box — set at call time (so a handler or
+     * after-middleware may still override, last write wins):
+     * `Content-Type: text/event-stream; charset=utf-8`,
+     * `Cache-Control: no-cache, no-transform` (never cache, never let an
+     * intermediary transform/compress the stream), and
+     * `X-Accel-Buffering: no` (disables Nginx per-response buffering
+     * without touching nginx.conf). Heartbeat comment frames are written
+     * every `http.streaming.heartbeatIntervalMs` (default 15000 ms;
+     * override per-route via the option, `0` disables) — they hold
+     * connections open through proxy idle timeouts AND detect dead
+     * connections: a failed heartbeat write aborts `request.signal`.
+     * The framework never sets hop-by-hop headers (`Connection`,
+     * `Keep-Alive`, `Transfer-Encoding`) — the transport owns framing.
+     *
+     * For reconnect support, stamp events with ids and read
+     * `request.lastEventId()` on the next request to resume.
+     */
+    public eventStream(callback: EventStreamCallback, options?: EventStreamOptions): this
+    {
+        const heartbeatIntervalMs = this.resolveHeartbeatInterval(options?.heartbeatIntervalMs);
+        const engine = StreamedResponseBody.forEventStream(callback, this.resolveAbortBroker(), heartbeatIntervalMs);
+
+        this.responseStatus = HttpStatus.OK;
+        this.responseHeaders.set("Content-Type", MediaType.EventStream + HttpResponse.CHARSET);
+        this.responseHeaders.set("Cache-Control", "no-cache, no-transform");
+        this.responseHeaders.set("X-Accel-Buffering", "no");
+        // Defensive: a stale Content-Length from earlier handler work would
+        // contradict the chunked stream framing.
+        this.responseHeaders.delete("Content-Length");
+
+        this.replaceBody(engine.readable);
+        return this;
     }
 
     /**
@@ -425,7 +579,7 @@ export class HttpResponse
     public notModified(): this
     {
         this.responseStatus = HttpStatus.NOT_MODIFIED;
-        this.responseBody = null;
+        this.replaceBody(null);
 
         for (const headerName of HttpResponse.HEADERS_STRIPPED_ON_NOT_MODIFIED)
         {
@@ -442,7 +596,7 @@ export class HttpResponse
     {
         this.responseStatus = status;
         this.responseHeaders.set("Location", url);
-        this.responseBody = null;
+        this.replaceBody(null);
         return this;
     }
 
@@ -545,12 +699,96 @@ export class HttpResponse
     {
         this.responseStatus = HttpStatus.OK;
         this.responseHeaders = new Headers();
-        this.responseBody = null;
+        // Routed through replaceBody so a pending streamed body is cancelled
+        // (its producer signalled, heartbeat never scheduled) rather than
+        // silently dropped when the error path resets the response.
+        this.replaceBody(null);
         // Discard queued cookies too — consistent with this method's purpose of
         // preventing partial handler state (here, cookies the handler queued
         // before throwing) from leaking onto the error response.
         this.cookieJar = new CookieJar();
         return this;
+    }
+
+    /**
+     * Whether the current body is a `ReadableStream` — true for the
+     * {@link stream} / {@link eventStream} helpers AND for a raw
+     * `setBody(readable)`. Derived from the body itself (no flag to go
+     * stale): every discard path nulls the body, so this flips false with
+     * it. Read by the server to disable the per-request idle timeout, and
+     * useful to middleware that must not touch streamed bodies.
+     */
+    public get hasStreamingBody(): boolean
+    {
+        return this.responseBody instanceof ReadableStream;
+    }
+
+    /**
+     * Discard the body while leaving status and headers untouched.
+     * Framework wiring — the kernel calls this on the HEAD branch so a
+     * streamed body is properly cancelled (its producer never runs) rather
+     * than silently dropped; see {@link queuedCookies} for the pattern of
+     * public-but-framework-facing methods.
+     */
+    public discardBody(): this
+    {
+        this.replaceBody(null);
+        return this;
+    }
+
+    /**
+     * The single point every body write funnels through. When the outgoing
+     * body is an unconsumed `ReadableStream`, it is cancelled with the
+     * framework's discard sentinel so its producer is signalled, any
+     * relayed upstream source is released, and — crucially — the request's
+     * abort signal is NOT fired (a discard is not a client disconnect).
+     * Behaviour-neutral for every non-stream body.
+     */
+    private replaceBody(nextBody: Bun.BodyInit | null): void
+    {
+        const currentBody = this.responseBody;
+
+        if (
+            currentBody instanceof ReadableStream
+            && currentBody !== nextBody
+            && currentBody.locked === false
+        )
+        {
+            void currentBody.cancel(StreamedResponseBody.bodyDiscardedReason).catch(() => {});
+        }
+
+        this.responseBody = nextBody;
+    }
+
+    // The streaming helpers need a broker even on hand-built responses
+    // (unit tests, headless boots) — created lazily so buffered responses
+    // never allocate one.
+    private resolveAbortBroker(): RequestAbortBroker
+    {
+        if (this.abortBroker === null)
+        {
+            this.abortBroker = RequestAbortBroker.standalone();
+        }
+
+        return this.abortBroker;
+    }
+
+    private resolveHeartbeatInterval(perRouteOverride: number | undefined): number
+    {
+        if (perRouteOverride !== undefined)
+        {
+            if (Number.isInteger(perRouteOverride) === false || perRouteOverride < 0)
+            {
+                throw new InvalidHeartbeatIntervalError(
+                    "The 'heartbeatIntervalMs' eventStream option",
+                    perRouteOverride
+                );
+            }
+
+            return perRouteOverride;
+        }
+
+        return this.streamingConfig?.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
     }
 
     /**
