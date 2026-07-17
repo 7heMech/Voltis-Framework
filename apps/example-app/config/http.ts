@@ -94,4 +94,15 @@ export const httpConfig: HttpConfigShape = {
         // elements. Default 1000.
         maxFields: 1000,
     },
+
+    // Response streaming (response.stream() / response.eventStream()).
+    streaming: {
+        // Interval between SSE heartbeat comment frames in milliseconds. Heartbeats
+        // keep proxy idle timeouts from killing quiet event streams AND detect dead
+        // connections (a failed heartbeat write aborts request.signal). Keep it
+        // below your proxy's read timeout (Nginx default: 60s). 0 disables; a
+        // negative / non-integer value fails the boot. Per-route override:
+        // eventStream(cb, { heartbeatIntervalMs }). Default 15000.
+        heartbeatIntervalMs: env<number>('HTTP_SSE_HEARTBEAT_MS', 15000),
+    },
 };
