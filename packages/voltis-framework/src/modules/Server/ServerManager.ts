@@ -4,6 +4,7 @@ import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProce
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { Router } from "@voltis/modules/Http/main";
 import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
@@ -33,6 +34,8 @@ export type ServerManagerOptions = {
     readonly globalMaxBodySize?: number | null;
     // Expands bracket-notation form / query keys; threaded through to the server for request construction.
     readonly inputExpander: BracketKeyExpander;
+    // Resolved streaming settings (SSE heartbeat interval)
+    readonly streamingConfig?: ResolvedStreamingConfig | undefined;
 };
 
 export class ServerManager
@@ -51,6 +54,7 @@ export class ServerManager
     private readonly exceptionHandlers: readonly ExceptionHandlerMapping[];
     private readonly globalMaxBodySize: number | null;
     private readonly inputExpander: BracketKeyExpander;
+    private readonly streamingConfig: ResolvedStreamingConfig | undefined;
 
     public constructor(options: ServerManagerOptions)
     {
@@ -67,6 +71,7 @@ export class ServerManager
         this.exceptionHandlers = options.exceptionHandlers ?? [];
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.inputExpander = options.inputExpander;
+        this.streamingConfig = options.streamingConfig;
     }
 
     public boot(): void
@@ -84,6 +89,7 @@ export class ServerManager
             exceptionHandlers: this.exceptionHandlers,
             globalMaxBodySize: this.globalMaxBodySize,
             inputExpander: this.inputExpander,
+            streamingConfig: this.streamingConfig,
         });
     }
 

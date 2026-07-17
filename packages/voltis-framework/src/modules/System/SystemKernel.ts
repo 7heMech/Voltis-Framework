@@ -196,6 +196,13 @@ export class SystemKernel
             ? this.configRepository.getOrFail<number>("http.maxBodySize")
             : null;
 
+        // The optional SSE heartbeat interval. HttpFrameworkModule already failed 
+        // the boot on a malformed value; absence (no `http.streaming` block, or a headless kernel)
+        // leaves it undefined and the response helpers apply the framework default.
+        const streamingConfig = this.configRepository.has("http.streaming.heartbeatIntervalMs")
+            ? { heartbeatIntervalMs: this.configRepository.getOrFail<number>("http.streaming.heartbeatIntervalMs") }
+            : undefined;
+
         // Resolve the configured bracket-key expander (registered by HttpFrameworkModule from the
         // http.bracketExpansion limits) and thread it into the server for request construction. A
         // minimal kernel with no HttpFrameworkModule — the same headless path the cookie manager and
@@ -220,6 +227,7 @@ export class SystemKernel
             exceptionHandlers: this.exceptionHandlers,
             globalMaxBodySize: globalMaxBodySize,
             inputExpander: inputExpander,
+            streamingConfig: streamingConfig,
         });
         this.serverManager.boot();
     }
