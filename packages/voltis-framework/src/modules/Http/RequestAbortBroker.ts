@@ -48,6 +48,16 @@ export class RequestAbortBroker
         this.describedUrl = describedUrl;
         this.released = false;
 
+        // Pin the abort reason in a JS-observed slot. Without at least one
+        // attached listener, Bun (observed on 1.3.14) can garbage-collect a
+        // reason held only in the signal's native slot, leaving
+        // `signal.aborted === true` with `signal.reason === undefined` when
+        // the abort originates inside a ReadableStream cancel() callback —
+        // exactly this broker's disconnect path. A no-op listener keeps the
+        // reason reliable; it dies with the broker. Upstream report:
+        // https://github.com/oven-sh/bun/issues/34636
+        this.controller.signal.addEventListener("abort", () => {}, { once: true });
+
         if (nativeSignal !== null)
         {
             this.wireNativeSignal(nativeSignal);
