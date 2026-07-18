@@ -99,6 +99,8 @@ For the complete walkthrough — including the per-request DI scope and the thre
 - [Request](./request.md) — the read side: typed query / body / route-parameter accessors, body parsers, method predicates, and content-negotiation reads.
 - [Immutable request input](./immutable-input.md) — the stance: request input is a read-only, frozen record; the sanctioned ways to normalise it (input transforms) and to carry computed data (the `context` state map), and how it differs from Express / Laravel.
 - [Response](./response.md) — the build side: JSON / HTML / text / XML helpers, status, headers, redirects, and empty responses.
+- [Response streaming](./streaming.md) — `response.stream()`: sending the body while it is produced, backpressure, the `request.signal` client-disconnect signal, and mid-stream failure semantics.
+- [Server-sent events](./server-sent-events.md) — `response.eventStream()`: live event push to `EventSource` clients, event ids and `Last-Event-ID` reconnection, heartbeats, and proxy-safe defaults.
 - [Input transforms](./input-transforms.md) — kernel-declared normalisation of the parsed body before the handler: the built-in `TrimStrings` / `ConvertEmptyStringsToNull`, apply order, per-route `.withoutInputTransform(...)`, and writing your own.
 - [Input expansion](./input-expansion.md) — bracket-notation form bodies and query strings expanded into nested objects / arrays (`user[name]`, `tags[]`), the expanded-vs-raw accessor split, the `http.bracketExpansion` limits, and the `400 malformed_input` contract.
 

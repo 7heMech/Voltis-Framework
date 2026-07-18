@@ -23,13 +23,15 @@ import type { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 export type StreamOptions = {
     /**
      * The `Content-Type` for the streamed body. Always wins when provided;
-     * when omitted, an existing `Content-Type` is left untouched and
-     * `application/octet-stream` is set only if none is present.
+     * when omitted (or explicitly `undefined` — the natural shape when the
+     * source is a nullable header read), an existing `Content-Type` is left
+     * untouched and `application/octet-stream` is set only if none is
+     * present.
      */
-    readonly contentType?: string;
+    readonly contentType?: string | undefined;
 
     /** The response status. Defaults to the current status (200 untouched). */
-    readonly status?: HttpStatus;
+    readonly status?: HttpStatus | undefined;
 };
 
 /**
@@ -42,7 +44,7 @@ export type EventStreamOptions = {
      * 15000). `0` disables heartbeats for this stream. A negative or
      * non-integer value throws {@link InvalidHeartbeatIntervalError}.
      */
-    readonly heartbeatIntervalMs?: number;
+    readonly heartbeatIntervalMs?: number | undefined;
 };
 
 export class HttpResponse
