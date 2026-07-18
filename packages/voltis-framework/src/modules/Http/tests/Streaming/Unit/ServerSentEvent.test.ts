@@ -399,6 +399,61 @@ describe("ServerSentEvent", () => {
         });
     });
 
+    describe("validation — the data serialisability rule", () => {
+        // By the time an event is sent the response headers are committed,
+        // so a payload that cannot serialise must fail at CREATE time —
+        // deferring it to serialise() would corrupt a live stream instead
+        // of surfacing at the call site.
+
+        test("an undefined payload is rejected at create time, and the message names the data field and the non-serialising type", () => {
+            const error = captureInvalidEventError(() => ServerSentEvent.create(undefined));
+
+            expect(error.message).toContain("'data'");
+            expect(error.message).toContain("undefined does not serialise to JSON");
+        });
+
+        test("a function payload is rejected — JSON.stringify maps functions to the value undefined", () => {
+            const error = captureInvalidEventError(() => ServerSentEvent.create(() => "tick"));
+
+            expect(error.message).toContain("'data'");
+            expect(error.message).toContain("function does not serialise to JSON");
+        });
+
+        test("a symbol payload is rejected — JSON.stringify maps symbols to the value undefined", () => {
+            const error = captureInvalidEventError(() => ServerSentEvent.create(Symbol("tick")));
+
+            expect(error.message).toContain("'data'");
+            expect(error.message).toContain("symbol does not serialise to JSON");
+        });
+
+        test("a BigInt payload is rejected by the JSON-unrepresentable branch, carrying the stringify error as cause", () => {
+            const error = captureInvalidEventError(() => ServerSentEvent.create(1n));
+
+            expect(error.message).toContain("'data'");
+            expect(error.message).toContain("cannot be represented as JSON");
+            expect(error.cause).toBeInstanceOf(TypeError);
+        });
+
+        test("a circular structure is rejected by the JSON-unrepresentable branch, not the undefined-mapping branch", () => {
+            const circular: { self?: unknown } = {};
+            circular.self = circular;
+
+            const error = captureInvalidEventError(() => ServerSentEvent.create(circular));
+
+            expect(error.message).toContain("cannot be represented as JSON");
+            expect(error.message).not.toContain("does not serialise to JSON");
+            expect(error.cause).toBeInstanceOf(TypeError);
+        });
+
+        test("null remains a valid payload — JSON.stringify(null) is the string 'null', not undefined", () => {
+            // The guard must reject only values JSON maps to the VALUE
+            // undefined; null serialises to a real JSON literal.
+            const event = ServerSentEvent.create(null);
+
+            expect(event.serialise()).toBe("data: null\n\n");
+        });
+    });
+
     describe("optional field acceptance", () => {
         test("id, event, and retry are all optional individually and together", () => {
             expect(() => ServerSentEvent.create("data")).not.toThrow();

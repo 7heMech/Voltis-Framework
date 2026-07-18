@@ -427,6 +427,48 @@ describe("EventStreamWriter (driven through response.eventStream())", () => {
             expect(observed.closedAfterInvalidSend).toBe(false);
             expect(bodyText).toBe("data: recovered\n\n");
         });
+
+        test("send() with a non-serialisable payload throws InvalidServerSentEventError at the call site and does NOT close the stream", async () => {
+            // The mid-stream protection this guards: headers are committed
+            // once the stream flows, so a payload JSON cannot represent
+            // must fail at the send() call site, never corrupt the wire.
+            const observed: { invalidPayloadError: unknown; closedAfterInvalidSend: boolean | null } = {
+                invalidPayloadError: null,
+                closedAfterInvalidSend: null,
+            };
+
+            const response = eventStreamResponse(async (stream) =>
+            {
+                try
+                {
+                    await stream.send(undefined);
+                }
+                catch (error)
+                {
+                    observed.invalidPayloadError = error;
+                }
+
+                observed.closedAfterInvalidSend = stream.closed;
+                await stream.send("recovered");
+                stream.close();
+            });
+
+            const bodyText = await readBodyText(streamedBody(response));
+
+            expect(observed.invalidPayloadError).toBeInstanceOf(InvalidServerSentEventError);
+            expect(observed.invalidPayloadError).not.toBeInstanceOf(EventStreamClosedError);
+
+            if (!(observed.invalidPayloadError instanceof InvalidServerSentEventError))
+            {
+                throw new Error("unreachable");
+            }
+
+            expect(observed.invalidPayloadError.message).toContain("'data'");
+            expect(observed.invalidPayloadError.message).toContain("undefined does not serialise to JSON");
+
+            expect(observed.closedAfterInvalidSend).toBe(false);
+            expect(bodyText).toBe("data: recovered\n\n");
+        });
     });
 
     describe("the closed getter", () => {

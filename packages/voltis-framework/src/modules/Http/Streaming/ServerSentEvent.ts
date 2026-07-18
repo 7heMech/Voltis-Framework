@@ -73,14 +73,25 @@ export class ServerSentEvent
      * verbatim (line breaks become multiple `data:` lines); any other
      * value is serialised with `JSON.stringify`, so objects round-trip as
      * JSON for the client to parse.
+     *
+     * Values JSON cannot represent are rejected here, at construction,
+     * with {@link InvalidServerSentEventError} — `undefined`, functions,
+     * and symbols (which `JSON.stringify` maps to `undefined`), and
+     * BigInt or circular structures (which make it throw). Fail-loud
+     * before the frame reaches the wire: by the time an event is sent the
+     * response headers are committed, so a deferred serialisation failure
+     * would corrupt a live stream instead of surfacing at the call site.
      */
     public static create(data: unknown, options?: ServerSentEventOptions): ServerSentEvent
     {
         ServerSentEvent.validateOptions(options);
 
-        const payload = typeof data === "string" ? data : JSON.stringify(data);
-
-        return new ServerSentEvent(payload, options?.event, options?.id, options?.retry);
+        return new ServerSentEvent(
+            ServerSentEvent.serialisePayload(data),
+            options?.event,
+            options?.id,
+            options?.retry
+        );
     }
 
     public get data(): string
@@ -153,6 +164,42 @@ export class ServerSentEvent
             .map((commentLine) => `: ${commentLine}`);
 
         return lines.join("\n") + "\n\n";
+    }
+
+    private static serialisePayload(data: unknown): string
+    {
+        if (typeof data === "string")
+        {
+            return data;
+        }
+
+        let serialised: string | undefined;
+
+        try
+        {
+            serialised = JSON.stringify(data);
+        }
+        catch (serialisationError)
+        {
+            // JSON.stringify throws for BigInt and circular structures.
+            throw new InvalidServerSentEventError(
+                "data",
+                "must be a string or a JSON-representable value — this value cannot be represented as JSON",
+                { cause: serialisationError }
+            );
+        }
+
+        // JSON.stringify maps undefined, functions, and symbols to the
+        // VALUE undefined (not the string "undefined").
+        if (serialised === undefined)
+        {
+            throw new InvalidServerSentEventError(
+                "data",
+                `must be a string or a JSON-representable value — ${typeof data} does not serialise to JSON`
+            );
+        }
+
+        return serialised;
     }
 
     private static validateOptions(options: ServerSentEventOptions | undefined): void
