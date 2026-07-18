@@ -283,7 +283,7 @@ export class StreamedResponseBody
                 // WHATWG runs start() at CONSTRUCTION time (while the
                 // handler is still assembling the response) — so only the
                 // controller is captured here. The producer starts on the
-                // first pull, which Bun issues once it consumes the body.
+                // first pull, which arrives with the first actual read.
                 this.controller = controller;
             },
             pull: (): void =>
@@ -301,6 +301,17 @@ export class StreamedResponseBody
             {
                 this.handleCancel(reason);
             },
+        }, {
+            // highWaterMark 0 is what makes the lazy-producer contract real.
+            // At the default of 1, the spec issues an eager PREFILL pull()
+            // one microtask after construction (desiredSize > 0 — no reader
+            // required), which would start the producer and heartbeat for
+            // every armed stream, including bodies later discarded unread
+            // (HEAD, 304, error reset). At 0, the first pull() only fires
+            // for an actual read request, i.e. genuine consumption. The
+            // backpressure gate in writeChunk is unaffected: it always
+            // enqueues, then waits whenever desiredSize <= 0.
+            highWaterMark: 0,
         });
     }
 
