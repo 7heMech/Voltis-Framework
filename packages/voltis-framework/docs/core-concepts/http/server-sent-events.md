@@ -139,6 +139,29 @@ router.post('/chat', async (context) => {
 
 `stream.closed` and the typed errors cover the edges; the disconnect semantics, mid-stream failure contract, and idle-timeout handling are exactly those of [Response streaming](./streaming.md).
 
+### Telling the client about a failure
+
+An uncaught throw truncates the stream — the client sees a dropped connection, and a browser `EventSource` quietly auto-reconnects. When the client should instead be *told* the stream failed, send a terminal event of your own from the `catch` before returning. SSE has no standard error frame, so the event name and payload are your application's wire contract:
+
+```typescript
+} catch (error) {
+    if (stream.signal.aborted) {
+        return;
+    }
+
+    // App-level contract: name it anything except `error` — EventSource fires
+    // its own built-in `error` event on connection trouble, so a server event
+    // of the same name is ambiguous at the client's listener.
+    await stream.send({ message: 'The stream failed — please retry.' }, { event: 'stream-error' });
+    stream.close();
+}
+```
+
+Two things to keep in mind:
+
+- Any stream end — clean or not — looks like a dropped connection to `EventSource`, which reconnects and re-runs the route. The contract needs both halves: the client calls `source.close()` when it receives the terminal event (`done` or `stream-error`).
+- Catching the error means the framework never logs it — the single-log mid-stream containment only fires for *uncaught* throws. Report it yourself via the logger if it should be visible.
+
 ## Errors
 
 | Error | Thrown when |
