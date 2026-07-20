@@ -101,7 +101,7 @@ A streamed response moves through the [middleware](../middleware.md) stack as a 
 
 - **Headers, status, and cookies compose fully.** After-middleware runs before anything is on the wire — headers (queued cookies included) are finalised after the stack unwinds, so `setHeader(...)`, `cookie(...)`, and status changes land on a streamed response exactly as on a buffered one.
 - **Replacing the body is clean.** A body helper (`json()`, `html()`, `setBody(...)`) called on a response holding a pending stream discards that stream — and because producers are [lazy](#producers-are-lazy-and-writes-are-backpressured), the discarded producer never ran, so there are no half-executed side effects.
-- **Buffering the body is impossible — everywhere, not just in Voltis.** Middleware that needs the *complete* body (an ETag from a content hash, a full-document rewrite) cannot have it: at middleware time the body does not exist yet. That is the nature of streaming, shared by every framework; the job belongs in the handler, or in a stream transform.
+- **Buffering the body is impossible — everywhere, not just in Voltis.** Middleware that needs the *complete* body (an ETag from a content hash, a full-document rewrite) cannot have it: at middleware time the body does not exist yet. That is the nature of streaming, shared by every framework; the job belongs in the handler, or in a stream transform. (For ETags specifically no hash is needed — see [Caching — streamed responses](./caching.md#streamed-responses).)
 
 Middleware that must branch on the body's nature can check `response.hasStreamingBody`.
 
