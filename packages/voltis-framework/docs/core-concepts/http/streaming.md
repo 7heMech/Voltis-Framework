@@ -95,6 +95,36 @@ Once the stream starts flowing, the status line and headers are already on the w
 
 Errors thrown while *arming* the stream — before the handler returns — still get the full negotiated `500` treatment, because nothing has been sent yet.
 
+## Middleware and streamed responses
+
+A streamed response moves through the [middleware](../middleware.md) stack as a normal `HttpResponse` — the body just happens to be produced later, while the client consumes it, after the stack has fully unwound. That timing splits middleware work into three tiers:
+
+- **Headers, status, and cookies compose fully.** After-middleware runs before anything is on the wire — headers (queued cookies included) are finalised after the stack unwinds, so `setHeader(...)`, `cookie(...)`, and status changes land on a streamed response exactly as on a buffered one.
+- **Replacing the body is clean.** A body helper (`json()`, `html()`, `setBody(...)`) called on a response holding a pending stream discards that stream — and because producers are [lazy](#producers-are-lazy-and-writes-are-backpressured), the discarded producer never ran, so there are no half-executed side effects.
+- **Buffering the body is impossible — everywhere, not just in Voltis.** Middleware that needs the *complete* body (an ETag from a content hash, a full-document rewrite) cannot have it: at middleware time the body does not exist yet. That is the nature of streaming, shared by every framework; the job belongs in the handler, or in a stream transform.
+
+Middleware that must branch on the body's nature can check `response.hasStreamingBody`.
+
+The advanced pattern is a **stream transform** — reshaping chunks as they flow, buffering nothing. Piping the streamed body through a `TransformStream` locks the original (so replacing the body does *not* discard it) and carries backpressure straight through:
+
+```typescript
+// After-middleware: reshape chunks in flight — nothing is buffered.
+const body = context.response.body;
+
+if (body instanceof ReadableStream) {
+    const transform = new TransformStream(
+        { transform: reshapeChunk },
+        // highWaterMark 0 preserves full producer laziness — the default (1)
+        // eagerly pulls one chunk at pipe time, before the client asks.
+        { highWaterMark: 0 }
+    );
+
+    context.response.setBody(body.pipeThrough(transform));
+}
+```
+
+One measurement caveat: `RequestLoggingMiddleware` durations (and any timing middleware) measure **time to headers**, not the stream's lifetime — the middleware stack has long unwound by the time the last chunk flows.
+
 ## Idle timeouts
 
 Bun closes idle connections after 10 seconds by default. The framework disables that timeout for the specific requests whose response is a stream, so a quiet stream is not killed mid-flight — buffered requests keep the normal timeout. Reverse proxies impose their own read timeouts on top; see [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) for the deployment picture, and [heartbeats](./server-sent-events.md#heartbeats) for how event streams stay alive through them.
@@ -119,6 +149,7 @@ All streaming errors extend the `HttpStreamingError` base (itself extending `Err
 ## Related
 
 - [Server-sent events](./server-sent-events.md) — the event-framed layer on top of streaming: `eventStream()`, ids and reconnection, heartbeats, and the proxy-safe defaults.
+- [Middleware](../middleware.md) — the stack streamed responses move through; see [Middleware and streamed responses](#middleware-and-streamed-responses) for what composes.
 - [Response](./response.md) — the buffered body helpers this page extends, and the raw `setBody()` escape hatch's home.
 - [Request](./request.md) — `context.request.signal` alongside the rest of the request surface.
 - [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) — idle timeouts, proxy buffering, and running streams behind Nginx.
