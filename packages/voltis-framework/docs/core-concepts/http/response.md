@@ -169,7 +169,7 @@ The builder never hides the underlying primitives:
 | `setBody(body)` | `this` | Setting a raw body (streams, `Blob`, `ArrayBuffer`, …) |
 | `reset()` | `this` | Clearing the response back to a blank `200` |
 
-`setBody()` accepts any `Bun.BodyInit`, so binary responses are a `setContentType()` + `setBody()` pair when the typed helpers do not fit. For **streamed** responses, prefer the first-class [`stream()` / `eventStream()` helpers](./streaming.md) — they own the whole stream lifecycle (lazy start, backpressure, client-disconnect propagation, idle-timeout handling). A `ReadableStream` set via `setBody()` is forwarded to the wire verbatim with none of that, as a deliberate raw escape hatch.
+`setBody()` accepts any `Bun.BodyInit`, so binary responses are a `setContentType()` + `setBody()` pair when the typed helpers do not fit. A `ReadableStream` set via `setBody()` gets the same transport lifecycle as the first-class [`stream()` / `eventStream()` helpers](./streaming.md) (lazy start, backpressure, client-disconnect propagation, idle-timeout handling) while leaving every header untouched — the header-silent escape hatch. Prefer the helpers for streamed responses; they manage the header side as well.
 
 ---
 

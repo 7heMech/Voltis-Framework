@@ -112,16 +112,11 @@ The advanced pattern is a **stream transform** — reshaping chunks as they flow
 const body = context.response.body;
 
 if (body instanceof ReadableStream) {
-    const transform = new TransformStream(
-        { transform: reshapeChunk },
-        // highWaterMark 0 preserves full producer laziness — the default (1)
-        // eagerly pulls one chunk at pipe time, before the client asks.
-        { highWaterMark: 0 }
-    );
-
-    context.response.setBody(body.pipeThrough(transform));
+    context.response.setBody(body.pipeThrough(new TransformStream({ transform: reshapeChunk })));
 }
 ```
+
+One trade to know about: piping **primes the chain** — the producer starts and yields its first chunk at pipe time, so the [lazy-producer guarantee](#producers-are-lazy-and-writes-are-backpressured) does not survive a transform (a `HEAD` or discarded response would run the producer's first iteration). If the producer has per-request side effects, gate the transform — skip it for `HEAD`, or apply the transform in the handler instead. Do not try to recover laziness with a `{ highWaterMark: 0 }` writable strategy: a zero-high-water-mark `TransformStream` stalls `pipeThrough`'s pump entirely.
 
 One measurement caveat: `RequestLoggingMiddleware` durations (and any timing middleware) measure **time to headers**, not the stream's lifetime — the middleware stack has long unwound by the time the last chunk flows.
 
@@ -131,7 +126,7 @@ Bun closes idle connections after 10 seconds by default. The framework disables 
 
 ## The raw escape hatch
 
-`setBody(readable)` still accepts a `ReadableStream` and forwards it to the wire verbatim — with **none** of the lifecycle above: no lazy start, no idle-timeout handling, no disconnect propagation into `request.signal`, no default content type. It exists for the rare case where you need the transport and nothing else; prefer `stream()` everywhere the lifecycle matters.
+`setBody(readable)` accepts a `ReadableStream` and arms it with the **same transport lifecycle** as `stream()`'s relay form — lazy start, idle-timeout handling, disconnect propagation into `request.signal`, upstream cancellation on disconnect or discard, and mid-stream failure containment — but touches **no headers at all**: no default content type, no status change. It is the header-silent form, for when every header is already exactly as you want it (the [middleware stream-transform pattern](#middleware-and-streamed-responses) is the canonical case). Prefer `stream()` / `eventStream()` everywhere else — they manage the header side too. Chunks must be `Uint8Array` or `string`, as with the relay form.
 
 ## Errors
 

@@ -150,15 +150,34 @@ export class HttpResponse
     }
 
     /**
-     * Set the response body. The raw escape hatch: a `ReadableStream` set
-     * here is forwarded to the wire as-is with NONE of the streaming
-     * lifecycle {@link stream} arms (no idle-timeout handling, no
-     * disconnect propagation into `request.signal`, no default
-     * `Content-Type`). Prefer {@link stream} / {@link eventStream} for
-     * streamed responses.
+     * Set the response body. Non-stream bodies are forwarded to the wire
+     * verbatim. A `ReadableStream` set here is armed with the same
+     * transport lifecycle as {@link stream}'s relay form — lazy start,
+     * idle-timeout handling, client-disconnect propagation into
+     * `request.signal`, upstream cancellation, and mid-stream failure
+     * containment — but with ZERO header opinions: no default
+     * `Content-Type`, no status change, nothing removed. It is the
+     * header-silent escape hatch for when every header is already exactly
+     * as wanted; prefer {@link stream} / {@link eventStream}, which manage
+     * the header side too. Stream chunks must be `Uint8Array` or `string`,
+     * as with the relay form.
      */
     public setBody(body: Bun.BodyInit | null): this
     {
+        if (body instanceof ReadableStream)
+        {
+            // Re-setting the current body must not wrap it in a second
+            // engine and discard the original mid-flight.
+            if (body === this.responseBody)
+            {
+                return this;
+            }
+
+            const engine = StreamedResponseBody.forSource(body, this.resolveAbortBroker());
+            this.replaceBody(engine.readable);
+            return this;
+        }
+
         this.replaceBody(body);
         return this;
     }
@@ -300,14 +319,16 @@ export class HttpResponse
      *     const upstream = await fetch(assetUrl, { signal: context.request.signal });
      *     return context.response.stream(upstream.body!);
      *
-     * What this arms beyond a raw `setBody(readable)`: the producer runs
-     * lazily (only once the client actually consumes — never for HEAD or a
-     * discarded body), Bun's idle timeout is disabled for the request,
-     * client disconnect cancels the stream AND aborts `request.signal`
-     * (and any relayed upstream source), and a mid-stream producer failure
-     * is logged once and terminates the stream as detectable truncation.
-     * The response status and all headers are committed before the first
-     * chunk — a producer failure can never become an error response.
+     * The full transport lifecycle this arms — shared with a raw
+     * `setBody(readable)`, which differs only in touching no headers: the
+     * producer runs lazily (only once the client actually consumes — never
+     * for HEAD or a discarded body), Bun's idle timeout is disabled for
+     * the request, client disconnect cancels the stream AND aborts
+     * `request.signal` (and any relayed upstream source), and a mid-stream
+     * producer failure is logged once and terminates the stream as
+     * detectable truncation. The response status and all headers are
+     * committed before the first chunk — a producer failure can never
+     * become an error response.
      *
      * No proxy-buffering headers are set here (buffering is often desirable
      * for downloads) — that is {@link eventStream}'s job for SSE.

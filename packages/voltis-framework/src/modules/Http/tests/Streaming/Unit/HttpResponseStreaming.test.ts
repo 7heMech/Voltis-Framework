@@ -459,19 +459,163 @@ describe("HttpResponse constructor — broker and config threading", () => {
     });
 });
 
-describe("HttpResponse.setBody(readable) — the raw escape hatch", () => {
-    test("forwards the exact stream instance to the wire with no wrapping and no preset headers", () => {
+describe("HttpResponse.setBody(readable) — the header-silent escape hatch", () => {
+    // A native-signal broker whose release is observable from outside:
+    // once released, firing the native controller must NOT abort the
+    // composite signal.
+    function createNativeBroker(): { broker: RequestAbortBroker; nativeController: AbortController }
+    {
+        const nativeController = new AbortController();
+        const request = new Request("https://voltis.test/raw", { signal: nativeController.signal });
+
+        return { broker: RequestAbortBroker.fromNativeRequest(request), nativeController: nativeController };
+    }
+
+    test("arms the relay lifecycle — the body is the engine's stream, not the raw source, and headers stay untouched", () => {
         const readable = new ReadableStream<Uint8Array>({});
         const response = new HttpResponse();
 
         response.setBody(readable);
 
         expect(response.hasStreamingBody).toBe(true);
-        expect(response.body).toBe(readable);
-        // NO lifecycle arming means no headers either — not even a
-        // Content-Type fallback.
+        // Wrapped: the wire consumes the engine's lifecycle-managed
+        // stream, never the raw source directly.
+        expect(response.body).not.toBe(readable);
+        expect(response.body).toBeInstanceOf(ReadableStream);
+        // The differentiator from stream(): ZERO header opinions — not
+        // even the octet-stream Content-Type fallback — and no status
+        // change.
         expect([...response.headers.keys()]).toHaveLength(0);
+        expect(response.status).toBe(HttpStatus.OK);
+    });
 
-        expect(response.toBunResponse().body).toBe(readable);
+    test("re-setting the current streamed body is a no-op — no double wrap, no discard of the in-flight stream", () => {
+        const response = new HttpResponse();
+        response.setBody(new ReadableStream<Uint8Array>({}));
+        const armedBody = response.body;
+
+        response.setBody(armedBody as ReadableStream<Uint8Array>);
+
+        expect(response.body).toBe(armedBody);
+    });
+
+    test("the source stays lazy through the hatch — never pulled until the client actually consumes", async () => {
+        let pulled = false;
+        // highWaterMark 0 on the SOURCE: a default-strategy stream
+        // prefills itself one microtask after construction (WHATWG HWM-1
+        // behaviour), which would trip `pulled` without the engine doing
+        // anything. At 0, the source's pull fires only on a genuine read
+        // — so `pulled` observes the ENGINE's laziness, nothing else.
+        const source = new ReadableStream<Uint8Array>({
+            pull: function (controller: ReadableStreamDefaultController<Uint8Array>): void
+            {
+                pulled = true;
+                controller.close();
+            },
+        }, { highWaterMark: 0 });
+        const response = new HttpResponse();
+
+        response.setBody(source);
+
+        // A non-lazy wrap (prefill pull) would have fired by now.
+        await Bun.sleep(5);
+        expect(pulled).toBe(false);
+
+        const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+        await reader.read();
+        expect(pulled).toBe(true);
+    });
+
+    test("consumer cancellation propagates — the raw source is cancelled and request.signal aborts with the client-disconnect reason", async () => {
+        const broker = RequestAbortBroker.standalone();
+        const response = new HttpResponse(broker);
+        const { source, cancelReasons } = createRecordingRelaySource();
+
+        response.setBody(source);
+        await (response.body as ReadableStream<Uint8Array>).cancel(new Error("client walked away"));
+        await Bun.sleep(0);
+
+        expect(cancelReasons).toHaveLength(1);
+        expect(broker.isAborted).toBe(true);
+        expect(broker.signal.reason).toBeInstanceOf(DOMException);
+        expect((broker.signal.reason as DOMException).name).toBe("AbortError");
+    });
+
+    test("a framework discard cancels the raw source with the sentinel and does NOT abort the signal — discard semantics hold through the hatch", async () => {
+        const broker = RequestAbortBroker.standalone();
+        const response = new HttpResponse(broker);
+        const { source, cancelReasons } = createRecordingRelaySource();
+
+        response.setBody(source);
+        response.json({ replaced: true });
+        await Bun.sleep(0);
+
+        expect(cancelReasons).toHaveLength(1);
+        expect(cancelReasons[0]).toBe(StreamedResponseBody.bodyDiscardedReason);
+        expect(broker.isAborted).toBe(false);
+    });
+
+    test("the documented middleware transform pattern holds — piping the armed body through a TransformStream and re-setting it keeps the chain live end-to-end", async () => {
+        const response = new HttpResponse();
+        response.stream(async (stream) =>
+        {
+            await stream.write("alpha,");
+            await stream.write("beta");
+        }, { contentType: "text/plain" });
+
+        // pipeThrough LOCKS the armed body, so re-setting does not discard
+        // it; the hatch wraps the transformed stream in a second engine and
+        // the chain stays backpressured. Default transform strategies are
+        // deliberate: a zero-high-water-mark writable stalls pipeThrough's
+        // pump, so the documented pattern (and this pin) uses the defaults
+        // and trades the first chunk's laziness for a working chain.
+        const armedBody = response.body as ReadableStream<Uint8Array>;
+        const transform = new TransformStream<Uint8Array, Uint8Array>({
+            transform: function (chunk: Uint8Array, controller: TransformStreamDefaultController<Uint8Array>): void
+            {
+                controller.enqueue(new TextEncoder().encode(new TextDecoder().decode(chunk).toUpperCase()));
+            },
+        });
+
+        response.setBody(armedBody.pipeThrough(transform));
+
+        const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+        const receivedChunks: string[] = [];
+
+        while (true)
+        {
+            const { done, value } = await reader.read();
+            if (done)
+            {
+                break;
+            }
+            receivedChunks.push(new TextDecoder().decode(value));
+        }
+
+        expect(receivedChunks.join("")).toBe("ALPHA,BETA");
+    });
+
+    test("the broker is released at stream completion — a native abort AFTER the body finished no longer fires request.signal", async () => {
+        const { broker, nativeController } = createNativeBroker();
+        const response = new HttpResponse(broker);
+        const source = new ReadableStream<Uint8Array>({
+            start: function (controller: ReadableStreamDefaultController<Uint8Array>): void
+            {
+                controller.enqueue(new TextEncoder().encode("all of it"));
+                controller.close();
+            },
+        });
+
+        response.setBody(source);
+
+        const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+        while ((await reader.read()).done === false)
+        {
+            // Drain to completion.
+        }
+        await Bun.sleep(0);
+
+        nativeController.abort(new Error("late native abort"));
+        expect(broker.isAborted).toBe(false);
     });
 });
