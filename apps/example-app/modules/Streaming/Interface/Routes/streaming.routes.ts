@@ -5,7 +5,8 @@ import { StreamController } from '@modules/Streaming/Interface/Controllers/Strea
 /**
  * Routes showcasing the streaming trio: chunked streamed bodies, relayed
  * streams, server-sent events with reconnect resume, and disconnect-aware
- * simulated LLM token streaming. Every streamed route is `curl -N` friendly.
+ * simulated LLM token streaming. Every GET route here is `curl -N`
+ * friendly; the POST `/chat` route needs `curl -N -X POST`.
  */
 export function registerStreamingRoutes(router: Router): void
 {
