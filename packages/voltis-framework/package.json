@@ -60,7 +60,8 @@
     "test:hashing": "bun test src/modules/Hashing/tests/",
     "test:hashing:slow": "VOLTIS_TEST_SLOW=true bun test src/modules/Hashing/tests/",
     "test:encryption": "bun test src/modules/Encryption/tests/",
-    "test:feature:all": "bun test ./tests/Feature"
+    "test:feature:all": "bun test ./tests/Feature",
+    "test:feature:all:slow": "VOLTIS_TEST_SLOW=true bun test ./tests/Feature"
   },
   "bin": {
     "voltis": "./bin/voltis.ts"

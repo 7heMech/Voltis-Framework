@@ -23,7 +23,8 @@
         "test:hashing": "cd packages/voltis-framework && bun test ./src/modules/Hashing/tests",
         "test:hashing:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test ./src/modules/Hashing/tests",
         "test:e2e:build": "cd apps/example-app && bun run test:e2e:build",
-        "test:feature:all": "cd packages/voltis-framework && bun test ./tests/Feature"
+        "test:feature:all": "cd packages/voltis-framework && bun test ./tests/Feature",
+        "test:feature:all:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test ./tests/Feature"
     },
     "devDependencies": {
         "eslint": "^10.3.0",
