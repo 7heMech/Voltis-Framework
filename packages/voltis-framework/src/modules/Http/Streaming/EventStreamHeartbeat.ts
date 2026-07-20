@@ -1,14 +1,14 @@
 /**
- * Schedules SSE heartbeat comment frames on a fixed interval. A dumb
- * scheduler by design: the frame write (and its failure handling — a
- * throwing write means the connection is dead) belongs to
- * `StreamedResponseBody`, which passes it in as the tick callback and owns
- * clearing the timer on every terminal stream state.
+ * Schedules SSE heartbeat comment frames on a fixed interval. A
+ * deliberately minimal scheduler: no policy lives here — the frame write
+ * (and its failure handling — a throwing write means the connection is
+ * dead) belongs to `StreamedResponseBody`, which passes it in as the tick
+ * callback and owns clearing the timer on every terminal stream state.
  *
- * The timer is the one genuine leak hazard in the streaming subsystem — a
- * live `setInterval` pins its closure and the event loop forever — so
- * `stop()` is called from every terminal transition (close, cancel,
- * error, heartbeat failure) and is idempotent.
+ * A live `setInterval` is the one resource in this subsystem that
+ * outlives everything if not cleared — it pins its closure and the event
+ * loop forever — so `stop()` is called from every terminal transition
+ * (close, cancel, error, heartbeat failure) and is idempotent.
  */
 export class EventStreamHeartbeat
 {
