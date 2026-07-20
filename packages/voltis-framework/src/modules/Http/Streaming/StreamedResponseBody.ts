@@ -431,9 +431,21 @@ export class StreamedResponseBody
             {
                 const { done, value } = await reader.read();
 
-                if (done === true || this.ended === true || value === undefined)
+                if (done === true || this.ended === true)
                 {
                     break;
+                }
+
+                if (value === undefined)
+                {
+                    // { done: false, value: undefined } violates the
+                    // source's chunk contract (Uint8Array | string). Never
+                    // treat it as completion — throwing routes it through
+                    // failFromProducer, so an out-of-contract source ends
+                    // as detectable truncation, not a fake-complete body.
+                    throw new TypeError(
+                        "Relayed source produced an undefined chunk — relayed streams must yield Uint8Array or string chunks."
+                    );
                 }
 
                 await this.writeChunk(value);

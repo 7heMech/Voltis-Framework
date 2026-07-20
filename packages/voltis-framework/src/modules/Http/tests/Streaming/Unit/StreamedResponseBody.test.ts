@@ -1028,6 +1028,63 @@ describe("StreamedResponseBody", () =>
                 restore();
             }
         });
+
+        test("a source yielding an undefined chunk mid-stream ends as detectable truncation — never as a fake-complete body", async () =>
+        {
+            const { transport, restore } = installCapturingLogger();
+
+            try
+            {
+                const broker = RequestAbortBroker.standalone();
+
+                const source = new ReadableStream<Uint8Array | string>({
+                    start: function(controller)
+                    {
+                        controller.enqueue("chunk a");
+                        // Deliberate contract violation: an out-of-contract
+                        // source hands the relay { done: false, value:
+                        // undefined } — e.g. a hand-built userland stream
+                        // relayed through the setBody hatch.
+                        controller.enqueue(undefined as unknown as string);
+                    },
+                });
+
+                const engine = StreamedResponseBody.forSource(source, broker);
+                const reader = engine.readable.getReader();
+
+                expect(decodeChunk((await reader.read()).value)).toBe("chunk a");
+
+                let caughtError: unknown = null;
+
+                try
+                {
+                    // The pin: this read must REJECT. Resolving { done:
+                    // true } here would stamp the truncated body complete.
+                    await reader.read();
+                }
+                catch (readError)
+                {
+                    caughtError = readError;
+                }
+
+                expect(caughtError).toBeInstanceOf(TypeError);
+                expect((caughtError as TypeError).message).toContain("undefined chunk");
+
+                // A contract violation is a producer-side fault, not a
+                // client disconnect — the signal stays quiet.
+                expect(broker.signal.aborted).toBe(false);
+
+                await flushTestLogger();
+
+                const errorRecords = httpRecordsAtLevel(transport, LogLevel.ERROR);
+                expect(errorRecords).toHaveLength(1);
+                expect(errorRecords[0]?.message).toContain("producer failed after headers were sent");
+            }
+            finally
+            {
+                restore();
+            }
+        });
     });
 
     describe("heartbeat", () =>
