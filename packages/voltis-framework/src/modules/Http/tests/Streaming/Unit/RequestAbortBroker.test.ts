@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+
+const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 /**
  * Unit coverage for the RequestAbortBroker in isolation — the per-request
@@ -294,5 +297,71 @@ describe("Signal and isAborted accessors", () =>
 
         expect(broker.isAborted).toBe(broker.signal.aborted);
         expect(broker.isAborted).toBe(true);
+    });
+});
+
+describe("abort-reason GC pin", () =>
+{
+    // Regression guard for a Bun <= 1.3.14 GC fault (oven-sh/bun#34636):
+    // an abort reason held only in the signal's native slot could be
+    // garbage-collected when no "abort" listener was attached — leaving
+    // `aborted === true` with `reason === undefined` — when the abort
+    // originated inside a ReadableStream cancel() callback, exactly the
+    // broker's client-disconnect path. The broker pins the reason with a
+    // persistent no-op listener; these cases read the reason on LATER
+    // tasks, after the abort dispatch, where the loss used to surface.
+
+    test("the disconnect reason survives to a later task when the abort fires inside a stream cancel callback", async () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+
+        const stream = new ReadableStream({
+            cancel: function ()
+            {
+                broker.abortForClientDisconnect();
+            },
+        });
+
+        await stream.getReader().cancel(new Error("client walked away"));
+        await Bun.sleep(10);
+
+        expect(broker.isAborted).toBe(true);
+
+        const reason = broker.signal.reason;
+        expect(reason).toBeInstanceOf(DOMException);
+        expect((reason as DOMException).name).toBe("AbortError");
+        expect((reason as DOMException).message).toContain("client disconnected");
+    });
+
+    // The loss was probabilistic — natural GC inside ~10ms idle windows,
+    // roughly 3-6 of 60 iterations bare on an affected Bun — so the pin's
+    // real teeth need repetition. Seconds-scale, hence slow-gated.
+    slowTest("the reason is never lost across repeated natural-GC windows (60 stream-cancel aborts, each read one task later)", async () =>
+    {
+        let lostCount = 0;
+
+        for (let iteration = 0; iteration < 60; iteration += 1)
+        {
+            const broker = RequestAbortBroker.standalone();
+
+            const stream = new ReadableStream({
+                cancel: function ()
+                {
+                    broker.abortForClientDisconnect();
+                },
+            });
+
+            const reader = stream.getReader();
+            await Bun.sleep(10);
+            await reader.cancel(new Error("client walked away"));
+            await Bun.sleep(10);
+
+            if (broker.signal.aborted === true && broker.signal.reason === undefined)
+            {
+                lostCount += 1;
+            }
+        }
+
+        expect(lostCount).toBe(0);
     });
 });

@@ -53,13 +53,17 @@ export class RequestAbortBroker
         // garbage-collected when no listener is attached — leaving
         // `signal.aborted === true` with `signal.reason === undefined` when
         // the abort originates inside a ReadableStream cancel() callback,
-        // exactly this broker's disconnect path. A no-op listener keeps the
-        // reason reliable; it dies with the broker. Fixed upstream
-        // (https://github.com/oven-sh/bun/issues/34636, closed as resolved
-        // on master) — remove this pin only once the framework's MINIMUM
-        // supported Bun version includes that fix, since users on older
-        // Bun releases hit the loss otherwise.
-        this.controller.signal.addEventListener("abort", () => {}, { once: true });
+        // exactly this broker's disconnect path. The no-op listener is
+        // deliberately persistent: reasons are read long after the abort
+        // dispatch (kernel catch path, userland producers), and a
+        // listener that lives for the broker's whole lifetime is the form
+        // verified against the bug on every affected Bun. It captures
+        // nothing and is collected with the broker — no leak. Fixed
+        // upstream (https://github.com/oven-sh/bun/issues/34636, closed
+        // as resolved on master) — remove this pin only once the
+        // framework's MINIMUM supported Bun version includes that fix,
+        // since users on older Bun releases hit the loss otherwise.
+        this.controller.signal.addEventListener("abort", () => {});
 
         if (nativeSignal !== null)
         {
