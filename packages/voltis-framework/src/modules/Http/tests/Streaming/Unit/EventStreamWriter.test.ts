@@ -46,17 +46,21 @@ function streamedBody(response: HttpResponse): ReadableStream<Uint8Array>
 }
 
 /** Drain the body to completion and decode the full wire text as UTF-8. */
-async function readBodyText(body: ReadableStream<Uint8Array>): Promise<string>
+// Capped drain: a stream that never ends fails the test loudly instead of
+// stalling the runner to the per-test timeout (the engine suite's pattern).
+async function readBodyText(body: ReadableStream<Uint8Array>, maximumReads: number = 64): Promise<string>
 {
     const reader = body.getReader();
     const chunks: Uint8Array[] = [];
+    let streamCompleted = false;
 
-    while (true)
+    for (let readCount = 0; readCount < maximumReads; readCount++)
     {
         const { done, value } = await reader.read();
 
         if (done === true)
         {
+            streamCompleted = true;
             break;
         }
 
@@ -64,6 +68,11 @@ async function readBodyText(body: ReadableStream<Uint8Array>): Promise<string>
         {
             chunks.push(value);
         }
+    }
+
+    if (streamCompleted === false)
+    {
+        throw new Error(`The stream did not complete within ${maximumReads} reads.`);
     }
 
     reader.releaseLock();

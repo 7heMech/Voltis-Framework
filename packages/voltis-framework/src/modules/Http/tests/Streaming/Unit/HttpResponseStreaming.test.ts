@@ -46,18 +46,22 @@ function createRecordingRelaySource(): RecordingRelaySource
 }
 
 /** Consume a streamed body to completion and decode it as UTF-8 text. */
-async function drainToText(readable: ReadableStream<Uint8Array>): Promise<string>
+// Capped drain: a stream that never ends fails the test loudly instead of
+// stalling the runner to the per-test timeout (the engine suite's pattern).
+async function drainToText(readable: ReadableStream<Uint8Array>, maximumReads: number = 64): Promise<string>
 {
     const reader = readable.getReader();
     const decoder = new TextDecoder("utf-8");
     let text = "";
+    let streamCompleted = false;
 
-    while (true)
+    for (let readCount = 0; readCount < maximumReads; readCount++)
     {
         const { done, value } = await reader.read();
 
         if (done === true)
         {
+            streamCompleted = true;
             break;
         }
 
@@ -65,6 +69,11 @@ async function drainToText(readable: ReadableStream<Uint8Array>): Promise<string
         {
             text += decoder.decode(value, { stream: true });
         }
+    }
+
+    if (streamCompleted === false)
+    {
+        throw new Error(`The stream did not complete within ${maximumReads} reads.`);
     }
 
     text += decoder.decode();
@@ -619,20 +628,7 @@ describe("HttpResponse.setBody(readable) — the header-silent escape hatch", ()
 
         response.setBody(armedBody.pipeThrough(transform));
 
-        const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-        const receivedChunks: string[] = [];
-
-        while (true)
-        {
-            const { done, value } = await reader.read();
-            if (done)
-            {
-                break;
-            }
-            receivedChunks.push(new TextDecoder().decode(value));
-        }
-
-        expect(receivedChunks.join("")).toBe("ALPHA,BETA");
+        expect(await drainToText(response.body as ReadableStream<Uint8Array>)).toBe("ALPHA,BETA");
     });
 
     test("the broker is released at stream completion — a native abort AFTER the body finished no longer fires request.signal", async () => {
@@ -648,11 +644,7 @@ describe("HttpResponse.setBody(readable) — the header-silent escape hatch", ()
 
         response.setBody(source);
 
-        const reader = (response.body as ReadableStream<Uint8Array>).getReader();
-        while ((await reader.read()).done === false)
-        {
-            // Drain to completion.
-        }
+        await drainToText(response.body as ReadableStream<Uint8Array>);
         await Bun.sleep(0);
 
         nativeController.abort(new Error("late native abort"));

@@ -13,18 +13,21 @@ import { testContext, testRequest } from "@voltis/modules/Testing/Internal/Http/
  */
 
 /** Read a streamed response body to completion so no open stream outlives the test. */
-async function drainToCompletion(body: ReadableStream<Uint8Array>): Promise<Uint8Array[]>
+// Capped drain: a stream that never ends fails the test loudly instead of
+// stalling the runner to the per-test timeout (the engine suite's pattern).
+async function drainToCompletion(body: ReadableStream<Uint8Array>, maximumReads: number = 64): Promise<Uint8Array[]>
 {
     const reader = body.getReader();
     const chunks: Uint8Array[] = [];
 
-    while (true)
+    for (let readCount = 0; readCount < maximumReads; readCount++)
     {
         const { done, value } = await reader.read();
 
         if (done === true)
         {
-            break;
+            reader.releaseLock();
+            return chunks;
         }
 
         if (value !== undefined)
@@ -33,8 +36,7 @@ async function drainToCompletion(body: ReadableStream<Uint8Array>): Promise<Uint
         }
     }
 
-    reader.releaseLock();
-    return chunks;
+    throw new Error(`The stream did not complete within ${maximumReads} reads.`);
 }
 
 describe("Context.create — one abort broker shared by request and response", () =>

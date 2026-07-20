@@ -85,13 +85,18 @@ describe("HTTP streamed response bodies over the wire (feature)", () => {
         const receivedChunks: string[] = [];
 
         // A clean end resolves read() with done=true; a truncating error on
-        // the stream would reject the read and fail the test loudly.
-        while (true)
+        // the stream would reject the read and fail the test loudly. The
+        // read cap turns a never-ending stream into a loud failure too,
+        // instead of a stall to the per-test timeout.
+        let streamCompleted = false;
+
+        for (let readCount = 0; readCount < 64; readCount++)
         {
             const { done, value } = await reader.read();
 
             if (done === true)
             {
+                streamCompleted = true;
                 break;
             }
 
@@ -100,6 +105,8 @@ describe("HTTP streamed response bodies over the wire (feature)", () => {
                 receivedChunks.push(decoder.decode(value, { stream: true }));
             }
         }
+
+        expect(streamCompleted).toBe(true);
 
         expect(receivedChunks.join("")).toBe("alpha-beta-gamma-delta");
 

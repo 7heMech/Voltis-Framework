@@ -92,15 +92,18 @@ async function readUntilContains(
     throw new Error(`Stream never delivered the expected text: ${needle}`);
 }
 
+// Capped drain: a stream that never ends fails the test loudly instead of
+// stalling the runner to the per-test timeout (the engine suite's pattern).
 async function drainRemaining(
     reader: BodyChunkReader,
     decoder: TextDecoder,
-    accumulated: string
+    accumulated: string,
+    maximumReads: number = 64
 ): Promise<string>
 {
     let received = accumulated;
 
-    while (true)
+    for (let readCount = 0; readCount < maximumReads; readCount++)
     {
         const { done, value } = await reader.read();
 
@@ -114,6 +117,8 @@ async function drainRemaining(
             received += decoder.decode(value, { stream: true });
         }
     }
+
+    throw new Error(`The stream did not complete within ${maximumReads} reads.`);
 }
 
 describe("Streamed responses through the HTTP kernel (integration)", () =>
