@@ -44,7 +44,7 @@ await stream.comment('checkpoint');                                // ": checkpo
 | `id` | The event id the browser remembers and echoes back on reconnect (see below). |
 | `retry` | Reconnection-delay hint in whole milliseconds — sets the client's retry interval. |
 
-**Payload rule:** a `string` is carried verbatim (line breaks become multiple `data:` lines and reassemble losslessly client-side); any other value is serialised with `JSON.stringify`. Values JSON cannot represent — `undefined`, functions, symbols, `BigInt`, circular structures — are rejected **at the call site** with `InvalidServerSentEventError`, never deferred: by the time an event sends, the response headers are committed, so a deferred serialisation failure would corrupt a live stream. The same fail-loud validation applies to `id` / `event` (no line breaks; no NUL in `id`) and `retry` (a non-negative integer).
+**Payload rule:** a `string` is carried verbatim (line breaks become multiple `data:` lines and reassemble losslessly client-side); any other value is serialised with `JSON.stringify`. Values JSON cannot represent — `undefined`, functions, symbols, `BigInt`, circular structures — are rejected **at the call site** with `InvalidServerSentEventError`, never deferred: by the time an event sends, the response headers are committed, so a deferred serialisation failure would corrupt a live stream. The same fail-loud validation applies to `id` / `event` (no line breaks; no NUL in `id`) and `retry` (a non-negative **safe** integer — beyond `Number.MAX_SAFE_INTEGER` integer precision is lost, and values that large would stringify to exponential notation, which the client's parser silently ignores).
 
 On the wire, each `send()` is one complete, self-delimiting frame:
 

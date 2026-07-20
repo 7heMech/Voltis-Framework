@@ -229,11 +229,16 @@ export class ServerSentEvent
 
         if (options.retry !== undefined)
         {
-            if (Number.isInteger(options.retry) === false || options.retry < 0)
+            // Safe-integer bound, not merely isInteger: everything >= 2^53
+            // has already lost integer precision, and values >= 1e21
+            // stringify to exponential notation ("1e+21"), which the WHATWG
+            // client parser silently ignores — retry must reach the wire as
+            // ASCII digits.
+            if (Number.isSafeInteger(options.retry) === false || options.retry < 0)
             {
                 throw new InvalidServerSentEventError(
                     "retry",
-                    `must be a non-negative whole number of milliseconds — got ${String(options.retry)}`
+                    `must be a non-negative whole number of milliseconds within the safe-integer range — got ${String(options.retry)}`
                 );
             }
         }

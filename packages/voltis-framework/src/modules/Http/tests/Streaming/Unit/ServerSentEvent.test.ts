@@ -383,15 +383,33 @@ describe("ServerSentEvent", () => {
             expect(event.serialise()).toBe("retry: 0\ndata: data\n\n");
         });
 
-        test("a very large integer retry is valid and serialises exactly", () => {
+        test("the largest safe integer is the upper bound — valid, and serialises as all digits exactly", () => {
             const event = ServerSentEvent.create("data", { retry: Number.MAX_SAFE_INTEGER });
 
             expect(event.retry).toBe(Number.MAX_SAFE_INTEGER);
-            expect(event.serialise()).toBe(`retry: ${Number.MAX_SAFE_INTEGER}\ndata: data\n\n`);
+            expect(event.serialise()).toBe("retry: 9007199254740991\ndata: data\n\n");
+        });
+
+        test("the first unsafe integer (2^53) is rejected even though it still stringifies as digits — integer precision is already lost there", () => {
+            const error = captureInvalidEventError(() => ServerSentEvent.create("data", { retry: 2 ** 53 }));
+
+            expect(error.message).toContain("safe-integer range");
+            expect(error.message).toContain("9007199254740992");
+        });
+
+        test("a retry of 1e21 is rejected — it would stringify to exponential notation, which the WHATWG parser silently ignores", () => {
+            // Number.isInteger(1e21) is true, so a bare integer check would
+            // admit it; the wire would then carry 'retry: 1e+21', a no-op
+            // the client drops. The safe-integer bound keeps the fail-loud
+            // contract honest.
+            const error = captureInvalidEventError(() => ServerSentEvent.create("data", { retry: 1e21 }));
+
+            expect(error.message).toContain("safe-integer range");
+            expect(error.message).toContain("1e+21");
         });
 
         test("negative zero is accepted as an integer and serialises as 'retry: 0' on the wire", () => {
-            // -0 passes Number.isInteger and is not < 0, and String(-0)
+            // -0 passes Number.isSafeInteger and is not < 0, and String(-0)
             // drops the sign — the wire never carries a negative-zero hint.
             const event = ServerSentEvent.create("data", { retry: -0 });
 
