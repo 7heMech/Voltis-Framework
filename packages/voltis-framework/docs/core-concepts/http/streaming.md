@@ -83,7 +83,7 @@ The framework owns this signal and aggregates every disconnect source behind it,
 
 It never fires on normal completion — a request that finishes cleanly simply has a signal that never aborted. Inside a stream callback, `stream.signal` is the same instance, so producers do not need to reach back to the request.
 
-A handler that unwinds *because* this signal fired (an upstream `fetch` rejecting with the abort) is recognised by the kernel and handled quietly — a debug-level log entry rather than a noisy error-level `500` for a client who already left.
+A handler that unwinds *because* this signal fired (an upstream `fetch` rejecting with the abort) is recognised by the kernel and handled quietly — a debug-level log entry rather than a noisy error-level `500` for a client who already left. A request that is already known-dead when dispatch begins is short-circuited entirely: answered with an empty response before routing, middleware, or the handler run. Best-effort, not a guarantee — a disconnect can always race dispatch.
 
 ## When a producer fails mid-stream
 

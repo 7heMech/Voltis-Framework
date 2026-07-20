@@ -188,8 +188,9 @@ export class RequestAbortBroker
     private wireNativeSignal(nativeSignal: AbortSignal): void
     {
         // A request can arrive already aborted (the client vanished between
-        // accept and dispatch) — propagate synchronously so handlers never
-        // start work for a dead connection.
+        // accept and dispatch) — propagate synchronously so the aborted
+        // state is observable before any handler work runs; the kernel
+        // short-circuits dispatch for requests already aborted at entry.
         if (nativeSignal.aborted === true)
         {
             this.abortForClientDisconnect();

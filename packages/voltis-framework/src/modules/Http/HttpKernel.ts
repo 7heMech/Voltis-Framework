@@ -137,6 +137,24 @@ export class HttpKernel
 
         try
         {
+            // A request already known-dead at dispatch (the client vanished
+            // between accept and dispatch, surfacing as a pre-aborted
+            // signal) is answered without running the forwarded-header
+            // policy, routing, middleware, or the handler — nobody can
+            // receive the response. Best-effort, not a guarantee: a
+            // disconnect can always race dispatch; mid-flight disconnects
+            // surface via request.signal and the abort-aware catch below.
+            if (context.request.signal.aborted === true)
+            {
+                log().channel("HTTP").debug(
+                    "Request already aborted at dispatch — skipping handler work.",
+                    { method: context.request.method, path: context.request.path }
+                );
+
+                context.response.empty(HttpStatus.INTERNAL_SERVER_ERROR);
+                return await this.finaliseResponse(context, null);
+            }
+
             this.enforceForwardedRequestPolicy(context);
 
             const routeResolveResult = this.router.resolve(context);

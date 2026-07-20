@@ -5,7 +5,9 @@ import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
+import { Middleware } from "@voltis/modules/Http/Middleware/Middleware";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
@@ -114,6 +116,25 @@ class RecordingGlobalHandler extends HttpExceptionHandler
             { code: "recorded_by_global_handler" },
             HttpStatus.INTERNAL_SERVER_ERROR
         );
+    }
+}
+
+// A global before-middleware that records invocation — pins that the
+// dispatch entry short-circuit skips the middleware stack, not just the
+// route handler.
+class ProbeMiddleware extends Middleware
+{
+    public static invocationCount: number = 0;
+
+    public static reset(): void
+    {
+        ProbeMiddleware.invocationCount = 0;
+    }
+
+    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        ProbeMiddleware.invocationCount += 1;
+        return next();
     }
 }
 
@@ -479,6 +500,115 @@ describe("Streamed-body discard flow through the HTTP kernel (integration)", () 
                     (record) => record.message.includes("Client disconnected mid-request")
                 );
                 expect(quietAbortRecords).toHaveLength(0);
+            }
+            finally
+            {
+                restoreLogger();
+            }
+        });
+    });
+
+    describe("the already-aborted-at-dispatch short-circuit", () =>
+    {
+        // A request can arrive with its signal already fired (the client
+        // vanished between accept and dispatch). The kernel answers it
+        // before the forwarded-header policy, routing, middleware, or the
+        // handler run — nobody can receive the response. Best-effort by
+        // nature: a disconnect racing dispatch is covered by the
+        // quiet-abort catch cases above, not by this entry check.
+
+        beforeEach(() =>
+        {
+            ProbeMiddleware.reset();
+        });
+
+        test("a request whose signal is already aborted at dispatch gets an empty 500 and neither middleware nor the handler ever runs", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            broker.abortForClientDisconnect();
+
+            let handlerRan = false;
+            const router = new Router();
+            const middlewareRegistry = new MiddlewareGlobalRegistry();
+            middlewareRegistry.registerBeforeMiddleware(ProbeMiddleware);
+            const httpKernel = createTestHttpKernel(router, middlewareRegistry);
+
+            router.get("/dead-on-arrival", (context) =>
+            {
+                handlerRan = true;
+                return context.response.json({ reached: true });
+            });
+            router.compile();
+
+            const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
+            log().setLevel(LogLevel.DEBUG);
+
+            try
+            {
+                const response = await httpKernel.handle(createBrokeredContext("/dead-on-arrival", broker, { method: "GET" }));
+                await flushTestLogger();
+
+                expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(await response.text()).toBe("");
+                expect(handlerRan).toBe(false);
+                expect(ProbeMiddleware.invocationCount).toBe(0);
+
+                // Pinned to THIS branch's message — distinct from the
+                // mid-request quiet-abort record asserted above.
+                const entryRecords = capturingTransport.records().filter(
+                    (record) => record.channel === "HTTP"
+                        && record.level === LogLevel.DEBUG
+                        && record.message.includes("already aborted at dispatch")
+                );
+                expect(entryRecords).toHaveLength(1);
+
+                const errorRecords = capturingTransport.records().filter(
+                    (record) => record.level === LogLevel.ERROR
+                );
+                expect(errorRecords).toHaveLength(0);
+            }
+            finally
+            {
+                restoreLogger();
+            }
+        });
+
+        test("a live request through the same kernel takes the full path — middleware and handler both run, and no entry record is logged", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+
+            let handlerRan = false;
+            const router = new Router();
+            const middlewareRegistry = new MiddlewareGlobalRegistry();
+            middlewareRegistry.registerBeforeMiddleware(ProbeMiddleware);
+            const httpKernel = createTestHttpKernel(router, middlewareRegistry);
+
+            router.get("/alive", (context) =>
+            {
+                handlerRan = true;
+                return context.response.json({ reached: true });
+            });
+            router.compile();
+
+            const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
+            // DEBUG so an absent entry record can only mean the branch did
+            // not run — not that its record was filtered out by the level.
+            log().setLevel(LogLevel.DEBUG);
+
+            try
+            {
+                const response = await httpKernel.handle(createBrokeredContext("/alive", broker, { method: "GET" }));
+                await flushTestLogger();
+
+                expect(response.status).toBe(HttpStatus.OK);
+                expect(await response.json()).toEqual({ reached: true });
+                expect(handlerRan).toBe(true);
+                expect(ProbeMiddleware.invocationCount).toBe(1);
+
+                const entryRecords = capturingTransport.records().filter(
+                    (record) => record.message.includes("already aborted at dispatch")
+                );
+                expect(entryRecords).toHaveLength(0);
             }
             finally
             {
