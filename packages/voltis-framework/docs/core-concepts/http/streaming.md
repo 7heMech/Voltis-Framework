@@ -62,7 +62,7 @@ The relay is lifecycle-managed like a callback stream: if the client disconnects
 | No option, header already set | Kept as-is |
 | No option, no header | `application/octet-stream` |
 
-`{ status: ... }` sets the response status; omitted, the current status stands (`200` untouched). Headers — including cookies queued with `response.cookie(...)` — are finalised **before** the first chunk flows, so everything header-shaped must be decided by the time the handler returns.
+`{ status: ... }` sets the response status; omitted, the current status stands (`200` untouched). Any pre-set `Content-Length` is removed when the stream is armed — the body's length is unknown at that point, so an earlier value is stale by definition, and the transport stamps the true framing itself. In the rare case the total length *is* genuinely known, set the header after arming — later in the handler, or from [after-middleware](#middleware-and-streamed-responses) (last write wins). That informs the response's header read-model for downstream middleware and logging; the wire framing remains the transport's decision, and a paced stream is sent chunked regardless. Headers — including cookies queued with `response.cookie(...)` — are finalised **before** the first chunk flows, so everything header-shaped must be decided by the time the handler returns.
 
 ## The client-disconnect signal
 

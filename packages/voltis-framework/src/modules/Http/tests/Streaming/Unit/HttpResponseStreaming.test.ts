@@ -302,6 +302,36 @@ describe("HttpResponse.stream() — Content-Type and status resolution", () => {
         expect(response.status).toBe(HttpStatus.ACCEPTED);
         response.discardBody();
     });
+
+    test("the callback form deletes a pre-set Content-Length — the length is unknown at arm time, so any earlier value is stale", () => {
+        const response = new HttpResponse();
+        response.setHeader("Content-Length", "1234");
+
+        response.stream(() => {});
+
+        expect(response.headers.has("Content-Length")).toBe(false);
+        response.discardBody();
+    });
+
+    test("the relay form deletes a pre-set Content-Length too — both arm paths strip it, mirroring eventStream()", () => {
+        const response = new HttpResponse();
+        response.setHeader("Content-Length", "1234");
+
+        response.stream(new ReadableStream<Uint8Array>({}));
+
+        expect(response.headers.has("Content-Length")).toBe(false);
+        response.discardBody();
+    });
+
+    test("a Content-Length set AFTER stream() is kept — last write wins for the rare caller who genuinely knows the total length", () => {
+        const response = new HttpResponse();
+
+        response.stream(() => {});
+        response.setHeader("Content-Length", "2048");
+
+        expect(response.headers.get("Content-Length")).toBe("2048");
+        response.discardBody();
+    });
 });
 
 describe("HttpResponse.stream() / eventStream() — fluent return", () => {
@@ -487,6 +517,16 @@ describe("HttpResponse.setBody(readable) — the header-silent escape hatch", ()
         // change.
         expect([...response.headers.keys()]).toHaveLength(0);
         expect(response.status).toBe(HttpStatus.OK);
+    });
+
+    test("header-silence includes Content-Length — a pre-set value survives the hatch untouched, unlike stream()/eventStream()", () => {
+        const response = new HttpResponse();
+        response.setHeader("Content-Length", "4096");
+
+        response.setBody(new ReadableStream<Uint8Array>({}));
+
+        expect(response.headers.get("Content-Length")).toBe("4096");
+        response.discardBody();
     });
 
     test("re-setting the current streamed body is a no-op — no double wrap, no discard of the in-flight stream", () => {

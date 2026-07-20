@@ -353,6 +353,13 @@ export class HttpResponse
             this.responseHeaders.set("Content-Type", MediaType.OctetStream);
         }
 
+        // A pre-set Content-Length is stale by definition here — the body's
+        // length is unknown at arm time, and the transport stamps the true
+        // framing itself. Removing it keeps the header read-model honest
+        // for after-middleware and logging (set one AFTER stream() in the
+        // rare case the total length is genuinely known).
+        this.responseHeaders.delete("Content-Length");
+
         this.replaceBody(engine.readable);
         return this;
     }
