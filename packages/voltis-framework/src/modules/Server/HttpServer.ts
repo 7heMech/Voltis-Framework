@@ -7,6 +7,8 @@ import { Context } from "@voltis/modules/Http/Context";
 import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
@@ -36,6 +38,10 @@ export type HttpServerOptions = {
     readonly globalMaxBodySize?: number | null;
     // Expands bracket-notation form / query keys; threaded into each request at construction.
     readonly inputExpander: BracketKeyExpander;
+    // Resolved streaming settings (SSE heartbeat interval), threaded from the
+    // merged config by SystemKernel like `globalMaxBodySize`. Omitted on
+    // headless boots — the response helpers then use the framework default.
+    readonly streamingConfig?: ResolvedStreamingConfig | undefined;
 };
 
 export class HttpServer
@@ -47,6 +53,7 @@ export class HttpServer
     private readonly urlGenerator: UrlGenerator | undefined;
     private readonly globalMaxBodySize: number | null;
     private readonly inputExpander: BracketKeyExpander;
+    private readonly streamingConfig: ResolvedStreamingConfig | undefined;
     private server: ReturnType<typeof Bun.serve> | null = null;
 
     // The server's bound scheme is fixed for its lifetime — captured once
@@ -62,6 +69,7 @@ export class HttpServer
         this.urlGenerator = options.urlGenerator;
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.inputExpander = options.inputExpander;
+        this.streamingConfig = options.streamingConfig;
 
         this.httpKernel = new HttpKernel({
             router: options.router,
@@ -86,6 +94,13 @@ export class HttpServer
             ...(maxRequestBodySize !== null ? { maxRequestBodySize: maxRequestBodySize } : {}),
             fetch: async (request, server) => {
                 const remoteIp = server.requestIP(request)?.address ?? null;
+
+                // One abort authority per request, shared by request.signal
+                // and the response's stream teardown.
+                // TODO (graceful shutdown): register this broker with the
+                // future ActiveRequestRegistry here; unregister on release().
+                const abortBroker = RequestAbortBroker.fromNativeRequest(request);
+
                 const context = Context.create(request, {
                     remoteIp: remoteIp,
                     scheme: this.boundScheme,
@@ -93,8 +108,31 @@ export class HttpServer
                     cookieResolver: this.cookieManager,
                     urlGenerator: this.urlGenerator,
                     inputExpander: this.inputExpander,
+                    abortBroker: abortBroker,
+                    streamingConfig: this.streamingConfig,
                 });
-                return await this.httpKernel.handle(context);
+
+                const bunResponse = await this.httpKernel.handle(context);
+
+                if (context.response.hasStreamingBody)
+                {
+                    // A streamed response (SSE, exports) outlives dispatch —
+                    // Bun's 10-second idle default would kill a quiet stream,
+                    // so it is disabled for this request only. Heartbeats
+                    // (SSE) and stream teardown provide liveness instead;
+                    // the stream engine releases the broker at its terminal
+                    // state.
+                    server.timeout(request, 0);
+                }
+                else
+                {
+                    // Buffered response: the body is fully materialised, so
+                    // nothing framework-side consumes the signal again —
+                    // detach from the native signal deterministically.
+                    abortBroker.release();
+                }
+
+                return bunResponse;
             },
         });
 
@@ -118,6 +156,11 @@ export class HttpServer
             return;
         }
 
+        // TODO (graceful shutdown): server.stop() stops accepting but does
+        // not wait for in-flight streamed responses. The graceful-shutdown
+        // feature adds an active-request registry (brokers registered in the
+        // fetch closure, released at terminal stream state) so stop() can
+        // signal open streams, await a drain deadline, then force-close.
         await this.server.stop();
         this.server = null;
     }

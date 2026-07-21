@@ -64,6 +64,25 @@ The listener also receives a hard cap on request-body size, derived from your ap
 
 The ceiling is computed once at start and forwarded to Bun's `maxRequestBodySize`, so a generous upload route is admissible at the transport while the kernel still enforces each route's own effective limit per request. A body beyond the ceiling is rejected by Bun itself with a terse `413` before the framework runs; everything between a route's effective limit and the ceiling receives the framework's negotiated `413` instead. The cap is configured in `config/http.ts` (env var `HTTP_MAX_BODY_SIZE`), not under `app.*`.
 
+## Streaming and long-lived connections
+
+Streamed responses — [`response.stream()`](../core-concepts/http/streaming.md) and [server-sent events](../core-concepts/http/server-sent-events.md) — hold their connection open far longer than a buffered request/response cycle, which touches two timeout layers:
+
+- **Bun's idle timeout.** The runtime closes idle connections after 10 seconds by default. The framework disables that timeout *per request* for responses that stream, so a quiet stream is never killed by the runtime; buffered requests keep the normal timeout.
+- **Your reverse proxy's read timeout.** A proxy in front (Nginx defaults `proxy_read_timeout` to 60 seconds) closes upstream connections that stay quiet too long. Event streams handle this with [heartbeat comment frames](../core-concepts/http/server-sent-events.md#heartbeats) — keep `HTTP_SSE_HEARTBEAT_MS` below your proxy's read timeout (the 15-second default clears Nginx's default comfortably). A quiet *raw* stream has no heartbeat: either write periodically or raise the proxy's timeout for that location.
+
+Proxy buffering is handled for you: event streams send `X-Accel-Buffering: no`, which turns off Nginx's per-response buffering without any `nginx.conf` changes. A typical Nginx location for an SSE endpoint therefore needs nothing special — though being explicit documents intent:
+
+```nginx
+location /streaming/ {
+    proxy_pass http://voltis_upstream;
+    proxy_http_version 1.1;
+    proxy_read_timeout 60s;   # keep HTTP_SSE_HEARTBEAT_MS below this
+}
+```
+
+One browser nuance worth knowing: over HTTP/1.1, browsers cap concurrent connections per origin (typically six), and every open `EventSource` holds one. A proxy or load balancer that terminates HTTP/2 towards browsers lifts that ceiling via multiplexing while speaking HTTP/1.1 to Voltis upstream — the standard production topology.
+
 ## Today's deployment model
 
 Voltis ships a **single-process HTTP runtime** per `Application` instance. One `app.run()` call opens one Bun HTTP listener on the configured hostname and port.
@@ -79,6 +98,8 @@ WebSocket support is also planned for a later release and will live alongside th
 - [Kernels — Exception handler resolution](../system/kernels.md#exception-handler-resolution) — what runs between "a request arrives at the listener" and "a response is written back".
 - [Graceful shutdown](../system/shutdown.md) — `app.shutdown()` (and `SIGTERM` / `SIGINT`) stop the listener, gracefully draining in-flight requests before the process exits.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — how `APP_HOSTNAME` and `APP_PORT` are read in production builds.
+- [Response streaming](../core-concepts/http/streaming.md) — the streamed responses the long-lived-connection handling above exists for.
+- [Server-sent events](../core-concepts/http/server-sent-events.md) — event streams, heartbeats, and the proxy-safe headers they send by default.
 - [Request size limits](../core-concepts/http/request-size-limits.md) — the `http.maxBodySize` cap and per-route overrides behind the transport ceiling above.
 - [Trusted proxies and forwarded headers](../core-concepts/http/trusted-proxies.md) — running this server behind a reverse proxy or load balancer: resolving the real client IP and honouring `X-Forwarded-*` only from proxies you trust.
 - [Request lifecycle](../architecture/request-lifecycle.md) — what happens between the listener accepting a request and writing the response.

@@ -157,6 +157,7 @@ You never call `Context.create(...)` directly in application code — the framew
 - [Request](./request.md) — the full `HttpRequest` surface: typed query and body accessors, route parameters, and header helpers reached through `context.request`.
 - [Immutable request input](./immutable-input.md) — why the state map (not the request) is the home for forward-looking data: request input is a frozen read-model you never rewrite.
 - [Response](./response.md) — the `context.response` builder: JSON / HTML / text / XML helpers, status, headers, and redirects.
+- [Response streaming](./streaming.md) — `context.response.stream()` / `eventStream()` and the `context.request.signal` disconnect signal that pairs with them.
 - [Content Negotiation](./content-negotiation.md) — `context.respondTo({...})`, `request.wantsJson()`, and serving the right representation per `Accept`.
 - [Middleware](../middleware.md) — the pipeline that threads the `Context` through your app, including the response-return contract that relies on the shared `context.response`.
 - [Middleware Parameters](../middleware-params.md) — typed per-registration parameters and constructor injection, the other way middleware receives data alongside the `Context`.

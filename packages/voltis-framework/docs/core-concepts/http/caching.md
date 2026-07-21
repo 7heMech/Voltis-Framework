@@ -38,6 +38,12 @@ A value containing characters that would break the `"..."` wire syntax (a double
 
 > Voltis does not hash the response body to produce an ETag for you — you supply the validator. Automatic body-hash ETags are [deferred](#whats-not-in-the-framework-yet); supplying a cheap validator you already have (a version column, `updatedAt`) is both faster and the common case.
 
+### Streamed responses
+
+Validators pair naturally with [streamed responses](./streaming.md) — precisely *because* an ETag need not be a hash. Derive it from what you already know (a version column, `updatedAt`, a content-address recorded at write time), set it alongside `stream()`, and revalidation works end-to-end: `notModified()` discards the streamed body, and since producers are lazy the discarded producer never runs a single line — a revalidated `304` costs no production work at all.
+
+What is *not* possible is hashing the streamed body to stamp *this* response's ETag: headers are committed before the first chunk exists, an HTTP fundamental. Where no domain validator exists, the niche fallback is hash-behind — hash chunks as they flow (a stream transform), cache the digest, and serve it as the ETag on subsequent requests.
+
 ---
 
 ## Conditional requests — `304 Not Modified`
@@ -176,7 +182,7 @@ These are programmer errors — they signal a bad value passed at the call site 
 
 ## What's not in the framework yet
 
-- **Automatic ETag generation** — a kernel-level middleware that hashes the response body, injects the `ETag`, and short-circuits matching `If-None-Match` requests to a `304` automatically. Deferred; the manual `etag()` / `isNotModified()` / `notModified()` primitives on this page are the building blocks it will use.
+- **Automatic ETag generation** — a kernel-level middleware that hashes the response body, injects the `ETag`, and short-circuits matching `If-None-Match` requests to a `304` automatically. Deferred; the manual `etag()` / `isNotModified()` / `notModified()` primitives on this page are the building blocks it will use. It can only ever apply to buffered bodies — a streamed body does not exist when headers commit (see [Streamed responses](#streamed-responses)).
 - **Write preconditions (`If-Match` / `If-Unmodified-Since` → `412 Precondition Failed`)** — optimistic concurrency control for unsafe writes ("only apply my update if the resource still matches the version I last saw"). Deferred. The same `EntityTag` machinery (including strong comparison) is already in place for it.
 - **An application cache store** — a general-purpose key-value `Cache` with drivers (in-memory, file, Redis) and TTLs. A separate module, unrelated to the HTTP cache-response headers on this page. Deferred.
 

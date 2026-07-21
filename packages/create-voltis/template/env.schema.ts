@@ -55,6 +55,10 @@ export const envSchema = defineEnvSchema({
     // before handlers or validation run. Consumed by config/http.ts.
     HTTP_MAX_BODY_SIZE: { type: 'number', default: 16777216 },
 
+    // HTTP — SSE heartbeat interval in milliseconds for response.eventStream()
+    // (0 disables). Keep below the proxy's read timeout. Consumed by config/http.ts.
+    HTTP_SSE_HEARTBEAT_MS: { type: 'number', default: 15000 },
+
     // Logging — minimum level for log output (overrides config/logging.ts default)
     LOG_LEVEL: {
         type: 'enum',

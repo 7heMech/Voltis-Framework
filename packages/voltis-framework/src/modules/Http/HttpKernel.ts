@@ -14,6 +14,7 @@ import { ConflictingForwardedHeadersException } from "@voltis/modules/Http/Excep
 import { UntrustedHostException } from "@voltis/modules/Http/Exceptions/UntrustedHostException";
 import type { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
+import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
@@ -136,6 +137,24 @@ export class HttpKernel
 
         try
         {
+            // A request already known-dead at dispatch (the client vanished
+            // between accept and dispatch, surfacing as a pre-aborted
+            // signal) is answered without running the forwarded-header
+            // policy, routing, middleware, or the handler — nobody can
+            // receive the response. Best-effort, not a guarantee: a
+            // disconnect can always race dispatch; mid-flight disconnects
+            // surface via request.signal and the abort-aware catch below.
+            if (context.request.signal.aborted === true)
+            {
+                log().channel("HTTP").debug(
+                    "Request already aborted at dispatch — skipping handler work.",
+                    { method: context.request.method, path: context.request.path }
+                );
+
+                context.response.empty(HttpStatus.INTERNAL_SERVER_ERROR);
+                return await this.finaliseResponse(context, null);
+            }
+
             this.enforceForwardedRequestPolicy(context);
 
             const routeResolveResult = this.router.resolve(context);
@@ -203,6 +222,22 @@ export class HttpKernel
 
             const errorWasAlreadyReported = error instanceof AlreadyReportedError;
             const originalError = errorWasAlreadyReported ? error.original : error;
+
+            // A handler that unwound because the CLIENT disconnected (its
+            // abort-class error matches an aborted request signal) is not an
+            // application failure: nobody receives the response, so the
+            // layered handler dispatch is skipped and the event is recorded
+            // at debug level rather than as a noisy error-level 500.
+            if (this.isClientAbortError(originalError, context))
+            {
+                log().channel("HTTP").debug(
+                    "Client disconnected mid-request — handler unwound; suppressing error dispatch.",
+                    { method: context.request.method, path: context.request.path }
+                );
+
+                context.response.empty(HttpStatus.INTERNAL_SERVER_ERROR);
+                return await this.finaliseResponse(context, null);
+            }
 
             try
             {
@@ -562,6 +597,11 @@ export class HttpKernel
 
         if (context.request.isMethod(HttpMethod.HEAD))
         {
+            // A HEAD response carries no body, so a streamed body must be
+            // properly discarded (its source cancelled, its producer never
+            // run) rather than dropped unconsumed.
+            finalResponse.discardBody();
+
             return new Response(null, {
                 status: finalResponse.status,
                 headers: finalResponse.headers,
@@ -569,6 +609,31 @@ export class HttpKernel
         }
 
         return finalResponse.toBunResponse();
+    }
+
+    /**
+     * Whether a handler error is the unwind of a client disconnect: the
+     * request's composite abort signal has fired AND the error is
+     * abort-class — either the signal's own reason (e.g. an upstream
+     * `fetch` rejected with it) or any `AbortError`-named `DOMException`.
+     * An unrelated error thrown while the signal happens to be aborted
+     * still takes the normal exception path.
+     */
+    private isClientAbortError(error: unknown, context: Context): boolean
+    {
+        const signal = context.request.signal;
+
+        if (signal.aborted === false)
+        {
+            return false;
+        }
+
+        if (error === signal.reason)
+        {
+            return true;
+        }
+
+        return error instanceof DOMException && error.name === "AbortError";
     }
 
     /**

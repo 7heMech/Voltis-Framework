@@ -11,6 +11,7 @@ import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/Forwa
 import type { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/ResolvedForwarding";
 import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
+import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
@@ -77,6 +78,14 @@ export type RequestConnectionOptions = {
      * production and by the test request factories. Never defaulted on the request itself.
      */
     readonly inputExpander: BracketKeyExpander;
+    /**
+     * The framework-owned per-request abort authority backing `request.signal`
+     * — threaded by the server (wired to the native signal and to stream
+     * teardown), exactly like {@link cookieResolver}. Defaults to a standalone
+     * broker when omitted (direct construction in tests): fully functional,
+     * just with no native disconnect source.
+     */
+    readonly abortBroker?: RequestAbortBroker;
 };
 
 export class HttpRequest<RouteParams extends object = RouteParamValues>
@@ -103,6 +112,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     private parsedCookies: ReadonlyMap<string, string> | null;
     private readonly resolvedCookies: Map<string, string | undefined>;
     private readonly resolvedSignedCookies: Map<string, string | undefined>;
+    private readonly abortBroker: RequestAbortBroker;
 
     private constructor(
         method: HttpMethod,
@@ -115,7 +125,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         serverScheme: HttpScheme,
         trustedProxyResolver: ForwardedHeaderResolver,
         cookieResolver: CookieResolver,
-        inputExpander: BracketKeyExpander
+        inputExpander: BracketKeyExpander,
+        abortBroker: RequestAbortBroker
     )
     {
         this.requestMethod = method;
@@ -140,6 +151,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         this.parsedCookies = null;
         this.resolvedCookies = new Map<string, string | undefined>();
         this.resolvedSignedCookies = new Map<string, string | undefined>();
+        this.abortBroker = abortBroker;
     }
 
     /**
@@ -173,6 +185,7 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
         const trustedProxyResolver = options.trustedProxyResolver ?? ForwardedHeaderResolver.disabled();
         const cookieResolver = options.cookieResolver ?? PlainCookieResolver.instance();
         const inputExpander = options.inputExpander;
+        const abortBroker = options.abortBroker ?? RequestAbortBroker.standalone();
 
         return new HttpRequest(
             method,
@@ -185,7 +198,8 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
             serverScheme,
             trustedProxyResolver,
             cookieResolver,
-            inputExpander
+            inputExpander,
+            abortBroker
         );
     }
 
@@ -531,6 +545,36 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     public hasHeader(name: string): boolean
     {
         return this.requestHeaders.has(name);
+    }
+
+    /**
+     * The framework-owned client-disconnect signal for this request (cf.
+     * ASP.NET's `RequestAborted`). Aborts when the client is gone — pass it
+     * anywhere an `AbortSignal` is accepted so abandoned requests stop
+     * their upstream work:
+     *
+     *     const upstream = await fetch(url, { signal: context.request.signal });
+     *
+     * Fidelity depends on the response type: on framework-managed streamed
+     * responses (`response.stream()` / `eventStream()`) the signal is
+     * first-class — backed by Bun's guaranteed stream cancellation plus
+     * heartbeat failure detection. On buffered responses it is best-effort
+     * (native runtime signal only). It never fires on normal completion.
+     */
+    public get signal(): AbortSignal
+    {
+        return this.abortBroker.signal;
+    }
+
+    /**
+     * The `Last-Event-ID` request header an `EventSource` sends when
+     * reconnecting to an event stream, or `null` on a fresh connection.
+     * Pairs with the `id` field on sent events (`stream.send(data, { id })`)
+     * to resume a stream from where the client left off.
+     */
+    public lastEventId(): string | null
+    {
+        return this.header("Last-Event-ID");
     }
 
     /**

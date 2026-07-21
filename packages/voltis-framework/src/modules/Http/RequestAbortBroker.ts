@@ -1,0 +1,207 @@
+/**
+ * The framework-owned, per-request abort authority — one composite
+ * `AbortSignal` that fires when the client is gone, regardless of which
+ * evidence source noticed first.
+ *
+ * Bun's native `request.signal` is historically unreliable on client
+ * disconnect (oven-sh/bun#4517), while `ReadableStream.cancel()` on a
+ * streamed response body is guaranteed to fire. Rather than expose either
+ * primitive directly, the framework brokers every disconnect source into
+ * one signal it owns:
+ *
+ *   (a) the native `request.signal` abort event (belt-and-braces — when it
+ *       fires it is truthful, it just cannot be relied upon alone);
+ *   (b) `ReadableStream.cancel()` from a framework-built streamed response
+ *       (the reliable source — see `StreamedResponseBody`);
+ *   (c) a failed SSE heartbeat write (the connection died without either
+ *       of the above firing — see `EventStreamHeartbeat`).
+ *
+ * Userland reads the composite signal via `context.request.signal` and
+ * passes it wherever an `AbortSignal` is accepted (`fetch`, drivers), so an
+ * abandoned request stops its upstream work. Abort reasons are
+ * `DOMException`s named `AbortError`, matching what `fetch` aborts produce,
+ * so `signal.throwIfAborted()` and `signal.reason` behave as expected.
+ *
+ * One broker exists per request: constructed in `HttpServer`'s fetch
+ * closure and threaded into both `HttpRequest` (the read side) and
+ * `HttpResponse` (the write side — stream teardown aborts it) via
+ * `Context.create`. `standalone()` backs hand-built test contexts and
+ * headless boots with a fully functional, native-source-free broker.
+ */
+export class RequestAbortBroker
+{
+    public static readonly displayName: string = "RequestAbortBroker";
+
+    private readonly controller: AbortController;
+    private nativeSignal: AbortSignal | null;
+    private nativeAbortListener: (() => void) | null;
+    private readonly describedMethod: string | null;
+    private readonly describedUrl: string | null;
+    private released: boolean;
+
+    private constructor(nativeSignal: AbortSignal | null, describedMethod: string | null, describedUrl: string | null)
+    {
+        this.controller = new AbortController();
+        this.nativeSignal = nativeSignal;
+        this.nativeAbortListener = null;
+        this.describedMethod = describedMethod;
+        this.describedUrl = describedUrl;
+        this.released = false;
+
+        // Pin the abort reason in a JS-observed slot. On Bun <= 1.3.14, a
+        // reason held only in the signal's native slot can be
+        // garbage-collected when no listener is attached — leaving
+        // `signal.aborted === true` with `signal.reason === undefined` when
+        // the abort originates inside a ReadableStream cancel() callback,
+        // exactly this broker's disconnect path. The no-op listener is
+        // deliberately persistent: reasons are read long after the abort
+        // dispatch (kernel catch path, userland producers), and a
+        // listener that lives for the broker's whole lifetime is the form
+        // verified against the bug on every affected Bun. It captures
+        // nothing and is collected with the broker — no leak. Fixed
+        // upstream (https://github.com/oven-sh/bun/issues/34636, closed
+        // as resolved on master) — remove this pin only once the
+        // framework's MINIMUM supported Bun version includes that fix,
+        // since users on older Bun releases hit the loss otherwise.
+        this.controller.signal.addEventListener("abort", () => {});
+
+        if (nativeSignal !== null)
+        {
+            this.wireNativeSignal(nativeSignal);
+        }
+    }
+
+    /**
+     * Create a broker wired to a Bun `Request`'s native signal — the
+     * production path, called once per request in the server's fetch
+     * closure. The request's method and URL are captured as cheap strings
+     * so stream error logs can identify the request without holding the
+     * `Request` itself.
+     */
+    public static fromNativeRequest(bunRequest: Request): RequestAbortBroker
+    {
+        return new RequestAbortBroker(bunRequest.signal, bunRequest.method, bunRequest.url);
+    }
+
+    /**
+     * Create a broker with no native source — for hand-built test contexts
+     * and headless boots. Fully functional: stream cancellation and
+     * heartbeat failure still abort it, and tests may abort it directly.
+     */
+    public static standalone(): RequestAbortBroker
+    {
+        return new RequestAbortBroker(null, null, null);
+    }
+
+    /**
+     * The composite abort signal — the only signal userland ever sees.
+     */
+    public get signal(): AbortSignal
+    {
+        return this.controller.signal;
+    }
+
+    public get isAborted(): boolean
+    {
+        return this.controller.signal.aborted;
+    }
+
+    /**
+     * The captured request identity for log context (`null` on standalone
+     * brokers). Read by the stream engine when reporting a mid-stream
+     * producer failure, where no request object is in scope.
+     */
+    public describeRequest(): { readonly method: string; readonly url: string } | null
+    {
+        if (this.describedMethod === null || this.describedUrl === null)
+        {
+            return null;
+        }
+
+        return { method: this.describedMethod, url: this.describedUrl };
+    }
+
+    /**
+     * Abort because the client disconnected before the response completed.
+     * Idempotent — the first abort wins and later calls are no-ops
+     * (standard `AbortController` semantics).
+     */
+    public abortForClientDisconnect(): void
+    {
+        this.controller.abort(
+            new DOMException("The client disconnected before the response completed.", "AbortError")
+        );
+    }
+
+    /**
+     * Abort because an SSE heartbeat write failed — the connection died
+     * without the native signal or a stream cancellation firing first.
+     */
+    public abortForHeartbeatFailure(): void
+    {
+        this.controller.abort(
+            new DOMException("The connection was lost — a heartbeat write failed.", "AbortError")
+        );
+    }
+
+    /**
+     * Abort with a caller-supplied reason. Prefer the named methods above;
+     * this exists for tests and for propagating an upstream cancellation
+     * reason verbatim.
+     */
+    // TODO (graceful shutdown): add a server-shutdown abort source so
+    // HttpServer.stop() can fan out one "server closing" reason to every
+    // live request signal via the future ActiveRequestRegistry.
+    public abort(reason: unknown): void
+    {
+        this.controller.abort(reason);
+    }
+
+    /**
+     * Detach from the native signal and drop the listener. Called exactly
+     * once per request at its terminal point: by the fetch closure for
+     * buffered responses, or by the stream teardown for streamed ones.
+     *
+     * Releasing NEVER aborts — normal completion is not a disconnect, so a
+     * request that finishes cleanly has a signal that simply never fired.
+     * Idempotent; the signal object itself remains readable afterwards
+     * (its aborted state is frozen at whatever it was).
+     */
+    public release(): void
+    {
+        if (this.released === true)
+        {
+            return;
+        }
+
+        this.released = true;
+
+        if (this.nativeSignal !== null && this.nativeAbortListener !== null)
+        {
+            this.nativeSignal.removeEventListener("abort", this.nativeAbortListener);
+        }
+
+        this.nativeSignal = null;
+        this.nativeAbortListener = null;
+    }
+
+    private wireNativeSignal(nativeSignal: AbortSignal): void
+    {
+        // A request can arrive already aborted (the client vanished between
+        // accept and dispatch) — propagate synchronously so the aborted
+        // state is observable before any handler work runs; the kernel
+        // short-circuits dispatch for requests already aborted at entry.
+        if (nativeSignal.aborted === true)
+        {
+            this.abortForClientDisconnect();
+            return;
+        }
+
+        this.nativeAbortListener = () =>
+        {
+            this.abortForClientDisconnect();
+        };
+
+        nativeSignal.addEventListener("abort", this.nativeAbortListener, { once: true });
+    }
+}

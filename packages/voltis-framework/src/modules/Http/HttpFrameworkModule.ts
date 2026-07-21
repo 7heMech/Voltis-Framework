@@ -17,6 +17,7 @@ import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBo
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { InvalidExpansionLimitError } from "@voltis/modules/Http/Config/InvalidExpansionLimitError";
+import { InvalidHeartbeatIntervalError } from "@voltis/modules/Http/Streaming/Errors/InvalidHeartbeatIntervalError";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
@@ -199,6 +200,14 @@ export class HttpFrameworkModule extends FrameworkModule
             new BracketKeyExpander(expansionOptions),
             "BracketKeyExpander"
         );
+
+        // The optional SSE heartbeat interval (`http.streaming.heartbeatIntervalMs`)
+        // is validated eagerly like the expansion limits above — a malformed
+        // tuning value fails the boot here rather than surfacing as broken
+        // keep-alives on the first event stream. The validated value is read
+        // from the config tree by SystemKernel and threaded into the server;
+        // absence falls back to the framework default at the response layer.
+        HttpFrameworkModule.validateHeartbeatInterval(httpConfig.streaming?.heartbeatIntervalMs);
     }
 
     public override boot(_container: ServiceContainer): void
@@ -228,6 +237,22 @@ export class HttpFrameworkModule extends FrameworkModule
                 "EVERY request with 400 untrusted_host. Use '*.example.com' to allow subdomains, or list your exact " +
                 "public hosts (e.g. 'shop.example.com')."
             );
+        }
+    }
+
+    // Validate the optional `http.streaming.heartbeatIntervalMs` value: a present value must be a
+    // whole number >= 0 (0 disables heartbeats), else the boot fails loud; an absent value is fine —
+    // the response layer applies the framework default.
+    private static validateHeartbeatInterval(value: number | undefined): void
+    {
+        if (value === undefined)
+        {
+            return;
+        }
+
+        if (Number.isInteger(value) === false || value < 0)
+        {
+            throw new InvalidHeartbeatIntervalError("The 'http.streaming.heartbeatIntervalMs' config value", value);
         }
     }
 

@@ -169,13 +169,15 @@ The builder never hides the underlying primitives:
 | `setBody(body)` | `this` | Setting a raw body (streams, `Blob`, `ArrayBuffer`, …) |
 | `reset()` | `this` | Clearing the response back to a blank `200` |
 
-`setBody()` accepts any `Bun.BodyInit`, so streaming and binary responses are a `setContentType()` + `setBody()` pair when the typed helpers do not fit.
+`setBody()` accepts any `Bun.BodyInit`, so binary responses are a `setContentType()` + `setBody()` pair when the typed helpers do not fit. A `ReadableStream` set via `setBody()` gets the same transport lifecycle as the first-class [`stream()` / `eventStream()` helpers](./streaming.md) (lazy start, backpressure, client-disconnect propagation, idle-timeout handling) while leaving every header untouched — the header-silent escape hatch. Prefer the helpers for streamed responses; they manage the header side as well.
 
 ---
 
 ## Related
 
 - [Request](./request.md) — the read side of the request/response pair, accessed through `context.request`.
+- [Response streaming](./streaming.md) — `response.stream()`: sending the body while it is produced, backpressure, the client-disconnect signal, and mid-stream failure semantics.
+- [Server-sent events](./server-sent-events.md) — `response.eventStream()`: pushing live events to `EventSource` clients, with heartbeats and proxy-safe defaults.
 - [Cookies](./cookies.md) — the secure-by-default cookie subsystem `response.cookie(...)` / `expireCookie(...)` belong to.
 - [Content Negotiation](./content-negotiation.md) — `respondTo`, `wantsJson()`, and serving the right representation per `Accept`.
 - [XML requests and responses](./xml.md) — `response.xml()` serialisation conventions and the hardened `request.xml()` parser.

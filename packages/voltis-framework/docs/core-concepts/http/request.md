@@ -590,6 +590,18 @@ Each has its own page: [The request URL](./url.md) for the full URL surface, [Tr
 
 ---
 
+## The client-disconnect signal
+
+`request.signal` is an `AbortSignal` that fires when the client is gone — pass it anywhere an `AbortSignal` is accepted, so an abandoned request stops its upstream work instead of running to completion for nobody:
+
+```typescript
+const upstream = await fetch(searchUrl, { signal: context.request.signal });
+```
+
+It never fires on normal completion. Two SSE companions live alongside it: `request.lastEventId()` returns the `Last-Event-ID` header an `EventSource` sends when reconnecting (or `null` on a fresh connect). The signal's disconnect sources, fidelity tiers, and the streaming lifecycle it belongs to are covered in [Response streaming](./streaming.md#the-client-disconnect-signal); the reconnect flow in [Server-sent events](./server-sent-events.md#event-ids-and-reconnection).
+
+---
+
 ## Related
 
 - [Immutable request input](./immutable-input.md) — the stance behind these accessors: input is a read-only, frozen record; normalise it with input transforms and carry computed data in the `context` state map.
@@ -600,6 +612,8 @@ Each has its own page: [The request URL](./url.md) for the full URL surface, [Tr
 - [Input expansion](./input-expansion.md) — how bracket-notation keys (`user[name]`, `tags[]`) become nested objects / arrays on `request.body.*` and `request.query.*`, the expanded-vs-raw accessor split, and the `400` a too-complex payload earns.
 - [Input transforms](./input-transforms.md) — why `request.body.*` and `request.json()` return normalised values (trimmed strings, empty-string → null) while `request.formData()` and `request.bytes()` return the raw body.
 - [Context](./context.md) — how `request` reaches your handler, plus the per-request state map for sharing data across middleware.
+- [Response streaming](./streaming.md) — `request.signal`'s disconnect sources and fidelity tiers, and the streamed responses it protects.
+- [Server-sent events](./server-sent-events.md) — `request.lastEventId()` and the `EventSource` reconnect flow it powers.
 - [Content Negotiation](./content-negotiation.md) — `accepts` / `prefers` / `wantsJson`, the `respondTo` responder, and `.produces(...)` route gating.
 - [XML requests and responses](./xml.md) — `request.xml()` and `response.xml()`, and the hardened XML engine's security posture.
 - [Headers](./headers.md) — reading date headers via `request.tryDateHeader`, the bearer token via `request.bearerToken()`, and the response-side header API.

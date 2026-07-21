@@ -1087,6 +1087,41 @@ const directSmokeTests: readonly SmokeTest[] = [
             return (body as Record<string, unknown>)["route"] === "links.dashboard";
         },
     },
+
+    // Proves the full streaming chain survives the minified bundle: server
+    // closure -> kernel -> stream engine -> SSE writer -> serialiser -> wire.
+    // The feed is finite (five events then `done`), so buffering the whole
+    // body is a bounded ~2s read; the assertions pin the proxy-safe preset
+    // headers and the WHATWG frames the compiled serialiser emitted. This is
+    // the one tier that exercises streaming in production form — unit,
+    // integration, and feature tests all run from source in dev mode.
+    {
+        description: "GET /streaming/events streams the full SSE feed with proxy-safe headers through the compiled bundle",
+        method: "GET",
+        path: "/streaming/events",
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "string")
+            {
+                return false;
+            }
+
+            return body.includes(": fresh connection")
+                && body.includes("event: feed")
+                && body.includes("id: 1")
+                && body.includes("retry: 750")
+                && body.includes('data: {"entry":"first entry"}')
+                && body.includes("event: done")
+                && body.includes("data: end of feed");
+        },
+        headerCheck: (headers) =>
+        {
+            return (headers.get("Content-Type") ?? "").startsWith("text/event-stream")
+                && (headers.get("Cache-Control") ?? "").includes("no-transform")
+                && headers.get("X-Accel-Buffering") === "no";
+        },
+    },
 ];
 
 // Trusted-proxy smoke tests run against a SEPARATE bundle process booted with

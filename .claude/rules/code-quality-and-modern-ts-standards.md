@@ -46,6 +46,14 @@ The discriminator is whether the domain is **bounded**, not whether the precise 
 
 Precision compounds toward the public surface. A loose return type taxes **every** caller — forced `typeof` narrowing, lost autocomplete, lost refactor-safety — and widening is a one-way ratchet: tightening a published `unknown` / `any` later is a breaking change. So the closer a type sits to a public or userland-facing boundary, the higher the bar for precision, and the stronger the justification any fall-back to `unknown` / `any` must carry.
 
+### Numeric inputs are validated to their honest domain — `Number.isInteger` is not a domain
+
+A numeric input's domain is what the value *means* and what its consumers can carry — never merely "any `number` TypeScript accepts". When validating a `number`, bound it at the edge where the value stays representable, precise, and meaningful downstream:
+
+- **Integer quantities (counts, milliseconds, bytes, ids): the floor is `Number.isSafeInteger`, never bare `Number.isInteger`.** `Number.isInteger(1e21)` is `true`, but everything ≥ 2^53 has already lost integer precision, and values ≥ 1e21 stringify to exponential notation (`"1e+21"`) — which wire formats and parsers expecting digits silently drop. The canonical in-repo example: SSE `retry` validation using `isInteger` let `retry: 1e21` pass fail-loud validation and reach the wire as a no-op the client ignored — contradicting the very contract the validation existed to enforce.
+- **Add the domain's own bounds on top** — sign (`>= 0` for quantities), finiteness, and any range an external spec mandates. The litmus: if a value can pass validation yet be meaningless to — or silently dropped by — the thing it feeds, the validation is lying.
+- **Do not over-police with taste caps.** Bound at the *mechanical* domain edge (safe integer, non-negative, spec-mandated range) — never at arbitrary "reasonable" limits (e.g. capping an SSE retry at one hour). What is reasonable is the application's call; what is representable and carriable is the framework's.
+
 ## API and framework design guidance
 - Design APIs to be clean, intuitive, and pleasant to use
 - Prefer expressive method and property names

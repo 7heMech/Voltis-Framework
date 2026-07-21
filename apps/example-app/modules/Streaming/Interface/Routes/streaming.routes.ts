@@ -1,0 +1,39 @@
+import type { Router } from 'voltis/http';
+import { HttpGroup } from 'voltis/http';
+import { StreamController } from '@modules/Streaming/Interface/Controllers/StreamController';
+
+/**
+ * Routes showcasing the streaming trio: chunked streamed bodies, relayed
+ * streams, server-sent events with reconnect resume, and disconnect-aware
+ * simulated LLM token streaming. Every GET route here is `curl -N`
+ * friendly; the POST `/chat` route needs `curl -N -X POST`.
+ */
+export function registerStreamingRoutes(router: Router): void
+{
+    router.group({ prefix: '/streaming', middleware: [HttpGroup.Web] }, (group) =>
+    {
+        // Browser demo page — a live EventSource client plus a fetch-reader
+        // consuming the simulated LLM stream.
+        group.get('/', StreamController.demoPage).name('streaming.demo');
+
+        // Chunked text via the stream() producer callback (curl -N friendly;
+        // browsers buffer small text bodies, so use /slow to watch it paint).
+        group.get('/text', StreamController.streamText).name('streaming.text');
+
+        // Browser-visible progressive rendering — padded HTML + 700ms pacing.
+        group.get('/slow', StreamController.slowDemo).name('streaming.slow');
+
+        // The relay form — an existing ReadableStream passed straight through.
+        group.get('/relay', StreamController.relay).name('streaming.relay');
+
+        // Server-sent events: named events, ids, a comment frame, and
+        // Last-Event-ID resume on reconnect. `?drop=N` ends the stream after
+        // every N events so a browser EventSource visibly auto-reconnects
+        // and resumes (the only path the Last-Event-ID header rides).
+        group.get('/events', StreamController.events).name('streaming.events');
+
+        // Simulated LLM token stream over SSE, honouring stream.signal so a
+        // client disconnect stops the "upstream" work immediately.
+        group.post('/chat', StreamController.chat).name('streaming.chat');
+    });
+}

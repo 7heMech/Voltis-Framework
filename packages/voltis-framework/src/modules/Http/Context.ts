@@ -4,16 +4,21 @@ import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { NotAcceptableException } from "@voltis/modules/Http/Exceptions/NotAcceptableException";
 import { Redirector } from "@voltis/modules/Http/Redirector";
+import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 
 /**
  * Options for {@link Context.create}: the request-connection facts threaded into
  * request construction, plus the optional {@link UrlGenerator} the server resolves
  * once and threads in so the per-request {@link Redirector} (`context.redirect`)
- * can build URLs synchronously. Omitted in tests and headless boots.
+ * can build URLs synchronously, and the resolved streaming settings the response's
+ * `eventStream()` helper reads its heartbeat default from. Omitted in tests and
+ * headless boots.
  */
 export type ContextOptions = RequestConnectionOptions & {
     readonly urlGenerator?: UrlGenerator | undefined;
+    readonly streamingConfig?: ResolvedStreamingConfig | undefined;
 };
 
 /**
@@ -70,8 +75,15 @@ export class Context
      */
     public static create(bunRequest: Request, options: ContextOptions): Context
     {
-        const request = HttpRequest.fromBunRequest(bunRequest, options);
-        const response = new HttpResponse();
+        // One abort broker per request, shared by BOTH sides of the pair:
+        // the request exposes its signal (`request.signal`) and the
+        // response's stream machinery aborts it on disconnect. Resolving it
+        // here — rather than letting each side default its own — is what
+        // makes `stream.signal` and `request.signal` the same instance.
+        const abortBroker = options.abortBroker ?? RequestAbortBroker.standalone();
+
+        const request = HttpRequest.fromBunRequest(bunRequest, { ...options, abortBroker: abortBroker });
+        const response = new HttpResponse(abortBroker, options.streamingConfig);
 
         return new Context(request, response, options.urlGenerator);
     }
