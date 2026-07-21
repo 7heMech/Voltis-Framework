@@ -242,9 +242,9 @@ Error and edge case tests should verify:
 
 A feature is not fully tested unless its success cases, failure cases, and edge cases are all covered.
 
-### Try to break the implementation
+### Adversarial testing — try to break the implementation
 
-When the user asks for a test suite, treat the implementation as something to break, not just to confirm. After the happy-path cases, deliberately construct inputs designed to exercise the **type-domain hazards** of the values the code handles. "Coverage of one value of type `T`" is not "coverage of `T`'s full domain", and most quietly-shipped bugs hide in the gap between the two.
+Whenever the user asks for a test suite — and always when they ask for a **full test suite** while following these internal testing rules — **adversarial testing is a required part of the job, not an optional extra**: treat the implementation as something to break, not just to confirm. After the happy-path cases, deliberately construct inputs designed to exercise the **type-domain hazards** of the values the code handles. "Coverage of one value of type `T`" is not "coverage of `T`'s full domain", and most quietly-shipped bugs hide in the gap between the two.
 
 If one of these adversarial cases fails, the first hypothesis is "the implementation has a bug to fix" — but **don't reflexively patch the code**. Stop and assess whether the right fix is genuinely clear. If there's any judgement involved — multiple valid approaches, a behavioural trade-off, a change that would affect documented semantics, an interaction with another rule, or a question about what the user actually intended — surface the failure to the user with the options and ask which way to go before implementing. Only when the fix is unambiguous should the assistant proceed directly: adjust the code, confirm the test passes, and leave the case in the suite as a regression guard. See [Test failure diagnosis](#test-failure-diagnosis-very-important) — do not weaken the assertion to make the failure go away.
 
