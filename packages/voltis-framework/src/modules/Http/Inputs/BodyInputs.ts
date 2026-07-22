@@ -292,6 +292,14 @@ export class BodyInputs
 
     private async buildView(): Promise<Readonly<Record<string, unknown>>>
     {
+        // Guarded here as well as in the underlying body reads: the
+        // bodiless early-return below would otherwise hand back an empty
+        // view on a request whose body was claimed by bodyStream() —
+        // the one-shot contract must fail loud on every buffered surface.
+        // The rejection memoises via getView(), matching the body layer's
+        // memoise-rejection semantics.
+        this.bodyInstance.assertNotStreamed("build the request body view");
+
         if (!this.bodyInstance.hasBody)
         {
             return Object.freeze(BodyInputs.createEmptyView());
