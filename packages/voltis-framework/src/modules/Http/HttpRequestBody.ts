@@ -154,9 +154,19 @@ export class HttpRequestBody
             throw new RequestBodyAlreadyStreamedError("open a second body stream");
         }
 
+        // Construct before committing the mode: the RequestBodyStream
+        // constructor locks the native body (getReader()) — the real,
+        // irreversible claim on the request. Flipping the mode only after
+        // that has succeeded means a construction failure leaves the body
+        // still readable (mode "none") rather than bricked as "streamed"
+        // with no stream to read. The guards above already ran, so the
+        // body is unlocked here and getReader() cannot throw — this is the
+        // correct ordering kept defensively, not a live failure path.
+        const bodyStream = new RequestBodyStream(this.originalRequest.body, this.maxBytes, abortBroker);
+
         this.consumptionMode = "streamed";
 
-        return new RequestBodyStream(this.originalRequest.body, this.maxBytes, abortBroker);
+        return bodyStream;
     }
 
     /**
