@@ -1,5 +1,6 @@
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 import type { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import { log } from "@voltis/modules/Logging/Helpers/log";
 
 // Structural reader types, deliberately minimal — naming the concrete
 // ReadableStreamDefaultReader type trips the divergence between Bun's
@@ -288,11 +289,23 @@ export class RequestBodyStream implements AsyncIterable<Uint8Array>
         {
             await this.nativeReader.cancel(reason);
         }
-        catch
+        catch (cancelFailure)
         {
             // Cancelling an already-errored native stream rejects with the
-            // stream's stored error; the source is being discarded either
-            // way, so the failure carries no further information.
+            // stream's stored error — routine on every mid-upload client
+            // disconnect. The failure that matters has already been thrown
+            // to the consumer, so this stays diagnostic-level: visible when
+            // an app logs at debug, never an error-level entry per
+            // disconnect.
+            const requestDescription = this.abortBroker.describeRequest();
+
+            log().channel("HTTP").debug(
+                "Discarding the native request body stream itself failed — the source was already errored.",
+                {
+                    ...(requestDescription ?? {}),
+                    error: cancelFailure instanceof Error ? cancelFailure.message : String(cancelFailure),
+                }
+            );
         }
     }
 }
