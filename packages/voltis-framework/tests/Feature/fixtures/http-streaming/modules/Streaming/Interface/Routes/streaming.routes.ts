@@ -21,6 +21,20 @@ export function registerStreamingRoutes(router: Router): void
     // GET /buffered — ordinary JSON response on the same app.
     router.get("/buffered", StreamingController.buffered);
 
+    // POST /stream/upload?key=K — streamed request-body consumption
+    // recording chunk sizes, bytesRead, and completion.
+    router.post("/stream/upload", StreamingController.upload);
+
+    // POST /stream/upload-capped?key=K — the same consumption behind an
+    // 8 KiB route cap, deliberately far below the fixture's 16 MiB global
+    // so the framework's negotiated 413 owns the rejection (never Bun's
+    // terse transport one).
+    router.post("/stream/upload-capped", StreamingController.upload).maxBodySize(8 * 1024);
+
+    // POST /stream/upload-unconsumed — opens bodyStream(), never reads it,
+    // and responds with an ordinary buffered body.
+    router.post("/stream/upload-unconsumed", StreamingController.uploadUnconsumed);
+
     // GET /sse/multiline — deterministic SSE frames, heartbeats disabled.
     router.get("/sse/multiline", StreamingController.sseMultiline);
 

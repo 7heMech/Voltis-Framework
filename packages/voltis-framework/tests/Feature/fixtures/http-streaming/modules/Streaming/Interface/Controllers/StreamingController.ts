@@ -76,6 +76,57 @@ export class StreamingControllerDefinition extends Controller
         return context.response.json({ ok: true, kind: "buffered" });
     }
 
+    // Consume the request body via bodyStream(), recording every chunk's
+    // size, the final bytesRead tally, any caught failure (rethrown so the
+    // kernel's real dispatch handles it), and whether the drain completed.
+    // Serves both the uncapped upload route and the 8 KiB-capped one — the
+    // cap is route registration, not handler logic.
+    public async upload(context: Context): Promise<HttpResponse>
+    {
+        const probeKey = this.probeKey(context);
+        StreamProbeStore.recordArmed(probeKey);
+
+        context.request.signal.addEventListener("abort", () =>
+        {
+            StreamProbeStore.recordAbortReason(probeKey, this.describeReason(context.request.signal.reason));
+        }, { once: true });
+
+        const bodyStream = context.request.bodyStream();
+
+        try
+        {
+            for await (const chunk of bodyStream)
+            {
+                StreamProbeStore.recordUploadChunk(probeKey, chunk.byteLength);
+            }
+        }
+        catch (error)
+        {
+            StreamProbeStore.recordUploadError(probeKey, this.describeReason(error));
+            throw error;
+        }
+        finally
+        {
+            StreamProbeStore.recordUploadBytesRead(probeKey, bodyStream.bytesRead);
+        }
+
+        StreamProbeStore.recordUploadCompleted(probeKey);
+
+        return context.response.json({
+            receivedBytes: bodyStream.bytesRead,
+            chunkCount: StreamProbeStore.snapshot(probeKey).uploadChunkSizes.length,
+        });
+    }
+
+    // Open the streamed mode without ever reading it, then respond with an
+    // ordinary buffered body — the armed-but-unconsumed shape.
+    public uploadUnconsumed(context: Context): HttpResponse
+    {
+        context.request.bodyStream();
+
+        return context.response.json({ opened: true });
+    }
+
     // Expose the probe record for a key as JSON so tests can assert on
     // server-side observations after the wire connection is gone.
     public probe(context: Context): HttpResponse

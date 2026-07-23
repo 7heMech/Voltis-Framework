@@ -1,5 +1,12 @@
 import { testRequest, testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { describe, expect, test } from "bun:test";
+
+// The streamed body's disconnect path logs at debug level, so a default
+// logger must exist — the same bootstrap createTestHttpKernel performs for
+// the kernel's error path. Production reaches the logger via Application's
+// constructor.
+ensureTestLoggerBootstrapped();
 
 import { InvalidHttpDateError } from "voltis/datetime";
 import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
@@ -18,6 +25,8 @@ import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
+import { RequestBodyAlreadyBufferedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyBufferedError";
+import { RequestBodyAlreadyStreamedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyStreamedError";
 import { QueryInputs } from "@voltis/modules/Http/Inputs/QueryInputs";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
@@ -2949,6 +2958,151 @@ describe("HttpRequest", () => {
                 expect(bodyError.code).toBe("malformed_input");
                 expect(bodyError.message).toContain("The request body could not be expanded");
             }
+        });
+    });
+
+    describe("bodyStream() — the streamed reading mode on the request surface", () => {
+        // A POST whose body arrives as a pull-per-read stream of the given
+        // text chunks — the chunked-transfer shape bodyStream() relays.
+        function chunkedStreamRequest(chunks: readonly string[]): HttpRequest
+        {
+            const encoder = new TextEncoder();
+            let index = 0;
+
+            return testRequest(new Request("https://voltis.test/uploads", {
+                method: "POST",
+                body: new ReadableStream<Uint8Array>(
+                    {
+                        pull: function(controller): void
+                        {
+                            if (index >= chunks.length)
+                            {
+                                controller.close();
+                                return;
+                            }
+
+                            controller.enqueue(encoder.encode(chunks[index] as string));
+                            index += 1;
+                        },
+                    },
+                    { highWaterMark: 0 }
+                ),
+            }));
+        }
+
+        test("bodyStream() consumes the request body chunk by chunk with boundaries preserved", async () => {
+            const request = chunkedStreamRequest(["part-one-", "part-two"]);
+            const decoder = new TextDecoder();
+            const received: string[] = [];
+
+            // Capped drain: a stream that never ends fails the test loudly
+            // instead of stalling the runner (the engine suite's pattern).
+            for await (const chunk of request.bodyStream())
+            {
+                received.push(decoder.decode(chunk));
+
+                if (received.length > 64)
+                {
+                    throw new Error("The stream did not complete within 64 reads.");
+                }
+            }
+
+            expect(received).toEqual(["part-one-", "part-two"]);
+        });
+
+        test("a buffered accessor after bodyStream() refuses with RequestBodyAlreadyStreamedError, and a second bodyStream() refuses too", async () => {
+            const request = chunkedStreamRequest(["claimed"]);
+            request.bodyStream();
+
+            let jsonFailure: unknown = null;
+            try
+            {
+                await request.json();
+            }
+            catch (error)
+            {
+                jsonFailure = error;
+            }
+
+            expect(jsonFailure).toBeInstanceOf(RequestBodyAlreadyStreamedError);
+            expect(() => request.bodyStream()).toThrow(RequestBodyAlreadyStreamedError);
+        });
+
+        test("bodyStream() after a buffered read refuses with RequestBodyAlreadyBufferedError", async () => {
+            const request = jsonRequest(JSON.stringify({ title: "Standup" }));
+
+            await request.json();
+
+            expect(() => request.bodyStream()).toThrow(RequestBodyAlreadyBufferedError);
+        });
+
+        test("validate() refuses after bodyStream() — the snapshot cannot quietly validate a body that streamed past it", async () => {
+            const request = chunkedStreamRequest(["{\"title\":\"Standup\"}"]);
+            request.bodyStream();
+
+            let caught: unknown = null;
+            try
+            {
+                await request.validate(EchoTitleRequest);
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(RequestBodyAlreadyStreamedError);
+            expect((caught as RequestBodyAlreadyStreamedError).message).toContain("snapshot the request body for validation");
+        });
+
+        test("even a bodiless request refuses validate() after bodyStream() — the bodiless empty-snapshot path honours the mode contract", async () => {
+            // Without the guard on the bodiless branch, validate() would
+            // quietly validate {} against the schema and report field errors
+            // as if the (streamed) body had been empty — a green-for-the-
+            // wrong-reason outcome the mode contract exists to prevent.
+            const request = testRequest(new Request("https://voltis.test/uploads", { method: "GET" }));
+            request.bodyStream();
+
+            let caught: unknown = null;
+            try
+            {
+                await request.validate(EchoTitleRequest);
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(RequestBodyAlreadyStreamedError);
+        });
+
+        test("a source failure while streaming aborts request.signal with the client-disconnect reason — the read and the signal agree", async () => {
+            const failingBody = new ReadableStream<Uint8Array>(
+                {
+                    pull: function(controller): void
+                    {
+                        controller.error(new Error("socket vanished"));
+                    },
+                },
+                { highWaterMark: 0 }
+            );
+            const request = testRequest(new Request("https://voltis.test/uploads", {
+                method: "POST",
+                body: failingBody,
+            }));
+
+            let caught: unknown = null;
+            try
+            {
+                for await (const _ of request.bodyStream()) { /* consume */ }
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(request.signal.aborted).toBe(true);
+            expect(caught).toBe(request.signal.reason);
+            expect((caught as DOMException).message).toContain("client disconnected");
         });
     });
 });

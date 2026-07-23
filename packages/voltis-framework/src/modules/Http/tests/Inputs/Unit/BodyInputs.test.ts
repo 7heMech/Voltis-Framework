@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { HttpRequest } from "@voltis/modules/Http/HttpRequest";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { MalformedInputException } from "@voltis/modules/Http/Exceptions/MalformedInputException";
+import { RequestBodyAlreadyStreamedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyStreamedError";
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
@@ -1220,6 +1221,63 @@ describe("BodyInputs", () => {
                 expect(caught.message).toContain("body");
                 expect(caught.message).toContain("more than the maximum");
             }
+        });
+    });
+
+    describe("the streamed-mode guard on the body view", () =>
+    {
+        test("any view accessor refuses after bodyStream() with RequestBodyAlreadyStreamedError naming the view build", async () =>
+        {
+            const request = jsonRequest({ name: "claimed" });
+            request.bodyStream();
+
+            let caught: unknown = null;
+            try
+            {
+                await request.body.get("name");
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(RequestBodyAlreadyStreamedError);
+            expect((caught as RequestBodyAlreadyStreamedError).message).toContain("build the request body view");
+        });
+
+        test("even a bodiless request's view refuses after bodyStream() — the empty-view early-return honours the mode contract", async () =>
+        {
+            // Without the guard on buildView's bodiless branch, body.all()
+            // would quietly hand back an empty view on a request whose body
+            // was claimed by the stream — indistinguishable from a genuinely
+            // empty body, which is exactly the silent outcome the one-shot
+            // contract exists to prevent.
+            const request = bodylessRequest();
+            request.bodyStream();
+
+            let caught: unknown = null;
+            try
+            {
+                await request.body.all();
+            }
+            catch (error)
+            {
+                caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(RequestBodyAlreadyStreamedError);
+        });
+
+        test("the view-guard rejection memoises — a second view accessor rethrows the same typed error rather than rebuilding", async () =>
+        {
+            const request = jsonRequest({ name: "claimed" });
+            request.bodyStream();
+
+            const first = await request.body.all().catch(function(error: unknown) { return error; });
+            const second = await request.body.has("name").catch(function(error: unknown) { return error; });
+
+            expect(first).toBeInstanceOf(RequestBodyAlreadyStreamedError);
+            expect(second).toBe(first);
         });
     });
 });
