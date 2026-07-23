@@ -5,6 +5,7 @@
 ## Checklist
 
 - [ ] Tests added or updated where appropriate
+- [ ] Considered running `/test-suite-audit-voltis` (a local Claude Code skill, run from a fresh session) to audit this PR's test suite
 - [ ] Documentation updated under `packages/voltis-framework/docs` (and `docs/README.md` index if structure changed)
 - [ ] `apps/example-app/` and `packages/create-voltis/template/` are in sync where applicable
 - [ ] Claude rules under `.claude/rules/` updated if conventions or patterns changed
