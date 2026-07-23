@@ -26,6 +26,9 @@ concrete bullets on what would move it up exactly one level.
   at least one probe or mutation check on the suite's key guards).
 - Volume never raises a level. A 10,000-line suite with a hazard-class hole rates below a
   600-line suite without one.
+- A **CODE:** finding whose test is itself sound (it correctly surfaces an implementation
+  issue) does **not** lower the rating — the suite did its job. Only test-suite defects (wrong
+  assertions, vacuous cases, coverage gaps) move the level.
 
 When a gate applies, name it in the report next to the rating so the level is explainable at
 a glance.

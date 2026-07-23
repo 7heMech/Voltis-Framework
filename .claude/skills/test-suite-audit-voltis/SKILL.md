@@ -109,9 +109,10 @@ if this test is wrong — never line count. If the net-zero gate failed, the rep
 - Covers: <3–6 compressed bullets — the behaviours this suite actually holds>
 
 ## Improvements
-_Most severe first. **CONFIRMED** = proven by running code or by verifying the gap exists · **SUSPECTED** = a real concern not yet evidenced (reason given)._
+_Most severe first. **CONFIRMED** = proven by running code or by verifying the gap exists · **SUSPECTED** = a real concern not yet evidenced (reason given). Prefix **CODE:** when the fix belongs in the implementation, not the test._
 1. **[CONFIRMED]** <finding> — `path:line` — <why it matters, one clause>
-2. **[SUSPECTED]** <finding> — `path:line` — <why it was not evidenced>
+2. **[CONFIRMED] CODE:** <finding> — `path:line` — <implementation is the root cause; fix the code, not the test>
+3. **[SUSPECTED]** <finding> — `path:line` — <why it was not evidenced>
 (none → `None found.`)
 
 ## Rating: <n>/10 — <level name>
@@ -125,6 +126,16 @@ this section is the early-warning system for quality decay.>
 
 The numbered list is deliberate: the developer replies "fix 1 and 3, ignore 2" and steers from
 there. Order strictly by severity so the numbers track priority.
+
+**Codebase-first — never bend a test to a bad implementation.** Most findings improve the test,
+but the implementation is the priority, never the test's convenience. When a test and an
+independent authority (the documented contract, the external standard, or the code's own stated
+intent) disagree, decide which is wrong: if the *code* is wrong, the finding is a **CODE:** item
+whose remedy is fixing the implementation — never "adjust the test to match". Also mark
+**CODE:** when a green, rules-conformant test is only a symptom of a poor implementation it was
+written to accommodate (an error message that should not exist, a workaround for an awkward API
+or a design smell). You still edit nothing — you name the root cause and where it lives; the
+developer decides.
 
 ## Operating notes
 

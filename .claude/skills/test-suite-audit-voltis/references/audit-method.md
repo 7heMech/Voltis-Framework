@@ -23,6 +23,11 @@ Hunt method:
   equality on complex output, expectations that mirror internal formatting quirks.
 - Prioritise assertions where a wrong pin costs the most: error paths, boundary values, wire
   formats, encodings, ordering guarantees, and anything a userland app would build on.
+- **Direction of fix — codebase-first.** When the mismatch means the *code* is wrong, the
+  remedy is a **CODE:** finding: the implementation is corrected to meet the authority, and the
+  test is left to fail against the current code (or noted as already correct). Never recommend
+  bending a test to match a wrong implementation — the codebase is the priority, not the
+  test's green.
 
 ## Class 2 — Vacuous tests (green for the wrong reason)
 
@@ -86,3 +91,14 @@ test re-running a unit matrix over the wire, a unit test hand-assembling half th
 integration flow duplicated black-box for no assembled-surface reason. Wrong-tier work is a
 finding (it slows every future run and blurs ownership), but rank it below the four classes
 above unless it hides a real gap.
+
+## Cross-cutting lens — codebase-first (the implementation may be the real fix)
+
+Default improvements target the test, but a green, rules-conformant test can be the *symptom*
+of a poor implementation it was written to accommodate: an assertion pinning an error message
+that should not exist, elaborate setup compensating for a missing affordance, a case bent
+around an awkward API or a design smell. When the root cause is the implementation, the finding
+is a **CODE:** item and its remedy is improving the code — the test follows. Never let the
+recommended fix be "adjust the test to match the implementation" when the implementation is the
+thing that is wrong or substandard. You edit nothing; you name the root cause and mark whether
+it lives in the test or the code.
