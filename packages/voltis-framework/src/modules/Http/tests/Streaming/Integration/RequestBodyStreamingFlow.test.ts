@@ -217,6 +217,17 @@ describe("Streamed request bodies through the HTTP kernel (integration)", () =>
             await flushTestLogger();
             const errorRecords = transport.records().filter(function(record) { return record.level === LogLevel.ERROR; });
             expect(errorRecords.length).toBeGreaterThanOrEqual(1);
+            // Pin WHICH failure produced the 500: the buffered->streamed mode
+            // conflict specifically, not some other unhandled throw between
+            // json() and here. The generic 500 response body carries no cause,
+            // so the reported error message is the only discriminating signal —
+            // only RequestBodyAlreadyBufferedError names the buffered-accessor
+            // claim, so a regression that stopped the conflict throwing (or
+            // threw something else) can no longer pass this case green.
+            expect(errorRecords.some(function(record)
+            {
+                return String(record.context["error"]).includes("already been read through a buffered accessor");
+            })).toBe(true);
         }
         finally
         {

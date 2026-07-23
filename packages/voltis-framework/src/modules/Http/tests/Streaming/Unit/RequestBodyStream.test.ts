@@ -436,6 +436,43 @@ describe("RequestBodyStream", () =>
 
             expect(broker.isAborted).toBe(false);
         });
+
+        test("a zero-byte cap rejects the first non-empty chunk — a route demanding an empty body admits no bytes", async () =>
+        {
+            // 0 is a real armed limit (a route insisting on a bodiless
+            // request), distinct from null (uncapped): the guard is active,
+            // and the first byte trips it.
+            const { stream, probe } = createChunkSource(textChunks("x"));
+            const bodyStream = new RequestBodyStream(stream, 0, RequestAbortBroker.standalone());
+            const delivered: Uint8Array[] = [];
+
+            const failure = await captureRejection(async function()
+            {
+                for await (const chunk of bodyStream)
+                {
+                    delivered.push(chunk);
+                }
+            });
+
+            expect(failure).toBeInstanceOf(PayloadTooLargeException);
+            expect((failure as PayloadTooLargeException).message).toContain("exceeded the 0-byte limit");
+            expect((failure as PayloadTooLargeException).message).toContain("after 1 bytes");
+            expect(delivered).toHaveLength(0);
+            expect(bodyStream.bytesRead).toBe(1);
+            expect(probe.cancelCount).toBe(1);
+        });
+
+        test("a zero-byte cap still admits a genuinely empty body — the breach stays strictly greater-than at the zero boundary", async () =>
+        {
+            const { stream, probe } = createChunkSource([]);
+            const bodyStream = new RequestBodyStream(stream, 0, RequestAbortBroker.standalone());
+
+            const received = await collectChunks(bodyStream);
+
+            expect(received).toHaveLength(0);
+            expect(bodyStream.bytesRead).toBe(0);
+            expect(probe.cancelCount).toBe(0);
+        });
     });
 
     describe("disconnect and failure normalisation", () =>
@@ -459,6 +496,23 @@ describe("RequestBodyStream", () =>
             // the heartbeat-failure one.
             expect((failure as DOMException).message).toContain("client disconnected");
             expect((failure as DOMException).message).not.toContain("heartbeat");
+        });
+
+        test("bytesRead reflects the bytes observed before a disconnect — the monotonic tally survives the source failure", async () =>
+        {
+            // Two whole chunks (5 + 6 = 11 bytes) are consumed before the
+            // third read errors. The failing read delivers no chunk, so the
+            // tally must freeze at exactly the bytes seen before the
+            // connection died — not reset, and not advanced by the failure.
+            const { stream } = createErroringSource(textChunks("first", "second"), new Error("socket vanished"));
+            const bodyStream = new RequestBodyStream(stream, null, RequestAbortBroker.standalone());
+
+            await captureRejection(async function()
+            {
+                for await (const _ of bodyStream) { /* consume until the failure */ }
+            });
+
+            expect(bodyStream.bytesRead).toBe(11);
         });
 
         test("a broker aborted before the first read rejects immediately with its reason and never starts a native read", async () =>
