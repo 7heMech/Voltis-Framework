@@ -144,6 +144,7 @@ All streaming errors extend the `HttpStreamingError` base (itself extending `Err
 ## Related
 
 - [Server-sent events](./server-sent-events.md) — the event-framed layer on top of streaming: `eventStream()`, ids and reconnection, heartbeats, and the proxy-safe defaults.
+- [Request body streaming](./request-body-streaming.md) — the inbound sibling: `request.bodyStream()`, the one-shot consumption contract, per-chunk size caps, and the echo composition with `stream()`.
 - [Middleware](../middleware.md) — the stack streamed responses move through; see [Middleware and streamed responses](#middleware-and-streamed-responses) for what composes.
 - [Response](./response.md) — the buffered body helpers this page extends, and the raw `setBody()` escape hatch's home.
 - [Request](./request.md) — `context.request.signal` alongside the rest of the request surface.

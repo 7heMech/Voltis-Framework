@@ -171,6 +171,31 @@ export class StreamControllerDefinition extends Controller
     }
 
     /**
+     * The inbound sibling of the routes above: `request.bodyStream()` reads
+     * the request body chunk by chunk as it arrives, buffering nothing beyond
+     * the chunk in flight, with the route's `.maxBodySize(...)` cap enforced
+     * per chunk. Try it with a chunked upload:
+     *
+     *     curl --data-binary @some-file -H 'Transfer-Encoding: chunked' \
+     *          -H 'Accept: application/json' http://localhost:PORT/streaming/upload
+     */
+    public async upload(context: Context): Promise<HttpResponse>
+    {
+        const bodyStream = context.request.bodyStream();
+        let chunkCount = 0;
+
+        for await (const _ of bodyStream)
+        {
+            chunkCount += 1;
+        }
+
+        return context.response.json({
+            receivedBytes: bodyStream.bytesRead,
+            chunkCount: chunkCount,
+        });
+    }
+
+    /**
      * A minimal browser client for the two SSE routes: an EventSource
      * consuming `/streaming/events` (with automatic reconnect + resume) and a
      * fetch-reader consuming the simulated LLM stream.

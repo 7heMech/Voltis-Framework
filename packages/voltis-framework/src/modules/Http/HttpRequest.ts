@@ -12,6 +12,7 @@ import type { ResolvedForwarding } from "@voltis/modules/Http/TrustedProxy/Resol
 import { TrustedHostNotConfiguredError } from "@voltis/modules/Http/TrustedProxy/Errors/TrustedHostNotConfiguredError";
 import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import type { RequestBodyStream } from "@voltis/modules/Http/Streaming/RequestBodyStream";
 import { AcceptHeader } from "@voltis/modules/Http/Headers/AcceptHeader";
 import { ContentTypeHeader } from "@voltis/modules/Http/Headers/ContentTypeHeader";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
@@ -1031,6 +1032,41 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
     }
 
     /**
+     * Open the streamed, chunk-by-chunk reading mode for this request's
+     * body — the opt-in alternative to the buffered accessors for large
+     * or incremental payloads (uploads, relays, hashing):
+     *
+     *     let receivedBytes = 0;
+     *
+     *     for await (const chunk of context.request.bodyStream())
+     *     {
+     *         receivedBytes += chunk.byteLength;
+     *     }
+     *
+     * A request body arrives over the socket exactly once, so a request
+     * is consumed in exactly ONE mode. Calling this after any buffered
+     * read (`text()`, `json()`, `xml()`, `bytes()`, `arrayBuffer()`,
+     * `formData()`, the `request.body.*` views, or `validate()`) throws
+     * `RequestBodyAlreadyBufferedError`; calling any of those — or this
+     * method again — after streaming throws
+     * `RequestBodyAlreadyStreamedError`. Streamed bodies bypass the input
+     * pipeline entirely (no transforms, no frozen views, no validation):
+     * the raw bytes reach the consumer as they arrive off the wire.
+     *
+     * The stream enforces the route's effective body-size cap per chunk
+     * (the `.maxBodySize(...)` override or the global `http.maxBodySize`),
+     * throwing `PayloadTooLargeException` (413) the moment the running
+     * tally exceeds it. A client disconnect mid-upload aborts
+     * {@link signal} and rejects the pending read with its reason. A
+     * bodiless request (GET/HEAD) yields an empty, already-complete
+     * stream — the mode still flips.
+     */
+    public bodyStream(): RequestBodyStream
+    {
+        return this.bodyInstance.openStream(this.abortBroker);
+    }
+
+    /**
      * Arm the request-body size cap (in bytes) for this request. The
      * kernel calls this once the matched route's effective limit is
      * known — the route's `.maxBodySize(...)` override, or the global
@@ -1297,6 +1333,12 @@ export class HttpRequest<RouteParams extends object = RouteParamValues>
      */
     private async snapshotBodyForValidation(requestInstance: RequestValidation): Promise<unknown>
     {
+        // Guarded here as well as in the body reads below: the bodiless
+        // early-return would otherwise let validate() quietly validate {}
+        // on a request whose body was claimed by bodyStream() — the
+        // one-shot contract must fail loud on every buffered surface.
+        this.bodyInstance.assertNotStreamed("snapshot the request body for validation");
+
         if (this.hasBody === false)
         {
             return {};

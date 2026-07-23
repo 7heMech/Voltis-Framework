@@ -469,6 +469,7 @@ The typed accessors are a convenience layer, never a replacement. Every underlyi
 | `request.bytes()` | `Promise<Uint8Array>` | Whole-body bytes |
 | `request.arrayBuffer()` | `Promise<ArrayBuffer>` | Whole-body buffer |
 | `request.rawBody()` | `Promise<Uint8Array>` | Raw body bytes (delegates to `bytes()`) |
+| `request.bodyStream()` | `RequestBodyStream` | **Streamed** chunk-by-chunk body reading — the one-shot alternative to every buffered accessor above; see [Request body streaming](./request-body-streaming.md) |
 | `request.headers` | `Headers` | The raw WHATWG `Headers` object |
 | `request.header(name)` | `string \| null` | Single header value |
 | `request.hasHeader(name)` | `boolean` | Header presence |
@@ -507,6 +508,20 @@ Only the malformed-body failure is captured into the `Result` — the body-size 
 The shared body cache means the stream is read exactly once per request: `request.json()`, `request.text()`, and the `request.body.*` accessors all draw from the same parsed result, so you can freely mix the whole-body parser and field-level accessors across middleware and controllers.
 
 The memoised accessor instances are stable too — `request.query === request.query` and `request.body === request.body` return the same object on repeat access, so caching a reference is safe. `request.body` is a `BodyInputs` even on a body-less `GET` (resolving to an empty view), so channel-agnostic middleware can inspect it unconditionally.
+
+---
+
+## Streaming the body instead of buffering it
+
+Every accessor above **buffers**: the body is drained into memory once and served from that copy. For large or incremental payloads — uploads, hashing, relaying — `request.bodyStream()` reads the body **chunk by chunk as it arrives**, with per-chunk size-cap enforcement and nothing held in memory beyond the chunk in flight:
+
+```typescript
+for await (const chunk of context.request.bodyStream()) {
+    hasher.update(chunk);
+}
+```
+
+A request body arrives over the socket exactly once, so a request is consumed in exactly **one mode**: after any buffered read, `bodyStream()` throws `RequestBodyAlreadyBufferedError`; after `bodyStream()`, every buffered accessor (the `request.body.*` views and `validate(...)` included) throws `RequestBodyAlreadyStreamedError`. The full contract — the one-shot rules, size limits, disconnect behaviour, and text decoding — lives in [Request body streaming](./request-body-streaming.md).
 
 ---
 
@@ -609,6 +624,7 @@ It never fires on normal completion. Two SSE companions live alongside it: `requ
 - [Trusted proxies and forwarded headers](./trusted-proxies.md) — `request.clientIp()` and the `X-Forwarded-*` trust model for apps behind a proxy or load balancer.
 - [Trusted hosts](./trusted-hosts.md) — the host-allowlist firewall and `request.trustedHost()` for building safe absolute URLs.
 - [Request size limits](./request-size-limits.md) — the body-size cap every body accessor on this page enforces: `http.maxBodySize`, per-route `.maxBodySize(...)`, and the `413` contract.
+- [Request body streaming](./request-body-streaming.md) — `request.bodyStream()`: chunk-by-chunk reading, the one-shot consumption contract, per-chunk size caps, and disconnect behaviour.
 - [Input expansion](./input-expansion.md) — how bracket-notation keys (`user[name]`, `tags[]`) become nested objects / arrays on `request.body.*` and `request.query.*`, the expanded-vs-raw accessor split, and the `400` a too-complex payload earns.
 - [Input transforms](./input-transforms.md) — why `request.body.*` and `request.json()` return normalised values (trimmed strings, empty-string → null) while `request.formData()` and `request.bytes()` return the raw body.
 - [Context](./context.md) — how `request` reaches your handler, plus the per-request state map for sharing data across middleware.

@@ -3,6 +3,10 @@ import { HttpRequestBody } from "@voltis/modules/Http/HttpRequestBody";
 import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/MalformedBodyException";
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
+import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import type { RequestBodyStream } from "@voltis/modules/Http/Streaming/RequestBodyStream";
+import { RequestBodyAlreadyBufferedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyBufferedError";
+import { RequestBodyAlreadyStreamedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyStreamedError";
 
 /**
  * A Request-like wrapper that counts how many times the underlying body
@@ -920,6 +924,235 @@ describe("HttpRequestBody", () =>
             expect(draft.user.role).toBe("admin");
             expect(parsed.user.role).toBe("user");
             expect(Object.isFrozen(parsed)).toBe(true);
+        });
+    });
+
+    describe("one-shot consumption modes (buffered vs streamed)", () =>
+    {
+        // A POST whose body arrives as a pull-per-read stream of the given
+        // text chunks — the chunked-transfer shape openStream relays.
+        function chunkedStreamRequest(chunks: readonly string[]): Request
+        {
+            const encoder = new TextEncoder();
+            let index = 0;
+
+            return new Request("https://voltis.test/items", {
+                method: "POST",
+                body: new ReadableStream<Uint8Array>(
+                    {
+                        pull: function(controller): void
+                        {
+                            if (index >= chunks.length)
+                            {
+                                controller.close();
+                                return;
+                            }
+
+                            controller.enqueue(encoder.encode(chunks[index] as string));
+                            index += 1;
+                        },
+                    },
+                    { highWaterMark: 0 }
+                ),
+            });
+        }
+
+        function bodilessRequest(): Request
+        {
+            return new Request("https://voltis.test/items", { method: "GET" });
+        }
+
+        // Capped drain: a stream that never ends fails the test loudly
+        // instead of stalling the runner to the per-test timeout (the
+        // engine suite's pattern).
+        async function drainStreamed(bodyStream: RequestBodyStream, maximumReads: number = 64): Promise<string[]>
+        {
+            const decoder = new TextDecoder();
+            const received: string[] = [];
+
+            for await (const chunk of bodyStream)
+            {
+                received.push(decoder.decode(chunk));
+
+                if (received.length > maximumReads)
+                {
+                    throw new Error(`The stream did not complete within ${maximumReads} reads.`);
+                }
+            }
+
+            return received;
+        }
+
+        test("openStream relays the actual request body — chunk boundaries preserved through the native Request", async () =>
+        {
+            const body = new HttpRequestBody(chunkedStreamRequest(["alpha-", "beta"]));
+
+            const streamed = body.openStream(RequestAbortBroker.standalone());
+            const received = await drainStreamed(streamed);
+
+            expect(received).toEqual(["alpha-", "beta"]);
+            expect(streamed.bytesRead).toBe(10);
+        });
+
+        test("every readBytes-funnel accessor refuses after openStream — text/json/xml/bytes/arrayBuffer reject with RequestBodyAlreadyStreamedError", async () =>
+        {
+            const body = new HttpRequestBody(chunkedStreamRequest(["claimed"]));
+            body.openStream(RequestAbortBroker.standalone());
+
+            for (const read of [body.text(), body.json(), body.xml(), body.bytes(), body.arrayBuffer()])
+            {
+                const caught = await captureRejection(read);
+
+                expect(caught).toBeInstanceOf(RequestBodyAlreadyStreamedError);
+                expect((caught as RequestBodyAlreadyStreamedError).message).toContain("read the request body through a buffered accessor");
+            }
+        });
+
+        test("formData() refuses after openStream with its own operation named in the message", async () =>
+        {
+            const body = new HttpRequestBody(chunkedStreamRequest(["claimed"]));
+            body.openStream(RequestAbortBroker.standalone());
+
+            const caught = await captureRejection(body.formData());
+
+            expect(caught).toBeInstanceOf(RequestBodyAlreadyStreamedError);
+            expect((caught as RequestBodyAlreadyStreamedError).message).toContain("parse the request body as form data");
+        });
+
+        test("openStream refuses after a buffered read has begun — text(), json(), formData(), and bytes() each claim the buffered mode", async () =>
+        {
+            const claims: Array<(body: HttpRequestBody) => Promise<unknown>> = [
+                function(body) { return body.text(); },
+                function(body) { return body.json(); },
+                function(body) { return body.formData(); },
+                function(body) { return body.bytes(); },
+            ];
+
+            for (const claim of claims)
+            {
+                const body = new HttpRequestBody(new Request("https://voltis.test/items", {
+                    method: "POST",
+                    body: "{\"a\":1}",
+                    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                }));
+
+                await claim(body).catch(function() { /* json() of a form body may reject — the claim still lands */ });
+
+                expect(function() { body.openStream(RequestAbortBroker.standalone()); })
+                    .toThrow(RequestBodyAlreadyBufferedError);
+            }
+        });
+
+        test("a second openStream refuses — the message names the second open, not a buffered accessor", () =>
+        {
+            const body = new HttpRequestBody(chunkedStreamRequest(["once"]));
+            body.openStream(RequestAbortBroker.standalone());
+
+            try
+            {
+                body.openStream(RequestAbortBroker.standalone());
+                throw new Error("unreachable — the second open must refuse");
+            }
+            catch (error)
+            {
+                expect(error).toBeInstanceOf(RequestBodyAlreadyStreamedError);
+                expect((error as RequestBodyAlreadyStreamedError).message).toContain("open a second body stream");
+            }
+        });
+
+        test("Regression: a bodiless formData() still claims the buffered mode — its empty-FormData early-return cannot bypass the one-shot contract", async () =>
+        {
+            // formData() is the one accessor with a bodiless path that never
+            // reaches the readBytes funnel; before the guard was mirrored
+            // there, formData()-then-openStream succeeded on a bodiless
+            // request while text()-then-openStream refused.
+            const body = new HttpRequestBody(bodilessRequest());
+
+            expect((await body.formData()).entries().next().done).toBe(true);
+            expect(function() { body.openStream(RequestAbortBroker.standalone()); })
+                .toThrow(RequestBodyAlreadyBufferedError);
+        });
+
+        test("a bodiless buffered read claims the mode too — text() then openStream refuses even though no bytes exist", async () =>
+        {
+            const body = new HttpRequestBody(bodilessRequest());
+
+            expect(await body.text()).toBe("");
+            expect(function() { body.openStream(RequestAbortBroker.standalone()); })
+                .toThrow(RequestBodyAlreadyBufferedError);
+        });
+
+        test("a bodiless openStream yields an empty complete stream and still flips the mode — the contract is the consumption MODE, not bytes", async () =>
+        {
+            const body = new HttpRequestBody(bodilessRequest());
+
+            const streamed = body.openStream(RequestAbortBroker.standalone());
+            const received = await drainStreamed(streamed);
+
+            expect(received).toHaveLength(0);
+            expect(streamed.bytesRead).toBe(0);
+
+            const caught = await captureRejection(body.text());
+            expect(caught).toBeInstanceOf(RequestBodyAlreadyStreamedError);
+        });
+
+        test("Regression: a memoised cap rejection still claims the buffered mode — openStream after a 413 read refuses rather than double-reading the native body", async () =>
+        {
+            const body = new HttpRequestBody(new Request("https://voltis.test/items", {
+                method: "POST",
+                body: "a".repeat(600),
+            }));
+            body.applyMaxBytes(512);
+
+            await expect(body.text()).rejects.toThrow(PayloadTooLargeException);
+            expect(function() { body.openStream(RequestAbortBroker.standalone()); })
+                .toThrow(RequestBodyAlreadyBufferedError);
+        });
+
+        test("the buffered mode set by the first read does not disturb memoisation — two text() calls still consume the native stream once", async () =>
+        {
+            const { request, counts } = createConsumptionCountingRequest("<doc>memoised</doc>");
+            const body = new HttpRequestBody(request);
+
+            const first = await body.text();
+            const second = await body.text();
+
+            expect(first).toBe(second);
+            expect(counts.bytesCalls + counts.arrayBufferCalls).toBe(1);
+        });
+
+        test("the armed body-size cap reaches the streamed reader — a chunked body over the limit rejects mid-stream with the streamed-path message", async () =>
+        {
+            const body = new HttpRequestBody(chunkedStreamRequest(["a".repeat(400), "b".repeat(400)]));
+            body.applyMaxBytes(512);
+
+            const streamed = body.openStream(RequestAbortBroker.standalone());
+            const caught = await captureRejection((async function()
+            {
+                for await (const _ of streamed) { /* consume */ }
+            })());
+
+            expect(caught).toBeInstanceOf(PayloadTooLargeException);
+            // Pin WHICH cap layer fired: the streamed per-chunk tally, not
+            // the buffered assertWithinBodyLimit wording.
+            expect((caught as PayloadTooLargeException).message).toContain("The streamed request body exceeded the 512-byte limit");
+        });
+
+        test("an empty-string POST body counts as a present body — openStream completes with zero bytes rather than refusing", async () =>
+        {
+            // Platform quirk pin: `body: ""` yields a non-null native body
+            // stream, so hasBody is true and the streamed mode opens over
+            // an immediately-complete source.
+            const body = new HttpRequestBody(new Request("https://voltis.test/items", {
+                method: "POST",
+                body: "",
+            }));
+
+            const streamed = body.openStream(RequestAbortBroker.standalone());
+            const received = await drainStreamed(streamed);
+
+            expect(received.join("")).toBe("");
+            expect(streamed.bytesRead).toBe(0);
         });
     });
 });

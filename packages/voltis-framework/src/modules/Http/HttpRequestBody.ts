@@ -3,6 +3,10 @@ import { MalformedBodyException } from "@voltis/modules/Http/Exceptions/Malforme
 import { PayloadTooLargeException } from "@voltis/modules/Http/Exceptions/PayloadTooLargeException";
 import { UnsupportedMediaTypeException } from "@voltis/modules/Http/Exceptions/UnsupportedMediaTypeException";
 import type { InputTransformRunner } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
+import type { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import { RequestBodyStream } from "@voltis/modules/Http/Streaming/RequestBodyStream";
+import { RequestBodyAlreadyBufferedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyBufferedError";
+import { RequestBodyAlreadyStreamedError } from "@voltis/modules/Http/Streaming/Errors/RequestBodyAlreadyStreamedError";
 import { XmlBodyParser } from "@voltis/modules/Http/Xml/XmlBodyParser";
 import { InputViewFreezer } from "@voltis/modules/Http/Inputs/InputViewFreezer";
 
@@ -12,6 +16,13 @@ interface RequestWithBytes extends Request
 }
 
 const emptyBodyBytes = new Uint8Array(0);
+
+// A request body arrives over the socket exactly once, so it is consumed in
+// exactly one mode: "buffered" (drained into memory once and memoised — every
+// buffered accessor reads the copy) or "streamed" (handed to the consumer
+// chunk-by-chunk via `bodyStream()`, nothing kept). The first consuming call
+// picks the mode; crossing modes afterwards throws.
+type BodyConsumptionMode = "none" | "buffered" | "streamed";
 
 /**
  * Buffered, memoised access to the underlying request body. This class
@@ -33,11 +44,19 @@ const emptyBodyBytes = new Uint8Array(0);
  * downgraded to a 400 "malformed" wrap. Parse rejections memoise with
  * their promise, so repeated reads of the same body rethrow
  * consistently.
+ *
+ * Consumption is one-shot ACROSS modes, not within them: repeated
+ * buffered reads are always safe (memoisation), but once any buffered
+ * read has begun, `openStream()` throws
+ * {@link RequestBodyAlreadyBufferedError} — and once the streamed mode
+ * has claimed the body, every buffered surface throws
+ * {@link RequestBodyAlreadyStreamedError} via {@link assertNotStreamed}.
  */
 export class HttpRequestBody
 {
     private readonly originalRequest: Request;
     private readonly textDecoder: TextDecoder;
+    private consumptionMode: BodyConsumptionMode;
     private maxBytes: number | null;
     // The composed input-transform runner armed by the kernel before the handler
     // runs, or null when none is armed (the default — e.g. requests constructed
@@ -61,6 +80,7 @@ export class HttpRequestBody
         // is kept deliberately: a leading UTF-8 BOM is itself valid UTF-8 and is
         // consumed (not left in the decoded string and not treated as malformed).
         this.textDecoder = new TextDecoder("utf-8", { fatal: true });
+        this.consumptionMode = "none";
         this.maxBytes = null;
         this.inputTransformRunner = null;
         this.bytesPromise = null;
@@ -106,6 +126,64 @@ export class HttpRequestBody
     public inputTransformRunnerOrNull(): InputTransformRunner | null
     {
         return this.inputTransformRunner;
+    }
+
+    /**
+     * Claim the body for one-shot streamed consumption and return the
+     * guarded reader. The first consuming call on a request picks its
+     * consumption mode: once any buffered read has begun this throws
+     * {@link RequestBodyAlreadyBufferedError}, and a second stream open
+     * throws {@link RequestBodyAlreadyStreamedError}. The mode flips even
+     * for a bodiless request (the reader is then empty and already
+     * complete) — the contract is the consumption mode, not the bytes.
+     *
+     * The reader is built against the kernel-armed body-size cap
+     * ({@link applyMaxBytes} runs before middleware, so the cap is always
+     * in place by the time a handler can call this) and the composite
+     * abort broker, which the stream aborts on disconnect evidence.
+     */
+    public openStream(abortBroker: RequestAbortBroker): RequestBodyStream
+    {
+        if (this.consumptionMode === "buffered")
+        {
+            throw new RequestBodyAlreadyBufferedError();
+        }
+
+        if (this.consumptionMode === "streamed")
+        {
+            throw new RequestBodyAlreadyStreamedError("open a second body stream");
+        }
+
+        // Construct before committing the mode: the RequestBodyStream
+        // constructor locks the native body (getReader()) — the real,
+        // irreversible claim on the request. Flipping the mode only after
+        // that has succeeded means a construction failure leaves the body
+        // still readable (mode "none") rather than bricked as "streamed"
+        // with no stream to read. The guards above already ran, so the
+        // body is unlocked here and getReader() cannot throw — this is the
+        // correct ordering kept defensively, not a live failure path.
+        const bodyStream = new RequestBodyStream(this.originalRequest.body, this.maxBytes, abortBroker);
+
+        this.consumptionMode = "streamed";
+
+        return bodyStream;
+    }
+
+    /**
+     * Guard for the buffered consumption surface: throws
+     * {@link RequestBodyAlreadyStreamedError} naming the attempted
+     * operation once the streamed mode has claimed the body. Public
+     * because the buffered surface is wider than this class — the body
+     * views (`BodyInputs.buildView`) and the validation snapshot
+     * (`HttpRequest.snapshotBodyForValidation`) call it too, so the
+     * one-shot contract has no bodiless bypass through those paths.
+     */
+    public assertNotStreamed(attemptedOperation: string): void
+    {
+        if (this.consumptionMode === "streamed")
+        {
+            throw new RequestBodyAlreadyStreamedError(attemptedOperation);
+        }
     }
 
     /**
@@ -194,6 +272,13 @@ export class HttpRequestBody
      */
     public async formData(): Promise<FormData>
     {
+        // Guard + mode-mark here as well as in readBytes: the bodiless
+        // early-return below is the one buffered path that never reaches
+        // the readBytes funnel, and the one-shot contract must hold for
+        // it too (a bodiless formData() read still picks the mode).
+        this.assertNotStreamed("parse the request body as form data");
+        this.consumptionMode = "buffered";
+
         if (!this.hasBody)
         {
             return new FormData();
@@ -210,11 +295,17 @@ export class HttpRequestBody
     }
 
     /**
-     * Buffer ordinary request bodies once so repeated helpers stay lifecycle-safe.
-     * A dedicated streaming path can be added later for large uploads.
+     * Buffer ordinary request bodies once so repeated helpers stay
+     * lifecycle-safe — the single funnel every buffered accessor reads
+     * through. Entering it claims the buffered consumption mode (and
+     * refuses if the body is already streamed); `bodyStream()` is the
+     * streamed alternative for large or incremental payloads.
      */
     private async readBytes(): Promise<Uint8Array>
     {
+        this.assertNotStreamed("read the request body through a buffered accessor");
+        this.consumptionMode = "buffered";
+
         if (this.bytesPromise !== null)
         {
             return await this.bytesPromise;

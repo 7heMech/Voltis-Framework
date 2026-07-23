@@ -101,6 +101,7 @@ For the complete walkthrough — including the per-request DI scope and the thre
 - [Response](./response.md) — the build side: JSON / HTML / text / XML helpers, status, headers, redirects, and empty responses.
 - [Response streaming](./streaming.md) — `response.stream()`: sending the body while it is produced, backpressure, the `request.signal` client-disconnect signal, and mid-stream failure semantics.
 - [Server-sent events](./server-sent-events.md) — `response.eventStream()`: live event push to `EventSource` clients, event ids and `Last-Event-ID` reconnection, heartbeats, and proxy-safe defaults.
+- [Request body streaming](./request-body-streaming.md) — `request.bodyStream()`: chunk-by-chunk reading of the incoming body, the one-shot consumption contract, and per-chunk size-cap enforcement.
 - [Input transforms](./input-transforms.md) — kernel-declared normalisation of the parsed body before the handler: the built-in `TrimStrings` / `ConvertEmptyStringsToNull`, apply order, per-route `.withoutInputTransform(...)`, and writing your own.
 - [Input expansion](./input-expansion.md) — bracket-notation form bodies and query strings expanded into nested objects / arrays (`user[name]`, `tags[]`), the expanded-vs-raw accessor split, the `http.bracketExpansion` limits, and the `400 malformed_input` contract.
 
