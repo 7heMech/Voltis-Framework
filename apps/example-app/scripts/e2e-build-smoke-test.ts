@@ -1122,6 +1122,36 @@ const directSmokeTests: readonly SmokeTest[] = [
                 && headers.get("X-Accel-Buffering") === "no";
         },
     },
+
+    // Proves the inbound streaming chain survives the minified bundle:
+    // fetch closure -> kernel body-limit arming -> request.bodyStream() ->
+    // guarded per-chunk relay -> handler summary. The route reports exactly
+    // how many bytes it consumed off the wire, so the check pins that the
+    // compiled reader observed the full payload byte-for-byte.
+    {
+        description: "POST /streaming/upload consumes the request body through request.bodyStream() in the compiled bundle",
+        method: "POST",
+        path: "/streaming/upload",
+        jsonBody: { upload: "streamed-through-the-compiled-bundle" },
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+
+            const record = body as Record<string, unknown>;
+            const sentBytes = Buffer.byteLength(
+                JSON.stringify({ upload: "streamed-through-the-compiled-bundle" }),
+                "utf8"
+            );
+
+            return record["receivedBytes"] === sentBytes
+                && typeof record["chunkCount"] === "number"
+                && (record["chunkCount"] as number) >= 1;
+        },
+    },
 ];
 
 // Trusted-proxy smoke tests run against a SEPARATE bundle process booted with

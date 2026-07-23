@@ -1,12 +1,14 @@
 import type { Router } from 'voltis/http';
 import { HttpGroup } from 'voltis/http';
+import { ByteSize } from 'voltis/utilities';
 import { StreamController } from '@modules/Streaming/Interface/Controllers/StreamController';
 
 /**
- * Routes showcasing the streaming trio: chunked streamed bodies, relayed
- * streams, server-sent events with reconnect resume, and disconnect-aware
- * simulated LLM token streaming. Every GET route here is `curl -N`
- * friendly; the POST `/chat` route needs `curl -N -X POST`.
+ * Routes showcasing streaming in both directions: chunked streamed bodies,
+ * relayed streams, server-sent events with reconnect resume, disconnect-aware
+ * simulated LLM token streaming, and a streamed request-body upload counter.
+ * Every GET route here is `curl -N` friendly; the POST `/chat` route needs
+ * `curl -N -X POST`, and POST `/upload` accepts any body (`--data-binary`).
  */
 export function registerStreamingRoutes(router: Router): void
 {
@@ -35,5 +37,11 @@ export function registerStreamingRoutes(router: Router): void
         // Simulated LLM token stream over SSE, honouring stream.signal so a
         // client disconnect stops the "upstream" work immediately.
         group.post('/chat', StreamController.chat).name('streaming.chat');
+
+        // Streamed request-body consumption — request.bodyStream() counts
+        // the upload chunk by chunk under a generous per-route cap.
+        group.post('/upload', StreamController.upload)
+            .maxBodySize(ByteSize.mebibytes(64))
+            .name('streaming.upload');
     });
 }

@@ -100,12 +100,13 @@ An invalid limit — zero, negative, fractional, `NaN`, or beyond the safe-integ
 
 ## How enforcement works
 
-Three layers share the work. You configure one number; the layers exist so the limit holds whatever shape the request arrives in:
+Four layers share the work. You configure one number; the layers exist so the limit holds whatever shape the request arrives in:
 
 | Layer | When it fires | What it catches |
 | --- | --- | --- |
 | **Declared-size check** | After routing, before middleware — without buffering a byte | A body whose `Content-Length` honestly declares more than the effective limit |
-| **Body-read check** | The moment any body read materialises the bytes — before any parsing or validation | A body whose `Content-Length` was absent (chunked transfer) or untruthful |
+| **Body-read check** | The moment any buffered body read materialises the bytes — before any parsing or validation | A body whose `Content-Length` was absent (chunked transfer) or untruthful |
+| **Streamed per-chunk check** | On every chunk a [`request.bodyStream()`](./request-body-streaming.md) consumer reads | A streamed body crossing the effective limit — rejected mid-stream, within one chunk of the limit, without materialising the rest |
 | **Bun transport ceiling** | At the transport, before the framework runs | Anything beyond `max(http.maxBodySize, largest route override)` — see [the server ceiling](#the-transport-ceiling) |
 
 Three properties are worth internalising:
@@ -126,7 +127,13 @@ curl -X POST --data @big.json -H 'Accept: application/json' https://app.test/api
 curl -X POST -H 'Transfer-Encoding: chunked' --data @big.json https://app.test/api/notes
 # -> 413 {"code":"payload_too_large","message":"413 The request body of 5242880 bytes
 #         exceeds the 2097152-byte limit for this route."}
+
+# Chunked to a route consuming request.bodyStream() — rejected mid-stream, per chunk:
+# -> 413 {"code":"payload_too_large","message":"413 The streamed request body exceeded
+#         the 2097152-byte limit for this route after 2101248 bytes."}
 ```
+
+Each layer's message names its own path — "declared", "The request body of N bytes", "The streamed request body" — so a `413` in your logs or tests always says which check fired.
 
 ---
 
@@ -161,8 +168,8 @@ The ceiling makes a generous upload route *admissible at the transport* while th
 
 ## Caveats and current limits
 
-- **Bodies are buffered in memory before your handler reads them.** The body accessors materialise the full body once and memoise it. The cap bounds how large that buffer can be — it does not stream. A dedicated streaming path for large uploads is planned; the per-route limit API will not change when it lands.
-- **For chunked or untruthfully-declared bodies, buffering is bounded by the ceiling, not the route's limit.** The body-read check fires on actual bytes *after* they arrive, so a chunked body can transiently occupy up to the transport ceiling in memory before its `413` — parsing and validation are still fully protected by the route's effective limit. Mid-stream rejection (cancelling the read the moment the effective limit is crossed) arrives with the streaming work.
+- **The buffered accessors materialise the full body before your handler reads it.** `json()`, `text()`, and friends buffer once and memoise; the cap bounds how large that buffer can be. For payloads that should never be buffered at all, [`request.bodyStream()`](./request-body-streaming.md) reads chunk by chunk under the same per-route limit, with memory bounded to the limit plus one in-flight chunk.
+- **On the buffered path, chunked or untruthfully-declared bodies transiently buffer up to the ceiling, not the route's limit.** The body-read check fires on actual bytes *after* they arrive, so a chunked body can occupy up to the transport ceiling in memory before its `413` — parsing and validation are still fully protected by the route's effective limit. The streamed path does not share this gap: its per-chunk check rejects the moment the effective limit is crossed. Bringing the same mid-buffer rejection to the buffered accessors is planned.
 - **One generous route raises the transport ceiling for transient buffering everywhere.** Declaring `.maxBodySize(ByteSize.gibibytes(1))` on an upload route lifts the ceiling to 1 GiB server-wide — every other route still rejects at its own effective limit before parsing, but a chunked body aimed at any route can buffer up to the ceiling first. Keep the largest override as small as the feature genuinely needs.
 - **The limit is method-blind, but enforcement needs something to measure.** A request declaring a `Content-Length` over the effective limit is rejected regardless of method — `GET` included — and so is any body actually read by middleware or a handler. A chunked body that **no code ever reads** is never measured by the framework: the request is served normally, with Bun's transport ceiling bounding what arrives on the wire and nothing ever parsed. A bodyless request can never trip the limit.
 - **`validation.maxArrayItems` is a different guard, and both matter.** The body cap bounds *bytes buffered and parsed*; the validation cap bounds *iteration* over already-parsed arrays. A 50 MiB JSON object with a three-element array is the body cap's problem; a 100 KiB body with a million-element array is the validation cap's.
@@ -185,6 +192,7 @@ There is no framework-side fallback value: a missing or malformed cap stops the 
 ## Related
 
 - [Request](./request.md) — the body accessors (`request.json()`, `request.body.*`, `request.validate(...)`) that the body-read layer protects.
+- [Request body streaming](./request-body-streaming.md) — `request.bodyStream()` and the per-chunk enforcement layer: the same effective limit, applied mid-stream with bounded memory.
 - [Input transforms](./input-transforms.md) — the other body-layer step: kernel-declared normalisation of the parsed body, applied after this `413` cap and before the handler.
 - [Trusted proxies and forwarded headers](./trusted-proxies.md) — the other settings living in the same `config/http.ts`, and the same fail-loud boot posture.
 - [Form Requests](../../validation/form-requests.md) — whole-payload validation via `request.validate()`; oversized bodies are rejected `413` before any rule runs.

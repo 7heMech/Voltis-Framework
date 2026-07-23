@@ -210,6 +210,8 @@ export class CalendarControllerExceptionHandler extends ControllerExceptionHandl
 
 The single-log-entry rule across layers is preserved: only one layer's `report()` ever fires per request. Once it has fired, every downstream layer's `report()` is skipped automatically.
 
+**Client-disconnect errors reach controller handlers first.** A handler that unwinds because the client vanished — an upstream `fetch` aborted by `request.signal`, or a [`request.bodyStream()`](./http/request-body-streaming.md) read rejecting mid-upload — throws an `AbortError` `DOMException`, and a matching controller-level handler sees it **before** the kernel's quiet-abort suppression can classify it. Routes that stream request bodies make this ordinary rather than rare: if your controller declares a broad handler, let abort-class errors pass through (`return null` from `render()`, `ExceptionReport.suppress()` from `report()`) so a departed client is not reported as an application error — the kernel then handles it quietly, as a debug-level entry.
+
 ---
 
 ## `ExceptionReport`
