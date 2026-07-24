@@ -1,5 +1,6 @@
 import { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
 import type { CircularDependencyDetector } from "@voltis/modules/Container/CircularDependencyDetector";
+import { ContainerDisposedError } from "@voltis/modules/Container/ContainerDisposedError";
 import { DependencyResolver } from "@voltis/modules/Container/DependencyResolver";
 import { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
 import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
@@ -51,6 +52,10 @@ export class ServiceContainer
     // factory invocations that occur when a factory calls `context.resolve(...)` on a
     // dependency that is itself factory-bound.
     private factoryExecutionDepth: number;
+    // Flipped by dispose() during graceful shutdown; resolution paths guard
+    // on it so a torn-down container fails loud instead of silently
+    // rebuilding released services.
+    private disposed: boolean;
 
     public constructor(options: ServiceContainerOptions)
     {
@@ -63,6 +68,7 @@ export class ServiceContainer
         this.frameworkFactoryRegistrationBook = new FrameworkFactoryRegistrationBook();
         this.singletonInstanceStore = new SingletonInstanceStore();
         this.factoryExecutionDepth = 0;
+        this.disposed = false;
         this.dependencyResolver = new DependencyResolver({
             basePath: this.basePath,
             bindingRegistry: this.bindingRegistry,
@@ -323,6 +329,8 @@ export class ServiceContainer
         requestScopedInstanceStore?: RequestScopedInstanceStore
     ): Promise<InstanceType>
     {
+        this.assertNotDisposed("resolve a service");
+
         return this.dependencyResolver.resolve(token, {
             requestScopedInstanceStore: requestScopedInstanceStore,
         });
@@ -386,7 +394,45 @@ export class ServiceContainer
 
     public createRequestScopedInstanceStore(): RequestScopedInstanceStore
     {
+        this.assertNotDisposed("open a request scope");
+
         return new RequestScopedInstanceStore();
+    }
+
+    /**
+     * Release every held service instance — the container-dispose phase of
+     * graceful shutdown. Clears the singleton cache and the framework
+     * instance registry so held services (and everything they reference)
+     * become collectable; registrations and the dependency map are recipes,
+     * not resources, and are left in place. Subsequent resolutions and new
+     * request scopes fail loud with {@link ContainerDisposedError}.
+     * Idempotent. Request-scoped stores already open are unaffected — each
+     * kernel disposes its own per-request store, and the drain has
+     * completed before this runs.
+     */
+    public dispose(): void
+    {
+        if (this.disposed === true)
+        {
+            return;
+        }
+
+        this.disposed = true;
+        this.singletonInstanceStore.clear();
+        this.frameworkInstanceRegistry.clear();
+    }
+
+    public get isDisposed(): boolean
+    {
+        return this.disposed;
+    }
+
+    private assertNotDisposed(attemptedAction: string): void
+    {
+        if (this.disposed === true)
+        {
+            throw new ContainerDisposedError(attemptedAction);
+        }
     }
 
     /**

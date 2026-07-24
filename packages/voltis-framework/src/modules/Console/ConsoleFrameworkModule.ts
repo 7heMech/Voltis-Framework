@@ -28,6 +28,10 @@ const REQUIRED_CONSOLE_CONFIG_KEYS: readonly string[] = [
  */
 export class ConsoleFrameworkModule extends FrameworkModule
 {
+    // Names this module in shutdown diagnostics (a hung hook is reported
+    // by displayName), which must survive minification.
+    public static readonly displayName: string = "ConsoleFrameworkModule";
+
     public override register(_container: ServiceContainer): void
     {
         for (const requiredKey of REQUIRED_CONSOLE_CONFIG_KEYS)
@@ -42,5 +46,10 @@ export class ConsoleFrameworkModule extends FrameworkModule
     public override boot(_container: ServiceContainer): void
     {
         // No post-config work required.
+    }
+
+    public override shutdown(_container: ServiceContainer): void
+    {
+        // No teardown required — nothing held to release.
     }
 }

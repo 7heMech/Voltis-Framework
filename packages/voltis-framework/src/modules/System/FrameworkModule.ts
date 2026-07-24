@@ -94,4 +94,25 @@ export abstract class FrameworkModule
     {
         // Default: no post-config work needed.
     }
+
+    /**
+     * Optional teardown that runs during graceful shutdown, in REVERSE
+     * registration order (last registered, first shut down) and AFTER every
+     * userland module's `shutdown()` — so app modules can still use
+     * framework services during their own teardown. By the time this runs,
+     * the HTTP listener has stopped and in-flight requests have drained.
+     *
+     * Override to release the resources this module owns: close connection
+     * pools, stop workers, cancel timers, flush buffers. Hooks are
+     * continue-on-error — a throwing hook is logged and recorded, and the
+     * remaining modules still tear down. The logger is closed by the
+     * shutdown coordinator AFTER all hooks, so this hook may `log()`
+     * freely — and the Logging module must never close the logger here.
+     * Default is a no-op; like `boot()`, every framework module declares an
+     * explicit override so the seam stays visible.
+     */
+    public shutdown(_container: ServiceContainer): void | Promise<void>
+    {
+        // Default: no teardown work needed.
+    }
 }

@@ -26,4 +26,13 @@ export class SingletonInstanceStore
     {
         this.instancesByKey.set(resolutionKey, instance);
     }
+
+    /**
+     * Release every cached instance — the container's `dispose()` calls
+     * this during graceful shutdown so held services become collectable.
+     */
+    public clear(): void
+    {
+        this.instancesByKey.clear();
+    }
 }

@@ -16,6 +16,7 @@ import type { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
 import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
@@ -223,15 +224,21 @@ export class HttpKernel
             const errorWasAlreadyReported = error instanceof AlreadyReportedError;
             const originalError = errorWasAlreadyReported ? error.original : error;
 
-            // A handler that unwound because the CLIENT disconnected (its
-            // abort-class error matches an aborted request signal) is not an
-            // application failure: nobody receives the response, so the
-            // layered handler dispatch is skipped and the event is recorded
-            // at debug level rather than as a noisy error-level 500.
+            // A handler that unwound because its request signal fired — the
+            // client disconnected, or the server is draining for shutdown —
+            // is not an application failure: nobody will act on an error
+            // response, so the layered handler dispatch is skipped and the
+            // event is recorded at debug level rather than as a noisy
+            // error-level 500. The two causes share one suppression path
+            // and differ only in the debug wording.
             if (this.isClientAbortError(originalError, context))
             {
+                const suppressionMessage = this.isServerShutdownAbort(context)
+                    ? "Server shutting down mid-request — handler unwound; suppressing error dispatch."
+                    : "Client disconnected mid-request — handler unwound; suppressing error dispatch.";
+
                 log().channel("HTTP").debug(
-                    "Client disconnected mid-request — handler unwound; suppressing error dispatch.",
+                    suppressionMessage,
                     { method: context.request.method, path: context.request.path }
                 );
 
@@ -612,12 +619,15 @@ export class HttpKernel
     }
 
     /**
-     * Whether a handler error is the unwind of a client disconnect: the
-     * request's composite abort signal has fired AND the error is
+     * Whether a handler error is the unwind of an aborted request signal:
+     * the request's composite abort signal has fired AND the error is
      * abort-class — either the signal's own reason (e.g. an upstream
      * `fetch` rejected with it) or any `AbortError`-named `DOMException`.
-     * An unrelated error thrown while the signal happens to be aborted
-     * still takes the normal exception path.
+     * The server-shutdown abort satisfies this by design (its shared
+     * sentinel is an `AbortError`-named `DOMException` and IS the signal's
+     * reason), so shutdown unwinds ride the same quiet suppression as
+     * client disconnects. An unrelated error thrown while the signal
+     * happens to be aborted still takes the normal exception path.
      */
     private isClientAbortError(error: unknown, context: Context): boolean
     {
@@ -634,6 +644,16 @@ export class HttpKernel
         }
 
         return error instanceof DOMException && error.name === "AbortError";
+    }
+
+    /**
+     * Whether the request's signal was aborted by the graceful-shutdown
+     * drain — an identity check against the broker's shared sentinel, used
+     * only to word the suppression log truthfully.
+     */
+    private isServerShutdownAbort(context: Context): boolean
+    {
+        return context.request.signal.reason === RequestAbortBroker.serverShutdownReason;
     }
 
     /**

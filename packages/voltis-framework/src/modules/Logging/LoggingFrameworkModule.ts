@@ -23,6 +23,10 @@ import { RequestLoggingMiddleware } from "@voltis/modules/Logging/Middleware/Req
  */
 export class LoggingFrameworkModule extends FrameworkModule
 {
+    // Names this module in shutdown diagnostics (a hung hook is reported
+    // by displayName), which must survive minification.
+    public static readonly displayName: string = "LoggingFrameworkModule";
+
     public override register(container: ServiceContainer): void
     {
         // We hand `registerFrameworkSingleton` the already-built Logger
@@ -54,5 +58,13 @@ export class LoggingFrameworkModule extends FrameworkModule
         // framework module runs. Hook is declared per the
         // always-declare-`boot` convention so future post-config
         // work has an obvious home without a churn diff.
+    }
+
+    public override shutdown(_container: ServiceContainer): void
+    {
+        // Deliberately empty — the logger is closed TERMINALLY by the
+        // ShutdownCoordinator, after every module hook, so all teardown
+        // work can still log. Closing it here would silence the tail of
+        // the shutdown narrative; never "fix" this into logger.close().
     }
 }

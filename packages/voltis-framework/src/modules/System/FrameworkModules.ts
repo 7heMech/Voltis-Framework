@@ -55,5 +55,7 @@ export const frameworkModules: readonly FrameworkModule[] = [
     // TODO: new DatabaseFrameworkModule(),
     // TODO: new MailFrameworkModule(),
     // TODO: new QueueFrameworkModule(),
+    //       (queue workers drain via its shutdown() hook — reverse order
+    //       runs it before Database's, so in-flight jobs can still query)
     // TODO: new CacheFrameworkModule(),
 ];

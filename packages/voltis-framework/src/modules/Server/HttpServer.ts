@@ -8,6 +8,8 @@ import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
+import { ActiveRequestRegistry } from "@voltis/modules/Server/ActiveRequestRegistry";
+import { DEFAULT_DRAIN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
@@ -44,8 +46,31 @@ export type HttpServerOptions = {
     readonly streamingConfig?: ResolvedStreamingConfig | undefined;
 };
 
+export type HttpServerStopOptions = {
+    /**
+     * How long in-flight requests get to finish before the drain terminates
+     * them (`app.shutdown.drainTimeoutMs`, resolved by the shutdown
+     * sequence). `0` skips the grace window entirely. Omitted — direct
+     * calls outside a coordinated shutdown — falls back to the framework's
+     * `DEFAULT_DRAIN_TIMEOUT_MS`.
+     */
+    readonly drainTimeoutMs?: number | undefined;
+    /**
+     * Observer for drain progress, invoked with the live in-flight request
+     * count on each poll tick — feeds the console reporter's spinner.
+     */
+    readonly onDrainProgress?: ((pendingRequests: number) => void) | undefined;
+};
+
 export class HttpServer
 {
+    // How long the expired drain still waits for Bun's graceful stop to
+    // settle after the registry fan-out has terminated everything tracked.
+    private static readonly FORCE_DRAIN_GRACE_MS: number = 1_000;
+
+    // Cadence of the drain's pendingRequests progress polling.
+    private static readonly DRAIN_POLL_INTERVAL_MS: number = 250;
+
     private readonly httpKernel: HttpKernel;
     private readonly router: Router;
     private readonly trustedProxyResolver: ForwardedHeaderResolver;
@@ -54,7 +79,10 @@ export class HttpServer
     private readonly globalMaxBodySize: number | null;
     private readonly inputExpander: BracketKeyExpander;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
+    private readonly activeRequestRegistry: ActiveRequestRegistry = new ActiveRequestRegistry();
     private server: ReturnType<typeof Bun.serve> | null = null;
+    private draining: boolean = false;
+    private activeStop: Promise<void> | null = null;
 
     // The server's bound scheme is fixed for its lifetime — captured once
     // from `server.url` after `Bun.serve(...)` returns, never recomputed
@@ -86,6 +114,11 @@ export class HttpServer
 
     public start(hostname: string = "0.0.0.0", port: number = 80): void
     {
+        // A restarted server begins with fresh stop state — a stale memoised
+        // stop or draining flag from a previous listener must not leak in.
+        this.draining = false;
+        this.activeStop = null;
+
         const maxRequestBodySize = this.resolveBunBodySizeCeiling();
 
         this.server = Bun.serve({
@@ -93,13 +126,30 @@ export class HttpServer
             port: port,
             ...(maxRequestBodySize !== null ? { maxRequestBodySize: maxRequestBodySize } : {}),
             fetch: async (request, server) => {
+                // Once draining, refuse before any framework work. Necessary,
+                // not defensive: Bun's graceful stop() closes the listener
+                // but still DELIVERS requests arriving on established
+                // keep-alive connections — verified on Bun 1.3.14 — so
+                // without this guard a kept-alive client keeps receiving
+                // real responses from a "stopped" server. `Connection:
+                // close` makes the transport end the connection after this
+                // response.
+                if (this.draining === true)
+                {
+                    return new Response(null, {
+                        status: 503,
+                        headers: { "Connection": "close", "Retry-After": "1" },
+                    });
+                }
+
                 const remoteIp = server.requestIP(request)?.address ?? null;
 
                 // One abort authority per request, shared by request.signal
-                // and the response's stream teardown.
-                // TODO (graceful shutdown): register this broker with the
-                // future ActiveRequestRegistry here; unregister on release().
+                // and the response's stream teardown. Tracked for the
+                // shutdown drain; the broker's release — every request's
+                // terminal invariant — is what untracks it.
                 const abortBroker = RequestAbortBroker.fromNativeRequest(request);
+                this.activeRequestRegistry.track(abortBroker);
 
                 const context = Context.create(request, {
                     remoteIp: remoteIp,
@@ -123,6 +173,24 @@ export class HttpServer
                     // the stream engine releases the broker at its terminal
                     // state.
                     server.timeout(request, 0);
+
+                    const streamEngine = context.response.streamedBodyEngine;
+
+                    if (streamEngine !== null)
+                    {
+                        this.activeRequestRegistry.markStreaming(abortBroker, streamEngine);
+
+                        // A stream armed while the drain is already running
+                        // must not outlive the deadline the fan-out has
+                        // passed — end it before it reaches the wire. Read
+                        // via the getter: the entry guard narrowed the field
+                        // itself to false for this closure, but dispatch may
+                        // have overlapped the start of a drain.
+                        if (this.isDraining === true)
+                        {
+                            streamEngine.endForServerShutdown();
+                        }
+                    }
                 }
                 else
                 {
@@ -145,24 +213,193 @@ export class HttpServer
     }
 
     /**
-     * Stop accepting new connections and release the bound port. Idempotent —
-     * a no-op when the server was never started — so it is safe to call from a
-     * graceful shutdown path regardless of whether `start()` ran.
+     * Stop the server with a bounded, stream-aware drain. Idempotent — a
+     * no-op when the server was never started, and concurrent calls share
+     * one drain — so it is safe to call from a graceful shutdown path
+     * regardless of whether `start()` ran. The sequence:
+     *
+     *   1. Flip the draining flag — new arrivals (including on established
+     *      keep-alive connections) are refused with `503` + `Connection:
+     *      close` before any framework work.
+     *   2. Proactively end open server-sent event streams — they never end
+     *      on their own, so Bun's graceful stop would wait on them forever;
+     *      clients auto-reconnect onto the replacement process.
+     *   3. Close the listener via Bun's graceful `server.stop()` and give
+     *      finite in-flight work (buffered handlers, downloads, uploads)
+     *      the drain budget, polling `pendingRequests` for progress.
+     *   4. On deadline: fan out termination through the active-request
+     *      registry — the working force path on Bun 1.3.14, where
+     *      `stop(true)` after a prior `stop()` is a no-op — then wait one
+     *      short grace for the graceful stop to settle. A handler that
+     *      ignores its aborted signal is abandoned with a warning rather
+     *      than allowed to hold shutdown open.
      */
-    public async stop(): Promise<void>
+    public async stop(options?: HttpServerStopOptions): Promise<void>
     {
         if (this.server === null)
         {
             return;
         }
 
-        // TODO (graceful shutdown): server.stop() stops accepting but does
-        // not wait for in-flight streamed responses. The graceful-shutdown
-        // feature adds an active-request registry (brokers registered in the
-        // fetch closure, released at terminal stream state) so stop() can
-        // signal open streams, await a drain deadline, then force-close.
-        await this.server.stop();
+        if (this.activeStop !== null)
+        {
+            return this.activeStop;
+        }
+
+        this.activeStop = this.performStop(
+            this.server,
+            options?.drainTimeoutMs ?? DEFAULT_DRAIN_TIMEOUT_MS,
+            options?.onDrainProgress
+        );
+
+        return this.activeStop;
+    }
+
+    /**
+     * Whether a drain is (or was) in progress — flipped by `stop()` and
+     * reset by `start()`. While true, the fetch closure refuses new work.
+     */
+    public get isDraining(): boolean
+    {
+        return this.draining;
+    }
+
+    private async performStop(
+        server: ReturnType<typeof Bun.serve>,
+        drainTimeoutMs: number,
+        onDrainProgress: ((pendingRequests: number) => void) | undefined
+    ): Promise<void>
+    {
+        this.draining = true;
+
+        const endedEventStreams = this.activeRequestRegistry.endEventStreamsForShutdown();
+
+        if (endedEventStreams > 0)
+        {
+            log().channel("Server").info(
+                `Ended ${endedEventStreams} open event stream(s) for shutdown — clients will reconnect.`
+            );
+        }
+
+        const inFlightAtStop = server.pendingRequests;
+
+        if (inFlightAtStop > 0)
+        {
+            log().channel("Server").info(
+                `HTTP server draining — ${inFlightAtStop} request(s) in flight (budget ${drainTimeoutMs}ms).`
+            );
+        }
+
+        const gracefulStop = server.stop();
+        const drainedWithinBudget = await this.awaitDrain(server, gracefulStop, drainTimeoutMs, onDrainProgress);
+
+        if (drainedWithinBudget === false)
+        {
+            const terminatedCount = this.activeRequestRegistry.endAllForShutdown();
+
+            if (terminatedCount > 0)
+            {
+                log().channel("Server").warn(
+                    `Drain budget of ${drainTimeoutMs}ms expired — terminated ${terminatedCount} in-flight request(s).`
+                );
+            }
+
+            // Forward-compat nudge only: on Bun 1.3.14 a force-stop after a
+            // prior stop() neither closes connections nor settles, so it is
+            // never awaited — the registry fan-out above is the real force.
+            void server.stop(true).catch(() => {});
+
+            const settledAfterTermination = await HttpServer.promiseSettledWithin(
+                gracefulStop,
+                HttpServer.FORCE_DRAIN_GRACE_MS
+            );
+
+            if (settledAfterTermination === false)
+            {
+                log().channel("Server").warn(
+                    `${server.pendingRequests} request(s) did not terminate after the shutdown abort — abandoning the drain wait.`
+                );
+            }
+        }
+
+        this.activeRequestRegistry.clear();
         this.server = null;
+        log().channel("Server").info("HTTP server stopped.");
+    }
+
+    /**
+     * Wait for the graceful stop to settle within the drain budget,
+     * reporting the live in-flight count on each poll tick. Returns whether
+     * it settled in time; a budget of `0` reports nothing and waits for
+     * nothing.
+     */
+    private async awaitDrain(
+        server: ReturnType<typeof Bun.serve>,
+        gracefulStop: Promise<void>,
+        drainTimeoutMs: number,
+        onDrainProgress: ((pendingRequests: number) => void) | undefined
+    ): Promise<boolean>
+    {
+        if (drainTimeoutMs <= 0)
+        {
+            return false;
+        }
+
+        const deadline = performance.now() + drainTimeoutMs;
+
+        for (;;)
+        {
+            onDrainProgress?.(server.pendingRequests);
+
+            const remainingMs = deadline - performance.now();
+
+            if (remainingMs <= 0)
+            {
+                return false;
+            }
+
+            const settled = await HttpServer.promiseSettledWithin(
+                gracefulStop,
+                Math.min(HttpServer.DRAIN_POLL_INTERVAL_MS, remainingMs)
+            );
+
+            if (settled === true)
+            {
+                onDrainProgress?.(server.pendingRequests);
+                return true;
+            }
+        }
+    }
+
+    /**
+     * Whether the promise settles (either way) within the window. The timer
+     * is always cleared so an abandoned wait never pins the event loop —
+     * embedded shutdowns rely on the process exiting naturally afterwards.
+     */
+    private static async promiseSettledWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean>
+    {
+        let timer: ReturnType<typeof setTimeout> | null = null;
+
+        try
+        {
+            return await Promise.race([
+                // Rejection counts as settled too — the wait is over either
+                // way, and observing it here prevents an unhandled-rejection
+                // report when the timer wins the race.
+                promise.then(() => true, () => true),
+                new Promise<boolean>((resolve) =>
+                {
+                    timer = setTimeout(() => resolve(false), timeoutMs);
+                }),
+            ]);
+        }
+        finally
+        {
+            if (timer !== null)
+            {
+                clearTimeout(timer);
+            }
+        }
     }
 
     /**

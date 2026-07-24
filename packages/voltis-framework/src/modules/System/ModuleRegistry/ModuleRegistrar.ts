@@ -1,6 +1,8 @@
 import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import type { LoadedModule } from "@voltis/modules/System/ModuleRegistry/ModuleLoader";
+import type { ModuleShutdownFailure } from "@voltis/modules/System/Shutdown/ShutdownReport";
 import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
 import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
 import { MiddlewareGroupRegistrar } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistrar";
@@ -74,6 +76,42 @@ export class ModuleRegistrar
         {
             await loadedModule.moduleInstance.boot(container);
         }
+    }
+
+    /**
+     * Run every module's `shutdown()` hook in REVERSE registration order —
+     * dependents tear down before their dependencies, mirroring boot.
+     * Continue-on-error: a throwing hook is collected (named by its class
+     * plus source file path, which stays readable under minification) and
+     * the remaining modules still tear down. `onModuleHook` fires before
+     * each hook so the shutdown coordinator can name the one in flight if
+     * the watchdog fires mid-pass.
+     */
+    public async shutdownAll(
+        container: ServiceContainer,
+        onModuleHook?: (moduleName: string) => void
+    ): Promise<readonly ModuleShutdownFailure[]>
+    {
+        const failures: ModuleShutdownFailure[] = [];
+
+        for (const loadedModule of [...this.loadedModules].reverse())
+        {
+            const moduleName =
+                `${readConstructorName(loadedModule.moduleInstance.constructor)} (${loadedModule.sourceFilePath})`;
+
+            onModuleHook?.(moduleName);
+
+            try
+            {
+                await loadedModule.moduleInstance.shutdown(container);
+            }
+            catch (error)
+            {
+                failures.push({ moduleName: moduleName, error: error });
+            }
+        }
+
+        return failures;
     }
 
     public moduleCount(): number

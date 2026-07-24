@@ -1,0 +1,471 @@
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import type { Logger } from "@voltis/modules/Logging/Logger";
+import type { ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
+import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
+import type {
+    ModuleShutdownFailure,
+    ShutdownCallback,
+    ShutdownOutcome,
+    ShutdownReport,
+    ShutdownStepName,
+    ShutdownStepRecord,
+} from "@voltis/modules/System/Shutdown/ShutdownReport";
+import { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
+import { ShutdownTimedOutError } from "@voltis/modules/System/Shutdown/ShutdownTimedOutError";
+import type { SystemKernel } from "@voltis/modules/System/SystemKernel";
+
+export type ShutdownCoordinatorOptions = {
+    /** `null` when the application never booted — kernel steps are skipped. */
+    readonly kernel: SystemKernel | null;
+    readonly logger: Logger;
+    readonly shutdownCallbacks: readonly ShutdownCallback[];
+    readonly timings: ResolvedShutdownConfig;
+    readonly observers: readonly ShutdownObserver[];
+    /** Flips `Application.running` false once the HTTP drain completes. */
+    readonly markHttpStopped: () => void;
+};
+
+/**
+ * What a step's worker reports back to {@link ShutdownCoordinator.runStep}:
+ * nothing (completed), a skip (its subsystem never existed), or the first
+ * failure of a continue-on-error pass. Thrown errors are equivalent to a
+ * failure result — workers with internal iteration prefer the result form
+ * so their pass completes.
+ */
+type StepWorkResult = {
+    readonly skipped?: boolean;
+    readonly failure?: { readonly error: unknown; readonly detail: string | null };
+} | undefined;
+
+/**
+ * Owns the graceful-shutdown workflow `Application.shutdown()` delegates
+ * to. One coordinator runs one sequence, in this fixed order:
+ *
+ *   1. `http-drain` — stop the listener and drain in-flight requests
+ *      (stream-aware, bounded by `drainTimeoutMs`).
+ *   2. `app-callbacks` — `app.onShutdown(...)` callbacks, registration
+ *      order. Deliberately BEFORE module hooks: boot ran framework →
+ *      userland → app-runtime, so teardown mirrors it — app-level cleanup
+ *      may still use everything modules are about to tear down (a callback
+ *      flushing work needs the database pool a future
+ *      `DatabaseFrameworkModule.shutdown()` will close).
+ *   3. `userland-module-hooks` — `Module.shutdown()` in REVERSE
+ *      registration order (dependents before dependencies).
+ *   4. `framework-module-hooks` — `FrameworkModule.shutdown()` in reverse
+ *      registration order, after userland so app modules can still use
+ *      framework services during their own teardown.
+ *   5. `container-dispose` — release the container's held instances.
+ *   6. `logger-close` — flush and close the logger, always LAST so every
+ *      earlier step could log. The logger's lifecycle is owned here, never
+ *      by the Logging module's hook: "last among module hooks" is not
+ *      "last overall".
+ *
+ * Failure semantics: every step always runs (best-effort teardown — one
+ * bad hook must not leave pools open); the first failure is carried into a
+ * {@link ShutdownStepFailedError} thrown after the sequence completes.
+ * The whole run races an overall watchdog (`timeoutMs`): on expiry the
+ * step (and hook) still in flight is named on a
+ * {@link ShutdownTimedOutError}, the logger is flushed best-effort so the
+ * diagnosis reaches disk, and the hung promise is left dangling — a hung
+ * step cannot be cancelled, only abandoned.
+ */
+export class ShutdownCoordinator
+{
+    public static readonly displayName: string = "ShutdownCoordinator";
+
+    // How long the fired watchdog still gives the logger to flush the
+    // timed-out diagnosis before the error is thrown.
+    private static readonly WATCHDOG_LOGGER_GRACE_MS: number = 1_000;
+
+    private readonly kernel: SystemKernel | null;
+    private readonly logger: Logger;
+    private readonly shutdownCallbacks: readonly ShutdownCallback[];
+    private readonly timings: ResolvedShutdownConfig;
+    private readonly observers: readonly ShutdownObserver[];
+    private readonly markHttpStopped: () => void;
+
+    private readonly stepRecords: ShutdownStepRecord[] = [];
+    // The step (and finer-grained unit) the sequence is currently inside —
+    // what the watchdog names when it fires. The step is overwritten at
+    // each step entry rather than cleared, so a timeout always has a
+    // truthful "last known position".
+    private currentStep: ShutdownStepName = "http-drain";
+    private currentDetail: string | null = null;
+    private firstFailure: { step: ShutdownStepName; detail: string | null; error: unknown } | null = null;
+    // Set once the watchdog has concluded the run: the abandoned sequence
+    // keeps tearing down in the background (good for embedded callers) but
+    // must not keep narrating to observers that already saw the ending.
+    private observersMuted: boolean = false;
+
+    public constructor(options: ShutdownCoordinatorOptions)
+    {
+        this.kernel = options.kernel;
+        this.logger = options.logger;
+        this.shutdownCallbacks = options.shutdownCallbacks;
+        this.timings = options.timings;
+        this.observers = options.observers;
+        this.markHttpStopped = options.markHttpStopped;
+    }
+
+    public async run(): Promise<ShutdownReport>
+    {
+        const startedAt = performance.now();
+
+        this.notifyObservers((observer) => observer.shutdownStarted());
+        log().channel("Application").warn("Application shutting down...");
+
+        const raceOutcome = await this.raceAgainstWatchdog(this.runSequence());
+
+        if (raceOutcome === "timed-out")
+        {
+            return await this.concludeTimedOut(startedAt);
+        }
+
+        return this.concludeSettled(startedAt);
+    }
+
+    private async runSequence(): Promise<void>
+    {
+        await this.runStep("http-drain", () => this.drainHttp());
+        await this.runStep("app-callbacks", () => this.runShutdownCallbacks());
+        // TODO: a future Job runtime's worker drain slots in here — stop
+        // job intake and drain in-flight jobs after app callbacks, before
+        // module teardown (module shutdown() hooks may prove sufficient;
+        // decide when the Jobs module is designed).
+        await this.runStep("userland-module-hooks", () => this.runUserlandModuleHooks());
+        await this.runStep("framework-module-hooks", () => this.runFrameworkModuleHooks());
+        await this.runStep("container-dispose", () => this.disposeContainer());
+        await this.runStep("logger-close", () => this.closeLogger());
+    }
+
+    private async runStep(step: ShutdownStepName, work: () => Promise<StepWorkResult>): Promise<void>
+    {
+        this.currentStep = step;
+        this.currentDetail = null;
+        this.notifyObservers((observer) => observer.stepStarted(step));
+
+        const stepStartedAt = performance.now();
+        let record: ShutdownStepRecord;
+
+        try
+        {
+            const result = await work();
+            const durationMs = performance.now() - stepStartedAt;
+
+            if (result !== undefined && result.skipped === true)
+            {
+                record = { step: step, detail: null, outcome: "skipped", durationMs: durationMs };
+            }
+            else if (result !== undefined && result.failure !== undefined)
+            {
+                record = {
+                    step: step,
+                    detail: result.failure.detail,
+                    outcome: "failed",
+                    durationMs: durationMs,
+                    error: result.failure.error,
+                };
+                this.noteFailure(step, result.failure.detail, result.failure.error);
+            }
+            else
+            {
+                record = { step: step, detail: null, outcome: "completed", durationMs: durationMs };
+
+                if (step !== "logger-close")
+                {
+                    log().channel("Application").debug(
+                        `Shutdown step '${step}' completed in ${Math.round(durationMs)}ms.`
+                    );
+                }
+            }
+        }
+        catch (error)
+        {
+            const durationMs = performance.now() - stepStartedAt;
+            record = {
+                step: step,
+                detail: this.currentDetail,
+                outcome: "failed",
+                durationMs: durationMs,
+                error: error,
+            };
+            this.noteFailure(step, this.currentDetail, error);
+
+            if (step !== "logger-close")
+            {
+                log().channel("Application").error(
+                    `Shutdown step '${step}' failed — continuing with the remaining steps.`,
+                    { error: error instanceof Error ? error.message : String(error) }
+                );
+            }
+        }
+
+        this.currentDetail = null;
+        this.stepRecords.push(record);
+        this.notifyObservers((observer) => observer.stepFinished(record));
+    }
+
+    private async drainHttp(): Promise<StepWorkResult>
+    {
+        if (this.kernel === null)
+        {
+            return { skipped: true };
+        }
+
+        await this.kernel.stop({
+            drainTimeoutMs: this.timings.drainTimeoutMs,
+            onDrainProgress: (pendingRequests: number) =>
+            {
+                this.notifyObservers((observer) => observer.drainProgress(pendingRequests));
+            },
+        });
+
+        this.markHttpStopped();
+        return undefined;
+    }
+
+    private async runShutdownCallbacks(): Promise<StepWorkResult>
+    {
+        let firstCallbackFailure: { readonly error: unknown; readonly detail: string | null } | null = null;
+
+        for (const [index, callback] of this.shutdownCallbacks.entries())
+        {
+            const callbackLabel = `callback #${index + 1}`;
+            this.currentDetail = callbackLabel;
+
+            try
+            {
+                await callback();
+            }
+            catch (error)
+            {
+                log().channel("Application").error(
+                    `Shutdown ${callbackLabel} failed — continuing with the remaining callbacks.`,
+                    { error: error instanceof Error ? error.message : String(error) }
+                );
+
+                if (firstCallbackFailure === null)
+                {
+                    firstCallbackFailure = { error: error, detail: callbackLabel };
+                }
+            }
+        }
+
+        this.currentDetail = null;
+        return firstCallbackFailure === null ? undefined : { failure: firstCallbackFailure };
+    }
+
+    private async runUserlandModuleHooks(): Promise<StepWorkResult>
+    {
+        if (this.kernel === null)
+        {
+            return { skipped: true };
+        }
+
+        const failures = await this.kernel.shutdownUserlandModules((moduleName) =>
+        {
+            this.currentDetail = moduleName;
+        });
+
+        return this.concludeModuleHookPass("Userland", failures);
+    }
+
+    private async runFrameworkModuleHooks(): Promise<StepWorkResult>
+    {
+        if (this.kernel === null)
+        {
+            return { skipped: true };
+        }
+
+        const failures = await this.kernel.shutdownFrameworkModules((moduleName) =>
+        {
+            this.currentDetail = moduleName;
+        });
+
+        return this.concludeModuleHookPass("Framework", failures);
+    }
+
+    private concludeModuleHookPass(
+        tier: string,
+        failures: readonly ModuleShutdownFailure[]
+    ): StepWorkResult
+    {
+        this.currentDetail = null;
+
+        for (const failure of failures)
+        {
+            log().channel("Application").error(
+                `${tier} module shutdown hook '${failure.moduleName}' failed — its teardown may be incomplete.`,
+                { error: failure.error instanceof Error ? failure.error.message : String(failure.error) }
+            );
+        }
+
+        const firstHookFailure = failures[0];
+
+        if (firstHookFailure === undefined)
+        {
+            return undefined;
+        }
+
+        return { failure: { error: firstHookFailure.error, detail: firstHookFailure.moduleName } };
+    }
+
+    private async disposeContainer(): Promise<StepWorkResult>
+    {
+        if (this.kernel === null)
+        {
+            return { skipped: true };
+        }
+
+        this.kernel.container.dispose();
+        return undefined;
+    }
+
+    private async closeLogger(): Promise<StepWorkResult>
+    {
+        // The last line the file transports can carry — the run's exact
+        // total duration is only known after this step, so observers
+        // report the final figure instead.
+        log().channel("Application").info("Graceful shutdown steps complete — closing the logger.");
+        await this.logger.close();
+        return undefined;
+    }
+
+    private async raceAgainstWatchdog(sequence: Promise<void>): Promise<"settled" | "timed-out">
+    {
+        let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+
+        try
+        {
+            return await Promise.race([
+                sequence.then(() => "settled" as const),
+                new Promise<"timed-out">((resolve) =>
+                {
+                    watchdogTimer = setTimeout(() => resolve("timed-out"), this.timings.timeoutMs);
+                }),
+            ]);
+        }
+        finally
+        {
+            // Always cleared so an embedded shutdown never pins the event
+            // loop on a stale watchdog after the sequence settles.
+            if (watchdogTimer !== null)
+            {
+                clearTimeout(watchdogTimer);
+            }
+        }
+    }
+
+    private async concludeTimedOut(startedAt: number): Promise<never>
+    {
+        const stepDetail = this.currentDetail;
+        const partialReport: ShutdownReport = {
+            ...this.buildReport("timed-out", startedAt),
+            timedOut: {
+                step: this.currentStep,
+                detail: stepDetail,
+                timeoutMs: this.timings.timeoutMs,
+            },
+        };
+        const timedOutError = new ShutdownTimedOutError(
+            this.currentStep,
+            stepDetail,
+            this.timings.timeoutMs,
+            partialReport
+        );
+
+        // Diagnose to the log FIRST, then flush best-effort so the line
+        // reaches disk even though the sequence never got to close the
+        // logger cleanly.
+        log().channel("Application").error(timedOutError.message);
+        await this.closeLoggerBestEffort();
+
+        this.notifyObservers((observer) => observer.shutdownFinished(partialReport));
+        // The abandoned sequence may still be running — mute it so a step
+        // that eventually finishes cannot narrate past the ending.
+        this.observersMuted = true;
+
+        throw timedOutError;
+    }
+
+    private concludeSettled(startedAt: number): ShutdownReport
+    {
+        if (this.firstFailure !== null)
+        {
+            const report = this.buildReport("failed", startedAt);
+            this.notifyObservers((observer) => observer.shutdownFinished(report));
+
+            throw new ShutdownStepFailedError(
+                this.firstFailure.step,
+                this.firstFailure.detail,
+                report,
+                this.firstFailure.error
+            );
+        }
+
+        const report = this.buildReport("clean", startedAt);
+        this.notifyObservers((observer) => observer.shutdownFinished(report));
+        return report;
+    }
+
+    private async closeLoggerBestEffort(): Promise<void>
+    {
+        let graceTimer: ReturnType<typeof setTimeout> | null = null;
+
+        try
+        {
+            await Promise.race([
+                this.logger.close().catch(() => {}),
+                new Promise<void>((resolve) =>
+                {
+                    graceTimer = setTimeout(resolve, ShutdownCoordinator.WATCHDOG_LOGGER_GRACE_MS);
+                }),
+            ]);
+        }
+        finally
+        {
+            if (graceTimer !== null)
+            {
+                clearTimeout(graceTimer);
+            }
+        }
+    }
+
+    private buildReport(outcome: ShutdownOutcome, startedAt: number): ShutdownReport
+    {
+        return {
+            outcome: outcome,
+            durationMs: performance.now() - startedAt,
+            steps: [...this.stepRecords],
+        };
+    }
+
+    private noteFailure(step: ShutdownStepName, detail: string | null, error: unknown): void
+    {
+        if (this.firstFailure === null)
+        {
+            this.firstFailure = { step: step, detail: detail, error: error };
+        }
+    }
+
+    private notifyObservers(notify: (observer: ShutdownObserver) => void): void
+    {
+        if (this.observersMuted === true)
+        {
+            return;
+        }
+
+        for (const observer of this.observers)
+        {
+            try
+            {
+                notify(observer);
+            }
+            catch
+            {
+                // Observers are presentation only — a throwing one must
+                // never be able to break the shutdown sequence itself.
+            }
+        }
+    }
+}

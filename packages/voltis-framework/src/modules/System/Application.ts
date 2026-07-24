@@ -28,10 +28,19 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { Logger } from "@voltis/modules/Logging/Logger";
 import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
+import { InvalidShutdownTimeoutError } from "@voltis/modules/System/Config/InvalidShutdownTimeoutError";
+import type { AppShutdownConfigShape, ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
+import {
+    DEFAULT_DRAIN_TIMEOUT_MS,
+    DEFAULT_SHUTDOWN_TIMEOUT_MS,
+} from "@voltis/modules/System/Config/ShutdownConfig";
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
 import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
 import { setGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
 import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
+import { ShutdownCoordinator } from "@voltis/modules/System/Shutdown/ShutdownCoordinator";
+import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
+import type { ShutdownCallback, ShutdownReport } from "@voltis/modules/System/Shutdown/ShutdownReport";
 import { SystemKernel } from "@voltis/modules/System/SystemKernel";
 import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
@@ -96,10 +105,17 @@ export class Application
     private booted: boolean = false;
     // True once run() has bound the HTTP listener. serverUrl / serverPort read
     // from the bound server, so they guard on this rather than on `booted` — a
-    // booted-but-not-run app has no listener and no port yet.
+    // booted-but-not-run app has no listener and no port yet. Flipped back to
+    // false when the shutdown sequence completes its HTTP drain.
     private running: boolean = false;
     private corsConfigured: boolean = false;
-    private activeShutdown: Promise<void> | null = null;
+    private activeShutdown: Promise<ShutdownReport> | null = null;
+    private readonly registeredShutdownCallbacks: ShutdownCallback[] = [];
+    private readonly shutdownObservers: ShutdownObserver[] = [];
+    // Resolved once during boot() from the optional `app.shutdown` block;
+    // null until then (a never-booted shutdown falls back to the framework
+    // defaults).
+    private resolvedShutdownConfig: ResolvedShutdownConfig | null = null;
 
     public constructor(options: ApplicationOptions)
     {
@@ -325,6 +341,49 @@ export class Application
     }
 
     /**
+     * Register a one-off cleanup callback for graceful shutdown — app-level
+     * wiring that doesn't naturally belong to a module's `shutdown()` hook.
+     * Callbacks run sequentially in registration order, after the HTTP
+     * drain and BEFORE module hooks, so everything modules provide (and
+     * the logger) is still fully usable inside them. A throwing callback
+     * is logged and recorded; the remaining callbacks and shutdown steps
+     * still run. Registrable any time before shutdown begins — including
+     * after boot.
+     */
+    public onShutdown(callback: ShutdownCallback): this
+    {
+        if (this.activeShutdown !== null)
+        {
+            throw new Error("Cannot register a shutdown callback once shutdown has begun.");
+        }
+
+        this.registeredShutdownCallbacks.push(callback);
+
+        return this;
+    }
+
+    /**
+     * Attach a progress observer for the graceful-shutdown sequence — the
+     * watching counterpart to {@link onShutdown}'s doing. The console
+     * `serve` command attaches its terminal reporter here; embedders can
+     * attach their own. Observers are additive (notified in registration
+     * order), purely presentational, and guarded — a throwing observer
+     * never breaks shutdown. With none attached the sequence is narrated
+     * by the logger alone.
+     */
+    public onShutdownProgress(observer: ShutdownObserver): this
+    {
+        if (this.activeShutdown !== null)
+        {
+            throw new Error("Cannot attach a shutdown observer once shutdown has begun.");
+        }
+
+        this.shutdownObservers.push(observer);
+
+        return this;
+    }
+
+    /**
      * Register command classes that live OUTSIDE the conventional scan
      * roots (e.g. shipped by a package). Commands inside
      * `modules/<M>/Interface/Commands/` or `shared/Interface/Commands/`
@@ -513,6 +572,7 @@ export class Application
             log().channel("Application").info("Configuration loaded successfully.");
 
             this.requireApplicationConfig();
+            this.resolvedShutdownConfig = this.resolveShutdownConfig();
             this.applyLoggerConfig();
             this.configureCorsFromConfig();
 
@@ -614,39 +674,57 @@ export class Application
     }
 
     /**
-     * Drain the logger queue and close every transport so no records are
-     * silently lost when the process exits.
+     * Run the graceful-shutdown sequence: drain the HTTP listener
+     * (stream-aware, bounded by `app.shutdown.drainTimeoutMs`), run
+     * {@link onShutdown} callbacks, run module `shutdown()` hooks in
+     * reverse registration order (userland, then framework), dispose the
+     * container, and finally drain and close the logger. The whole run
+     * races the `app.shutdown.timeoutMs` watchdog.
+     *
+     * Resolves with a {@link ShutdownReport} on a clean run. Rejects with
+     * `ShutdownStepFailedError` when a step failed (the sequence is
+     * best-effort — every later step still ran), or `ShutdownTimedOutError`
+     * when the watchdog fired — in that case the hung step's promise is
+     * left dangling and may keep the event loop alive until the process
+     * exits.
      *
      * Deliberately does not call `process.exit()` — the framework stays
      * embeddable and testable, and the caller (typically the signal handler
-     * registered by `run()`) decides the exit code.
+     * registered by `run()`) decides the exit code: 0 on resolution, 1 on
+     * rejection.
      *
-     * The shutdown line is logged at `warn` (not `fatal`): graceful shutdown is
-     * an expected operator action, not an unrecoverable failure. Reliability is
-     * unchanged — {@link Logger.close} awaits {@link Logger.flush} first, so the
-     * enqueued record is written before transports are torn down.
+     * Idempotent: concurrent and repeated calls coalesce onto one
+     * sequence. The shutdown line is logged at `warn` (not `fatal`):
+     * graceful shutdown is an expected operator action, not an
+     * unrecoverable failure.
      */
-    public async shutdown(): Promise<void>
+    public async shutdown(): Promise<ShutdownReport>
     {
         if (this.activeShutdown !== null)
         {
             return this.activeShutdown;
         }
 
-        this.activeShutdown = (async (): Promise<void> => {
-            log().channel("Application").warn("Application shutting down...");
-
-            // Stop accepting connections and release the bound port before
-            // tearing down logging. Guarded by `booted` because only that path
-            // constructs the kernel; the stop itself is idempotent and a no-op
-            // when `run()` never bound a socket.
-            if (this.booted)
+        const shutdownCoordinator = new ShutdownCoordinator({
+            // Only a booted application has a kernel to tear down; the
+            // coordinator records kernel steps as skipped otherwise.
+            kernel: this.booted ? this.kernel : null,
+            logger: this.logger,
+            shutdownCallbacks: [...this.registeredShutdownCallbacks],
+            // A never-booted shutdown has no resolved config — fall back to
+            // the framework defaults rather than requiring a config tree.
+            timings: this.resolvedShutdownConfig ?? {
+                drainTimeoutMs: DEFAULT_DRAIN_TIMEOUT_MS,
+                timeoutMs: DEFAULT_SHUTDOWN_TIMEOUT_MS,
+            },
+            observers: [...this.shutdownObservers],
+            markHttpStopped: () =>
             {
-                await this.kernel.stop();
-            }
+                this.running = false;
+            },
+        });
 
-            await this.logger.close();
-        })();
+        this.activeShutdown = shutdownCoordinator.run();
 
         return this.activeShutdown;
     }
@@ -799,9 +877,23 @@ export class Application
         });
     }
 
+    /**
+     * SIGTERM/SIGINT → graceful shutdown → exit 0, or exit 1 when the
+     * sequence failed or timed out. Registered with `process.on` (not
+     * `once`) deliberately: a SECOND signal while a shutdown is already
+     * running is the operator insisting — announce it and force-exit
+     * immediately rather than letting the default handler kill the process
+     * silently mid-teardown.
+     */
     private registerShutdownSignalHandlers(): void
     {
         const handleShutdownSignal = (signalName: string): void => {
+            if (this.activeShutdown !== null)
+            {
+                this.announceForcedExit(signalName);
+                process.exit(1);
+            }
+
             log().channel("Application").info(`Received ${signalName}; beginning graceful shutdown...`);
 
             this.shutdown()
@@ -813,7 +905,99 @@ export class Application
                 });
         };
 
-        process.once("SIGTERM", () => handleShutdownSignal("SIGTERM"));
-        process.once("SIGINT", () => handleShutdownSignal("SIGINT"));
+        process.on("SIGTERM", () => handleShutdownSignal("SIGTERM"));
+        process.on("SIGINT", () => handleShutdownSignal("SIGINT"));
+    }
+
+    /**
+     * Announce a second-signal force-exit. Only synchronous output can
+     * survive the immediate `process.exit(1)` that follows — the logger's
+     * async queue may already be mid-close — so observers get a
+     * synchronous `forcedExit` notification and, with none attached, one
+     * direct stderr line stands in.
+     */
+    private announceForcedExit(signalName: string): void
+    {
+        for (const observer of this.shutdownObservers)
+        {
+            try
+            {
+                observer.forcedExit(signalName);
+            }
+            catch
+            {
+                // The forced exit proceeds regardless of observer failures.
+            }
+        }
+
+        if (this.shutdownObservers.length === 0)
+        {
+            process.stderr.write(
+                `Forced exit: second ${signalName} received during graceful shutdown — exiting immediately.\n`
+            );
+        }
+    }
+
+    /**
+     * Resolve the optional `app.shutdown` block against the framework
+     * defaults, failing the boot loud on malformed values. A present
+     * `drainTimeoutMs` above `timeoutMs` is coherent but suspicious — the
+     * watchdog would cut the drain short — so it warns rather than fails.
+     */
+    private resolveShutdownConfig(): ResolvedShutdownConfig
+    {
+        const shutdownShape =
+            this.requireConfigRepository().get<AppShutdownConfigShape | undefined>("app.shutdown", undefined) ?? {};
+
+        const drainTimeoutMs = this.validateShutdownTimeout(
+            "app.shutdown.drainTimeoutMs",
+            shutdownShape.drainTimeoutMs,
+            DEFAULT_DRAIN_TIMEOUT_MS,
+            0
+        );
+        const timeoutMs = this.validateShutdownTimeout(
+            "app.shutdown.timeoutMs",
+            shutdownShape.timeoutMs,
+            DEFAULT_SHUTDOWN_TIMEOUT_MS,
+            1
+        );
+
+        if (drainTimeoutMs > timeoutMs)
+        {
+            log().channel("Application").warn(
+                `'app.shutdown.drainTimeoutMs' (${drainTimeoutMs}ms) exceeds the overall ` +
+                `'app.shutdown.timeoutMs' (${timeoutMs}ms) — the shutdown watchdog will cut the HTTP drain short.`
+            );
+        }
+
+        return { drainTimeoutMs: drainTimeoutMs, timeoutMs: timeoutMs };
+    }
+
+    private validateShutdownTimeout(
+        configKey: string,
+        configuredValue: number | undefined,
+        defaultMs: number,
+        minimumMs: number
+    ): number
+    {
+        if (configuredValue === undefined)
+        {
+            return defaultMs;
+        }
+
+        const requirement = minimumMs === 0
+            ? "a non-negative safe integer of milliseconds"
+            : "a positive safe integer of milliseconds";
+
+        if (
+            typeof configuredValue !== "number"
+            || Number.isSafeInteger(configuredValue) === false
+            || configuredValue < minimumMs
+        )
+        {
+            throw new InvalidShutdownTimeoutError(configKey, configuredValue, requirement);
+        }
+
+        return configuredValue;
     }
 }

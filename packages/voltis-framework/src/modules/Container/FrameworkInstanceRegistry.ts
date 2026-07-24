@@ -119,4 +119,17 @@ export class FrameworkInstanceRegistry
     {
         return this.instancesByTypeName.has(typeName);
     }
+
+    /**
+     * Release every registered framework instance — the container's
+     * `dispose()` calls this during graceful shutdown. Registration
+     * metadata is gone with the instances; a disposed container is not
+     * expected to serve resolutions again.
+     */
+    public clear(): void
+    {
+        this.instancesByConstructor.clear();
+        this.instancesByTypeName.clear();
+        this.registeredTypeNameByConstructor.clear();
+    }
 }

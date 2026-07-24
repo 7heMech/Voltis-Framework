@@ -89,9 +89,6 @@ export class EventStreamWriter
      */
     public close(): void
     {
-        // TODO (graceful shutdown): a shutdown drain will want to send a
-        // final retry/comment frame before close — keep close() the single
-        // terminal write path.
         this.engine.closeFromWriter();
     }
 
