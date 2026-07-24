@@ -3,6 +3,21 @@ export { Application } from "@voltis/modules/System/Application";
 export { Module } from "@voltis/modules/System/ModuleRegistry/Module";
 export { ServiceProvider } from "@voltis/modules/System/ModuleRegistry/ServiceProvider";
 export { app } from "@voltis/modules/System/Helpers/app";
+// Graceful shutdown — the report `app.shutdown()` resolves with, the
+// observer seam for progress output, and the typed rejection family
+// embedders branch on. The coordinator itself stays internal.
+export type {
+    ShutdownCallback,
+    ShutdownOutcome,
+    ShutdownReport,
+    ShutdownStepName,
+    ShutdownStepOutcome,
+    ShutdownStepRecord,
+} from "@voltis/modules/System/Shutdown/ShutdownReport";
+export type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
+export { ShutdownError } from "@voltis/modules/System/Shutdown/ShutdownError";
+export { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
+export { ShutdownTimedOutError } from "@voltis/modules/System/Shutdown/ShutdownTimedOutError";
 export type { ApplicationKernels } from "@voltis/modules/System/Types/ApplicationKernels";
 export type { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
 export { setCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
