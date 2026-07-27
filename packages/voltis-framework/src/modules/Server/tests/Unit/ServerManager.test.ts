@@ -134,4 +134,49 @@ describe("ServerManager lifecycle (boot / startAll / stopAll)", () => {
 
         expect(() => managerB.startAll()).toThrow();
     });
+
+    /**
+     * `stopAll(options)` is the seam the shutdown sequence drives: it hands
+     * the resolved drain settings down to the underlying HttpServer. This
+     * test pins that BOTH fields arrive intact; the drain behaviour itself
+     * is owned by the HttpServer tests and is not repeated here.
+     *
+     * The drain-progress observer is the signal, because it is the one drain
+     * behaviour visible from outside the server: a positive budget enters
+     * the polling loop and reports the in-flight count at least once, while
+     * a budget of `0` short-circuits before any report. Asserting both
+     * halves is what distinguishes "the options were forwarded" from "the
+     * observer never ran at all".
+     */
+    test("stopAll() forwards the drain options to the server — a positive budget reports drain progress where a 0 budget skips the window entirely", async () => {
+        const pollingManager = buildManager("127.0.0.1", 0);
+        pollingManager.boot();
+        bootedManagers.push(pollingManager);
+        pollingManager.startAll();
+
+        const pollingReports: number[] = [];
+        await pollingManager.stopAll({
+            httpDrainTimeoutMs: 50,
+            onDrainProgress: (pendingRequests: number) => pollingReports.push(pendingRequests),
+        });
+
+        // onDrainProgress reached the server: the poll loop invoked it.
+        expect(pollingReports.length).toBeGreaterThan(0);
+
+        const zeroBudgetManager = buildManager("127.0.0.1", 0);
+        zeroBudgetManager.boot();
+        bootedManagers.push(zeroBudgetManager);
+        zeroBudgetManager.startAll();
+
+        const zeroBudgetReports: number[] = [];
+        await zeroBudgetManager.stopAll({
+            httpDrainTimeoutMs: 0,
+            onDrainProgress: (pendingRequests: number) => zeroBudgetReports.push(pendingRequests),
+        });
+
+        // httpDrainTimeoutMs reached the server too: a dropped budget would
+        // fall back to the framework's 10s default, which polls and reports
+        // exactly like the manager above.
+        expect(zeroBudgetReports).toEqual([]);
+    });
 });

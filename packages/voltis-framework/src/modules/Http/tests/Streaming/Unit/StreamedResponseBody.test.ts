@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
+import { EventStreamClosedError } from "@voltis/modules/Http/Streaming/Errors/EventStreamClosedError";
 import { StreamClosedError } from "@voltis/modules/Http/Streaming/Errors/StreamClosedError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
@@ -18,6 +19,11 @@ import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 ensureTestLoggerBootstrapped();
 
 const HEARTBEAT_FRAME = ": heartbeat\n\n";
+
+// The best-effort notice an event stream emits as its last frame when the
+// server drains for shutdown. An SSE comment: leading ":" so clients ignore
+// the payload, "\n\n" so the frame is terminated.
+const SHUTDOWN_FRAME = ": server shutting down\n\n";
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 const utf8Encoder = new TextEncoder();
@@ -139,6 +145,26 @@ function nativeBrokeredRequest(): NativeBrokeredRequest
     const request = new Request("https://voltis.test/stream", { signal: controller.signal });
 
     return { controller: controller, broker: RequestAbortBroker.fromNativeRequest(request) };
+}
+
+type ReleaseCountedBroker = {
+    readonly broker: RequestAbortBroker;
+    readonly releaseCallCount: () => number;
+};
+
+/**
+ * A standalone broker that counts how many times the engine calls
+ * `release()` on it. Release-exactly-once is the request's terminal
+ * invariant — the broker itself is idempotent, so only counting the
+ * INVOCATIONS can tell a single terminal transition from two that happened
+ * to be harmless. The spy calls through, so behaviour is unchanged.
+ */
+function releaseCountedBroker(): ReleaseCountedBroker
+{
+    const broker = RequestAbortBroker.standalone();
+    const releaseSpy = spyOn(broker, "release");
+
+    return { broker: broker, releaseCallCount: () => releaseSpy.mock.calls.length };
 }
 
 describe("StreamedResponseBody", () =>
@@ -1273,6 +1299,570 @@ describe("StreamedResponseBody", () =>
 
             // Tidy up the armed stream so nothing outlives the test.
             void engine.readable.cancel(StreamedResponseBody.bodyDiscardedReason);
+        });
+    });
+
+    describe("stream kind classification (isEventStream)", () =>
+    {
+        // The shutdown drain reads this to decide HOW a live stream ends:
+        // an event stream closes cleanly after a final comment frame, a
+        // finite one is errored so a cut-off body stays detectably
+        // truncated. Misclassify either way and a client is lied to.
+        test("forEventStream is an event stream at the framework's default interval AND at 0, where the heartbeat never ticks", async () =>
+        {
+            const tickingEngine = StreamedResponseBody.forEventStream(
+                async () => {},
+                RequestAbortBroker.standalone(),
+                15_000
+            );
+            const heartbeatlessEngine = StreamedResponseBody.forEventStream(
+                async () => {},
+                RequestAbortBroker.standalone(),
+                0
+            );
+
+            expect(tickingEngine.isEventStream).toBe(true);
+            // The boundary case: the kind belongs to the STREAM, not to the
+            // heartbeat schedule. A per-route `heartbeatIntervalMs: 0`
+            // silences the ticks, and the response is still SSE.
+            expect(heartbeatlessEngine.isEventStream).toBe(true);
+
+            await tickingEngine.readable.cancel(StreamedResponseBody.bodyDiscardedReason);
+            await heartbeatlessEngine.readable.cancel(StreamedResponseBody.bodyDiscardedReason);
+        });
+
+        test("forCallback is a finite stream — a chunk producer is never classified as SSE", async () =>
+        {
+            const engine = StreamedResponseBody.forCallback(async () => {}, RequestAbortBroker.standalone());
+
+            expect(engine.isEventStream).toBe(false);
+
+            await engine.readable.cancel(StreamedResponseBody.bodyDiscardedReason);
+        });
+
+        test("forSource is a finite stream — a relayed upstream body is never classified as SSE", async () =>
+        {
+            const engine = StreamedResponseBody.forSource(
+                new ReadableStream<Uint8Array | string>({}),
+                RequestAbortBroker.standalone()
+            );
+
+            expect(engine.isEventStream).toBe(false);
+
+            await engine.readable.cancel(StreamedResponseBody.bodyDiscardedReason);
+        });
+    });
+
+    describe("endForServerShutdown — event streams close cleanly", () =>
+    {
+        // Accepted limitation, recorded deliberately: the catch around the
+        // controller teardown (an already-terminal controller → one DEBUG
+        // entry rather than a swallowed throw) is unreachable from
+        // in-process WHATWG streams. Every in-process termination — writer
+        // close, producer completion, consumer cancel, producer failure —
+        // sets `ended` first, so the guard at the top of
+        // endForServerShutdown returns before any enqueue or close can
+        // throw. Only a dead native socket controller reaches it. The
+        // branch stays untested here by decision, not oversight.
+        test("a consumed event stream receives the final ': server shutting down' comment frame and THEN a clean close", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forEventStream(async (stream) =>
+            {
+                await stream.send("tick");
+                await producerGate.promise;
+            }, broker, 0);
+
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("data: tick\n\n");
+
+            engine.endForServerShutdown();
+
+            const shutdownRead = await reader.read();
+            expect(shutdownRead.done).toBe(false);
+            // Exact bytes, not just the decoded text: the leading ":" is
+            // what makes this an SSE comment the client ignores, and the
+            // "\n\n" is what terminates the frame. Lose either and the
+            // client sees a malformed event instead of a benign notice.
+            expect(Array.from(shutdownRead.value ?? [])).toEqual(Array.from(utf8Encoder.encode(SHUTDOWN_FRAME)));
+
+            // Clean close, never an error: SSE is open-ended by design, so
+            // a closed stream IS a complete response and EventSource
+            // clients reconnect onto the replacement process.
+            expect((await reader.read()).done).toBe(true);
+            expect(engine.isEnded).toBe(true);
+            expect(broker.signal.reason).toBe(RequestAbortBroker.serverShutdownReason);
+
+            producerGate.resolve();
+        });
+
+        test("an armed-but-never-consumed event stream closes with NO final frame — an unread body has no client to receive one", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+            let producerInvoked = false;
+
+            const engine = StreamedResponseBody.forEventStream(async () =>
+            {
+                producerInvoked = true;
+            }, broker, 0);
+
+            engine.endForServerShutdown();
+
+            const reader = engine.readable.getReader();
+            const firstRead = await reader.read();
+
+            // done on the FIRST read: the producer-started guard skipped
+            // the comment frame, so nothing at all sits in the queue.
+            expect(firstRead.done).toBe(true);
+            expect(firstRead.value).toBeUndefined();
+            expect(producerInvoked).toBe(false);
+            expect(broker.signal.reason).toBe(RequestAbortBroker.serverShutdownReason);
+            expect(releaseCallCount()).toBe(1);
+        });
+
+        test("the final frame is not gated on backpressure — it lands behind chunks already queued against a stalled consumer, still ahead of the close", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            const producerFinished = deferred();
+            let postShutdownSendError: unknown = null;
+
+            const engine = StreamedResponseBody.forEventStream(async (stream) =>
+            {
+                await stream.send("one");
+                // Fills the queue against a consumer that has stopped
+                // reading — this send parks on backpressure until the
+                // shutdown teardown wakes it.
+                await stream.send("two");
+
+                try
+                {
+                    await stream.send("three");
+                }
+                catch (sendError)
+                {
+                    postShutdownSendError = sendError;
+                }
+
+                producerFinished.resolve();
+            }, broker, 0);
+
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("data: one\n\n");
+
+            // Let the producer reach the parked second send.
+            await sleepMs(10);
+
+            engine.endForServerShutdown();
+            await producerFinished.promise;
+
+            // The already-queued event still arrives, then the shutdown
+            // notice, then the clean close — nothing dropped, nothing
+            // reordered.
+            expect(await drainToCompletion(reader)).toEqual(["data: two\n\n", SHUTDOWN_FRAME]);
+
+            // The woken producer's NEXT send finds a closed stream — the
+            // event-stream closed guard specifically, not some other
+            // rejection a torn-down stream might surface.
+            expect(postShutdownSendError).toBeInstanceOf(EventStreamClosedError);
+
+            if (!(postShutdownSendError instanceof EventStreamClosedError))
+            {
+                throw new Error("unreachable");
+            }
+
+            expect(postShutdownSendError.code).toBe("http-event-stream-closed");
+        });
+
+        test("Regression: shutting an event stream down clears the heartbeat timer — no tick fires into the closed stream", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forEventStream(async () =>
+            {
+                await producerGate.promise;
+            }, broker, 15);
+
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe(HEARTBEAT_FRAME);
+
+            engine.endForServerShutdown();
+
+            expect(await drainToCompletion(reader)).toEqual([SHUTDOWN_FRAME]);
+
+            // Past several intervals after the shutdown: a surviving timer
+            // would tick into the closed controller (and pin the runner
+            // beyond the suite) — completing quietly is the assertion.
+            await sleepMs(50);
+            expect(engine.isEnded).toBe(true);
+            expect(broker.signal.reason).toBe(RequestAbortBroker.serverShutdownReason);
+
+            producerGate.resolve();
+        });
+    });
+
+    describe("endForServerShutdown — finite streams are errored, never closed", () =>
+    {
+        test("a callback stream's next read REJECTS with the shutdown sentinel — a cut-off body is never stamped complete", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forCallback(async (stream) =>
+            {
+                await stream.write("first half of the download");
+                await producerGate.promise;
+            }, broker);
+
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("first half of the download");
+
+            engine.endForServerShutdown();
+
+            let caughtError: unknown = null;
+            let observedCleanCompletion = false;
+
+            try
+            {
+                observedCleanCompletion = (await reader.read()).done;
+            }
+            catch (readError)
+            {
+                caughtError = readError;
+            }
+
+            // controller.error(), never close(): the truncation doctrine
+            // that separates a finite body from an SSE stream. A clean
+            // `done` here would tell the client it has the whole file.
+            expect(observedCleanCompletion).toBe(false);
+            // Identity, not shape: the error carries the one shared
+            // shutdown sentinel, so a consumer can tell a drain apart from
+            // a client disconnect or an upstream fault.
+            expect(caughtError).toBe(RequestAbortBroker.serverShutdownReason);
+            expect(engine.isEnded).toBe(true);
+
+            producerGate.resolve();
+        });
+    });
+
+    describe("endForServerShutdown — relayed sources", () =>
+    {
+        test("aborts the request signal BEFORE tearing the wire down, then cancels the locked upstream reader — in that order", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            const observedOrder: string[] = [];
+            let recordedSourceCancelReason: unknown = null;
+
+            broker.signal.addEventListener("abort", () =>
+            {
+                observedOrder.push("request-signal-aborted");
+            });
+
+            const source = new ReadableStream<Uint8Array | string>({
+                start: function(controller)
+                {
+                    controller.enqueue("first");
+                    // Stays open, so the relay loop is parked mid-read and
+                    // still holds the source's reader lock when the
+                    // shutdown lands.
+                },
+                cancel: function(reason)
+                {
+                    recordedSourceCancelReason = reason;
+                    observedOrder.push("upstream-source-cancelled");
+                },
+            });
+
+            const engine = StreamedResponseBody.forSource(source, broker);
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("first");
+
+            // Let the relay loop reach its pending upstream read.
+            await sleepMs(10);
+
+            const pendingRead = reader.read();
+            engine.endForServerShutdown();
+
+            let caughtError: unknown = null;
+
+            try
+            {
+                await pendingRead;
+            }
+            catch (readError)
+            {
+                caughtError = readError;
+                observedOrder.push("consumer-observed-termination");
+            }
+
+            // The signal fires first so a producer awaiting it stops its
+            // upstream work while the wire is still intact; the upstream is
+            // released next, and only then does the consumer see the end.
+            expect(observedOrder).toEqual([
+                "request-signal-aborted",
+                "upstream-source-cancelled",
+                "consumer-observed-termination",
+            ]);
+            expect(recordedSourceCancelReason).toBe(RequestAbortBroker.serverShutdownReason);
+            expect(caughtError).toBe(RequestAbortBroker.serverShutdownReason);
+        });
+
+        test("cancels a still-unlocked source when the relay never started — an unread body still releases its upstream", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            let recordedSourceCancelReason: unknown = null;
+
+            const source = new ReadableStream<Uint8Array | string>({
+                cancel: function(reason)
+                {
+                    recordedSourceCancelReason = reason;
+                },
+            });
+
+            const engine = StreamedResponseBody.forSource(source, broker);
+
+            // Same tick as construction: the producer is lazy, so the relay
+            // has not locked the source — cancellation goes to it directly
+            // rather than through a reader.
+            engine.endForServerShutdown();
+            await sleepMs(10);
+
+            expect(recordedSourceCancelReason).toBe(RequestAbortBroker.serverShutdownReason);
+
+            const reader = engine.readable.getReader();
+            let caughtError: unknown = null;
+
+            try
+            {
+                await reader.read();
+            }
+            catch (readError)
+            {
+                caughtError = readError;
+            }
+
+            expect(caughtError).toBe(RequestAbortBroker.serverShutdownReason);
+        });
+
+        test("an upstream whose cancel() throws cannot stall the drain — the wire is still errored with the sentinel and the broker released once", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+
+            const source = new ReadableStream<Uint8Array | string>({
+                start: function(controller)
+                {
+                    controller.enqueue("first");
+                },
+                cancel: function()
+                {
+                    // A relayed body is arbitrary userland / upstream code:
+                    // it may refuse to be cancelled. The drain must finish
+                    // this request regardless — shutdown cannot be held
+                    // hostage by one misbehaving source.
+                    throw new Error("upstream refused to be cancelled");
+                },
+            });
+
+            const engine = StreamedResponseBody.forSource(source, broker);
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("first");
+
+            // Let the relay loop park on its upstream read, so cancellation
+            // goes through the locked reader rather than the source direct.
+            await sleepMs(10);
+
+            engine.endForServerShutdown();
+
+            let caughtError: unknown = null;
+
+            try
+            {
+                await reader.read();
+            }
+            catch (readError)
+            {
+                caughtError = readError;
+            }
+
+            expect(caughtError).toBe(RequestAbortBroker.serverShutdownReason);
+            expect(engine.isEnded).toBe(true);
+            expect(releaseCallCount()).toBe(1);
+        });
+    });
+
+    describe("endForServerShutdown — idempotency and release accounting", () =>
+    {
+        test("calling it twice releases the broker exactly once and enqueues only one shutdown frame", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forEventStream(async (stream) =>
+            {
+                await stream.send("tick");
+                await producerGate.promise;
+            }, broker, 0);
+
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("data: tick\n\n");
+
+            engine.endForServerShutdown();
+            engine.endForServerShutdown();
+
+            expect(await drainToCompletion(reader)).toEqual([SHUTDOWN_FRAME]);
+            expect(releaseCallCount()).toBe(1);
+
+            producerGate.resolve();
+        });
+
+        test("a re-entrant call from an abort listener on the request signal is a no-op — one frame, one release", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forEventStream(async (stream) =>
+            {
+                await stream.send("tick");
+                await producerGate.promise;
+            }, broker, 0);
+
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("data: tick\n\n");
+
+            // Userland observes shutdown exactly this way — a listener on
+            // request.signal. Calling back into the engine from inside the
+            // abort dispatch re-enters mid-teardown, before the wire has
+            // been closed.
+            broker.signal.addEventListener("abort", () =>
+            {
+                engine.endForServerShutdown();
+            });
+
+            engine.endForServerShutdown();
+
+            expect(await drainToCompletion(reader)).toEqual([SHUTDOWN_FRAME]);
+            expect(releaseCallCount()).toBe(1);
+
+            producerGate.resolve();
+        });
+
+        test("after an explicit writer close() it is a no-op — one release overall, and the signal never fires the shutdown sentinel", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forCallback(async (stream) =>
+            {
+                await stream.write("complete body");
+                stream.close();
+                await producerGate.promise;
+            }, broker);
+
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("complete body");
+            expect((await reader.read()).done).toBe(true);
+
+            engine.endForServerShutdown();
+
+            expect(releaseCallCount()).toBe(1);
+            // A stream that already finished is not a casualty of the
+            // drain: its signal must stay quiet so userland disconnect
+            // cleanup never runs for a completed request.
+            expect(broker.signal.aborted).toBe(false);
+
+            producerGate.resolve();
+        });
+
+        test("after natural producer completion it is a no-op — one release overall, and the signal stays quiet", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+
+            const engine = StreamedResponseBody.forCallback(async (stream) =>
+            {
+                await stream.write("whole body");
+            }, broker);
+
+            const reader = engine.readable.getReader();
+            expect(decodeChunk((await reader.read()).value)).toBe("whole body");
+            expect((await reader.read()).done).toBe(true);
+
+            engine.endForServerShutdown();
+
+            expect(releaseCallCount()).toBe(1);
+            expect(broker.signal.aborted).toBe(false);
+        });
+
+        test("after a consumer cancel it is a no-op — the client-disconnect reason survives and the release count stays at one", async () =>
+        {
+            const { broker, releaseCallCount } = releaseCountedBroker();
+            const producerGate = deferred();
+
+            const engine = StreamedResponseBody.forCallback(async (stream) =>
+            {
+                await stream.write("streaming");
+                await producerGate.promise;
+            }, broker);
+
+            const reader = engine.readable.getReader();
+            await reader.read();
+            await reader.cancel("client walked away");
+
+            engine.endForServerShutdown();
+
+            expect(releaseCallCount()).toBe(1);
+            // A request that had already disconnected must not be
+            // re-labelled a shutdown casualty — the reason the producer
+            // reads is still the disconnect one.
+            expect(broker.signal.reason).not.toBe(RequestAbortBroker.serverShutdownReason);
+            expect((broker.signal.reason as DOMException).message).toContain("client disconnected");
+
+            producerGate.resolve();
+        });
+
+        test("after a producer failure it is a no-op — one release overall, and the signal stays quiet", async () =>
+        {
+            const { restore } = installCapturingLogger();
+
+            try
+            {
+                const { broker, releaseCallCount } = releaseCountedBroker();
+                const producerFailure = new Error("producer exploded mid-stream");
+
+                const engine = StreamedResponseBody.forCallback(async (stream) =>
+                {
+                    await stream.write("first");
+                    throw producerFailure;
+                }, broker);
+
+                const reader = engine.readable.getReader();
+                expect(decodeChunk((await reader.read()).value)).toBe("first");
+
+                let caughtError: unknown = null;
+
+                try
+                {
+                    await reader.read();
+                }
+                catch (readError)
+                {
+                    caughtError = readError;
+                }
+
+                expect(caughtError).toBe(producerFailure);
+
+                engine.endForServerShutdown();
+
+                expect(releaseCallCount()).toBe(1);
+                // A server-side fault is not a disconnect and not a drain
+                // casualty — the signal never fired and must not start now.
+                expect(broker.signal.aborted).toBe(false);
+            }
+            finally
+            {
+                restore();
+            }
         });
     });
 });

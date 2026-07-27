@@ -33,6 +33,27 @@ function nativeRequest(url: string, init: RequestInit = {}): { controller: Abort
     return { controller: controller, request: request };
 }
 
+/**
+ * Records the order in which release listeners fire. `listenerNamed("a")`
+ * returns a listener that appends its own name to `firedOrder` when it runs,
+ * so ordering and exactly-once assertions read straight off one array.
+ */
+function createReleaseRecorder(): { readonly firedOrder: string[]; readonly listenerNamed: (name: string) => () => void }
+{
+    const firedOrder: string[] = [];
+
+    return {
+        firedOrder: firedOrder,
+        listenerNamed: function (name: string): () => void
+        {
+            return function (): void
+            {
+                firedOrder.push(name);
+            };
+        },
+    };
+}
+
 describe("RequestAbortBroker.fromNativeRequest — native disconnect wiring", () =>
 {
     test("a native abort fires the composite signal exactly once, with a DOMException named AbortError describing the client disconnect", () =>
@@ -297,6 +318,380 @@ describe("Signal and isAborted accessors", () =>
 
         expect(broker.isAborted).toBe(broker.signal.aborted);
         expect(broker.isAborted).toBe(true);
+    });
+});
+
+describe("RequestAbortBroker.serverShutdownReason — the shared graceful-shutdown sentinel", () =>
+{
+    test("is an AbortError-named DOMException carrying the shutdown wording, so throwIfAborted() and library interop behave like any other abort reason", () =>
+    {
+        const sentinel = RequestAbortBroker.serverShutdownReason;
+
+        expect(sentinel).toBeInstanceOf(DOMException);
+        expect(sentinel.name).toBe("AbortError");
+        expect(sentinel.message).toBe("The server is shutting down before the response completed.");
+    });
+
+    test("every read returns the same instance — the sentinel is a shared constant, not minted per access", () =>
+    {
+        // Teeth: turning the field into a getter that returned a fresh
+        // DOMException would keep every shape assertion above green while
+        // silently breaking every identity comparison built on it.
+        const firstRead = RequestAbortBroker.serverShutdownReason;
+        const secondRead = RequestAbortBroker.serverShutdownReason;
+
+        expect(firstRead).toBe(secondRead);
+    });
+
+    test("the sentinel is distinguishable from the client-disconnect and heartbeat-failure reasons by identity and by message", () =>
+    {
+        const disconnectBroker = RequestAbortBroker.standalone();
+        const heartbeatBroker = RequestAbortBroker.standalone();
+
+        disconnectBroker.abortForClientDisconnect();
+        heartbeatBroker.abortForHeartbeatFailure();
+
+        expect(disconnectBroker.signal.reason).not.toBe(RequestAbortBroker.serverShutdownReason);
+        expect(heartbeatBroker.signal.reason).not.toBe(RequestAbortBroker.serverShutdownReason);
+
+        expect(RequestAbortBroker.serverShutdownReason.message).not.toContain("client disconnected");
+        expect(RequestAbortBroker.serverShutdownReason.message).not.toContain("heartbeat");
+    });
+});
+
+describe("RequestAbortBroker.abortForServerShutdown — draining an in-flight request", () =>
+{
+    test("fires the composite signal with the shared sentinel by identity, exactly once", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+        const events = trackAbortEvents(broker.signal);
+
+        expect(broker.isAborted).toBe(false);
+
+        broker.abortForServerShutdown();
+
+        expect(broker.isAborted).toBe(true);
+        expect(broker.signal.aborted).toBe(true);
+        expect(events.count()).toBe(1);
+
+        // Identity, not shape: consumers tell shutdown from a disconnect by
+        // comparing against this exact instance.
+        expect(broker.signal.reason).toBe(RequestAbortBroker.serverShutdownReason);
+    });
+
+    test("every drained request shares the one sentinel instance — the fan-out reason is identity-comparable across brokers", () =>
+    {
+        const firstBroker = RequestAbortBroker.standalone();
+        const secondBroker = RequestAbortBroker.standalone();
+        const { request } = nativeRequest("https://voltis.test/stream");
+        const nativeBroker = RequestAbortBroker.fromNativeRequest(request);
+
+        firstBroker.abortForServerShutdown();
+        secondBroker.abortForServerShutdown();
+        nativeBroker.abortForServerShutdown();
+
+        expect(firstBroker.signal.reason).toBe(secondBroker.signal.reason);
+        expect(secondBroker.signal.reason).toBe(nativeBroker.signal.reason);
+        expect(firstBroker.signal.reason).toBe(RequestAbortBroker.serverShutdownReason);
+    });
+
+    test("throwIfAborted() throws the sentinel itself, so a producer awaiting the signal unwinds with the shutdown reason intact", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+        broker.abortForServerShutdown();
+
+        let thrownReason: unknown = null;
+
+        try
+        {
+            broker.signal.throwIfAborted();
+        }
+        catch (abortReason)
+        {
+            thrownReason = abortReason;
+        }
+
+        expect(thrownReason).toBe(RequestAbortBroker.serverShutdownReason);
+        expect(thrownReason).toBeInstanceOf(DOMException);
+        expect((thrownReason as DOMException).name).toBe("AbortError");
+    });
+
+    test("is idempotent — repeated drain aborts leave the event count at one and the reason unchanged", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+        const events = trackAbortEvents(broker.signal);
+
+        broker.abortForServerShutdown();
+        broker.abortForServerShutdown();
+        broker.abortForServerShutdown();
+
+        expect(events.count()).toBe(1);
+        expect(broker.signal.reason).toBe(RequestAbortBroker.serverShutdownReason);
+    });
+
+    test("a broker already aborted for a client disconnect keeps its first reason — the drain never overwrites a request that died first", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+        const events = trackAbortEvents(broker.signal);
+
+        broker.abortForClientDisconnect();
+        broker.abortForServerShutdown();
+
+        expect(events.count()).toBe(1);
+        expect(broker.signal.reason).not.toBe(RequestAbortBroker.serverShutdownReason);
+        expect((broker.signal.reason as DOMException).message).toContain("client disconnected");
+    });
+
+    test("a drain abort followed by a client disconnect keeps the sentinel — first abort wins in both directions", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+
+        broker.abortForServerShutdown();
+        broker.abortForClientDisconnect();
+        broker.abortForHeartbeatFailure();
+
+        expect(broker.signal.reason).toBe(RequestAbortBroker.serverShutdownReason);
+    });
+
+    test("a caller-supplied abort reason wins over a later drain — abort(undefined) mints the platform's own AbortError, which the sentinel cannot replace", () =>
+    {
+        // `abort(undefined)` is spec-equivalent to `abort()`: the platform
+        // mints a fresh AbortError DOMException. It is abort-class and
+        // AbortError-named, so only an IDENTITY check tells it apart from
+        // the shutdown sentinel — a shape check would call this a drain.
+        const broker = RequestAbortBroker.standalone();
+
+        broker.abort(undefined);
+        broker.abortForServerShutdown();
+
+        expect(broker.signal.reason).toBeInstanceOf(DOMException);
+        expect((broker.signal.reason as DOMException).name).toBe("AbortError");
+        expect(broker.signal.reason).not.toBe(RequestAbortBroker.serverShutdownReason);
+    });
+
+    test("works on a standalone broker with no native signal — headless boots and hand-built contexts drain identically", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+
+        expect(broker.describeRequest()).toBeNull();
+
+        broker.abortForServerShutdown();
+
+        expect(broker.isAborted).toBe(true);
+        expect(broker.signal.reason).toBe(RequestAbortBroker.serverShutdownReason);
+    });
+
+    test("a native abort arriving after the drain is a no-op — the sentinel survives a client that also disconnects mid-drain", () =>
+    {
+        const { controller, request } = nativeRequest("https://voltis.test/stream");
+        const broker = RequestAbortBroker.fromNativeRequest(request);
+        const events = trackAbortEvents(broker.signal);
+
+        broker.abortForServerShutdown();
+        controller.abort();
+
+        expect(events.count()).toBe(1);
+        expect(broker.signal.reason).toBe(RequestAbortBroker.serverShutdownReason);
+    });
+
+    test("a drain abort after release still fires — release detaches only the native source, never the broker's own controller", () =>
+    {
+        const { request } = nativeRequest("https://voltis.test/stream");
+        const broker = RequestAbortBroker.fromNativeRequest(request);
+        const events = trackAbortEvents(broker.signal);
+
+        broker.release();
+        broker.abortForServerShutdown();
+
+        expect(events.count()).toBe(1);
+        expect(broker.signal.reason).toBe(RequestAbortBroker.serverShutdownReason);
+    });
+});
+
+describe("RequestAbortBroker.onRelease — observing the terminal point", () =>
+{
+    test("a listener fires exactly once, when release() runs — not before", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+        const recorder = createReleaseRecorder();
+
+        broker.onRelease(recorder.listenerNamed("only"));
+
+        expect(recorder.firedOrder).toEqual([]);
+
+        broker.release();
+
+        expect(recorder.firedOrder).toEqual(["only"]);
+    });
+
+    test("a listener registered on an already-released broker fires immediately and synchronously", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+        const recorder = createReleaseRecorder();
+
+        broker.release();
+        broker.onRelease(recorder.listenerNamed("late"));
+
+        // No await between registration and this assertion — a late
+        // observer must not miss the terminal point it registered for.
+        expect(recorder.firedOrder).toEqual(["late"]);
+    });
+
+    test("multiple listeners all fire, in registration order", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+        const recorder = createReleaseRecorder();
+
+        broker.onRelease(recorder.listenerNamed("first"));
+        broker.onRelease(recorder.listenerNamed("second"));
+        broker.onRelease(recorder.listenerNamed("third"));
+
+        broker.release();
+
+        expect(recorder.firedOrder).toEqual(["first", "second", "third"]);
+    });
+
+    test("release() called twice notifies each listener only once — the terminal point is exactly-once, which is what untracking keys off", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+        const recorder = createReleaseRecorder();
+
+        broker.onRelease(recorder.listenerNamed("first"));
+        broker.onRelease(recorder.listenerNamed("second"));
+
+        broker.release();
+        broker.release();
+        broker.release();
+
+        expect(recorder.firedOrder).toEqual(["first", "second"]);
+    });
+
+    test("a listener registered from INSIDE another listener's callback runs exactly once, not twice — the pending list is cleared before notification", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+        const recorder = createReleaseRecorder();
+
+        broker.onRelease(function (): void
+        {
+            recorder.firedOrder.push("outer");
+            // Re-entrant registration during notification: the broker is
+            // already marked released, so this fires immediately AND must
+            // not also be picked up by the in-progress notification loop.
+            broker.onRelease(recorder.listenerNamed("registered-during-notification"));
+        });
+        broker.onRelease(recorder.listenerNamed("after-outer"));
+
+        broker.release();
+
+        expect(recorder.firedOrder).toEqual(["outer", "registered-during-notification", "after-outer"]);
+    });
+
+    test("a listener that calls release() re-entrantly does not re-run the listener list", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+        const recorder = createReleaseRecorder();
+
+        broker.onRelease(function (): void
+        {
+            recorder.firedOrder.push("re-entrant-caller");
+            broker.release();
+        });
+        broker.onRelease(recorder.listenerNamed("second"));
+
+        broker.release();
+
+        expect(recorder.firedOrder).toEqual(["re-entrant-caller", "second"]);
+    });
+
+    test("releasing never aborts — a listener observes an un-fired signal, because normal completion is not a disconnect", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+        const abortedStatesObservedInListener: boolean[] = [];
+
+        broker.onRelease(function (): void
+        {
+            abortedStatesObservedInListener.push(broker.signal.aborted);
+        });
+
+        broker.release();
+
+        expect(abortedStatesObservedInListener).toEqual([false]);
+        expect(broker.isAborted).toBe(false);
+        expect(broker.signal.reason).toBeUndefined();
+    });
+
+    test("aborting alone never notifies release listeners — abort and release are separate lifecycle events", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+        const recorder = createReleaseRecorder();
+
+        broker.onRelease(recorder.listenerNamed("only"));
+
+        broker.abortForClientDisconnect();
+        broker.abortForServerShutdown();
+
+        expect(recorder.firedOrder).toEqual([]);
+
+        broker.release();
+
+        expect(recorder.firedOrder).toEqual(["only"]);
+    });
+
+    test("a listener registered after an abort but before release still fires on release, and sees the abort reason", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+        let reasonInsideListener: unknown = null;
+
+        broker.abortForServerShutdown();
+        broker.onRelease(function (): void
+        {
+            reasonInsideListener = broker.signal.reason;
+        });
+
+        expect(reasonInsideListener).toBeNull();
+
+        broker.release();
+
+        expect(reasonInsideListener).toBe(RequestAbortBroker.serverShutdownReason);
+    });
+
+    test("registering no listeners at all leaves release() a silent no-op", () =>
+    {
+        const broker = RequestAbortBroker.standalone();
+
+        expect(() => broker.release()).not.toThrow();
+        expect(broker.isAborted).toBe(false);
+    });
+
+    test("a throwing release listener propagates out of release() and skips the listeners registered after it — the notification loop is deliberately unguarded", () =>
+    {
+        // Pins the current contract: release listeners are framework-internal
+        // (the active-request registry's untracking), so the broker does not
+        // isolate them. A listener that throws is a framework bug and is
+        // surfaced loudly at the release call site rather than swallowed.
+        const broker = RequestAbortBroker.standalone();
+        const recorder = createReleaseRecorder();
+
+        broker.onRelease(recorder.listenerNamed("before-thrower"));
+        broker.onRelease(function (): void
+        {
+            throw new Error("release listener blew up");
+        });
+        broker.onRelease(recorder.listenerNamed("after-thrower"));
+
+        expect(() => broker.release()).toThrow("release listener blew up");
+
+        expect(recorder.firedOrder).toEqual(["before-thrower"]);
+
+        // The broker is still consistent afterwards: release completed its
+        // own state transition before notifying, so it stays released and a
+        // second release() is a no-op rather than a partial replay.
+        broker.release();
+        expect(recorder.firedOrder).toEqual(["before-thrower"]);
+
+        // ...and a listener registered afterwards still fires immediately.
+        broker.onRelease(recorder.listenerNamed("registered-after-failure"));
+        expect(recorder.firedOrder).toEqual(["before-thrower", "registered-after-failure"]);
     });
 });
 

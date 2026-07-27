@@ -1,0 +1,324 @@
+import { afterEach } from "bun:test";
+import { rm } from "node:fs/promises";
+import { join as joinPath } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** The signals the shutdown feature tests deliver to a spawned app. */
+export type SubprocessSignal = "SIGTERM" | "SIGINT" | "SIGKILL";
+
+/**
+ * How a spawned app's process ended. Both halves matter: `exitCode` is the
+ * code the app chose for itself, while a non-null `signalCode` means the app
+ * never got to choose — the signal's default disposition killed it. A
+ * graceful shutdown always shows a code and no signal.
+ */
+export type SubprocessExit = {
+    readonly exitCode: number | null;
+    readonly signalCode: string | null;
+};
+
+export type SubprocessAppOptions = {
+    /** Extra environment for the child, layered over the inherited env. */
+    readonly env?: Readonly<Record<string, string>>;
+    /** How long the readiness line may take to appear before `start()` fails. */
+    readonly readyTimeoutMs?: number;
+};
+
+/**
+ * A feature-test application running in its own OS process.
+ *
+ * The in-process {@link FeatureApp} cannot reach process-level behaviour —
+ * signal delivery, exit codes, and the diagnostics the framework writes
+ * straight to stderr moments before `process.exit`. This harness spawns a
+ * fixture's own `main.ts` instead and drives it exactly as an operator (or an
+ * orchestrator) would: real signals in, real exit code out.
+ *
+ * Two deliberate choices shape it:
+ *
+ * - **The fixture's `main.ts` is spawned directly** (`bun main.ts`), never via
+ *   `voltis serve`. A wrapper process would die of SIGINT's own default
+ *   disposition on a second press and mask the behaviour of the application
+ *   underneath — the very thing these tests exist to observe.
+ * - **The child gets its own process group** (`detached`), so a signal can be
+ *   delivered to the group, which is what a terminal's Ctrl+C does. Signalling
+ *   the group of a child that shared the runner's group would signal the test
+ *   runner itself.
+ */
+export class SubprocessApp
+{
+    // Every spawned app is tracked so the teardown afterEach can guarantee no
+    // child outlives its test — an orphaned app would hold its port and keep
+    // writing into a pipe nobody reads.
+    private static readonly activeSubprocessApps = new Set<SubprocessApp>();
+
+    private static readonly DEFAULT_READY_TIMEOUT_MS: number = 30_000;
+    private static readonly READY_POLL_INTERVAL_MS: number = 20;
+
+    // The framework's own startup line, which also carries the OS-assigned
+    // port the fixture bound (its configured `app.port` is 0).
+    private static readonly SERVER_READY_PATTERN: RegExp = /HTTP server started on (\S+?):(\d+)/;
+
+    private readonly childProcess: Bun.Subprocess<"ignore", "pipe", "pipe">;
+    private readonly fixtureBasePath: string;
+    private readonly outputPumps: readonly Promise<void>[];
+
+    private capturedStandardOutput: string = "";
+    private capturedStandardError: string = "";
+    private servedBaseUrl: string | null = null;
+
+    private constructor(childProcess: Bun.Subprocess<"ignore", "pipe", "pipe">, fixtureBasePath: string)
+    {
+        this.childProcess = childProcess;
+        this.fixtureBasePath = fixtureBasePath;
+        // Start draining both pipes immediately: a child whose stdout pipe
+        // fills would block on its next write, which would look exactly like
+        // a hung shutdown.
+        this.outputPumps = [
+            this.pumpStandardOutput(childProcess.stdout),
+            this.pumpStandardError(childProcess.stderr),
+        ];
+    }
+
+    /**
+     * Spawn a fixture app and resolve once it is genuinely serving — detected
+     * by the framework's own "HTTP server started on <host>:<port>" line,
+     * which also carries the OS-assigned port. A child that never reaches that
+     * line fails loud with everything it wrote, so a broken fixture surfaces
+     * as a readable error rather than a mystery timeout.
+     */
+    public static async start(fixtureName: string, options: SubprocessAppOptions = {}): Promise<SubprocessApp>
+    {
+        const fixtureBasePath = SubprocessApp.fixturePath(fixtureName);
+        const childProcess = Bun.spawn({
+            cmd: ["bun", "main.ts"],
+            cwd: fixtureBasePath,
+            env: { ...Bun.env, ...(options.env ?? {}) },
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+            // Own process group — see the class docblock.
+            detached: true,
+        });
+
+        const subprocessApp = new SubprocessApp(childProcess, fixtureBasePath);
+
+        // Tracked before readiness is awaited: a fixture that fails to boot
+        // must still be torn down by the afterEach rather than orphaned.
+        SubprocessApp.activeSubprocessApps.add(subprocessApp);
+
+        await subprocessApp.awaitServerReady(options.readyTimeoutMs ?? SubprocessApp.DEFAULT_READY_TIMEOUT_MS);
+
+        return subprocessApp;
+    }
+
+    public get baseUrl(): string
+    {
+        if (this.servedBaseUrl === null)
+        {
+            throw new Error("This SubprocessApp is not serving yet — SubprocessApp.start() resolves once it is.");
+        }
+
+        return this.servedBaseUrl;
+    }
+
+    /** Everything the app has written to stdout so far (INFO and below). */
+    public get standardOutput(): string
+    {
+        return this.capturedStandardOutput;
+    }
+
+    /** Everything the app has written to stderr so far (WARN and above). */
+    public get standardError(): string
+    {
+        return this.capturedStandardError;
+    }
+
+    /** Send a real HTTP request to the spawned app over loopback. */
+    public fetch(path: string, init: RequestInit = {}): Promise<Response>
+    {
+        return fetch(new URL(path, this.baseUrl).href, init);
+    }
+
+    /**
+     * Deliver a signal to the app's whole process group — the delivery shape a
+     * terminal uses for Ctrl+C, and the one the framework's duplicate-delivery
+     * window exists to cope with.
+     */
+    public signal(signalName: SubprocessSignal): void
+    {
+        process.kill(-this.childProcess.pid, signalName);
+    }
+
+    /**
+     * Wait for the app to exit and report how it ended. Resolves only once the
+     * output pumps have drained too, so the captured stdout / stderr include
+     * every line written on the way out.
+     */
+    public async waitForExit(): Promise<SubprocessExit>
+    {
+        await this.childProcess.exited;
+        await Promise.all(this.outputPumps);
+
+        return {
+            exitCode: this.childProcess.exitCode,
+            signalCode: this.childProcess.signalCode,
+        };
+    }
+
+    /**
+     * Guaranteed teardown: SIGKILL the process group if the app is still
+     * running, then remove the `storage/` directory its boot wrote (the
+     * dependency-map cache), leaving the fixture tree as it was found.
+     */
+    public async terminate(): Promise<void>
+    {
+        try
+        {
+            this.killProcessGroupIfRunning();
+
+            await this.childProcess.exited;
+            await Promise.all(this.outputPumps);
+            await rm(joinPath(this.fixtureBasePath, "storage"), { recursive: true, force: true });
+        }
+        finally
+        {
+            // Untracked even when teardown fails, so one broken teardown is
+            // surfaced once rather than retried by every later afterEach.
+            SubprocessApp.activeSubprocessApps.delete(this);
+        }
+    }
+
+    /**
+     * Tear down every app spawned this test. Each is torn down independently
+     * so one failure cannot orphan the rest; failures are collected and
+     * rethrown once all have settled.
+     */
+    public static async terminateAll(): Promise<void>
+    {
+        const outcomes = await Promise.allSettled(
+            [...SubprocessApp.activeSubprocessApps].map((subprocessApp) => subprocessApp.terminate())
+        );
+
+        const failures = outcomes
+            .filter((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected")
+            .map((outcome) => outcome.reason);
+
+        if (failures.length > 0)
+        {
+            throw new AggregateError(
+                failures,
+                `SubprocessApp.terminateAll: ${failures.length} app(s) failed to terminate cleanly.`
+            );
+        }
+    }
+
+    /**
+     * Install the guaranteed-teardown afterEach for the enclosing `describe`
+     * block. Call once at the top of the block — a leaked child process must
+     * never survive its test.
+     */
+    public static installTeardown(): void
+    {
+        afterEach(async () => {
+            await SubprocessApp.terminateAll();
+        });
+    }
+
+    private killProcessGroupIfRunning(): void
+    {
+        if (this.childProcess.exitCode !== null || this.childProcess.signalCode !== null)
+        {
+            return;
+        }
+
+        try
+        {
+            // Last resort by design: a test that reaches teardown with a live
+            // child has already made its assertions, and no signal handler may
+            // be allowed to keep the process alive any longer.
+            this.signal("SIGKILL");
+        }
+        catch (killError)
+        {
+            const errorCode = (killError as { readonly code?: string }).code;
+
+            // The app can exit between the liveness check above and the kill;
+            // that race is expected. Anything else is a real teardown fault
+            // and must not be swallowed.
+            if (errorCode !== "ESRCH")
+            {
+                throw killError;
+            }
+        }
+    }
+
+    private async awaitServerReady(readyTimeoutMs: number): Promise<void>
+    {
+        const deadline = performance.now() + readyTimeoutMs;
+
+        while (performance.now() < deadline)
+        {
+            const readyMatch = SubprocessApp.SERVER_READY_PATTERN.exec(this.capturedStandardOutput);
+
+            if (readyMatch !== null)
+            {
+                this.servedBaseUrl = `http://${readyMatch[1]}:${readyMatch[2]}`;
+                return;
+            }
+
+            if (this.childProcess.exitCode !== null || this.childProcess.signalCode !== null)
+            {
+                throw new Error(this.describeStartFailure("exited before it started serving", readyTimeoutMs));
+            }
+
+            await Bun.sleep(SubprocessApp.READY_POLL_INTERVAL_MS);
+        }
+
+        throw new Error(this.describeStartFailure("never reported a bound HTTP server", readyTimeoutMs));
+    }
+
+    private describeStartFailure(reason: string, readyTimeoutMs: number): string
+    {
+        return (
+            `The spawned fixture app ${reason} within ${readyTimeoutMs}ms.\n` +
+            `--- stdout ---\n${this.capturedStandardOutput}\n` +
+            `--- stderr ---\n${this.capturedStandardError}`
+        );
+    }
+
+    private async pumpStandardOutput(stream: ReadableStream<Uint8Array>): Promise<void>
+    {
+        for await (const decodedChunk of SubprocessApp.decodeStreamAsText(stream))
+        {
+            this.capturedStandardOutput += decodedChunk;
+        }
+    }
+
+    private async pumpStandardError(stream: ReadableStream<Uint8Array>): Promise<void>
+    {
+        for await (const decodedChunk of SubprocessApp.decodeStreamAsText(stream))
+        {
+            this.capturedStandardError += decodedChunk;
+        }
+    }
+
+    private static async *decodeStreamAsText(stream: ReadableStream<Uint8Array>): AsyncGenerator<string>
+    {
+        // Non-fatal on purpose: a child killed mid-write can leave a partial
+        // UTF-8 sequence, and losing the diagnostics to a decode throw would
+        // be worse than one replacement character in captured test output.
+        const decoder = new TextDecoder("utf-8");
+
+        for await (const chunk of stream)
+        {
+            yield decoder.decode(chunk, { stream: true });
+        }
+
+        yield decoder.decode();
+    }
+
+    private static fixturePath(fixtureName: string): string
+    {
+        return fileURLToPath(new URL(`../fixtures/${fixtureName}`, import.meta.url));
+    }
+}
