@@ -36,10 +36,10 @@ export const envSchema = defineEnvSchema({
     },
 
     // Graceful shutdown — consumed by config/app.ts (`app.shutdown.*`).
-    // The drain value bounds how long in-flight HTTP requests get to
-    // finish (ms; 0 disables the grace window); the timeout is the overall
-    // force-exit ceiling for the whole shutdown sequence (ms).
-    APP_SHUTDOWN_DRAIN_TIMEOUT_MS: {
+    // The HTTP drain value is one shared window for ALL in-flight requests
+    // collectively to finish (ms; 0 disables the window); the timeout is
+    // the overall force-exit ceiling for the whole shutdown sequence (ms).
+    APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS: {
         type: 'number',
         default: 10000,
     },

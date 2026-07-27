@@ -31,7 +31,7 @@ import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMi
 import { InvalidShutdownTimeoutError } from "@voltis/modules/System/Config/InvalidShutdownTimeoutError";
 import type { AppShutdownConfigShape, ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
 import {
-    DEFAULT_DRAIN_TIMEOUT_MS,
+    DEFAULT_HTTP_DRAIN_TIMEOUT_MS,
     DEFAULT_SHUTDOWN_TIMEOUT_MS,
 } from "@voltis/modules/System/Config/ShutdownConfig";
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
@@ -714,7 +714,7 @@ export class Application
             // A never-booted shutdown has no resolved config — fall back to
             // the framework defaults rather than requiring a config tree.
             timings: this.resolvedShutdownConfig ?? {
-                drainTimeoutMs: DEFAULT_DRAIN_TIMEOUT_MS,
+                httpDrainTimeoutMs: DEFAULT_HTTP_DRAIN_TIMEOUT_MS,
                 timeoutMs: DEFAULT_SHUTDOWN_TIMEOUT_MS,
             },
             observers: [...this.shutdownObservers],
@@ -949,10 +949,10 @@ export class Application
         const shutdownShape =
             this.requireConfigRepository().get<AppShutdownConfigShape | undefined>("app.shutdown", undefined) ?? {};
 
-        const drainTimeoutMs = this.validateShutdownTimeout(
-            "app.shutdown.drainTimeoutMs",
-            shutdownShape.drainTimeoutMs,
-            DEFAULT_DRAIN_TIMEOUT_MS,
+        const httpDrainTimeoutMs = this.validateShutdownTimeout(
+            "app.shutdown.httpDrainTimeoutMs",
+            shutdownShape.httpDrainTimeoutMs,
+            DEFAULT_HTTP_DRAIN_TIMEOUT_MS,
             0
         );
         const timeoutMs = this.validateShutdownTimeout(
@@ -962,15 +962,15 @@ export class Application
             1
         );
 
-        if (drainTimeoutMs > timeoutMs)
+        if (httpDrainTimeoutMs > timeoutMs)
         {
             log().channel("Application").warn(
-                `'app.shutdown.drainTimeoutMs' (${drainTimeoutMs}ms) exceeds the overall ` +
+                `'app.shutdown.httpDrainTimeoutMs' (${httpDrainTimeoutMs}ms) exceeds the overall ` +
                 `'app.shutdown.timeoutMs' (${timeoutMs}ms) — the shutdown watchdog will cut the HTTP drain short.`
             );
         }
 
-        return { drainTimeoutMs: drainTimeoutMs, timeoutMs: timeoutMs };
+        return { httpDrainTimeoutMs: httpDrainTimeoutMs, timeoutMs: timeoutMs };
     }
 
     private validateShutdownTimeout(

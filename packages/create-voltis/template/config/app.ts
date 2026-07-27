@@ -20,14 +20,14 @@ export const appConfig = {
     port: env<number>('APP_PORT', 80),
     url: env<string>('APP_URL', 'http://127.0.0.1:80'),
     // Graceful-shutdown tuning — both values optional with these framework
-    // defaults. drainTimeoutMs: how long in-flight HTTP requests get to
-    // finish once shutdown begins (0 = no grace, abort immediately).
+    // defaults. httpDrainTimeoutMs: one shared window for ALL in-flight
+    // HTTP requests collectively to finish once shutdown begins — not a
+    // per-request allowance (0 = no window, abort immediately).
     // timeoutMs: the overall force-exit ceiling for the whole shutdown
-    // sequence. Keep your orchestrator's grace period (e.g. Kubernetes
-    // terminationGracePeriodSeconds) ABOVE timeoutMs so the framework,
-    // not SIGKILL, ends the process.
+    // sequence. Keep your orchestrator's grace period ABOVE timeoutMs so
+    // the framework, not a forced kill, ends the process.
     shutdown: {
-        drainTimeoutMs: env<number>('APP_SHUTDOWN_DRAIN_TIMEOUT_MS', 10000),
+        httpDrainTimeoutMs: env<number>('APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS', 10000),
         timeoutMs: env<number>('APP_SHUTDOWN_TIMEOUT_MS', 30000),
     },
     timezone: env<string>('APP_TIMEZONE', 'UTC'),

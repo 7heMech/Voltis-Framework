@@ -9,12 +9,14 @@
  */
 export type AppShutdownConfigShape = {
     /**
-     * How long in-flight HTTP requests get to finish once shutdown begins,
-     * in milliseconds, before the drain terminates them. `0` skips the
-     * grace window entirely — refuse new work and abort in-flight requests
+     * The HTTP drain window: how long in-flight HTTP requests get to
+     * finish once shutdown begins, in milliseconds, before the drain
+     * terminates them. One SHARED window for all in-flight requests
+     * collectively — never a per-request allowance. `0` skips the window
+     * entirely — refuse new work and abort in-flight requests
      * immediately. Default 10000.
      */
-    readonly drainTimeoutMs?: number;
+    readonly httpDrainTimeoutMs?: number;
 
     /**
      * The overall ceiling for the whole shutdown sequence, in milliseconds
@@ -32,20 +34,21 @@ export type AppShutdownConfigShape = {
 /**
  * The fully-resolved shutdown timings — every value concrete, defaults
  * already applied. Resolved once by `Application.boot()` and handed to the
- * shutdown coordinator; the drain value is threaded on to the HTTP server
- * at stop time.
+ * shutdown coordinator; the HTTP drain value is threaded on to the HTTP
+ * server at stop time.
  */
 export type ResolvedShutdownConfig = {
-    readonly drainTimeoutMs: number;
+    readonly httpDrainTimeoutMs: number;
     readonly timeoutMs: number;
 };
 
 /**
- * Default HTTP drain budget — generous enough for slow-but-live requests
- * and uploads to finish, while leaving the bulk of the overall ceiling for
- * module hooks (a future database pool drain) and the logger flush.
+ * Default HTTP drain window — one shared budget for ALL in-flight
+ * requests to finish, generous enough for slow-but-live requests and
+ * uploads while leaving the bulk of the overall ceiling for module hooks
+ * (a future database pool drain) and the logger flush.
  */
-export const DEFAULT_DRAIN_TIMEOUT_MS: number = 10_000;
+export const DEFAULT_HTTP_DRAIN_TIMEOUT_MS: number = 10_000;
 
 /**
  * Default overall shutdown ceiling — 30s, matching the grace window

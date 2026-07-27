@@ -9,7 +9,7 @@ import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/Forwa
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { ActiveRequestRegistry } from "@voltis/modules/Server/ActiveRequestRegistry";
-import { DEFAULT_DRAIN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
+import { DEFAULT_HTTP_DRAIN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
@@ -48,13 +48,15 @@ export type HttpServerOptions = {
 
 export type HttpServerStopOptions = {
     /**
-     * How long in-flight requests get to finish before the drain terminates
-     * them (`app.shutdown.drainTimeoutMs`, resolved by the shutdown
-     * sequence). `0` skips the grace window entirely. Omitted — direct
-     * calls outside a coordinated shutdown — falls back to the framework's
-     * `DEFAULT_DRAIN_TIMEOUT_MS`.
+     * The HTTP drain window: how long in-flight requests get to finish
+     * before the drain terminates them — one SHARED budget for all
+     * in-flight requests collectively, never per request
+     * (`app.shutdown.httpDrainTimeoutMs`, resolved by the shutdown
+     * sequence). `0` skips the window entirely. Omitted — direct calls
+     * outside a coordinated shutdown — falls back to the framework's
+     * `DEFAULT_HTTP_DRAIN_TIMEOUT_MS`.
      */
-    readonly drainTimeoutMs?: number | undefined;
+    readonly httpDrainTimeoutMs?: number | undefined;
     /**
      * Observer for drain progress, invoked with the live in-flight request
      * count on each poll tick — feeds the console reporter's spinner.
@@ -248,7 +250,7 @@ export class HttpServer
 
         this.activeStop = this.performStop(
             this.server,
-            options?.drainTimeoutMs ?? DEFAULT_DRAIN_TIMEOUT_MS,
+            options?.httpDrainTimeoutMs ?? DEFAULT_HTTP_DRAIN_TIMEOUT_MS,
             options?.onDrainProgress
         );
 
@@ -266,7 +268,7 @@ export class HttpServer
 
     private async performStop(
         server: ReturnType<typeof Bun.serve>,
-        drainTimeoutMs: number,
+        httpDrainTimeoutMs: number,
         onDrainProgress: ((pendingRequests: number) => void) | undefined
     ): Promise<void>
     {
@@ -286,12 +288,12 @@ export class HttpServer
         if (inFlightAtStop > 0)
         {
             log().channel("Server").info(
-                `HTTP server draining — ${inFlightAtStop} request(s) in flight (budget ${drainTimeoutMs}ms).`
+                `HTTP server draining — ${inFlightAtStop} request(s) in flight (budget ${httpDrainTimeoutMs}ms).`
             );
         }
 
         const gracefulStop = server.stop();
-        const drainedWithinBudget = await this.awaitDrain(server, gracefulStop, drainTimeoutMs, onDrainProgress);
+        const drainedWithinBudget = await this.awaitDrain(server, gracefulStop, httpDrainTimeoutMs, onDrainProgress);
 
         if (drainedWithinBudget === false)
         {
@@ -300,7 +302,7 @@ export class HttpServer
             if (terminatedCount > 0)
             {
                 log().channel("Server").warn(
-                    `Drain budget of ${drainTimeoutMs}ms expired — terminated ${terminatedCount} in-flight request(s).`
+                    `Drain budget of ${httpDrainTimeoutMs}ms expired — terminated ${terminatedCount} in-flight request(s).`
                 );
             }
 
@@ -336,16 +338,16 @@ export class HttpServer
     private async awaitDrain(
         server: ReturnType<typeof Bun.serve>,
         gracefulStop: Promise<void>,
-        drainTimeoutMs: number,
+        httpDrainTimeoutMs: number,
         onDrainProgress: ((pendingRequests: number) => void) | undefined
     ): Promise<boolean>
     {
-        if (drainTimeoutMs <= 0)
+        if (httpDrainTimeoutMs <= 0)
         {
             return false;
         }
 
-        const deadline = performance.now() + drainTimeoutMs;
+        const deadline = performance.now() + httpDrainTimeoutMs;
 
         for (;;)
         {
