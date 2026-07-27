@@ -3,7 +3,7 @@ name: test-suite-audit-voltis
 description: Adversarial, report-only audit of Voltis test suites — manifest, numbered findings, a 1–10 rating, and a drift check. Run manually from a fresh session on the active PR branch, or pass a module/area to audit an existing suite.
 argument-hint: "[module or area — omit for active branch]"
 disable-model-invocation: true
-model: claude-opus-4-8
+model: claude-opus-5
 effort: max
 allowed-tools: Read, Grep, Glob, Write, Edit, Bash(git status:*), Bash(git stash:*), Bash(git diff:*), Bash(git rev-parse:*), Bash(git log:*), Bash(bun test:*), Bash(bun run test:*)
 ---
