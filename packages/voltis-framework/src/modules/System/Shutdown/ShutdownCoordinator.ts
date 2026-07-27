@@ -42,7 +42,7 @@ type StepWorkResult = {
  * to. One coordinator runs one sequence, in this fixed order:
  *
  *   1. `http-drain` — stop the listener and drain in-flight requests
- *      (stream-aware, bounded by `drainTimeoutMs`).
+ *      (stream-aware, bounded by `httpDrainTimeoutMs`).
  *   2. `app-callbacks` — `app.onShutdown(...)` callbacks, registration
  *      order. Deliberately BEFORE module hooks: boot ran framework →
  *      userland → app-runtime, so teardown mirrors it — app-level cleanup
