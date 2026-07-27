@@ -4,13 +4,24 @@ import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EnvValidationError } from "@voltis/modules/Config/Env/EnvValidationError";
-import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/LoggingConfigMissingError";
 import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { InvalidShutdownTimeoutError } from "@voltis/modules/System/Config/InvalidShutdownTimeoutError";
 import { Application } from "@voltis/modules/System/main";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
+
+/**
+ * Assembled-surface coverage of the `app.shutdown` timings — the concerns
+ * only a real `Application.boot()` can prove. The value-domain validation
+ * matrix (defaults, bounds, every malformed shape) is unit-tier work and
+ * lives with the resolver in
+ * `src/modules/System/tests/Unit/ShutdownConfigResolver.test.ts`; this file
+ * keeps what crosses layers: the boot smoke over a composed app, the
+ * drain-exceeds-ceiling warning reaching the console transport, and which
+ * boot layer (env schema vs shutdown validator) rejects an env-supplied
+ * value.
+ */
 
 // Env vars the env-driven cases below set. They are snapshotted, cleared
 // before each test and restored after, so a value one test sets can never
@@ -43,48 +54,12 @@ async function writeFixtureFile(absolutePath: string, contents: string): Promise
 }
 
 /**
- * Write a throwaway app whose `config/app.ts` carries `shutdownBlockSource`
- * verbatim, and return its base path.
- *
- * Each call gets its OWN temp directory because Bun caches a dynamically
- * imported config file per absolute path: booting one directory twice
- * would replay the first boot's `config/app.ts` values, so a committed
- * fixture cannot express a matrix of malformed timings. A generated app
- * gives every permutation a fresh path — and lets the value under test sit
- * in the test that asserts on it rather than in a distant fixture folder.
- *
- * The app deliberately carries `config/app.ts` alone. `resolveShutdownConfig()`
- * runs immediately after the `app.hostname` / `app.port` check and before any
- * other config file is read, which makes the boot outcome a precise two-way
- * signal:
- *
- *   - `InvalidShutdownTimeoutError` — the shutdown validator rejected the block.
- *   - `LoggingConfigMissingError`   — the validator ACCEPTED the block and boot
- *                                     moved on to the next required-config gate.
- */
-async function createTemporaryAppWithShutdownBlock(shutdownBlockSource: string): Promise<string>
-{
-    const applicationRoot = await mkdtemp(joinPath(tmpdir(), "voltis-shutdown-config-"));
-    temporaryAppRoots.push(applicationRoot);
-
-    await writeFixtureFile(
-        joinPath(applicationRoot, "config", "app.ts"),
-        `export const appConfig = {
-    hostname: "127.0.0.1",
-    port: 0,
-    shutdown: ${shutdownBlockSource},
-};
-`
-    );
-
-    return applicationRoot;
-}
-
-/**
  * Write a throwaway app whose `shutdown` block reads the two
  * `APP_SHUTDOWN_*` env vars, mirroring the shape `create-voltis` scaffolds
  * into a real app's `config/app.ts`. Used to prove which layer rejects a
  * bad env value: the env schema's type coercion, or the shutdown validator.
+ * The app deliberately carries `config/app.ts` alone, so a boot that gets
+ * past both layers stops at the next required-config gate.
  */
 async function createTemporaryEnvDrivenApp(): Promise<string>
 {
@@ -140,21 +115,6 @@ async function captureBootError(applicationBasePath: string): Promise<unknown>
     return capturedError;
 }
 
-async function captureBootErrorForShutdownBlock(shutdownBlockSource: string): Promise<unknown>
-{
-    return captureBootError(await createTemporaryAppWithShutdownBlock(shutdownBlockSource));
-}
-
-/**
- * Compose a COMPLETE bootable app from the shared `minimal-app` base, varying
- * only `config/app.ts`'s `shutdown` block. Used by the cases that boot all the
- * way through and read resolved values back out — as opposed to the partial
- * temp apps above, which stop at the next required-config gate on purpose.
- *
- * Composing rather than committing a folder per scenario keeps the one line
- * that differs visible here, instead of buried in an otherwise-identical copy
- * of eight config files.
- */
 /**
  * Absolute path to a committed override file. Override files are real,
  * type-checked `.ts` modules — the composer copies one over the base app's
@@ -167,11 +127,10 @@ function overridePath(fileName: string): string
 }
 
 /**
- * Compose a COMPLETE bootable app from the shared `minimal-app` base, taking
- * its `config/app.ts` from a committed override file. Used by the cases that
- * boot all the way through and read resolved values back out — as opposed to
- * the partial temp apps above, which stop at the next required-config gate on
- * purpose and whose `shutdown` block is generated per permutation.
+ * Compose a COMPLETE bootable app from the shared `minimal-app` base,
+ * taking its `config/app.ts` from a committed override file. Used by the
+ * cases that boot all the way through — as opposed to the env-driven temp
+ * app above, which deliberately stops at whichever layer rejects it.
  */
 async function composeAppFromOverride(
     appConfigFileName: string,
@@ -232,75 +191,15 @@ describe("Application boot — app.shutdown timings (feature)", () => {
 
     describe("the app.shutdown block is optional", () => {
         test("an app with no app.shutdown block at all boots cleanly — the framework defaults apply and nothing fails loud", async () => {
-            // The fixture carries no `shutdown` key, so the resolved timings
-            // come entirely from DEFAULT_HTTP_DRAIN_TIMEOUT_MS /
-            // DEFAULT_SHUTDOWN_TIMEOUT_MS. Those resolved values are private
-            // to the shutdown coordinator and not observable from outside a
-            // timed-out run, so this asserts only what a black-box caller can
-            // honestly see: the block really is absent from the config tree,
-            // and boot still completed.
+            // The fixture carries no `shutdown` key. The resolved default
+            // VALUES are pinned at unit tier against the resolver; what only
+            // this assembled boot can show is that the absent block really is
+            // absent from the config tree and the boot still completed with
+            // nothing failing loud.
             const featureApp = await FeatureApp.boot(await composeAppFromOverride("app-defaults-absent.ts"));
 
             expect(featureApp.app.config<unknown>("app.shutdown")).toBeUndefined();
             expect(featureApp.app.config<number>("app.port")).toBe(0);
-        });
-
-        test("an empty block is valid — `shutdown: {}` names neither key, so both fall back to their framework defaults", async () => {
-            // Reaching the next required-config gate (LoggingConfigMissingError)
-            // is the signal that the shutdown validator accepted the block —
-            // see the helper's contract above.
-            const error = await captureBootErrorForShutdownBlock(`{}`);
-
-            expect(error).toBeInstanceOf(LoggingConfigMissingError);
-        });
-
-        test("a null block is treated exactly like an absent one — both timings fall back to their framework defaults", async () => {
-            // `get("app.shutdown", undefined) ?? {}` folds null into the
-            // absent case. Worth pinning because it is the one place a null
-            // is tolerated: a null value on either INDIVIDUAL key is rejected
-            // (see the malformed-value groups below).
-            const error = await captureBootErrorForShutdownBlock(`null`);
-
-            expect(error).toBeInstanceOf(LoggingConfigMissingError);
-        });
-
-        test("a partial block is valid — supplying only timeoutMs leaves httpDrainTimeoutMs on its framework default", async () => {
-            // Pins the per-key `configuredValue === undefined` fallback: a
-            // block that names one key must not make the other key's absence
-            // an error. LoggingConfigMissingError is the next required-config
-            // gate after the shutdown validator, so reaching it proves the
-            // block was accepted rather than rejected.
-            const error = await captureBootErrorForShutdownBlock(`{ timeoutMs: 5_000 }`);
-
-            expect(error).toBeInstanceOf(LoggingConfigMissingError);
-        });
-    });
-
-    describe("valid explicit timings", () => {
-        test("httpDrainTimeoutMs: 0 (the documented no-grace-window mode) boots cleanly alongside an explicit ceiling", async () => {
-            const featureApp = await FeatureApp.boot(await composeAppFromOverride("app-explicit-timings.ts"));
-
-            expect(featureApp.app.config<number>("app.shutdown.httpDrainTimeoutMs")).toBe(0);
-            expect(featureApp.app.config<number>("app.shutdown.timeoutMs")).toBe(2_000);
-        });
-
-        test("timeoutMs: 1 is accepted — the smallest legal overall ceiling sits exactly on the boundary", async () => {
-            // The boundary partner of the `timeoutMs: 0` rejection below:
-            // one millisecond lower fails, so this case pins that the
-            // minimum is inclusive rather than off by one.
-            const error = await captureBootErrorForShutdownBlock(`{ timeoutMs: 1 }`);
-
-            expect(error).toBeInstanceOf(LoggingConfigMissingError);
-        });
-
-        test("negative zero is accepted for httpDrainTimeoutMs — it is the zero window, not a negative value", async () => {
-            // -0 passes Number.isSafeInteger and `-0 < 0` is false, so the
-            // window is simply zero. A guard rewritten in terms of the sign
-            // bit (Math.sign, 1/value < 0, Object.is) would reject it and
-            // break this case.
-            const error = await captureBootErrorForShutdownBlock(`{ httpDrainTimeoutMs: -0 }`);
-
-            expect(error).toBeInstanceOf(LoggingConfigMissingError);
         });
     });
 
@@ -329,213 +228,6 @@ describe("Application boot — app.shutdown timings (feature)", () => {
 
             expect(consoleOutput).toContain("'app.shutdown.httpDrainTimeoutMs' (5000ms) exceeds the overall");
             expect(consoleOutput).toContain("'app.shutdown.timeoutMs' (3000ms)");
-        });
-    });
-
-    describe("malformed app.shutdown.httpDrainTimeoutMs fails the boot loud", () => {
-        // Every case asserts the exact error class AND a message fragment
-        // only this key's validation emits ("non-negative", plus the key
-        // name). "Boot threw" alone would also be true if the value tripped
-        // the app.hostname / app.port check or a later config gate.
-
-        test("a negative window is rejected, naming app.shutdown.httpDrainTimeoutMs and the non-negative requirement", async () => {
-            const error = await captureBootErrorForShutdownBlock(`{ httpDrainTimeoutMs: -1 }`);
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.httpDrainTimeoutMs'");
-            expect(readErrorMessage(error)).toContain("non-negative safe integer of milliseconds");
-            expect(readErrorMessage(error)).toContain("received -1");
-        });
-
-        test("a fractional window is rejected — milliseconds are counted in whole integers", async () => {
-            const error = await captureBootErrorForShutdownBlock(`{ httpDrainTimeoutMs: 1.5 }`);
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.httpDrainTimeoutMs'");
-            expect(readErrorMessage(error)).toContain("received 1.5");
-        });
-
-        test("2^53 is rejected — the bound is the SAFE-integer range, which Number.isInteger alone would wave through", async () => {
-            // Number.isInteger(2 ** 53) is true while Number.isSafeInteger is
-            // false, so this value is the canary for the two being confused:
-            // swap isSafeInteger for isInteger and only this case fails.
-            const error = await captureBootErrorForShutdownBlock(`{ httpDrainTimeoutMs: 9007199254740992 }`);
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.httpDrainTimeoutMs'");
-            expect(readErrorMessage(error)).toContain("received 9007199254740992");
-        });
-
-        test("1e21 is rejected — a magnitude that stringifies to exponential notation never reaches a timer intact", async () => {
-            const error = await captureBootErrorForShutdownBlock(`{ httpDrainTimeoutMs: 1e21 }`);
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.httpDrainTimeoutMs'");
-            expect(readErrorMessage(error)).toContain("received 1e+21");
-        });
-
-        test("NaN is rejected — an unparseable arithmetic result must not become a drain window", async () => {
-            // A hand-computed config value (a subtraction, a Number(...) of a
-            // missing setting) is the realistic route to NaN. It is neither
-            // an integer nor comparable, so both guards must catch it.
-            const error = await captureBootErrorForShutdownBlock(`{ httpDrainTimeoutMs: Number.NaN }`);
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.httpDrainTimeoutMs'");
-            expect(readErrorMessage(error)).toContain("received NaN");
-        });
-
-        test("Infinity is rejected — an unbounded window is not a window", async () => {
-            const error = await captureBootErrorForShutdownBlock(
-                `{ httpDrainTimeoutMs: Number.POSITIVE_INFINITY }`
-            );
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.httpDrainTimeoutMs'");
-            expect(readErrorMessage(error)).toContain("received Infinity");
-        });
-
-        test("a numeric STRING is rejected — the value must be a number, not something that merely looks like one", async () => {
-            // config/app.ts is plain TypeScript: a hand-edited or JSON-sourced
-            // value can arrive as "5000" despite the declared type.
-            const error = await captureBootErrorForShutdownBlock(`{ httpDrainTimeoutMs: "5000" }`);
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.httpDrainTimeoutMs'");
-            expect(readErrorMessage(error)).toContain("received 5000");
-        });
-
-        test("null is rejected rather than treated as 'absent' — only an undefined key falls back to the default", async () => {
-            // The fallback is keyed on `undefined` alone. If null were folded
-            // into it, a config file that explicitly blanks the key would
-            // silently inherit the framework default instead of failing.
-            const error = await captureBootErrorForShutdownBlock(`{ httpDrainTimeoutMs: null }`);
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.httpDrainTimeoutMs'");
-            expect(readErrorMessage(error)).toContain("received null");
-        });
-    });
-
-    describe("malformed app.shutdown.timeoutMs fails the boot loud", () => {
-        test("zero is rejected for the overall ceiling — unlike the drain window, this key has a minimum of 1", async () => {
-            // The two keys deliberately differ: 0 is the drain's documented
-            // no-grace-window mode, but a zero overall ceiling would abandon
-            // the sequence before its first step. Only the timeoutMs branch
-            // rejects it, so this case fails the moment the two minimums are
-            // collapsed into one.
-            const error = await captureBootErrorForShutdownBlock(`{ timeoutMs: 0 }`);
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.timeoutMs'");
-            expect(readErrorMessage(error)).toContain("positive safe integer of milliseconds");
-            expect(readErrorMessage(error)).toContain("received 0");
-        });
-
-        test("a negative ceiling is rejected, naming app.shutdown.timeoutMs and the positive requirement", async () => {
-            const error = await captureBootErrorForShutdownBlock(`{ timeoutMs: -5_000 }`);
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.timeoutMs'");
-            expect(readErrorMessage(error)).toContain("positive safe integer of milliseconds");
-            expect(readErrorMessage(error)).toContain("received -5000");
-        });
-
-        test("a fractional ceiling is rejected — the watchdog budget is a whole count of milliseconds", async () => {
-            const error = await captureBootErrorForShutdownBlock(`{ timeoutMs: 2.5 }`);
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.timeoutMs'");
-            expect(readErrorMessage(error)).toContain("received 2.5");
-        });
-
-        test("negative zero is rejected for the ceiling — it is not positive, and the message reports it as 0", async () => {
-            // -0 sits on the other side of this key's boundary from the drain
-            // window's: `-0 < 1` holds. String(-0) is "0", so the message
-            // names the value the way JavaScript renders it.
-            const error = await captureBootErrorForShutdownBlock(`{ timeoutMs: -0 }`);
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.timeoutMs'");
-            expect(readErrorMessage(error)).toContain("positive safe integer of milliseconds");
-            expect(readErrorMessage(error)).toContain("received 0");
-        });
-
-        test("the largest ceiling the watchdog can arm — 2147483647 — is accepted, pinning the bound as inclusive", async () => {
-            // The upper bound is mechanical, not a taste cap: `setTimeout` is
-            // 32-bit, so this is the largest delay it can genuinely hold.
-            // Exactly at the boundary must still boot — reaching the next
-            // required-config gate is the signal the validator accepted it.
-            const error = await captureBootErrorForShutdownBlock(`{ timeoutMs: 2147483647 }`);
-
-            expect(error).toBeInstanceOf(LoggingConfigMissingError);
-        });
-
-        test("a ceiling above the 32-bit setTimeout limit is rejected rather than silently clamped to a 1ms watchdog", async () => {
-            // Regression: a delay beyond 2^31-1 is clamped by the runtime to
-            // 1ms, which fires the shutdown watchdog immediately — every
-            // shutdown would report "timed-out" and exit 1. Boot-time
-            // rejection turns that baffling runtime failure into a clear
-            // config error naming the offending key.
-            const error = await captureBootErrorForShutdownBlock(`{ timeoutMs: 2147483648 }`);
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.timeoutMs'");
-            expect(readErrorMessage(error)).toContain("no greater than 2147483647");
-            expect(readErrorMessage(error)).toContain("received 2147483648");
-        });
-
-        test("the drain window carries NO such ceiling — a value above the 32-bit limit still boots", async () => {
-            // The drain window is compared against a deadline rather than
-            // armed as a single timer (its waits are capped at the poll
-            // interval), so the 32-bit limit does not apply to it. Capping it
-            // too would be an arbitrary limit rather than a mechanical one.
-            const error = await captureBootErrorForShutdownBlock(
-                `{ httpDrainTimeoutMs: 2147483648, timeoutMs: 30000 }`
-            );
-
-            expect(error).toBeInstanceOf(LoggingConfigMissingError);
-        });
-    });
-
-    describe("the reported key and requirement identify which timing was rejected", () => {
-        test("the same malformed value produces a DIFFERENT message per key — each names its own key and its own minimum", async () => {
-            // Without this the two validations could share one generic
-            // message and an operator would not know which value to fix.
-            const drainError = await captureBootErrorForShutdownBlock(`{ httpDrainTimeoutMs: -1 }`);
-            const timeoutError = await captureBootErrorForShutdownBlock(`{ timeoutMs: -1 }`);
-
-            expect(drainError).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(timeoutError).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(drainError)).not.toBe(readErrorMessage(timeoutError));
-
-            expect(readErrorMessage(drainError)).toContain("'app.shutdown.httpDrainTimeoutMs'");
-            expect(readErrorMessage(drainError)).toContain("non-negative safe integer");
-            expect(readErrorMessage(drainError)).not.toContain("'app.shutdown.timeoutMs'");
-
-            expect(readErrorMessage(timeoutError)).toContain("'app.shutdown.timeoutMs'");
-            expect(readErrorMessage(timeoutError)).toContain("positive safe integer");
-            expect(readErrorMessage(timeoutError)).not.toContain("httpDrainTimeoutMs");
-        });
-
-        test("when BOTH timings are malformed the drain window is named — it is validated first", async () => {
-            // Fail-loud boots surface one error, so the reported key must be
-            // deterministic rather than whichever key the runtime happened to
-            // enumerate first.
-            const error = await captureBootErrorForShutdownBlock(
-                `{ httpDrainTimeoutMs: -1, timeoutMs: -1 }`
-            );
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("'app.shutdown.httpDrainTimeoutMs'");
-        });
-
-        test("the message points at config/app.ts and the APP_SHUTDOWN_* env vars, so the operator knows where to fix it", async () => {
-            const error = await captureBootErrorForShutdownBlock(`{ timeoutMs: -1 }`);
-
-            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
-            expect(readErrorMessage(error)).toContain("config/app.ts");
-            expect(readErrorMessage(error)).toContain("APP_SHUTDOWN_");
         });
     });
 

@@ -49,7 +49,7 @@ export type FeatureFixtureOverrides = Readonly<Record<string, FeatureFixtureOver
  * this one value different".
  *
  *     const applicationRoot = await FeatureFixtureComposer.compose("minimal-app", {
- *         "config/app.ts": { copyFrom: overridePath("app-explicit-timings.ts") },
+ *         "config/app.ts": { copyFrom: overridePath("app-drain-exceeds-timeout.ts") },
  *     });
  *
  *     const featureApp = await FeatureApp.boot(applicationRoot);

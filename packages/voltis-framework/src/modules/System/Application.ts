@@ -28,13 +28,12 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { Logger } from "@voltis/modules/Logging/Logger";
 import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
-import { InvalidShutdownTimeoutError } from "@voltis/modules/System/Config/InvalidShutdownTimeoutError";
 import type { AppShutdownConfigShape, ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
 import {
     DEFAULT_HTTP_DRAIN_TIMEOUT_MS,
     DEFAULT_SHUTDOWN_TIMEOUT_MS,
-    MAXIMUM_SHUTDOWN_TIMEOUT_MS,
 } from "@voltis/modules/System/Config/ShutdownConfig";
+import { ShutdownConfigResolver } from "@voltis/modules/System/Config/ShutdownConfigResolver";
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
 import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
 import { setGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
@@ -996,72 +995,15 @@ export class Application
     }
 
     /**
-     * Resolve the optional `app.shutdown` block against the framework
-     * defaults, failing the boot loud on malformed values. A present
-     * `httpDrainTimeoutMs` above `timeoutMs` is coherent but suspicious —
-     * the watchdog would cut the drain short — so it warns rather than
-     * fails.
+     * Resolve the optional `app.shutdown` block off the config tree. The
+     * validation itself — defaults, per-key bounds, the fail-loud
+     * `InvalidShutdownTimeoutError` and the drain-exceeds-ceiling warning
+     * — is owned by {@link ShutdownConfigResolver}.
      */
     private resolveShutdownConfig(): ResolvedShutdownConfig
     {
-        const shutdownShape =
-            this.requireConfigRepository().get<AppShutdownConfigShape | undefined>("app.shutdown", undefined) ?? {};
-
-        const httpDrainTimeoutMs = this.validateShutdownTimeout(
-            "app.shutdown.httpDrainTimeoutMs",
-            shutdownShape.httpDrainTimeoutMs,
-            DEFAULT_HTTP_DRAIN_TIMEOUT_MS,
-            0
+        return ShutdownConfigResolver.resolve(
+            this.requireConfigRepository().get<AppShutdownConfigShape | undefined>("app.shutdown", undefined)
         );
-        const timeoutMs = this.validateShutdownTimeout(
-            "app.shutdown.timeoutMs",
-            shutdownShape.timeoutMs,
-            DEFAULT_SHUTDOWN_TIMEOUT_MS,
-            1,
-            MAXIMUM_SHUTDOWN_TIMEOUT_MS
-        );
-
-        if (httpDrainTimeoutMs > timeoutMs)
-        {
-            log().channel("Application").warn(
-                `'app.shutdown.httpDrainTimeoutMs' (${httpDrainTimeoutMs}ms) exceeds the overall ` +
-                `'app.shutdown.timeoutMs' (${timeoutMs}ms) — the shutdown watchdog will cut the HTTP drain short.`
-            );
-        }
-
-        return { httpDrainTimeoutMs: httpDrainTimeoutMs, timeoutMs: timeoutMs };
-    }
-
-    private validateShutdownTimeout(
-        configKey: string,
-        configuredValue: number | undefined,
-        defaultMs: number,
-        minimumMs: number,
-        maximumMs?: number
-    ): number
-    {
-        if (configuredValue === undefined)
-        {
-            return defaultMs;
-        }
-
-        const baseRequirement = minimumMs === 0
-            ? "a non-negative safe integer of milliseconds"
-            : "a positive safe integer of milliseconds";
-        const requirement = maximumMs === undefined
-            ? baseRequirement
-            : `${baseRequirement} no greater than ${maximumMs}`;
-
-        if (
-            typeof configuredValue !== "number"
-            || Number.isSafeInteger(configuredValue) === false
-            || configuredValue < minimumMs
-            || (maximumMs !== undefined && configuredValue > maximumMs)
-        )
-        {
-            throw new InvalidShutdownTimeoutError(configKey, configuredValue, requirement);
-        }
-
-        return configuredValue;
     }
 }
