@@ -64,6 +64,13 @@
  *      `signed` middleware (200) while a tampered or unsigned request is
  *      rejected (403) — exercising the reverse-route registry, the materialiser,
  *      the DI-resolved UrlGenerator, and HMAC verification end-to-end.
+ *  13. Graceful shutdown survives minification — every long-lived server this
+ *      script boots is stopped with a real SIGTERM, never a fire-and-forget
+ *      kill. The signal handler, shutdown coordinator, module teardown and
+ *      container disposal must all run post-mangle: the process must exit 0
+ *      within a bounded window, and (the signal that the serve command's
+ *      DI-attached ShutdownConsoleReporter ran to completion) the captured
+ *      output must carry the reporter's shutdown-complete line.
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
@@ -81,11 +88,21 @@
  *   - The trusted-proxy resolver failing to register or thread through the
  *     minified bundle (forwarded headers silently ignored, or the host-firewall
  *     / conflicting-headers exceptions not rendering once class names mangle).
+ *   - A SIGTERM that kills the bundle without the graceful sequence (signal
+ *     handlers not installed, a shutdown step crashing or hanging post-mangle,
+ *     or the process exiting non-zero after a clean teardown).
  */
 
 import { resolve as resolvePath, dirname as dirnamePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rm } from "node:fs/promises";
+import type { Subprocess } from "bun";
+
+// The precise shape bootBundle spawns (stdin ignored, both output pipes
+// captured) — `ReturnType<typeof Bun.spawn>` would widen `.stdout` /
+// `.stderr` to the union of every spawn configuration, losing the
+// ReadableStream narrowing stopBundleGracefully's pipe drains rely on.
+type BundleProcess = Subprocess<"ignore", "pipe", "pipe">;
 
 const exampleAppBasePath = resolvePath(
     fileURLToPath(import.meta.url),
@@ -104,6 +121,13 @@ const bundlePath = resolvePath(exampleAppBasePath, "dist/main.compiled.js");
 const directPort = 4812;
 const proxyXForwardedPort = 4813;
 const proxyForwardedPort = 4814;
+
+// How long a SIGTERM'd bundle gets to run its graceful shutdown and exit.
+// An idle server (no in-flight requests) tears down in tens of milliseconds,
+// so this is pure headroom for a loaded CI box — while staying below the
+// app's 30s shutdown watchdog so a hung teardown fails HERE with this
+// script's diagnostics rather than as the framework's own force-exit.
+const gracefulShutdownExitTimeoutMs = 15_000;
 
 // ---------------------------------------------------------------------------
 // Utilities
@@ -216,7 +240,7 @@ async function bootBundle(
     stepLabel: string,
     port: number,
     extraEnv: Record<string, string>
-): Promise<ReturnType<typeof Bun.spawn>>
+): Promise<BundleProcess>
 {
     log(stepLabel);
 
@@ -271,6 +295,107 @@ async function bootBundle(
             "\n\nLast stderr (tail):\n" +
             stderrPreview
     );
+}
+
+/**
+ * Stop a booted bundle with a real SIGTERM and hold it to the graceful
+ * contract: the shutdown sequence runs to completion, the process exits 0
+ * inside a bounded window, and the serve command's DI-attached
+ * ShutdownConsoleReporter printed its shutdown-complete line. A
+ * fire-and-forget kill() would stay green even if the compiled bundle's
+ * teardown hung or crashed — awaiting the exit IS the check. Returns whether
+ * the shutdown met the contract.
+ *
+ * Both output pipes are drained from the moment the signal is sent, so a
+ * chatty teardown can never block on a full pipe, and the reads settle at
+ * process EOF carrying everything the bundle wrote since boot.
+ */
+async function stopBundleGracefully(
+    stepLabel: string,
+    serverProcess: BundleProcess
+): Promise<boolean>
+{
+    log(stepLabel);
+
+    const stdoutTextPromise = new Response(serverProcess.stdout).text();
+    const stderrTextPromise = new Response(serverProcess.stderr).text();
+
+    serverProcess.kill("SIGTERM");
+
+    let exitDeadlineTimer: ReturnType<typeof setTimeout> | null = null;
+    let raceOutcome: number | "timed-out";
+
+    try
+    {
+        raceOutcome = await Promise.race([
+            serverProcess.exited,
+            new Promise<"timed-out">((resolve) =>
+            {
+                exitDeadlineTimer = setTimeout(() => resolve("timed-out"), gracefulShutdownExitTimeoutMs);
+            }),
+        ]);
+    }
+    finally
+    {
+        if (exitDeadlineTimer !== null)
+        {
+            clearTimeout(exitDeadlineTimer);
+        }
+    }
+
+    if (raceOutcome === "timed-out")
+    {
+        // The teardown is hung. Reclaim the child so the rest of the script
+        // never races a zombie, then report with whatever output the bundle
+        // managed to produce (the SIGKILL forces pipe EOF, settling both reads).
+        serverProcess.kill("SIGKILL");
+        const stdoutTail = (await stdoutTextPromise).trim();
+        const stderrTail = (await stderrTextPromise).trim();
+        console.error(
+            `  FAIL [graceful shutdown]: bundle did not exit within ${gracefulShutdownExitTimeoutMs}ms of SIGTERM — ` +
+                "the shutdown sequence hung in the compiled bundle.\n" +
+                "  stdout (tail): " + (stdoutTail.length > 0 ? stdoutTail.slice(-4000) : "(empty)") + "\n" +
+                "  stderr (tail): " + (stderrTail.length > 0 ? stderrTail.slice(-4000) : "(empty)")
+        );
+        return false;
+    }
+
+    const exitCode = raceOutcome;
+    const stdoutText = await stdoutTextPromise;
+    const stderrText = await stderrTextPromise;
+    const combinedOutput = stdoutText + stderrText;
+
+    let shutdownPassed = true;
+
+    if (exitCode !== 0)
+    {
+        const signalSuffix = serverProcess.signalCode !== null ? ` (signal: ${serverProcess.signalCode})` : "";
+        const stderrTail = stderrText.trim();
+        console.error(
+            `  FAIL [graceful shutdown]: expected exit code 0 after SIGTERM, got ${exitCode}${signalSuffix} — ` +
+                "a failed or timed-out shutdown step exits 1; death by signal means the graceful handler never ran.\n" +
+                "  stderr (tail): " + (stderrTail.length > 0 ? stderrTail.slice(-4000) : "(empty)")
+        );
+        shutdownPassed = false;
+    }
+
+    if (!combinedOutput.includes("Shutdown complete in "))
+    {
+        const stdoutTail = stdoutText.trim();
+        console.error(
+            "  FAIL [graceful shutdown]: output never carried the ShutdownConsoleReporter's " +
+                "'Shutdown complete in …' line — the DI-attached reporter did not run to completion in the bundle.\n" +
+                "  stdout (tail): " + (stdoutTail.length > 0 ? stdoutTail.slice(-4000) : "(empty)")
+        );
+        shutdownPassed = false;
+    }
+
+    if (shutdownPassed)
+    {
+        log("  PASS — graceful SIGTERM shutdown: exit 0 + shutdown-complete line");
+    }
+
+    return shutdownPassed;
 }
 
 /**
@@ -1252,7 +1377,10 @@ const formValidationPassed = await runFormValidationChecks(directPort);
 
 const directPassed = directBatchPassed && signedRoundTripPassed && inputExpansionPassed && formValidationPassed;
 
-directServer.kill();
+const directShutdownPassed = await stopBundleGracefully(
+    "Stopping direct server — SIGTERM must complete a graceful, exit-0 shutdown",
+    directServer
+);
 
 if (directPassed)
 {
@@ -1277,7 +1405,10 @@ const proxyXForwardedPassed = await runSmokeBatch(
     proxyXForwardedPort
 );
 
-proxyXForwardedServer.kill();
+const proxyXForwardedShutdownPassed = await stopBundleGracefully(
+    "Stopping X-Forwarded-* proxy server — SIGTERM must complete a graceful, exit-0 shutdown",
+    proxyXForwardedServer
+);
 
 if (proxyXForwardedPassed)
 {
@@ -1306,7 +1437,10 @@ const proxyForwardedPassed = await runSmokeBatch(
     proxyForwardedPort
 );
 
-proxyForwardedServer.kill();
+const proxyForwardedShutdownPassed = await stopBundleGracefully(
+    "Stopping RFC 7239 proxy server — SIGTERM must complete a graceful, exit-0 shutdown",
+    proxyForwardedServer
+);
 
 if (proxyForwardedPassed)
 {
@@ -1478,7 +1612,9 @@ if (consolePassed)
 // Clean up generated build artefacts so the next dev run starts clean.
 await rm(resolvePath(exampleAppBasePath, "storage/framework/cache"), { recursive: true, force: true });
 
-if (!directPassed || !proxyXForwardedPassed || !proxyForwardedPassed || !consolePassed)
+const allShutdownsPassed = directShutdownPassed && proxyXForwardedShutdownPassed && proxyForwardedShutdownPassed;
+
+if (!directPassed || !proxyXForwardedPassed || !proxyForwardedPassed || !consolePassed || !allShutdownsPassed)
 {
     fail("One or more smoke tests failed — see above for details.");
 }
