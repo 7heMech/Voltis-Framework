@@ -156,49 +156,30 @@ async function captureBootErrorForShutdownBlock(shutdownBlockSource: string): Pr
  * of eight config files.
  */
 /**
- * The logging config a scenario needs when it asserts on a boot-time log
- * line. The shared base routes to the `null` transport (no I/O), so a test
- * reading console output must opt in — JSON format keeps the record free of
- * terminal colour codes so substring assertions stay exact, and the `warn`
- * floor keeps the rest of the boot narrative out of the capture.
+ * Absolute path to a committed override file. Override files are real,
+ * type-checked `.ts` modules — the composer copies one over the base app's
+ * corresponding config file, so a scenario commits ONE file rather than a
+ * whole duplicated app.
  */
-const CONSOLE_LOGGING_OVERRIDE: Readonly<Record<string, string>> = {
-    "config/logging.ts": `import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+function overridePath(fileName: string): string
+{
+    return fileURLToPath(new URL(`../fixtures/shutdown-config/overrides/${fileName}`, import.meta.url));
+}
 
-export const loggingConfig: LoggingConfigShape = {
-    level: "warn",
-    default: "app",
-    channels: [{ name: "app" }],
-    transports: [{ driver: "console", format: "json" }],
-};
-`,
-};
-
-async function composeAppWithShutdownBlock(
-    shutdownBlockSource: string,
-    extraOverrides: Readonly<Record<string, string>> = {}
+/**
+ * Compose a COMPLETE bootable app from the shared `minimal-app` base, taking
+ * its `config/app.ts` from a committed override file. Used by the cases that
+ * boot all the way through and read resolved values back out — as opposed to
+ * the partial temp apps above, which stop at the next required-config gate on
+ * purpose and whose `shutdown` block is generated per permutation.
+ */
+async function composeAppFromOverride(
+    appConfigFileName: string,
+    extraOverrides: Readonly<Record<string, { readonly copyFrom: string }>> = {}
 ): Promise<string>
 {
-    // An empty source composes an app with NO `shutdown` key at all — the
-    // distinct case from a present-but-empty block, and the one that proves
-    // the framework defaults apply silently.
-    const shutdownEntry = shutdownBlockSource === ""
-        ? ""
-        : `\n    shutdown: ${shutdownBlockSource},`;
-
-    // Literals rather than `env()` reads: this app's identity is fixed by the
-    // scenario, and the composer already gives every call a fresh path so
-    // nothing is frozen by Bun's per-path module cache.
     return FeatureFixtureComposer.compose("minimal-app", {
-        "config/app.ts": `export const appConfig = {
-    name: "ShutdownConfigFixtureApp",
-    url: "http://127.0.0.1",
-    hostname: "127.0.0.1",
-    port: 0,
-    key: "base64:JH/wAIkOeWJU69NBrV3wz3O+vVrsvttkjGK5XtMVrLw=",
-    previousKeys: "",${shutdownEntry}
-};
-`,
+        "config/app.ts": { copyFrom: overridePath(appConfigFileName) },
         ...extraOverrides,
     });
 }
@@ -258,7 +239,7 @@ describe("Application boot — app.shutdown timings (feature)", () => {
             // timed-out run, so this asserts only what a black-box caller can
             // honestly see: the block really is absent from the config tree,
             // and boot still completed.
-            const featureApp = await FeatureApp.boot(await composeAppWithShutdownBlock(""));
+            const featureApp = await FeatureApp.boot(await composeAppFromOverride("app-defaults-absent.ts"));
 
             expect(featureApp.app.config<unknown>("app.shutdown")).toBeUndefined();
             expect(featureApp.app.config<number>("app.port")).toBe(0);
@@ -297,7 +278,7 @@ describe("Application boot — app.shutdown timings (feature)", () => {
 
     describe("valid explicit timings", () => {
         test("httpDrainTimeoutMs: 0 (the documented no-grace-window mode) boots cleanly alongside an explicit ceiling", async () => {
-            const featureApp = await FeatureApp.boot(await composeAppWithShutdownBlock("{ httpDrainTimeoutMs: 0, timeoutMs: 2_000 }"));
+            const featureApp = await FeatureApp.boot(await composeAppFromOverride("app-explicit-timings.ts"));
 
             expect(featureApp.app.config<number>("app.shutdown.httpDrainTimeoutMs")).toBe(0);
             expect(featureApp.app.config<number>("app.shutdown.timeoutMs")).toBe(2_000);
@@ -331,10 +312,9 @@ describe("Application boot — app.shutdown timings (feature)", () => {
             // comparison branch actually ran — a bare "boot succeeded" would
             // pass just as well with the comparison deleted.
             const featureApp = await FeatureApp.boot(
-                await composeAppWithShutdownBlock(
-                    "{ httpDrainTimeoutMs: 5_000, timeoutMs: 3_000 }",
-                    CONSOLE_LOGGING_OVERRIDE
-                )
+                await composeAppFromOverride("app-drain-exceeds-timeout.ts", {
+                    "config/logging.ts": { copyFrom: overridePath("logging-console.ts") },
+                })
             );
 
             // The warning is emitted before the configured transports are

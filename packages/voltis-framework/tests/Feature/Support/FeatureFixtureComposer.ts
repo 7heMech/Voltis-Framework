@@ -5,11 +5,23 @@ import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * The files to overwrite on top of the base fixture, keyed by their path
- * relative to the app root (e.g. `"config/app.ts"`). Contents are written
- * verbatim, so a scenario states only what makes it different.
+ * One file to overwrite on top of the base fixture. Prefer `{ copyFrom }`:
+ * a real `.ts` file is type-checked, syntax-highlighted, refactorable, and
+ * greppable, where inline source is none of those. Inline source earns its
+ * place only when the file's contents are GENERATED — a validation matrix
+ * whose value under test differs per case, where committing a file per
+ * permutation would be worse than the duplication it replaced.
  */
-export type FeatureFixtureOverrides = Readonly<Record<string, string>>;
+export type FeatureFixtureOverride =
+    | { readonly copyFrom: string }
+    | { readonly inlineSource: string };
+
+/**
+ * The files to overwrite on top of the base fixture, keyed by their path
+ * relative to the app root (e.g. `"config/app.ts"`), so a scenario states
+ * only what makes it different.
+ */
+export type FeatureFixtureOverrides = Readonly<Record<string, FeatureFixtureOverride>>;
 
 /**
  * Composes a bootable app fixture at runtime: copy a committed base fixture
@@ -37,10 +49,15 @@ export type FeatureFixtureOverrides = Readonly<Record<string, string>>;
  * this one value different".
  *
  *     const applicationRoot = await FeatureFixtureComposer.compose("minimal-app", {
- *         "config/app.ts": `export const appConfig = { hostname: "127.0.0.1", port: 0 };\n`,
+ *         "config/app.ts": { copyFrom: overridePath("app-explicit-timings.ts") },
  *     });
  *
  *     const featureApp = await FeatureApp.boot(applicationRoot);
+ *
+ * Override files are real, type-checked `.ts` files committed beside the
+ * fixtures — one per scenario, not one app per scenario. Reach for
+ * `{ inlineSource }` only for generated content (see
+ * {@link FeatureFixtureOverride}).
  *
  * Cleanup is automatic: `FeatureTestHarness.installIsolation()` removes every
  * composed directory after each test.
@@ -67,9 +84,12 @@ export class FeatureFixtureComposer
         await cp(FeatureFixtureComposer.committedFixturePath(baseFixtureName), composedRoot, { recursive: true });
         await FeatureFixtureComposer.resolveFrameworkAliases(composedRoot);
 
-        for (const [relativePath, contents] of Object.entries(overrides))
+        for (const [relativePath, override] of Object.entries(overrides))
         {
             const absolutePath = joinPath(composedRoot, relativePath);
+            const contents = "copyFrom" in override
+                ? await readFile(override.copyFrom, "utf-8")
+                : override.inlineSource;
 
             await mkdir(dirnamePath(absolutePath), { recursive: true });
             await writeFile(absolutePath, FeatureFixtureComposer.withResolvedAliases(contents), "utf-8");

@@ -18,4 +18,12 @@ export const appConfig = {
     // Read by `main.ts` to decide whether to register a shutdown callback
     // that never resolves — the hung-step case the watchdog must catch.
     hangShutdownCallback: env<boolean>("SHUTDOWN_FIXTURE_HANG_CALLBACK", false),
+    // Attaches a progress observer, so the forced-exit announcement takes its
+    // OBSERVER branch instead of the no-observer stderr fallback. This is the
+    // shape a real `voltis serve` runs in, where the console reporter is
+    // attached and the framework's own fallback line is suppressed.
+    attachShutdownObserver: env<boolean>("SHUTDOWN_FIXTURE_ATTACH_OBSERVER", false),
+    // Makes that observer throw from `forcedExit`, exercising the guard that
+    // must report the failure without preventing the exit.
+    observerThrowsOnForcedExit: env<boolean>("SHUTDOWN_FIXTURE_OBSERVER_THROWS", false),
 };

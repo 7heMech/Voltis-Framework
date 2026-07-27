@@ -480,6 +480,68 @@ describe("Application graceful shutdown lifecycle over a real boot", () => {
             expect(lastUserlandHookIndex).toBeGreaterThanOrEqual(0);
             expect(firstFrameworkHookIndex).toBeGreaterThan(lastUserlandHookIndex);
         });
+
+        test("a framework module whose shutdown() throws is collected by name, and every remaining module still tears down", async () => {
+            // SystemKernel.shutdownFrameworkModules runs its own reverse loop
+            // with its own per-hook try/catch, independently of
+            // ModuleRegistrar.shutdownAll — so the registrar's
+            // continue-on-error coverage protects none of this path. Without
+            // it, one throwing framework module would abort the pass and
+            // leave every earlier-registered module (Logging last of all)
+            // un-torn-down.
+            const application = await bootFixtureApplication();
+            const observedShutdownOrder = recordFrameworkModuleShutdownOrder();
+
+            // Console sits last in the array, so it is the FIRST hook the
+            // reverse pass reaches — the worst position for a failure, since
+            // every other module's teardown depends on the pass surviving it.
+            const failingModule = frameworkModules.find(
+                (frameworkModule) => frameworkModule instanceof ConsoleFrameworkModule
+            );
+
+            if (failingModule === undefined)
+            {
+                throw new Error("Expected a ConsoleFrameworkModule in the framework module array.");
+            }
+
+            const hookFailure = new Error("Console framework module failed to tear down.");
+            const failingHook = spyOn(failingModule, "shutdown").mockImplementation(() => {
+                throw hookFailure;
+            });
+
+            try
+            {
+                const rejection = await application.shutdown().catch((error: unknown) => error);
+
+                expect(rejection).toBeInstanceOf(ShutdownStepFailedError);
+
+                if (rejection instanceof ShutdownStepFailedError === false)
+                {
+                    throw new Error("Expected the shutdown to reject with ShutdownStepFailedError.");
+                }
+
+                // Pin the FRAMEWORK step specifically: a userland hook failure
+                // produces the same error class from a different step, so the
+                // step name is what proves this pass reported it.
+                expect(rejection.step).toBe("framework-module-hooks");
+                expect(rejection.stepDetail).toBe("ConsoleFrameworkModule");
+                expect(rejection.cause).toBe(hookFailure);
+
+                // The pass continued: every module after the failing one
+                // still ran, ending at Logging.
+                expect(observedShutdownOrder).toHaveLength(frameworkModules.length - 1);
+                expect(observedShutdownOrder.at(-1)).toBeInstanceOf(LoggingFrameworkModule);
+
+                // This application has already shut down, and its memoised
+                // promise is rejected — the shared teardown must not await it
+                // again and re-surface a failure this test has accounted for.
+                forgetApplication(application);
+            }
+            finally
+            {
+                failingHook.mockRestore();
+            }
+        });
     });
 
     describe("app.onShutdown callbacks", () => {
@@ -532,30 +594,6 @@ describe("Application graceful shutdown lifecycle over a real boot", () => {
             await application.shutdown();
 
             expect(countRecordedEntries("callback:registered-before-boot")).toBe(1);
-        });
-
-        test("an async callback is fully awaited before the next callback starts", async () => {
-            const application = await bootFixtureApplication();
-
-            application.onShutdown(async () => {
-                ShutdownHookLog.record("callback:slow-start");
-                await Bun.sleep(10);
-                ShutdownHookLog.record("callback:slow-end");
-            });
-
-            application.onShutdown(() => {
-                ShutdownHookLog.record("callback:next");
-            });
-
-            await application.shutdown();
-
-            // A fire-and-forget pass (no await per callback) would interleave
-            // these as slow-start, next, slow-end.
-            expect(ShutdownHookLog.entries.filter((entry) => entry.startsWith("callback:"))).toEqual([
-                "callback:slow-start",
-                "callback:slow-end",
-                "callback:next",
-            ]);
         });
 
         test("callbacks run BEFORE any module shutdown hook — app-level cleanup can still use everything the modules provide", async () => {

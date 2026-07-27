@@ -279,6 +279,67 @@ describe("Signal-driven graceful shutdown of a spawned application process", () 
             },
             PROCESS_TEST_TIMEOUT_MS
         );
+
+        test(
+            "with a progress observer attached, the forced exit is announced THROUGH the observer and the framework's own fallback line is suppressed",
+            async () => {
+                // This is the shape a real `voltis serve` runs in: the console
+                // reporter is attached, so the operator's force-quit feedback
+                // comes from the observer. The two branches are mutually
+                // exclusive by design, and only asserting BOTH directions
+                // proves which one ran — a test that merely checked the
+                // observer fired would still pass if the fallback fired too.
+                const app = await startShutdownSignalsApp({
+                    SHUTDOWN_FIXTURE_ATTACH_OBSERVER: "true",
+                });
+                const abandonedRequest = requestHeldOpenFor(app, 5_000);
+
+                await Bun.sleep(120);
+                app.signal("SIGINT");
+
+                await Bun.sleep(DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS + 300);
+                app.signal("SIGINT");
+
+                const exit = await app.waitForExit();
+
+                expect(exit.exitCode).toBe(1);
+                expect(app.standardOutput).toContain("FIXTURE_OBSERVER_SAW_FORCED_EXIT:SIGINT");
+                expect(app.standardError).not.toContain("Forced exit: second SIGINT received");
+                expect(await abandonedRequest).toEqual({ ending: "connection-cut" });
+            },
+            PROCESS_TEST_TIMEOUT_MS
+        );
+
+        test(
+            "an observer that throws while announcing the forced exit is reported on stderr and does not prevent the exit",
+            async () => {
+                // The announcement runs microseconds before `process.exit(1)`,
+                // so a throwing observer must neither abort the exit nor
+                // vanish silently — the notice is written straight to stderr
+                // because the logger cannot be trusted at that point.
+                const app = await startShutdownSignalsApp({
+                    SHUTDOWN_FIXTURE_ATTACH_OBSERVER: "true",
+                    SHUTDOWN_FIXTURE_OBSERVER_THROWS: "true",
+                });
+                const abandonedRequest = requestHeldOpenFor(app, 5_000);
+
+                await Bun.sleep(120);
+                app.signal("SIGINT");
+
+                await Bun.sleep(DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS + 300);
+                app.signal("SIGINT");
+
+                const exit = await app.waitForExit();
+
+                expect(exit.exitCode).toBe(1);
+                expect(app.standardError).toContain(
+                    "A shutdown observer failed while announcing the forced exit"
+                );
+                expect(app.standardError).toContain("Observer refused to announce SIGINT");
+                expect(await abandonedRequest).toEqual({ ending: "connection-cut" });
+            },
+            PROCESS_TEST_TIMEOUT_MS
+        );
     });
 
     describe("The shutdown watchdog when a step never finishes", () => {

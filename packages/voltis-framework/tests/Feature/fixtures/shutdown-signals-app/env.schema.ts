@@ -15,4 +15,6 @@ export const envSchema = defineEnvSchema({
     // callback that never resolves, so the shutdown watchdog is the only
     // thing that can end the process.
     SHUTDOWN_FIXTURE_HANG_CALLBACK: { type: "boolean", default: false },
+    SHUTDOWN_FIXTURE_ATTACH_OBSERVER: { type: "boolean", default: false },
+    SHUTDOWN_FIXTURE_OBSERVER_THROWS: { type: "boolean", default: false },
 });

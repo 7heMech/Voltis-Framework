@@ -10,6 +10,7 @@ import { HttpServer } from "@voltis/modules/Server/HttpServer";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { defaultTestExpander } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
+import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
 
 /**
  * The Bun transport ceiling derivation — `resolveBunBodySizeCeiling()`
@@ -86,134 +87,6 @@ function sleep(milliseconds: number): Promise<void>
     return new Promise<void>((resolve) => {
         setTimeout(resolve, milliseconds);
     });
-}
-
-type RawHttpResponse = {
-    readonly statusLine: string;
-    readonly headerBlock: string;
-    readonly body: string;
-};
-
-type KeepAliveConnection = {
-    readonly sendGetRequest: (path: string) => void;
-    readonly readNextResponse: () => Promise<RawHttpResponse>;
-    readonly close: () => void;
-};
-
-/**
- * Split one complete HTTP/1.1 response off the front of the buffered bytes,
- * or return null while it is still incomplete. Content-Length framing is
- * enough here: every response these tests read is a small buffered body.
- */
-function splitFramedResponse(
-    bufferedText: string
-): { readonly response: RawHttpResponse; readonly remainder: string } | null
-{
-    const headerBlockEnd = bufferedText.indexOf("\r\n\r\n");
-
-    if (headerBlockEnd === -1)
-    {
-        return null;
-    }
-
-    const head = bufferedText.slice(0, headerBlockEnd);
-    const contentLengthMatch = /\r\ncontent-length:\s*(\d+)/i.exec(`\r\n${head}`);
-    const contentLength = contentLengthMatch === null ? 0 : Number(contentLengthMatch[1]);
-    const bodyStart = headerBlockEnd + 4;
-
-    if (bufferedText.length - bodyStart < contentLength)
-    {
-        return null;
-    }
-
-    const [statusLine, ...headerLines] = head.split("\r\n");
-
-    return {
-        response: {
-            statusLine: statusLine ?? "",
-            headerBlock: headerLines.join("\r\n"),
-            body: bufferedText.slice(bodyStart, bodyStart + contentLength),
-        },
-        remainder: bufferedText.slice(bodyStart + contentLength),
-    };
-}
-
-/**
- * Open a raw TCP keep-alive connection and speak HTTP/1.1 over it by hand.
- *
- * `fetch` is not usable for the draining-guard test: it opens a fresh
- * connection per call, and a fresh connection is refused at the TCP level
- * once the listener has closed — which never reaches the fetch closure's
- * guard. Only a request arriving on an ALREADY-ESTABLISHED connection is
- * still delivered to the closure (Bun 1.3.14), which is exactly the case the
- * `503` guard exists for.
- */
-async function openKeepAliveConnection(port: number): Promise<KeepAliveConnection>
-{
-    let bufferedText = "";
-    let connectionFailure: Error | null = null;
-    let wakeReader: (() => void) | null = null;
-
-    const socket = await Bun.connect({
-        hostname: "127.0.0.1",
-        port: port,
-        socket: {
-            data: function(_socket, chunk: Buffer): void
-            {
-                bufferedText += chunk.toString("utf-8");
-                wakeReader?.();
-            },
-            error: function(_socket, socketError: Error): void
-            {
-                // Surfaced by readNextResponse rather than swallowed — a
-                // connection that dies mid-test must fail the test loudly,
-                // not time out with an unexplained empty buffer.
-                connectionFailure = socketError;
-                wakeReader?.();
-            },
-        },
-    });
-
-    return {
-        sendGetRequest: function(path: string): void
-        {
-            socket.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: keep-alive\r\n\r\n`);
-        },
-        readNextResponse: async function(): Promise<RawHttpResponse>
-        {
-            const deadline = performance.now() + 3_000;
-
-            for (;;)
-            {
-                const framed = splitFramedResponse(bufferedText);
-
-                if (framed !== null)
-                {
-                    bufferedText = framed.remainder;
-                    return framed.response;
-                }
-
-                if (connectionFailure !== null)
-                {
-                    throw new Error(`The keep-alive connection failed before a complete response arrived: ${connectionFailure}`);
-                }
-
-                if (performance.now() > deadline)
-                {
-                    throw new Error(`Timed out waiting for a complete response. Buffered: ${JSON.stringify(bufferedText)}`);
-                }
-
-                await new Promise<void>((resolve) => {
-                    wakeReader = resolve;
-                    setTimeout(resolve, 10);
-                });
-            }
-        },
-        close: function(): void
-        {
-            socket.end();
-        },
-    };
 }
 
 describe("HttpServer Bun body-size ceiling", () => {
@@ -385,7 +258,7 @@ describe("HttpServer shutdown drain", () => {
 
     async function openTrackedConnection(port: number): Promise<KeepAliveConnection>
     {
-        const connection = await openKeepAliveConnection(port);
+        const connection = await KeepAliveConnection.open(port);
         openedConnections.push(connection);
 
         return connection;
@@ -713,6 +586,74 @@ describe("HttpServer shutdown drain", () => {
             expect(response.status).toBe(200);
             expect(await response.text()).toBe("finished");
             expect(abortWasObserved).toBe(false);
+        });
+    });
+
+    describe("a response stream armed while the drain is already running", () => {
+        test("is ended immediately rather than living past the deadline the fan-out already passed", async () => {
+            // The narrow window this covers: a request that entered the fetch
+            // closure BEFORE the drain began (so the 503 guard never saw it)
+            // but only arms its stream afterwards. The registry fan-out has
+            // already swept every stream it could see, so without the
+            // draining re-check in the closure this stream would never be
+            // ended — it would hold its connection open indefinitely and pin
+            // the process the shutdown is trying to end.
+            const handlerReachedGate = createManualGate();
+            const armGate = createTrackedGate();
+            let armedStreamSignal: AbortSignal | null = null;
+
+            const router = new Router();
+            const streamingHandler: RoutePlainHandler = async (context) => {
+                handlerReachedGate.open();
+                await armGate.waitUntilOpened();
+
+                context.response.eventStream(async () => {
+                    // Never resolves on its own: only the shutdown teardown
+                    // can end this stream, which is the point of the test.
+                    await new Promise<void>(() => {});
+                });
+
+                armedStreamSignal = context.request.signal;
+
+                return context.response;
+            };
+
+            router.get("/arms-late", streamingHandler);
+
+            const server = startTrackedServer(router);
+            // The outcome handlers are attached at creation, not awaited at
+            // the end: the drain tears this connection down, so the promise
+            // settles mid-test and an unattached rejection would surface as
+            // an unhandled error against whichever test is running.
+            const responseSettled = fetch(`http://127.0.0.1:${server.boundPort}/arms-late`).then(
+                async (response) => { await response.body?.cancel(); },
+                () => undefined
+            );
+
+            // The handler is inside the closure and past the draining guard.
+            await handlerReachedGate.waitUntilOpened();
+
+            const stopPromise = server.stop({ httpDrainTimeoutMs: 50 });
+
+            // Only now does the handler arm its stream — after the drain
+            // began and after its deadline fan-out has run.
+            await sleep(120);
+            armGate.open();
+
+            // Let the parked handler resume and actually arm its stream —
+            // opening the gate only schedules its continuation.
+            await sleep(50);
+            await stopPromise;
+
+            expect(armedStreamSignal).not.toBeNull();
+            // Ended by the shutdown path specifically, identified by the
+            // shared sentinel — a client disconnect or a discard would abort
+            // with a different reason and pass a weaker assertion.
+            expect((armedStreamSignal as unknown as AbortSignal).aborted).toBe(true);
+            expect((armedStreamSignal as unknown as AbortSignal).reason)
+                .toBe(RequestAbortBroker.serverShutdownReason);
+
+            await responseSettled;
         });
     });
 
