@@ -137,11 +137,14 @@ export class ShutdownConsoleReporter implements ShutdownObserver
         if (report.outcome === "timed-out")
         {
             const timedOut = report.timedOut;
+            // The detail can be a userland-authored module name — sanitised
+            // at the echo boundary so a crafted name cannot smuggle
+            // terminal escape sequences into the summary line.
             const describedStep = timedOut === undefined
                 ? "an unknown step"
                 : timedOut.detail === null
                     ? `'${timedOut.step}'`
-                    : `'${timedOut.step}' (${timedOut.detail})`;
+                    : `'${timedOut.step}' (${this.io.sanitise(timedOut.detail)})`;
             const budget = timedOut === undefined ? report.durationMs : timedOut.timeoutMs;
 
             this.io.error(
@@ -207,7 +210,10 @@ export class ShutdownConsoleReporter implements ShutdownObserver
             return;
         }
 
-        const detailSuffix = record.detail === null ? "" : ` (${record.detail})`;
+        // The detail can be a userland-authored module name — sanitised at
+        // the echo boundary so a crafted name cannot smuggle terminal
+        // escape sequences into the warning line.
+        const detailSuffix = record.detail === null ? "" : ` (${this.io.sanitise(record.detail)})`;
         this.io.warn(`⚠ Shutdown step '${record.step}'${detailSuffix} failed — continuing (details in the log)`);
     }
 

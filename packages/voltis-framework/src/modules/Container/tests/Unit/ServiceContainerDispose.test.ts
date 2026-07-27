@@ -244,6 +244,32 @@ describe("ServiceContainer disposal", () => {
             expect(readErrorMessage(thrownError)).toContain("Cannot open a request scope on a disposed service container");
         });
 
+        test("loadConstructorByClassKey() rejects with ContainerDisposedError naming the attempted action 'load a constructor by class key'", async () => {
+            const container = createTestServiceContainer();
+            container.dispose();
+
+            const thrownError = await captureThrownError(
+                () => container.loadConstructorByClassKey("modules/Billing/InvoiceService.ts#InvoiceService")
+            );
+
+            expect(thrownError).toBeInstanceOf(ContainerDisposedError);
+            expect(readErrorMessage(thrownError)).toContain(
+                "Cannot load a constructor by class key on a disposed service container"
+            );
+        });
+
+        test("getInvocationParameterResolver() throws ContainerDisposedError naming the attempted action 'resolve invocation parameters' — the entry point every controller action and console command dispatch takes", () => {
+            const container = createTestServiceContainer();
+            container.dispose();
+
+            const thrownError = captureSynchronouslyThrownError(() => container.getInvocationParameterResolver());
+
+            expect(thrownError).toBeInstanceOf(ContainerDisposedError);
+            expect(readErrorMessage(thrownError)).toContain(
+                "Cannot resolve invocation parameters on a disposed service container"
+            );
+        });
+
         test("the two guards report different attempted actions, so the error names what was actually attempted", async () => {
             const container = createTestServiceContainer();
             container.dispose();

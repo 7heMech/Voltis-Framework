@@ -457,6 +457,33 @@ describe("ShutdownConsoleReporter", () => {
     });
 
     describe("failed steps", () => {
+        test("a userland module name carrying terminal escape sequences is defanged — control characters are stripped from the failure line at the echo boundary", () => {
+            // ESC (U+001B) introduces ANSI/CSI/OSC sequences (recolour the
+            // terminal, retitle the window, move the cursor), BEL (U+0007)
+            // terminates an OSC payload, and a raw newline would let a
+            // crafted module name spoof a whole extra output line. The
+            // sanitiser strips the control characters; the printable
+            // remainder stays visible so the log still shows what was sent.
+            const hostileModuleName = "Billing\u001B[31m\u001B]0;pwned\u0007\nFAKE LINE";
+
+            // Drift guards: the escapes really are the control bytes this
+            // case exists to exercise.
+            expect(hostileModuleName.charCodeAt(7)).toBe(0x1b);
+            expect(hostileModuleName.charCodeAt(12)).toBe(0x1b);
+            expect(hostileModuleName.charCodeAt(21)).toBe(0x07);
+            expect(hostileModuleName.charCodeAt(22)).toBe(0x0a);
+
+            const captured = createReporter();
+
+            captured.reporter.stepFinished(failedStep("userland-module-hooks", 4, hostileModuleName));
+
+            expect(captured.stderrLines()).toEqual([
+                "⚠ Shutdown step 'userland-module-hooks' (Billing[31m]0;pwnedFAKE LINE) failed — continuing (details in the log)",
+            ]);
+            expect(captured.stderrText().includes("\u001B")).toBe(false);
+            expect(captured.stderrText().includes("\u0007")).toBe(false);
+        });
+
         test("a failed drain warns on stderr naming the step and prints no drained line", () => {
             const captured = createReporter();
 
@@ -540,6 +567,28 @@ describe("ShutdownConsoleReporter", () => {
             ]);
             expect(captured.stderrText()).not.toContain("30.5s");
             expect(captured.stdoutText()).toBe("");
+        });
+
+        test("a userland module name in the timed-out detail is defanged — escape introducers never reach the summary line", () => {
+            const hostileDetail = "Billing\u001B]0;pwned\u0007Module";
+
+            // Drift guard: the literal really carries ESC and BEL.
+            expect(hostileDetail.charCodeAt(7)).toBe(0x1b);
+            expect(hostileDetail.charCodeAt(16)).toBe(0x07);
+
+            const captured = createReporter();
+
+            captured.reporter.shutdownFinished(timedOutReport(30_000, {
+                step: "userland-module-hooks",
+                detail: hostileDetail,
+                timeoutMs: 30_000,
+            }));
+
+            expect(captured.stderrLines()).toEqual([
+                "✗ Shutdown timed out after 30.0s during 'userland-module-hooks' (Billing]0;pwnedModule) — forcing exit",
+            ]);
+            expect(captured.stderrText().includes("\u001B")).toBe(false);
+            expect(captured.stderrText().includes("\u0007")).toBe(false);
         });
 
         test("a hung step with no sub-unit detail is quoted alone, with no empty parenthetical", () => {

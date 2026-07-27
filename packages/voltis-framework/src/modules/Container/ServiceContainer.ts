@@ -446,11 +446,19 @@ export class ServiceContainer
      */
     public async loadConstructorByClassKey(classKey: string): Promise<ServiceConstructor>
     {
+        this.assertNotDisposed("load a constructor by class key");
+
         return this.dependencyResolver.loadConstructorByClassKey(classKey);
     }
 
     public getInvocationParameterResolver(): InvocationParameterResolver
     {
+        // Guarded like resolve(): this getter is how the kernels reach
+        // parameter resolution for every controller action and console
+        // command, so it must fail as loud as the direct paths once the
+        // container has released its instances.
+        this.assertNotDisposed("resolve invocation parameters");
+
         return this.invocationParameterResolver;
     }
 
