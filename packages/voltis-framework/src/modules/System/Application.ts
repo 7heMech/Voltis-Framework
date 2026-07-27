@@ -946,8 +946,9 @@ export class Application
     /**
      * Resolve the optional `app.shutdown` block against the framework
      * defaults, failing the boot loud on malformed values. A present
-     * `drainTimeoutMs` above `timeoutMs` is coherent but suspicious — the
-     * watchdog would cut the drain short — so it warns rather than fails.
+     * `httpDrainTimeoutMs` above `timeoutMs` is coherent but suspicious —
+     * the watchdog would cut the drain short — so it warns rather than
+     * fails.
      */
     private resolveShutdownConfig(): ResolvedShutdownConfig
     {
