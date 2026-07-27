@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
+import type { EventStreamHeartbeat } from "@voltis/modules/Http/Streaming/EventStreamHeartbeat";
 import { EventStreamClosedError } from "@voltis/modules/Http/Streaming/Errors/EventStreamClosedError";
 import { StreamClosedError } from "@voltis/modules/Http/Streaming/Errors/StreamClosedError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
@@ -96,6 +97,24 @@ async function drainToCompletion(
     }
 
     throw new Error(`The stream did not complete within ${maximumReads} reads.`);
+}
+
+// The heartbeat is engine-internal with no public surface — a leaked
+// interval is exactly the resource nothing outside the engine can witness
+// — so the timer-clearing regression tests read it off the private field
+// and observe `isRunning` directly.
+type HeartbeatOwner = { readonly heartbeat: EventStreamHeartbeat | null };
+
+function readHeartbeat(engine: StreamedResponseBody): EventStreamHeartbeat
+{
+    const heartbeat = (engine as unknown as HeartbeatOwner).heartbeat;
+
+    if (heartbeat === null)
+    {
+        throw new Error("The engine under test carries no heartbeat — construct it with forEventStream().");
+    }
+
+    return heartbeat;
 }
 
 function httpRecordsAtLevel(transport: CapturingTransport, level: LogLevel): readonly LogRecord[]
@@ -1195,18 +1214,32 @@ describe("StreamedResponseBody", () =>
         test("Regression: writer close clears the heartbeat timer — the runner would hang on a leaked interval", async () =>
         {
             const broker = RequestAbortBroker.standalone();
+            const closeGate = deferred();
 
             const engine = StreamedResponseBody.forEventStream(async (stream) =>
             {
                 await stream.send("only frame");
+                await closeGate.promise;
                 stream.close();
             }, broker, 15);
 
             const reader = engine.readable.getReader();
 
             expect(decodeChunk((await reader.read()).value)).toBe("data: only frame\n\n");
+
+            // The first pull armed the interval, and the producer is parked
+            // on the gate — a race-free window to pin the precondition, so
+            // the "not running" below can never be vacuously green.
+            expect(readHeartbeat(engine).isRunning).toBe(true);
+
+            closeGate.resolve();
+
             expect((await reader.read()).done).toBe(true);
             expect(broker.signal.aborted).toBe(false);
+
+            // The direct observation: close cleared the interval itself,
+            // not merely silenced the frames it would have written.
+            expect(readHeartbeat(engine).isRunning).toBe(false);
 
             // Past several intervals after the close: a still-armed timer
             // would tick into a closed controller here (and pin the runner
@@ -1229,10 +1262,17 @@ describe("StreamedResponseBody", () =>
             const reader = engine.readable.getReader();
             expect(decodeChunk((await reader.read()).value)).toBe("data: tick\n\n");
 
+            // The first pull armed the interval, and the producer is parked
+            // on the gate — a race-free window to pin the precondition.
+            expect(readHeartbeat(engine).isRunning).toBe(true);
+
             await reader.cancel("client gone");
 
             expect(broker.signal.aborted).toBe(true);
             expect(engine.isEnded).toBe(true);
+
+            // The direct observation: cancellation cleared the interval.
+            expect(readHeartbeat(engine).isRunning).toBe(false);
 
             // Past several intervals after teardown: no tick may fire into
             // the cancelled stream, and no interval may outlive the test.
@@ -1249,15 +1289,24 @@ describe("StreamedResponseBody", () =>
             {
                 const broker = RequestAbortBroker.standalone();
                 const producerFailure = new Error("SSE producer exploded after one event");
+                const failureGate = deferred();
 
                 const engine = StreamedResponseBody.forEventStream(async (stream) =>
                 {
                     await stream.send("tick");
+                    await failureGate.promise;
                     throw producerFailure;
                 }, broker, 15);
 
                 const reader = engine.readable.getReader();
                 expect(decodeChunk((await reader.read()).value)).toBe("data: tick\n\n");
+
+                // The first pull armed the interval, and the producer is
+                // parked on the gate — a race-free window to pin the
+                // precondition before the failure is released.
+                expect(readHeartbeat(engine).isRunning).toBe(true);
+
+                failureGate.resolve();
 
                 let caughtError: unknown = null;
 
@@ -1272,6 +1321,10 @@ describe("StreamedResponseBody", () =>
 
                 expect(caughtError).toBe(producerFailure);
                 expect(engine.isEnded).toBe(true);
+
+                // The direct observation: the failure path cleared the
+                // interval itself.
+                expect(readHeartbeat(engine).isRunning).toBe(false);
 
                 // Past several intervals after the failure: a leaked timer
                 // would tick into the errored controller, and a throwing
@@ -1488,9 +1541,17 @@ describe("StreamedResponseBody", () =>
             const reader = engine.readable.getReader();
             expect(decodeChunk((await reader.read()).value)).toBe(HEARTBEAT_FRAME);
 
+            // The frame above proves the interval genuinely armed and
+            // ticked; the producer is parked, so the window is race-free.
+            expect(readHeartbeat(engine).isRunning).toBe(true);
+
             engine.endForServerShutdown();
 
             expect(await drainToCompletion(reader)).toEqual([SHUTDOWN_FRAME]);
+
+            // The direct observation: the shutdown path cleared the
+            // interval itself.
+            expect(readHeartbeat(engine).isRunning).toBe(false);
 
             // Past several intervals after the shutdown: a surviving timer
             // would tick into the closed controller (and pin the runner

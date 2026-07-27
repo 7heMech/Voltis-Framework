@@ -51,4 +51,15 @@ export class EventStreamHeartbeat
         clearInterval(this.timer);
         this.timer = null;
     }
+
+    /**
+     * Whether the interval is currently armed — true only between
+     * `start()` and `stop()`. The observable half of the contract above:
+     * every terminal stream transition promises to clear the timer, and
+     * this is what lets that be verified rather than assumed.
+     */
+    public get isRunning(): boolean
+    {
+        return this.timer !== null;
+    }
 }
