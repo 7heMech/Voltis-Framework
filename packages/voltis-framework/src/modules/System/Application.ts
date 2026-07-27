@@ -69,9 +69,12 @@ export class Application
      * group, AND wrapper processes (`bun run` / `bun voltis`) forward the
      * signal to their child on top. Deliveries inside this window are
      * treated as the same operator action; only a signal arriving AFTER it
-     * — a deliberate second press — escalates to a forced exit.
+     * — a deliberate second press — escalates to a forced exit. The echo
+     * lands within a few milliseconds, so this window clears it by orders
+     * of magnitude while staying short enough that an impatient operator's
+     * second press still forces the exit.
      */
-    private static readonly DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS: number = 1_000;
+    private static readonly DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS: number = 500;
 
     private readonly basePath: string;
     private readonly router: Router;
