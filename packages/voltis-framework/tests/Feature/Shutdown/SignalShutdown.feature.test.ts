@@ -45,6 +45,12 @@ const FIXTURE_ENV_DEFAULTS: Readonly<Record<string, string>> = {
     APP_SHUTDOWN_TIMEOUT_MS: "30000",
     APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS: "10000",
     SHUTDOWN_FIXTURE_HANG_CALLBACK: "false",
+    // The observer knobs matter doubly: an ambient "true" in the runner's
+    // shell would attach the fixture observer in every test, suppressing
+    // the framework's fallback "Forced exit" stderr line and turning the
+    // not.toContain assertions below vacuously green.
+    SHUTDOWN_FIXTURE_ATTACH_OBSERVER: "false",
+    SHUTDOWN_FIXTURE_OBSERVER_THROWS: "false",
 };
 
 // A signal sent within this many milliseconds of the first is treated by the
@@ -93,6 +99,21 @@ function requestHeldOpenFor(
         async (response) => ({ ending: "completed" as const, body: await response.json() }),
         () => ({ ending: "connection-cut" as const })
     );
+}
+
+/**
+ * The dispatch handshake: wait for the fixture's `/slow` entry marker, so a
+ * signal sent afterwards is guaranteed to land while the request is
+ * genuinely in flight. A wall-clock sleep here would race dispatch across
+ * the process boundary — on a loaded machine the signal could win, close
+ * the listener, and refuse the request outright. Deliberately a separate
+ * step from `requestHeldOpenFor` rather than one combined async helper:
+ * `await` flattens a returned promise, and awaiting a helper that returns
+ * the held-request promise would silently wait for the whole RESPONSE.
+ */
+function waitForSlowRequestDispatch(app: SubprocessApp, delayMs: number): Promise<void>
+{
+    return app.waitForStandardOutput(`FIXTURE_SLOW_REQUEST_ENTERED:${delayMs}`);
 }
 
 describe("Signal-driven graceful shutdown of a spawned application process", () => {
@@ -150,10 +171,8 @@ describe("Signal-driven graceful shutdown of a spawned application process", () 
             async () => {
                 const app = await startShutdownSignalsApp();
                 const inFlightRequest = requestHeldOpenFor(app, 800);
+                await waitForSlowRequestDispatch(app, 800);
 
-                // Long enough for the request to be genuinely in flight, far
-                // short of the 800ms the route sleeps.
-                await Bun.sleep(150);
                 app.signal("SIGTERM");
 
                 const inFlightOutcome = await inFlightRequest;
@@ -191,8 +210,8 @@ describe("Signal-driven graceful shutdown of a spawned application process", () 
                 // asked to abandon.
                 const app = await startShutdownSignalsApp();
                 const inFlightRequest = requestHeldOpenFor(app, 700);
+                await waitForSlowRequestDispatch(app, 700);
 
-                await Bun.sleep(120);
                 app.signal("SIGINT");
                 await Bun.sleep(50);
                 app.signal("SIGINT");
@@ -225,8 +244,8 @@ describe("Signal-driven graceful shutdown of a spawned application process", () 
                 // arrived, not which name it carried.
                 const app = await startShutdownSignalsApp();
                 const inFlightRequest = requestHeldOpenFor(app, 700);
+                await waitForSlowRequestDispatch(app, 700);
 
-                await Bun.sleep(120);
                 app.signal("SIGINT");
                 await Bun.sleep(50);
                 app.signal("SIGTERM");
@@ -256,8 +275,8 @@ describe("Signal-driven graceful shutdown of a spawned application process", () 
                 // Far longer than the whole test needs, so the drain is
                 // guaranteed to still be running when the second signal lands.
                 const abandonedRequest = requestHeldOpenFor(app, 5_000);
+                await waitForSlowRequestDispatch(app, 5_000);
 
-                await Bun.sleep(120);
                 app.signal("SIGINT");
 
                 await Bun.sleep(DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS + 300);
@@ -293,8 +312,8 @@ describe("Signal-driven graceful shutdown of a spawned application process", () 
                     SHUTDOWN_FIXTURE_ATTACH_OBSERVER: "true",
                 });
                 const abandonedRequest = requestHeldOpenFor(app, 5_000);
+                await waitForSlowRequestDispatch(app, 5_000);
 
-                await Bun.sleep(120);
                 app.signal("SIGINT");
 
                 await Bun.sleep(DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS + 300);
@@ -322,8 +341,8 @@ describe("Signal-driven graceful shutdown of a spawned application process", () 
                     SHUTDOWN_FIXTURE_OBSERVER_THROWS: "true",
                 });
                 const abandonedRequest = requestHeldOpenFor(app, 5_000);
+                await waitForSlowRequestDispatch(app, 5_000);
 
-                await Bun.sleep(120);
                 app.signal("SIGINT");
 
                 await Bun.sleep(DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS + 300);

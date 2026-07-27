@@ -24,9 +24,12 @@ function resolveRequestedDelayMs(rawDelay: string | null): number
  *
  * - `GET /hello` — an instant response, used only to prove the server is
  *   genuinely serving before a signal is sent.
- * - `GET /slow?ms=<n>` — sleeps before responding, so a test can hold a
- *   request in flight across a real SIGTERM/SIGINT and check the client
- *   still receives the complete body.
+ * - `GET /slow?ms=<n>` — announces itself on stdout, then sleeps before
+ *   responding, so a test can hold a request in flight across a real
+ *   SIGTERM/SIGINT and check the client still receives the complete body.
+ *   The `FIXTURE_SLOW_REQUEST_ENTERED:<ms>` line is the dispatch handshake:
+ *   the spawning test waits for it before delivering a signal, so the
+ *   signal is guaranteed to land while the request is genuinely in flight.
  */
 export function registerShutdownProbeRoutes(router: Router): void
 {
@@ -36,6 +39,10 @@ export function registerShutdownProbeRoutes(router: Router): void
 
     router.get("/slow", async (context) => {
         const delayMs = resolveRequestedDelayMs(context.request.url.searchParams.get("ms"));
+
+        // The handshake line — by the time this reaches the parent's
+        // captured stdout, the request is tracked and inside its handler.
+        console.log(`FIXTURE_SLOW_REQUEST_ENTERED:${delayMs}`);
 
         await Bun.sleep(delayMs);
 

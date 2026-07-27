@@ -150,6 +150,38 @@ export class SubprocessApp
     }
 
     /**
+     * Wait until the app's captured stdout contains `fragment` — the
+     * deterministic handshake for "the child has demonstrably reached this
+     * point" (a fixture marker line, a framework log line), replacing
+     * wall-clock sleeps that would race the child on a loaded machine.
+     * Fails loud with everything captured so far when the fragment never
+     * appears, or when the app exits before writing it.
+     */
+    public async waitForStandardOutput(fragment: string, timeoutMs: number = 5_000): Promise<void>
+    {
+        const deadline = performance.now() + timeoutMs;
+
+        while (performance.now() < deadline)
+        {
+            if (this.capturedStandardOutput.includes(fragment))
+            {
+                return;
+            }
+
+            if (this.childProcess.exitCode !== null || this.childProcess.signalCode !== null)
+            {
+                throw new Error(this.describeOutputWaitFailure(fragment, "the app exited before writing it"));
+            }
+
+            await Bun.sleep(SubprocessApp.READY_POLL_INTERVAL_MS);
+        }
+
+        throw new Error(
+            this.describeOutputWaitFailure(fragment, `it never appeared within ${timeoutMs}ms`)
+        );
+    }
+
+    /**
      * Wait for the app to exit and report how it ended. Resolves only once the
      * output pumps have drained too, so the captured stdout / stderr include
      * every line written on the way out.
@@ -281,6 +313,15 @@ export class SubprocessApp
     {
         return (
             `The spawned fixture app ${reason} within ${readyTimeoutMs}ms.\n` +
+            `--- stdout ---\n${this.capturedStandardOutput}\n` +
+            `--- stderr ---\n${this.capturedStandardError}`
+        );
+    }
+
+    private describeOutputWaitFailure(fragment: string, reason: string): string
+    {
+        return (
+            `Waited for the app's stdout to contain ${JSON.stringify(fragment)}, but ${reason}.\n` +
             `--- stdout ---\n${this.capturedStandardOutput}\n` +
             `--- stderr ---\n${this.capturedStandardError}`
         );
