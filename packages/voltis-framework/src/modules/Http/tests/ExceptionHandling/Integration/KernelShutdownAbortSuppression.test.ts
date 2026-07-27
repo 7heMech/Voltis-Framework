@@ -21,22 +21,25 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 
 /**
  * The HTTP kernel's quiet-abort suppression, seen from the graceful-shutdown
- * side: when a handler unwinds because the server is draining, nobody is left
- * to read an error response, so the layered exception dispatch is skipped and
- * an empty 500 is returned with a single DEBUG record.
+ * side: when a handler unwinds because the server is draining, the layered
+ * exception dispatch is skipped and a single DEBUG record is written. The
+ * response depends on who is still listening — a drained request's socket is
+ * live, so the caller gets an empty 503 with the same Retry-After hint the
+ * drain guard gives new arrivals; a disconnected client left nobody to read
+ * anything, so that placeholder stays an empty 500.
  *
  * The behaviour under test is narrow and easy to get subtly wrong: the
- * suppression itself is shared with the client-disconnect case, and shutdown
- * differs ONLY in the debug wording. So every case here pins which of the two
- * messages was emitted, not merely that "a quiet record" appeared — a wording
- * chooser stuck on either branch would otherwise pass half this file.
+ * suppression itself is shared with the client-disconnect case, and the two
+ * causes diverge in debug wording AND response status. So every case here
+ * pins which of the two messages was emitted and which status was answered —
+ * a chooser stuck on either branch would otherwise pass half this file.
  *
  * The chooser is an IDENTITY check against `RequestAbortBroker.serverShutdownReason`
  * on the SIGNAL's reason, never on the shape of the thrown error, which is what
  * the mixed cases at the bottom of the file exist to pin.
  */
 
-const SHUTDOWN_SUPPRESSION_MESSAGE = "Server shutting down mid-request — handler unwound; suppressing error dispatch.";
+const SHUTDOWN_SUPPRESSION_MESSAGE = "Server shutting down mid-request — handler unwound; answering 503 and suppressing error dispatch.";
 const CLIENT_SUPPRESSION_MESSAGE = "Client disconnected mid-request — handler unwound; suppressing error dispatch.";
 
 // A userland global exception handler that records its invocations and renders
@@ -143,7 +146,7 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
 
     describe("a handler unwinding while the request signal carries the shutdown sentinel", () =>
     {
-        test("takes the quiet path — empty 500, no userland handler dispatch, and one DEBUG record naming the SHUTDOWN rather than a client disconnect", async () =>
+        test("takes the quiet path — an empty 503 with a Retry-After hint, no userland handler dispatch, and one DEBUG record naming the SHUTDOWN rather than a client disconnect", async () =>
         {
             const broker = RequestAbortBroker.standalone();
             const router = new Router();
@@ -173,7 +176,11 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
                 // shared sentinel, not some look-alike DOMException.
                 expect(broker.signal.reason).toBe(RequestAbortBroker.serverShutdownReason);
 
-                expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                // A drained request's socket is still live, so the answer is
+                // the retryable drain status — the same story the server's
+                // refusal path tells new arrivals — never an app-bug 500.
+                expect(response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+                expect(response.headers.get("Retry-After")).toBe("1");
                 expect(await response.text()).toBe("");
                 expect(ShutdownProbeGlobalHandler.reportCount).toBe(0);
                 expect(ShutdownProbeGlobalHandler.renderCount).toBe(0);
@@ -230,7 +237,7 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
             }
         });
 
-        test("is worded as a shutdown even when the handler unwinds with a FRESH AbortError rather than the sentinel — the wording follows the signal's reason, not the thrown error", async () =>
+        test("answers 503 and is worded as a shutdown even when the handler unwinds with a FRESH AbortError rather than the sentinel — both follow the signal's reason, not the thrown error", async () =>
         {
             const broker = RequestAbortBroker.standalone();
             const router = new Router();
@@ -255,7 +262,8 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
                 const response = await httpKernel.handle(createBrokeredContext("/drain-via-upstream", broker));
                 await flushTestLogger();
 
-                expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+                expect(response.headers.get("Retry-After")).toBe("1");
                 expect(await response.text()).toBe("");
                 expect(ShutdownProbeGlobalHandler.renderCount).toBe(0);
 
@@ -271,7 +279,7 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
 
     describe("the wording chooser is gated on the signal's reason identity", () =>
     {
-        test("a client-disconnect unwind through the SAME suppression path is worded as a disconnect, never as a shutdown", async () =>
+        test("a client-disconnect unwind through the SAME suppression path is worded as a disconnect and keeps the empty 500 — no retry hint for a caller who left", async () =>
         {
             // The companion to the shutdown cases above: without this, a
             // chooser hard-wired to the shutdown branch would pass every
@@ -296,6 +304,7 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
                 await flushTestLogger();
 
                 expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(response.headers.get("Retry-After")).toBeNull();
                 expect(countSuppressionRecords(capturingTransport, CLIENT_SUPPRESSION_MESSAGE)).toBe(1);
                 expect(countSuppressionRecords(capturingTransport, SHUTDOWN_SUPPRESSION_MESSAGE)).toBe(0);
             }
@@ -305,7 +314,7 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
             }
         });
 
-        test("a request that disconnected BEFORE the drain reached it keeps the disconnect wording, even though the handler unwinds with the shutdown sentinel", async () =>
+        test("a request that disconnected BEFORE the drain reached it keeps the disconnect wording and the empty 500, even though the handler unwinds with the shutdown sentinel", async () =>
         {
             // The abort reason is frozen at the first abort, so a drain that
             // arrives second cannot claim a request the client already
@@ -336,7 +345,10 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
                 // not simply "no sentinel anywhere".
                 expect(broker.signal.reason).not.toBe(RequestAbortBroker.serverShutdownReason);
 
+                // The response follows the frozen reason too: the client left
+                // first, so no drain status and no retry hint are owed.
                 expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+                expect(response.headers.get("Retry-After")).toBeNull();
                 expect(await response.text()).toBe("");
                 expect(ShutdownProbeGlobalHandler.renderCount).toBe(0);
 

@@ -226,19 +226,33 @@ export class HttpKernel
 
             // A handler that unwound because its request signal fired — the
             // client disconnected, or the server is draining for shutdown —
-            // is not an application failure: nobody will act on an error
-            // response, so the layered handler dispatch is skipped and the
-            // event is recorded at debug level rather than as a noisy
-            // error-level 500. The two causes share one suppression path
-            // and differ only in the debug wording.
+            // is not an application failure: the layered handler dispatch is
+            // skipped and the event is recorded at debug level rather than
+            // as a noisy error-level 500. The two causes share the quiet
+            // path but differ in who is still listening: a drained request's
+            // socket is live, so the caller gets the same 503 + Retry-After
+            // the drain guard gives new arrivals (retryable against the
+            // replacement instance — a bare 500 would read as an app bug no
+            // sane retry policy retries); a disconnected client left nobody
+            // to read anything, so that placeholder stays an empty 500.
+            // Connection teardown is not signalled here — the framework
+            // never sets hop-by-hop headers; the server's drain guard owns
+            // ending the connection.
             if (this.isClientAbortError(originalError, context))
             {
-                const suppressionMessage = this.isServerShutdownAbort(context)
-                    ? "Server shutting down mid-request — handler unwound; suppressing error dispatch."
-                    : "Client disconnected mid-request — handler unwound; suppressing error dispatch.";
+                if (this.isServerShutdownAbort(context))
+                {
+                    log().channel("HTTP").debug(
+                        "Server shutting down mid-request — handler unwound; answering 503 and suppressing error dispatch.",
+                        { method: context.request.method, path: context.request.path }
+                    );
+
+                    context.response.empty(HttpStatus.SERVICE_UNAVAILABLE).setHeader("Retry-After", "1");
+                    return await this.finaliseResponse(context, null);
+                }
 
                 log().channel("HTTP").debug(
-                    suppressionMessage,
+                    "Client disconnected mid-request — handler unwound; suppressing error dispatch.",
                     { method: context.request.method, path: context.request.path }
                 );
 
