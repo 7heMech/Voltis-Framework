@@ -296,10 +296,17 @@ export class StreamedResponseBody
                 this.controller?.error(this.broker.signal.reason);
             }
         }
-        catch
+        catch (controllerError)
         {
             // The controller was already closed or errored — the stream is
-            // finished either way; nothing further to tear down.
+            // finished either way; record the race rather than swallow it.
+            log().channel("HTTP").debug(
+                "Ending a response stream for shutdown found its controller already terminal — nothing further to tear down.",
+                {
+                    ...this.describeRequestForLog(),
+                    error: controllerError instanceof Error ? controllerError.message : String(controllerError),
+                }
+            );
         }
 
         this.broker.release();

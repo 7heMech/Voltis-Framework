@@ -461,10 +461,15 @@ export class ShutdownCoordinator
             {
                 notify(observer);
             }
-            catch
+            catch (observerError)
             {
                 // Observers are presentation only — a throwing one must
                 // never be able to break the shutdown sequence itself.
+                // Surface the failure on stderr directly: by the
+                // logger-close step the logger cannot be relied on.
+                process.stderr.write(
+                    `A shutdown observer failed while being notified: ${String(observerError)}\n`
+                );
             }
         }
     }
