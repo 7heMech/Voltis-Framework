@@ -194,15 +194,15 @@ export class RequestAbortBroker
      * released. The active-request registry keys its untracking off this,
      * because release-exactly-once IS the request's terminal invariant.
      */
-    public onRelease(listener: () => void): void
+    public onRelease(releaseListener: () => void): void
     {
         if (this.released === true)
         {
-            listener();
+            releaseListener();
             return;
         }
 
-        this.releaseListeners.push(listener);
+        this.releaseListeners.push(releaseListener);
     }
 
     /**
@@ -232,12 +232,22 @@ export class RequestAbortBroker
         this.nativeSignal = null;
         this.nativeAbortListener = null;
 
-        const listeners = this.releaseListeners;
+        this.notifyReleaseListeners();
+    }
+
+    /**
+     * Fire every registered release listener exactly once, clearing the
+     * list first so a listener registered DURING notification (via
+     * `onRelease` on an already-released broker) is not re-run.
+     */
+    private notifyReleaseListeners(): void
+    {
+        const releaseListenersToNotify = this.releaseListeners;
         this.releaseListeners = [];
 
-        for (const listener of listeners)
+        for (const releaseListener of releaseListenersToNotify)
         {
-            listener();
+            releaseListener();
         }
     }
 
