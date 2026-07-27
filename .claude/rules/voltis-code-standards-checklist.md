@@ -108,12 +108,6 @@ A field initialised to a value that is not yet the case is a lie the debugger wi
 
 If a nullable field feels awkward, that awkwardness is the honest cost of the value genuinely not existing yet — pay it rather than hiding it behind a plausible default.
 
-## 7. Do not invent fixes for problems nobody reported
-
-When a review comment expresses unease rather than a defect ("that sounds messy", "I'm not sure about this"), the correct first move is to **ask what outcome is wanted** — not to ship machinery that addresses a guess. Unrequested code added to soothe a hypothetical is worse than the hypothetical: it is now real surface area that must be maintained, reviewed, and eventually removed.
-
-Equally: a constraint that applies to *new* code being written is not a reason to refactor existing code. Say precisely which scope a concern touches before anyone acts on it.
-
 ---
 
 ## The sweep
@@ -126,6 +120,6 @@ grep -rnE "catch\s*(\([^)]*\))?\s*\{\s*$" --include="*.ts" src/ | head
 grep -rn "catch(() => {})" --include="*.ts" src/
 ```
 
-Greps only catch the mechanical items — 3 through 7 need eyes on the diff. Read the changed hunks once, asking of each: *would a maintainer with no context misread this?*
+Greps only catch the mechanical items — 3 through 6 need eyes on the diff. Read the changed hunks once, asking of each: *would a maintainer with no context misread this?*
 
 When a sweep flags a line, check whether it is genuinely yours (`git diff master -- '*.ts' | grep -E "^\+.*<pattern>"`) before acting — a pre-existing line that merely moved during a re-indent is not this change's to fix.
