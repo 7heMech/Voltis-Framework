@@ -309,7 +309,14 @@ export class HttpServer
             // Forward-compat nudge only: on Bun 1.3.14 a force-stop after a
             // prior stop() neither closes connections nor settles, so it is
             // never awaited — the registry fan-out above is the real force.
-            void server.stop(true).catch(() => {});
+            void server.stop(true).catch((forceStopError: unknown) =>
+            {
+                log().channel("Server").debug(
+                    "The force-stop nudge after the drain deadline was rejected — " +
+                    "the registry fan-out has already terminated every tracked request.",
+                    { error: forceStopError instanceof Error ? forceStopError.message : String(forceStopError) }
+                );
+            });
 
             const settledAfterTermination = await HttpServer.promiseSettledWithin(
                 gracefulStop,

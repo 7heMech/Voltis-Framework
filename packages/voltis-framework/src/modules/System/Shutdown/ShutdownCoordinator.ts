@@ -428,7 +428,14 @@ export class ShutdownCoordinator
         try
         {
             await Promise.race([
-                this.logger.close().catch(() => {}),
+                this.logger.close().catch((loggerCloseError: unknown) =>
+                {
+                    // The logger is the thing that failed, so stderr is the
+                    // only channel left to report it on.
+                    process.stderr.write(
+                        `The logger failed to close during a timed-out shutdown: ${String(loggerCloseError)}\n`
+                    );
+                }),
                 new Promise<void>((resolve) =>
                 {
                     graceTimer = setTimeout(resolve, ShutdownCoordinator.WATCHDOG_LOGGER_GRACE_MS);
