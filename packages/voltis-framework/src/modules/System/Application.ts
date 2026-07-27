@@ -924,9 +924,14 @@ export class Application
             {
                 observer.forcedExit(signalName);
             }
-            catch
+            catch (observerError)
             {
-                // The forced exit proceeds regardless of observer failures.
+                // The forced exit proceeds regardless — but surface the
+                // observer failure synchronously (the logger cannot be
+                // trusted this close to process.exit).
+                process.stderr.write(
+                    `A shutdown observer failed while announcing the forced exit: ${String(observerError)}\n`
+                );
             }
         }
 
