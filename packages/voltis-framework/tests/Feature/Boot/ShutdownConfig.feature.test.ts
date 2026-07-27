@@ -9,6 +9,7 @@ import { getGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { InvalidShutdownTimeoutError } from "@voltis/modules/System/Config/InvalidShutdownTimeoutError";
 import { Application } from "@voltis/modules/System/main";
 import { FeatureApp } from "../Support/FeatureApp";
+import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 
 // Env vars the env-driven cases below set. They are snapshotted, cleared
@@ -144,6 +145,64 @@ async function captureBootErrorForShutdownBlock(shutdownBlockSource: string): Pr
     return captureBootError(await createTemporaryAppWithShutdownBlock(shutdownBlockSource));
 }
 
+/**
+ * Compose a COMPLETE bootable app from the shared `minimal-app` base, varying
+ * only `config/app.ts`'s `shutdown` block. Used by the cases that boot all the
+ * way through and read resolved values back out — as opposed to the partial
+ * temp apps above, which stop at the next required-config gate on purpose.
+ *
+ * Composing rather than committing a folder per scenario keeps the one line
+ * that differs visible here, instead of buried in an otherwise-identical copy
+ * of eight config files.
+ */
+/**
+ * The logging config a scenario needs when it asserts on a boot-time log
+ * line. The shared base routes to the `null` transport (no I/O), so a test
+ * reading console output must opt in — JSON format keeps the record free of
+ * terminal colour codes so substring assertions stay exact, and the `warn`
+ * floor keeps the rest of the boot narrative out of the capture.
+ */
+const CONSOLE_LOGGING_OVERRIDE: Readonly<Record<string, string>> = {
+    "config/logging.ts": `import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
+
+export const loggingConfig: LoggingConfigShape = {
+    level: "warn",
+    default: "app",
+    channels: [{ name: "app" }],
+    transports: [{ driver: "console", format: "json" }],
+};
+`,
+};
+
+async function composeAppWithShutdownBlock(
+    shutdownBlockSource: string,
+    extraOverrides: Readonly<Record<string, string>> = {}
+): Promise<string>
+{
+    // An empty source composes an app with NO `shutdown` key at all — the
+    // distinct case from a present-but-empty block, and the one that proves
+    // the framework defaults apply silently.
+    const shutdownEntry = shutdownBlockSource === ""
+        ? ""
+        : `\n    shutdown: ${shutdownBlockSource},`;
+
+    // Literals rather than `env()` reads: this app's identity is fixed by the
+    // scenario, and the composer already gives every call a fresh path so
+    // nothing is frozen by Bun's per-path module cache.
+    return FeatureFixtureComposer.compose("minimal-app", {
+        "config/app.ts": `export const appConfig = {
+    name: "ShutdownConfigFixtureApp",
+    url: "http://127.0.0.1",
+    hostname: "127.0.0.1",
+    port: 0,
+    key: "base64:JH/wAIkOeWJU69NBrV3wz3O+vVrsvttkjGK5XtMVrLw=",
+    previousKeys: "",${shutdownEntry}
+};
+`,
+        ...extraOverrides,
+    });
+}
+
 function readErrorMessage(error: unknown): string
 {
     return error instanceof Error ? error.message : String(error);
@@ -199,7 +258,7 @@ describe("Application boot — app.shutdown timings (feature)", () => {
             // timed-out run, so this asserts only what a black-box caller can
             // honestly see: the block really is absent from the config tree,
             // and boot still completed.
-            const featureApp = await FeatureApp.boot("shutdown-config/defaults-absent");
+            const featureApp = await FeatureApp.boot(await composeAppWithShutdownBlock(""));
 
             expect(featureApp.app.config<unknown>("app.shutdown")).toBeUndefined();
             expect(featureApp.app.config<number>("app.port")).toBe(0);
@@ -238,7 +297,7 @@ describe("Application boot — app.shutdown timings (feature)", () => {
 
     describe("valid explicit timings", () => {
         test("httpDrainTimeoutMs: 0 (the documented no-grace-window mode) boots cleanly alongside an explicit ceiling", async () => {
-            const featureApp = await FeatureApp.boot("shutdown-config/explicit-timings");
+            const featureApp = await FeatureApp.boot(await composeAppWithShutdownBlock("{ httpDrainTimeoutMs: 0, timeoutMs: 2_000 }"));
 
             expect(featureApp.app.config<number>("app.shutdown.httpDrainTimeoutMs")).toBe(0);
             expect(featureApp.app.config<number>("app.shutdown.timeoutMs")).toBe(2_000);
@@ -271,7 +330,12 @@ describe("Application boot — app.shutdown timings (feature)", () => {
             // tells the operator, and asserting on its text pins that the
             // comparison branch actually ran — a bare "boot succeeded" would
             // pass just as well with the comparison deleted.
-            const featureApp = await FeatureApp.boot("shutdown-config/drain-exceeds-timeout");
+            const featureApp = await FeatureApp.boot(
+                await composeAppWithShutdownBlock(
+                    "{ httpDrainTimeoutMs: 5_000, timeoutMs: 3_000 }",
+                    CONSOLE_LOGGING_OVERRIDE
+                )
+            );
 
             // The warning is emitted before the configured transports are
             // wired, so drain the async log queue before reading what

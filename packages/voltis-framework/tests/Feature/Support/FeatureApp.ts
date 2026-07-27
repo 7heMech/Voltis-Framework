@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises";
-import { join as joinPath } from "node:path";
+import { isAbsolute as isAbsolutePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Application } from "@voltis/modules/System/main";
 import type { ApplicationKernels } from "@voltis/modules/System/main";
@@ -162,8 +162,18 @@ export class FeatureApp
         }
     }
 
-    private static fixturePath(fixtureName: string): string
+    /**
+     * Resolve either a committed fixture's name (relative to `fixtures/`) or
+     * an absolute app root — the form `FeatureFixtureComposer.compose(...)`
+     * returns for a fixture built into a temp directory.
+     */
+    private static fixturePath(fixtureNameOrApplicationRoot: string): string
     {
-        return fileURLToPath(new URL(`../fixtures/${fixtureName}`, import.meta.url));
+        if (isAbsolutePath(fixtureNameOrApplicationRoot))
+        {
+            return fixtureNameOrApplicationRoot;
+        }
+
+        return fileURLToPath(new URL(`../fixtures/${fixtureNameOrApplicationRoot}`, import.meta.url));
     }
 }

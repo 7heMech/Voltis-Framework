@@ -11,6 +11,7 @@ import { resetGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/Glo
 import { resetGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
 import { resetGlobalValidationConfig } from "@voltis/modules/Validation/Internal/ValidationConfigAccessor";
 import { FeatureApp } from "./FeatureApp";
+import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
 
 export type FeatureIsolationOptions = {
     // Env vars a test reads at boot (e.g. APP_PORT). They are snapshotted and
@@ -96,6 +97,7 @@ export class FeatureTestHarness
 
         afterEach(async () => {
             await FeatureApp.shutdownAll();
+            await FeatureFixtureComposer.removeAll();
             FeatureTestHarness.removeSignalListenersAddedSince(signalListenerSnapshot);
             FeatureTestHarness.resetFrameworkGlobals();
 
