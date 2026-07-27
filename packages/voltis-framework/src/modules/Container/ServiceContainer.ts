@@ -406,9 +406,11 @@ export class ServiceContainer
      * become collectable; registrations and the dependency map are recipes,
      * not resources, and are left in place. Subsequent resolutions and new
      * request scopes fail loud with {@link ContainerDisposedError}.
-     * Idempotent. Request-scoped stores already open are unaffected — each
-     * kernel disposes its own per-request store, and the drain has
-     * completed before this runs.
+     * A resolution already in flight is allowed to settle for its caller,
+     * but the disposed singleton store discards its write-back — the cache
+     * can never be repopulated once released. Idempotent. Request-scoped
+     * stores already open are unaffected — each kernel disposes its own
+     * per-request store, and the drain has completed before this runs.
      */
     public dispose(): void
     {
@@ -418,7 +420,7 @@ export class ServiceContainer
         }
 
         this.disposed = true;
-        this.singletonInstanceStore.clear();
+        this.singletonInstanceStore.dispose();
         this.frameworkInstanceRegistry.clear();
     }
 

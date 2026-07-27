@@ -354,7 +354,7 @@ describe("ServiceContainer disposal", () => {
     });
 
     describe("adversarial cases", () => {
-        test("dispose() racing an in-flight resolution lets that resolution finish and closes the container to new ones", async () => {
+        test("dispose() racing an in-flight resolution lets that resolution finish, but its write-back is discarded — the released cache is never repopulated", async () => {
             const container = createTestServiceContainer();
             const factoryGate = createResolutionGate();
 
@@ -370,6 +370,13 @@ describe("ServiceContainer disposal", () => {
 
             expect((await inFlightResolution).marker).toBe("connection");
             expect(container.isDisposed).toBe(true);
+
+            // The caller got its instance, but the disposed store discarded the
+            // settle-time write-back: a container reporting isDisposed must not
+            // quietly hold a live service. (The key format is pinned as present
+            // pre-dispose by the release tests above, so this false cannot go
+            // vacuously green on a key-format change.)
+            expect(readSingletonInstanceCache(container).has(FACTORY_SINGLETON_RESOLUTION_KEY)).toBe(false);
 
             const thrownError = await captureThrownError(() => container.resolve("HeldConnection"));
 
@@ -422,7 +429,7 @@ describe("ServiceContainer disposal", () => {
     });
 });
 
-describe("SingletonInstanceStore.clear()", () => {
+describe("SingletonInstanceStore.dispose()", () => {
     // The keys a real container caches under are arbitrary strings assembled from
     // class keys, factory tokens and class names, so the store must treat every
     // string as opaque data. These probe the string domain the store is exposed to:
@@ -473,7 +480,7 @@ describe("SingletonInstanceStore.clear()", () => {
         // normalise them onto one another.
         expect(store.get("\u00E9Service")).not.toBe(store.get("e\u0301Service"));
 
-        store.clear();
+        store.dispose();
 
         for (const resolutionKey of HAZARDOUS_RESOLUTION_KEYS)
         {
@@ -487,36 +494,43 @@ describe("SingletonInstanceStore.clear()", () => {
         store.set("factory:string:ProducesUndefined", undefined);
 
         // get() cannot distinguish "stored undefined" from "absent", so has() is the
-        // only signal that says whether clear() actually removed the entry.
+        // only signal that says whether dispose() actually removed the entry.
         expect(store.has("factory:string:ProducesUndefined")).toBe(true);
         expect(store.get("factory:string:ProducesUndefined")).toBeUndefined();
 
-        store.clear();
+        store.dispose();
 
         expect(store.has("factory:string:ProducesUndefined")).toBe(false);
     });
 
-    test("leaves the store usable — a key set after clear() is stored and retrieved normally", () => {
+    test("disposal is terminal — a write after dispose() is discarded, never stored", () => {
+        // Dispose exists to release held instances for collection; accepting a
+        // write afterwards would let a resolution that was in flight across the
+        // dispose resurrect the cache. The write must vanish: not stored, not
+        // an error (the in-flight resolution is allowed to settle cleanly).
         const store = new SingletonInstanceStore();
-        const firstInstance = { generation: 1 };
-        const secondInstance = { generation: 2 };
+        const preDisposalInstance = { generation: 1 };
 
-        store.set("constructor:AuthService", firstInstance);
-        store.clear();
-        store.set("constructor:AuthService", secondInstance);
+        store.set("constructor:AuthService", preDisposalInstance);
+        expect(store.get("constructor:AuthService")).toBe(preDisposalInstance);
 
-        expect(store.get("constructor:AuthService")).toBe(secondInstance);
+        store.dispose();
+        store.set("constructor:AuthService", { generation: 2 });
+
+        expect(store.has("constructor:AuthService")).toBe(false);
+        expect(store.get("constructor:AuthService")).toBeUndefined();
     });
 
-    test("clearing an empty store, and clearing twice, are both no-ops", () => {
+    test("disposing an empty store, and disposing twice, are both no-ops", () => {
         const store = new SingletonInstanceStore();
 
-        expect(() => store.clear()).not.toThrow();
+        expect(() => store.dispose()).not.toThrow();
 
         store.set("constructor:AuthService", { generation: 1 });
-        store.clear();
 
-        expect(() => store.clear()).not.toThrow();
+        // The first dispose already sealed the store, so this set() was
+        // discarded and the second dispose has nothing left to release.
+        expect(() => store.dispose()).not.toThrow();
         expect(store.has("constructor:AuthService")).toBe(false);
     });
 });
