@@ -213,7 +213,7 @@ export class ShutdownCoordinator
         }
 
         await this.kernel.stop({
-            drainTimeoutMs: this.timings.drainTimeoutMs,
+            httpDrainTimeoutMs: this.timings.httpDrainTimeoutMs,
             onDrainProgress: (pendingRequests: number) =>
             {
                 this.notifyObservers((observer) => observer.drainProgress(pendingRequests));
