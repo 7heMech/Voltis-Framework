@@ -63,6 +63,16 @@ const REQUIRED_APP_CONFIG_KEYS: readonly string[] = [
 
 export class Application
 {
+    /**
+     * One press of Ctrl+C can reach this process as SEVERAL near-instant
+     * signal deliveries: the terminal signals the whole foreground process
+     * group, AND wrapper processes (`bun run` / `bun voltis`) forward the
+     * signal to their child on top. Deliveries inside this window are
+     * treated as the same operator action; only a signal arriving AFTER it
+     * — a deliberate second press — escalates to a forced exit.
+     */
+    private static readonly DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS: number = 1_000;
+
     private readonly basePath: string;
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
@@ -110,6 +120,10 @@ export class Application
     private running: boolean = false;
     private corsConfigured: boolean = false;
     private activeShutdown: Promise<ShutdownReport> | null = null;
+    // When the first termination signal arrived — duplicate deliveries of
+    // that same press (see DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS) are
+    // measured against this.
+    private firstShutdownSignalAtMs: number | null = null;
     private readonly registeredShutdownCallbacks: ShutdownCallback[] = [];
     private readonly shutdownObservers: ShutdownObserver[] = [];
     // Resolved once during boot() from the optional `app.shutdown` block;
@@ -880,20 +894,30 @@ export class Application
     /**
      * SIGTERM/SIGINT → graceful shutdown → exit 0, or exit 1 when the
      * sequence failed or timed out. Registered with `process.on` (not
-     * `once`) deliberately: a SECOND signal while a shutdown is already
+     * `once`) deliberately: a repeat signal while a shutdown is already
      * running is the operator insisting — announce it and force-exit
      * immediately rather than letting the default handler kill the process
-     * silently mid-teardown.
+     * silently mid-teardown. Repeat deliveries inside the
+     * duplicate-delivery window are the SAME press echoed through the
+     * process group and wrapper forwarding, never an escalation — they are
+     * ignored so one Ctrl+C in a terminal always gets the graceful path.
      */
     private registerShutdownSignalHandlers(): void
     {
         const handleShutdownSignal = (signalName: string): void => {
+            
             if (this.activeShutdown !== null)
             {
+                if (this.isDuplicateSignalDelivery())
+                {
+                    return;
+                }
+
                 this.announceForcedExit(signalName);
                 process.exit(1);
             }
 
+            this.firstShutdownSignalAtMs = performance.now();
             log().channel("Application").info(`Received ${signalName}; beginning graceful shutdown...`);
 
             this.shutdown()
@@ -907,6 +931,30 @@ export class Application
 
         process.on("SIGTERM", () => handleShutdownSignal("SIGTERM"));
         process.on("SIGINT", () => handleShutdownSignal("SIGINT"));
+    }
+
+    /**
+     * Whether a termination signal arriving during an active shutdown is
+     * an echo of the press that started it. One Ctrl+C is delivered to the
+     * whole foreground process group AND re-forwarded by wrapper processes
+     * (`bun voltis serve` runs the app under a wrapper), so the same press
+     * lands here more than once within milliseconds. A deliberate "force
+     * it" press arrives well after the window.
+     */
+    private isDuplicateSignalDelivery(): boolean
+    {
+        if (this.firstShutdownSignalAtMs === null)
+        {
+            // Programmatic shutdown (no signal started it): the first
+            // signal to arrive is a real operator action, not an echo —
+            // record it so only genuine repeats escalate.
+            this.firstShutdownSignalAtMs = performance.now();
+            return true;
+        }
+
+        const elapsedSinceFirstSignalMs = performance.now() - this.firstShutdownSignalAtMs;
+
+        return elapsedSinceFirstSignalMs < Application.DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS;
     }
 
     /**
