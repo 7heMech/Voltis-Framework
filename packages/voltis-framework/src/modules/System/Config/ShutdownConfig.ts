@@ -56,3 +56,17 @@ export const DEFAULT_HTTP_DRAIN_TIMEOUT_MS: number = 10_000;
  * before force-killing it with SIGKILL.
  */
 export const DEFAULT_SHUTDOWN_TIMEOUT_MS: number = 30_000;
+
+/**
+ * The largest overall shutdown ceiling the watchdog can actually honour:
+ * 2^31 - 1 ms (~24.9 days), the 32-bit limit of `setTimeout`. This is a
+ * mechanical bound, not a taste cap — a larger delay is silently clamped
+ * by the runtime to 1ms, which would fire the watchdog immediately and
+ * report EVERY shutdown as timed out. Rejecting it at boot turns a
+ * baffling runtime failure into a clear config error.
+ *
+ * `httpDrainTimeoutMs` needs no equivalent bound: it is compared against
+ * a deadline rather than armed as one timer (its polling waits are capped
+ * at the poll interval), and the overall ceiling bounds it regardless.
+ */
+export const MAXIMUM_SHUTDOWN_TIMEOUT_MS: number = 2_147_483_647;

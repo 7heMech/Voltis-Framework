@@ -416,6 +416,42 @@ describe("Application boot — app.shutdown timings (feature)", () => {
             expect(readErrorMessage(error)).toContain("positive safe integer of milliseconds");
             expect(readErrorMessage(error)).toContain("received 0");
         });
+
+        test("the largest ceiling the watchdog can arm — 2147483647 — is accepted, pinning the bound as inclusive", async () => {
+            // The upper bound is mechanical, not a taste cap: `setTimeout` is
+            // 32-bit, so this is the largest delay it can genuinely hold.
+            // Exactly at the boundary must still boot — reaching the next
+            // required-config gate is the signal the validator accepted it.
+            const error = await captureBootErrorForShutdownBlock(`{ timeoutMs: 2147483647 }`);
+
+            expect(error).toBeInstanceOf(LoggingConfigMissingError);
+        });
+
+        test("a ceiling above the 32-bit setTimeout limit is rejected rather than silently clamped to a 1ms watchdog", async () => {
+            // Regression: a delay beyond 2^31-1 is clamped by the runtime to
+            // 1ms, which fires the shutdown watchdog immediately — every
+            // shutdown would report "timed-out" and exit 1. Boot-time
+            // rejection turns that baffling runtime failure into a clear
+            // config error naming the offending key.
+            const error = await captureBootErrorForShutdownBlock(`{ timeoutMs: 2147483648 }`);
+
+            expect(error).toBeInstanceOf(InvalidShutdownTimeoutError);
+            expect(readErrorMessage(error)).toContain("'app.shutdown.timeoutMs'");
+            expect(readErrorMessage(error)).toContain("no greater than 2147483647");
+            expect(readErrorMessage(error)).toContain("received 2147483648");
+        });
+
+        test("the drain window carries NO such ceiling — a value above the 32-bit limit still boots", async () => {
+            // The drain window is compared against a deadline rather than
+            // armed as a single timer (its waits are capped at the poll
+            // interval), so the 32-bit limit does not apply to it. Capping it
+            // too would be an arbitrary limit rather than a mechanical one.
+            const error = await captureBootErrorForShutdownBlock(
+                `{ httpDrainTimeoutMs: 2147483648, timeoutMs: 30000 }`
+            );
+
+            expect(error).toBeInstanceOf(LoggingConfigMissingError);
+        });
     });
 
     describe("the reported key and requirement identify which timing was rejected", () => {

@@ -33,6 +33,7 @@ import type { AppShutdownConfigShape, ResolvedShutdownConfig } from "@voltis/mod
 import {
     DEFAULT_HTTP_DRAIN_TIMEOUT_MS,
     DEFAULT_SHUTDOWN_TIMEOUT_MS,
+    MAXIMUM_SHUTDOWN_TIMEOUT_MS,
 } from "@voltis/modules/System/Config/ShutdownConfig";
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
 import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
@@ -1016,7 +1017,8 @@ export class Application
             "app.shutdown.timeoutMs",
             shutdownShape.timeoutMs,
             DEFAULT_SHUTDOWN_TIMEOUT_MS,
-            1
+            1,
+            MAXIMUM_SHUTDOWN_TIMEOUT_MS
         );
 
         if (httpDrainTimeoutMs > timeoutMs)
@@ -1034,7 +1036,8 @@ export class Application
         configKey: string,
         configuredValue: number | undefined,
         defaultMs: number,
-        minimumMs: number
+        minimumMs: number,
+        maximumMs?: number
     ): number
     {
         if (configuredValue === undefined)
@@ -1042,14 +1045,18 @@ export class Application
             return defaultMs;
         }
 
-        const requirement = minimumMs === 0
+        const baseRequirement = minimumMs === 0
             ? "a non-negative safe integer of milliseconds"
             : "a positive safe integer of milliseconds";
+        const requirement = maximumMs === undefined
+            ? baseRequirement
+            : `${baseRequirement} no greater than ${maximumMs}`;
 
         if (
             typeof configuredValue !== "number"
             || Number.isSafeInteger(configuredValue) === false
             || configuredValue < minimumMs
+            || (maximumMs !== undefined && configuredValue > maximumMs)
         )
         {
             throw new InvalidShutdownTimeoutError(configKey, configuredValue, requirement);

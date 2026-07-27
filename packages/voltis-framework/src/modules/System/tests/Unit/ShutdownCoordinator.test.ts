@@ -5,6 +5,7 @@ import type { Logger } from "@voltis/modules/Logging/Logger";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { HttpServerStopOptions } from "@voltis/modules/Server/HttpServer";
 import type { ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
+import { MAXIMUM_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import { ShutdownCoordinator } from "@voltis/modules/System/Shutdown/ShutdownCoordinator";
 import { ShutdownError } from "@voltis/modules/System/Shutdown/ShutdownError";
 import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
@@ -1212,12 +1213,14 @@ describe("ShutdownCoordinator", () => {
             expect(report.timedOut).toBeUndefined();
         });
 
-        // A `timeoutMs` above the 32-bit `setTimeout` ceiling (2147483647)
-        // is accepted by boot-time validation, which only requires a
-        // positive safe integer — but the runtime clamps such a delay to
-        // 1ms, so the watchdog fires immediately and every shutdown is
-        // reported as timed out. Enable once the ceiling is honoured.
-        test.todo("does not collapse to a 1ms watchdog when timeoutMs exceeds the 32-bit setTimeout ceiling", async () => {
+        test("arms the watchdog at the largest delay setTimeout can hold without collapsing to an instant timeout", async () => {
+            // Regression: a delay beyond the 32-bit `setTimeout` ceiling is
+            // clamped by the runtime to 1ms, which would fire the watchdog
+            // immediately and report every shutdown as timed out. Boot-time
+            // validation now rejects anything above the ceiling
+            // (`MAXIMUM_SHUTDOWN_TIMEOUT_MS`), so the coordinator only ever
+            // receives arm-able budgets — this pins the largest of them
+            // behaving as a budget rather than as an instant expiry.
             const kernel = new FakeSystemKernel(recorder, {
                 onStop: async (): Promise<void> => { await waitFor(20); },
             });
@@ -1225,12 +1228,13 @@ describe("ShutdownCoordinator", () => {
                 recorder: recorder,
                 kernel: kernel,
                 logger: new FakeLogger(recorder),
-                timings: { httpDrainTimeoutMs: 10, timeoutMs: 2_147_483_648 },
+                timings: { httpDrainTimeoutMs: 10, timeoutMs: MAXIMUM_SHUTDOWN_TIMEOUT_MS },
             });
 
             const report = await coordinator.run();
 
             expect(report.outcome).toBe("clean");
+            expect(report.timedOut).toBeUndefined();
         });
     });
 
