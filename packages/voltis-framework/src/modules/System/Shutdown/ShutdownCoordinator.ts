@@ -26,16 +26,17 @@ export type ShutdownCoordinatorOptions = {
 };
 
 /**
- * What a step's worker reports back to {@link ShutdownCoordinator.runStep}:
- * nothing (completed), a skip (its subsystem never existed), or the first
- * failure of a continue-on-error pass. Thrown errors are equivalent to a
- * failure result — workers with internal iteration prefer the result form
- * so their pass completes.
+ * What a step's worker explicitly reports back to
+ * {@link ShutdownCoordinator.runStep}: completed, skipped (its subsystem
+ * never existed), or the first failure of a continue-on-error pass. Every
+ * worker returns one of the three — completion is stated, never implied.
+ * A thrown error is equivalent to a failure result; workers with internal
+ * iteration prefer the result form so their pass completes.
  */
-type StepWorkResult = {
-    readonly skipped?: boolean;
-    readonly failure?: { readonly error: unknown; readonly detail: string | null };
-} | undefined;
+type StepWorkResult =
+    | { readonly outcome: "completed" }
+    | { readonly outcome: "skipped" }
+    | { readonly outcome: "failed"; readonly error: unknown; readonly detail: string | null };
 
 /**
  * Owns the graceful-shutdown workflow `Application.shutdown()` delegates
@@ -86,10 +87,11 @@ export class ShutdownCoordinator
 
     private readonly stepRecords: ShutdownStepRecord[] = [];
     // The step (and finer-grained unit) the sequence is currently inside —
-    // what the watchdog names when it fires. The step is overwritten at
-    // each step entry rather than cleared, so a timeout always has a
-    // truthful "last known position".
-    private currentStep: ShutdownStepName = "http-drain";
+    // what the watchdog names when it fires. Null only until the first
+    // step's entry assigns it, which happens synchronously before the
+    // watchdog timer is even armed; overwritten (never cleared) at each
+    // later entry so a timeout always has a truthful last known position.
+    private currentStep: ShutdownStepName | null = null;
     private currentDetail: string | null = null;
     private firstFailure: { step: ShutdownStepName; detail: string | null; error: unknown } | null = null;
     // Set once the watchdog has concluded the run: the abandoned sequence
@@ -142,7 +144,7 @@ export class ShutdownCoordinator
     {
         this.currentStep = step;
         this.currentDetail = null;
-        this.notifyObservers((observer) => observer.stepStarted(step));
+        this.notifyObservers((observer) => observer.stepStarted?.(step));
 
         const stepStartedAt = performance.now();
         let record: ShutdownStepRecord;
@@ -152,20 +154,20 @@ export class ShutdownCoordinator
             const result = await work();
             const durationMs = performance.now() - stepStartedAt;
 
-            if (result !== undefined && result.skipped === true)
+            if (result.outcome === "skipped")
             {
                 record = { step: step, detail: null, outcome: "skipped", durationMs: durationMs };
             }
-            else if (result !== undefined && result.failure !== undefined)
+            else if (result.outcome === "failed")
             {
                 record = {
                     step: step,
-                    detail: result.failure.detail,
+                    detail: result.detail,
                     outcome: "failed",
                     durationMs: durationMs,
-                    error: result.failure.error,
+                    error: result.error,
                 };
-                this.noteFailure(step, result.failure.detail, result.failure.error);
+                this.noteFailure(step, result.detail, result.error);
             }
             else
             {
@@ -209,7 +211,7 @@ export class ShutdownCoordinator
     {
         if (this.kernel === null)
         {
-            return { skipped: true };
+            return { outcome: "skipped" };
         }
 
         await this.kernel.stop({
@@ -221,7 +223,7 @@ export class ShutdownCoordinator
         });
 
         this.markHttpStopped();
-        return undefined;
+        return { outcome: "completed" };
     }
 
     private async runShutdownCallbacks(): Promise<StepWorkResult>
@@ -252,14 +254,20 @@ export class ShutdownCoordinator
         }
 
         this.currentDetail = null;
-        return firstCallbackFailure === null ? undefined : { failure: firstCallbackFailure };
+
+        if (firstCallbackFailure !== null)
+        {
+            return { outcome: "failed", error: firstCallbackFailure.error, detail: firstCallbackFailure.detail };
+        }
+
+        return { outcome: "completed" };
     }
 
     private async runUserlandModuleHooks(): Promise<StepWorkResult>
     {
         if (this.kernel === null)
         {
-            return { skipped: true };
+            return { outcome: "skipped" };
         }
 
         const failures = await this.kernel.shutdownUserlandModules((moduleName) =>
@@ -274,7 +282,7 @@ export class ShutdownCoordinator
     {
         if (this.kernel === null)
         {
-            return { skipped: true };
+            return { outcome: "skipped" };
         }
 
         const failures = await this.kernel.shutdownFrameworkModules((moduleName) =>
@@ -302,23 +310,23 @@ export class ShutdownCoordinator
 
         const firstHookFailure = failures[0];
 
-        if (firstHookFailure === undefined)
+        if (firstHookFailure !== undefined)
         {
-            return undefined;
+            return { outcome: "failed", error: firstHookFailure.error, detail: firstHookFailure.moduleName };
         }
 
-        return { failure: { error: firstHookFailure.error, detail: firstHookFailure.moduleName } };
+        return { outcome: "completed" };
     }
 
     private async disposeContainer(): Promise<StepWorkResult>
     {
         if (this.kernel === null)
         {
-            return { skipped: true };
+            return { outcome: "skipped" };
         }
 
         this.kernel.container.dispose();
-        return undefined;
+        return { outcome: "completed" };
     }
 
     private async closeLogger(): Promise<StepWorkResult>
@@ -328,7 +336,7 @@ export class ShutdownCoordinator
         // report the final figure instead.
         log().channel("Application").info("Graceful shutdown steps complete — closing the logger.");
         await this.logger.close();
-        return undefined;
+        return { outcome: "completed" };
     }
 
     private async raceAgainstWatchdog(sequence: Promise<void>): Promise<"settled" | "timed-out">
@@ -358,17 +366,22 @@ export class ShutdownCoordinator
 
     private async concludeTimedOut(startedAt: number): Promise<never>
     {
+        // The first step assigns currentStep synchronously before the
+        // watchdog timer is armed, so the fallback is unreachable by
+        // construction — it exists only to keep the field honestly
+        // nullable until first use.
+        const stepInFlight = this.currentStep ?? "http-drain";
         const stepDetail = this.currentDetail;
         const partialReport: ShutdownReport = {
             ...this.buildReport("timed-out", startedAt),
             timedOut: {
-                step: this.currentStep,
+                step: stepInFlight,
                 detail: stepDetail,
                 timeoutMs: this.timings.timeoutMs,
             },
         };
         const timedOutError = new ShutdownTimedOutError(
-            this.currentStep,
+            stepInFlight,
             stepDetail,
             this.timings.timeoutMs,
             partialReport
