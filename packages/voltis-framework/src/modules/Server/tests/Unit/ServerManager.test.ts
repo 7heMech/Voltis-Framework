@@ -68,16 +68,28 @@ describe("ServerManager lifecycle (boot / startAll / stopAll)", () => {
         expect(manager.url.startsWith("http://")).toBe(true);
     });
 
-    test("stopAll() releases the listener — boundPort is no longer readable afterwards", async () => {
+    test("stopAll() releases the OS listener — boundPort throws afterwards and the freed port can be re-bound at once", async () => {
         const manager = buildManager("127.0.0.1", 0);
         manager.boot();
         bootedManagers.push(manager);
         manager.startAll();
-        expect(manager.boundPort).toBeGreaterThan(0);
+        const previouslyBoundPort = manager.boundPort;
+        expect(previouslyBoundPort).toBeGreaterThan(0);
 
         await manager.stopAll();
 
         expect(() => manager.boundPort).toThrow(/before the HTTP server has started/);
+
+        // The load-bearing proof: boundPort throwing only shows the field was
+        // cleared. Binding a second manager to the exact same port shows the
+        // OS socket is genuinely released — while a listener lives, that bind
+        // fails loudly (see the occupied-port case below).
+        const rebindingManager = buildManager("127.0.0.1", previouslyBoundPort);
+        rebindingManager.boot();
+        bootedManagers.push(rebindingManager);
+        rebindingManager.startAll();
+
+        expect(rebindingManager.boundPort).toBe(previouslyBoundPort);
     });
 
     test("stopAll() after boot() is a safe no-op when the server was never started", async () => {

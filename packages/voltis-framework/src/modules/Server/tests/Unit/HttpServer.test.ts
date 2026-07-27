@@ -188,14 +188,24 @@ describe("HttpServer lifecycle (bind / port / stop)", () => {
         await server.stop();
     });
 
-    test("stop() releases the listener so boundPort is no longer readable", async () => {
+    test("stop() releases the OS listener — boundPort throws afterwards and the freed port can be re-bound at once", async () => {
+        const stoppedServer = buildServer(new Router(), null);
+        stoppedServer.start("127.0.0.1", 0);
+        const previouslyBoundPort = stoppedServer.boundPort;
+        expect(previouslyBoundPort).toBeGreaterThan(0);
+
+        await stoppedServer.stop();
+
+        expect(() => stoppedServer.boundPort).toThrow(/before the HTTP server has started/);
+
+        // The load-bearing proof: boundPort throwing only shows the field was
+        // cleared. Re-binding the exact same port shows the OS socket is
+        // genuinely released — while a listener lives, that bind fails loudly
+        // (see the occupied-port case below).
         runningServer = buildServer(new Router(), null);
-        runningServer.start("127.0.0.1", 0);
-        expect(runningServer.boundPort).toBeGreaterThan(0);
+        runningServer.start("127.0.0.1", previouslyBoundPort);
 
-        await runningServer.stop();
-
-        expect(() => runningServer!.boundPort).toThrow(/before the HTTP server has started/);
+        expect(runningServer.boundPort).toBe(previouslyBoundPort);
     });
 
     test("stop() is idempotent — calling it twice does not throw", async () => {
