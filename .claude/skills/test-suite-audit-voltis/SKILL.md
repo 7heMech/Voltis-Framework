@@ -32,8 +32,8 @@ has failed regardless of what it found.
   create/switch/delete; no `git reset --hard`, `git clean`, or broad `git checkout .` /
   `git restore .` (they can destroy the developer's uncommitted work). Findings go in the report
   — you never enact them, not even an obvious bug fix.
-- **The report is the only lasting output** (plus one audit-log line). Cite `path:line`; no code
-  dumps, no step-by-step narration.
+- **The report is the only lasting output** — nothing this skill writes outlives the run. Cite
+  `path:line`; no code dumps, no step-by-step narration.
 
 ## Scope
 
@@ -85,10 +85,9 @@ zero; at most 1–3 when the assembled, minified surface gains something critica
 existing check exercises. Recommend in the report only — never edit the script.
 
 **Drift (always):** compare the audited suite against 2–3 adjacent existing suites (same
-module or nearest neighbour) on the same lenses, and read the recent entries in
-`audit-log.md` (this skill's directory) for the trend. Then append one line to that log —
-the only file this skill writes:
-`YYYY-MM-DD | scope | level/10 | files F / cases C | confirmed X / suspected Y | note`
+module or nearest neighbour) on the same lenses. The comparison is made fresh from the tree
+at audit time — read the neighbouring suites during the run, never lean on memory of past
+audits or any record of previous ratings.
 
 **Rating:** score against `references/rating-rubric.md`, apply its hard gates, and state what
 moves the suite up exactly one level.
@@ -120,8 +119,9 @@ _Most severe first. **CONFIRMED** = proven by running code or by verifying the g
 To reach <n+1>: <1–3 bullets>
 
 ## Drift
-<1–3 sentences: this suite vs adjacent suites and the log trend. Flag degradation plainly —
-this section is the early-warning system for quality decay.>
+<1–3 sentences: this suite vs the adjacent suites read during the audit. Flag degradation
+plainly — this section is the early-warning system for quality decay.> If you believe there is 
+no drift worth mentioning, just state "No drift worth discussing" in the report.
 ```
 
 The numbered list is deliberate: the developer replies "fix 1 and 3, ignore 2" and steers from
