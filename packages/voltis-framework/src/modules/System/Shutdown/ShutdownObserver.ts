@@ -25,7 +25,13 @@ export interface ShutdownObserver
     /** The sequence has begun (signal-triggered or programmatic). */
     shutdownStarted(): void;
 
-    stepStarted(step: ShutdownStepName): void;
+    /**
+     * Optional — a step is beginning. Most observers only need the
+     * finished records (which carry outcome and duration); implement this
+     * when live "step in progress" output or event-order assertions need
+     * the leading edge too.
+     */
+    stepStarted?(step: ShutdownStepName): void;
 
     /**
      * The HTTP drain's live in-flight request count, emitted on each poll

@@ -2,7 +2,7 @@ import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import type { SpinnerHandle } from "@voltis/modules/Console/Io/Spinner";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
-import type { ShutdownReport, ShutdownStepName, ShutdownStepRecord } from "@voltis/modules/System/Shutdown/ShutdownReport";
+import type { ShutdownReport, ShutdownStepRecord } from "@voltis/modules/System/Shutdown/ShutdownReport";
 
 /**
  * Renders graceful-shutdown progress to the terminal — the observer the
@@ -48,13 +48,6 @@ export class ShutdownConsoleReporter implements ShutdownObserver
     {
         this.io.newline();
         this.io.comment("  Shutting down — press Ctrl+C again to force quit");
-    }
-
-    public stepStarted(_step: ShutdownStepName): void
-    {
-        // Steps announce themselves on completion (with their duration);
-        // the only live-progress phase is the drain, driven by
-        // drainProgress below.
     }
 
     public drainProgress(pendingRequests: number): void
