@@ -51,6 +51,8 @@ const FIXTURE_ENV_DEFAULTS: Readonly<Record<string, string>> = {
     // not.toContain assertions below vacuously green.
     SHUTDOWN_FIXTURE_ATTACH_OBSERVER: "false",
     SHUTDOWN_FIXTURE_OBSERVER_THROWS: "false",
+    SHUTDOWN_FIXTURE_PROGRAMMATIC_SHUTDOWN: "false",
+    SHUTDOWN_FIXTURE_SLOW_CALLBACK_MS: "0",
 };
 
 // A signal sent within this many milliseconds of the first is treated by the
@@ -356,6 +358,44 @@ describe("Signal-driven graceful shutdown of a spawned application process", () 
                 );
                 expect(app.standardError).toContain("Observer refused to announce SIGINT");
                 expect(await abandonedRequest).toEqual({ ending: "connection-cut" });
+            },
+            PROCESS_TEST_TIMEOUT_MS
+        );
+    });
+
+    describe("A signal arriving during a programmatic shutdown", () => {
+        test(
+            "SIGTERM lands while an app-started shutdown() is mid-flight: it joins the running sequence and the process exits 0 with its outcome, rather than the signal being dropped",
+            async () => {
+                // The slow callback holds the programmatic sequence open so
+                // the signal deterministically lands mid-shutdown. Signal
+                // handlers are on `process.on`, which suppresses the
+                // runtime's default terminate disposition — so if the
+                // handler drops this signal instead of joining, nothing
+                // ever chains a process exit and an orchestrator would wait
+                // for SIGKILL.
+                const app = await startShutdownSignalsApp({
+                    SHUTDOWN_FIXTURE_PROGRAMMATIC_SHUTDOWN: "true",
+                    SHUTDOWN_FIXTURE_SLOW_CALLBACK_MS: "3000",
+                });
+
+                await app.waitForStandardOutput("FIXTURE_PROGRAMMATIC_SHUTDOWN_STARTED");
+
+                app.signal("SIGTERM");
+                const exit = await app.waitForExit();
+
+                expect(exit.exitCode).toBe(0);
+                expect(exit.signalCode).toBeNull();
+
+                // Pin the JOIN branch: the signal is announced as joining
+                // the in-progress sequence — it neither starts a second one
+                // nor escalates to a forced exit.
+                expect(app.standardOutput).toContain(
+                    "Received SIGTERM during an in-progress shutdown; exiting when it completes"
+                );
+                expect(app.standardOutput).not.toContain("beginning graceful shutdown");
+                expect(app.standardError).not.toContain("Forced exit");
+                expect(app.standardError).not.toContain("FIXTURE_PROGRAMMATIC_SHUTDOWN_FAILED");
             },
             PROCESS_TEST_TIMEOUT_MS
         );

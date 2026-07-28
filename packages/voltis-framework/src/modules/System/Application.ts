@@ -904,14 +904,33 @@ export class Application
      * duplicate-delivery window are the SAME press echoed through the
      * process group and wrapper forwarding, never an escalation — they are
      * ignored so one Ctrl+C in a terminal always gets the graceful path.
+     *
+     * A signal that lands while a PROGRAMMATIC `shutdown()` is already in
+     * flight is a real request to terminate, not an echo — it joins the
+     * running sequence, and the process exits with that sequence's outcome.
+     * Without the join, `process.on` would suppress the runtime's default
+     * terminate behaviour and the signal would be dropped entirely — under
+     * an orchestrator the pod would then hang until SIGKILL.
      */
     private registerShutdownSignalHandlers(): void
     {
         const handleShutdownSignal = (signalName: string): void => {
-            
+
             if (this.activeShutdown !== null)
             {
-                if (this.isDuplicateSignalDelivery())
+                if (this.firstShutdownSignalAtMs === null)
+                {
+                    // Programmatic shutdown in flight and no signal seen
+                    // yet: this is the first signal, so record it (only
+                    // genuine repeats after it escalate) and chain the
+                    // process exit onto the coalesced sequence.
+                    this.firstShutdownSignalAtMs = performance.now();
+                    log().channel("Application").info(`Received ${signalName} during an in-progress shutdown; exiting when it completes...`);
+                    this.exitWhenShutdownSettles();
+                    return;
+                }
+
+                if (this.isDuplicateSignalDelivery(this.firstShutdownSignalAtMs))
                 {
                     return;
                 }
@@ -922,18 +941,28 @@ export class Application
 
             this.firstShutdownSignalAtMs = performance.now();
             log().channel("Application").info(`Received ${signalName}; beginning graceful shutdown...`);
-
-            this.shutdown()
-                .then(function() {
-                    process.exit(0);
-                })
-                .catch(function() {
-                    process.exit(1);
-                });
+            this.exitWhenShutdownSettles();
         };
 
         process.on("SIGTERM", () => handleShutdownSignal("SIGTERM"));
         process.on("SIGINT", () => handleShutdownSignal("SIGINT"));
+    }
+
+    /**
+     * Chain the process exit code onto the active shutdown sequence —
+     * `shutdown()` coalesces, so calling it here either starts the
+     * sequence or joins the one already running. Exit 0 on a clean run,
+     * 1 when it failed or timed out.
+     */
+    private exitWhenShutdownSettles(): void
+    {
+        this.shutdown()
+            .then(function() {
+                process.exit(0);
+            })
+            .catch(function() {
+                process.exit(1);
+            });
     }
 
     /**
@@ -944,18 +973,9 @@ export class Application
      * lands here more than once within milliseconds. A deliberate "force
      * it" press arrives well after the window.
      */
-    private isDuplicateSignalDelivery(): boolean
+    private isDuplicateSignalDelivery(firstSignalAtMs: number): boolean
     {
-        if (this.firstShutdownSignalAtMs === null)
-        {
-            // Programmatic shutdown (no signal started it): the first
-            // signal to arrive is a real operator action, not an echo —
-            // record it so only genuine repeats escalate.
-            this.firstShutdownSignalAtMs = performance.now();
-            return true;
-        }
-
-        const elapsedSinceFirstSignalMs = performance.now() - this.firstShutdownSignalAtMs;
+        const elapsedSinceFirstSignalMs = performance.now() - firstSignalAtMs;
 
         return elapsedSinceFirstSignalMs < Application.DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS;
     }

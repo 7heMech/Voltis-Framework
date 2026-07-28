@@ -810,3 +810,59 @@ describe("HttpServer shutdown drain", () => {
         });
     });
 });
+
+describe("HttpServer request tracking hygiene", () => {
+    const startedServers: HttpServer[] = [];
+
+    beforeAll(() => {
+        ensureTestLoggerBootstrapped();
+    });
+
+    afterEach(async () => {
+        for (const server of startedServers)
+        {
+            await server.stop({ httpDrainTimeoutMs: 0 });
+        }
+
+        startedServers.length = 0;
+    });
+
+    function startTrackedServer(router: Router): HttpServer
+    {
+        const server = startServerWithRoutes(router);
+        startedServers.push(server);
+
+        return server;
+    }
+
+    test("a completed buffered request leaves the shutdown-drain registry empty — release-on-response untracks the broker", async () => {
+        const router = new Router();
+        router.get("/hello", okHandler);
+
+        const server = startTrackedServer(router);
+
+        const response = await fetch(`http://127.0.0.1:${server.boundPort}/hello`);
+
+        expect(response.status).toBe(200);
+        expect(server.activeRequestCount).toBe(0);
+    });
+
+    test("a request whose dispatch throws before the kernel's containment still releases its tracked broker — the registry never leaks the entry", async () => {
+        const router = new Router();
+        router.get("/hello", okHandler);
+
+        const server = startTrackedServer(router);
+
+        // PROPFIND is outside the framework's supported method set, so
+        // building the request throws inside the fetch closure — after the
+        // broker was tracked, before the kernel's own exception containment
+        // is reachable. The closure's last-resort catch answers a bare 500;
+        // what matters here is that the throw path released the broker
+        // instead of stranding the entry in the registry for the life of
+        // the process.
+        const response = await fetch(`http://127.0.0.1:${server.boundPort}/hello`, { method: "PROPFIND" });
+
+        expect(response.status).toBe(500);
+        expect(server.activeRequestCount).toBe(0);
+    });
+});

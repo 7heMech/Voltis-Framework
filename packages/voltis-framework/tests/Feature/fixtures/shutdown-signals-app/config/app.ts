@@ -26,4 +26,11 @@ export const appConfig = {
     // Makes that observer throw from `forcedExit`, exercising the guard that
     // must report the failure without preventing the exit.
     observerThrowsOnForcedExit: env<boolean>("SHUTDOWN_FIXTURE_OBSERVER_THROWS", false),
+    // Read by `main.ts` to start a programmatic shutdown right after
+    // `run()`, so a signal can arrive while a sequence no signal started
+    // is mid-flight.
+    programmaticShutdown: env<boolean>("SHUTDOWN_FIXTURE_PROGRAMMATIC_SHUTDOWN", false),
+    // A shutdown callback that resolves after this many milliseconds (0
+    // registers none) — holds the sequence open long enough to signal into.
+    slowShutdownCallbackMs: env<number>("SHUTDOWN_FIXTURE_SLOW_CALLBACK_MS", 0),
 };

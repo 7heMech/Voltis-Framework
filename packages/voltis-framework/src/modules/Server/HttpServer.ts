@@ -153,56 +153,85 @@ export class HttpServer
                 const abortBroker = RequestAbortBroker.fromNativeRequest(request);
                 this.activeRequestRegistry.track(abortBroker);
 
-                const context = Context.create(request, {
-                    remoteIp: remoteIp,
-                    scheme: this.boundScheme,
-                    trustedProxyResolver: this.trustedProxyResolver,
-                    cookieResolver: this.cookieManager,
-                    urlGenerator: this.urlGenerator,
-                    inputExpander: this.inputExpander,
-                    abortBroker: abortBroker,
-                    streamingConfig: this.streamingConfig,
-                });
-
-                const bunResponse = await this.httpKernel.handle(context);
-
-                if (context.response.hasStreamingBody)
+                try
                 {
-                    // A streamed response (SSE, exports) outlives dispatch —
-                    // Bun's 10-second idle default would kill a quiet stream,
-                    // so it is disabled for this request only. Heartbeats
-                    // (SSE) and stream teardown provide liveness instead;
-                    // the stream engine releases the broker at its terminal
-                    // state.
-                    server.timeout(request, 0);
+                    const context = Context.create(request, {
+                        remoteIp: remoteIp,
+                        scheme: this.boundScheme,
+                        trustedProxyResolver: this.trustedProxyResolver,
+                        cookieResolver: this.cookieManager,
+                        urlGenerator: this.urlGenerator,
+                        inputExpander: this.inputExpander,
+                        abortBroker: abortBroker,
+                        streamingConfig: this.streamingConfig,
+                    });
 
-                    const streamEngine = context.response.streamedBodyEngine;
+                    const bunResponse = await this.httpKernel.handle(context);
 
-                    if (streamEngine !== null)
+                    if (context.response.hasStreamingBody)
                     {
-                        this.activeRequestRegistry.markStreaming(abortBroker, streamEngine);
+                        // A streamed response (SSE, exports) outlives dispatch —
+                        // Bun's 10-second idle default would kill a quiet stream,
+                        // so it is disabled for this request only. Heartbeats
+                        // (SSE) and stream teardown provide liveness instead;
+                        // the stream engine releases the broker at its terminal
+                        // state.
+                        server.timeout(request, 0);
 
-                        // A stream armed while the drain is already running
-                        // must not outlive the deadline the fan-out has
-                        // passed — end it before it reaches the wire. Read
-                        // via the getter: the entry guard narrowed the field
-                        // itself to false for this closure, but dispatch may
-                        // have overlapped the start of a drain.
-                        if (this.isDraining === true)
+                        const streamEngine = context.response.streamedBodyEngine;
+
+                        if (streamEngine !== null)
                         {
-                            streamEngine.endForServerShutdown();
+                            this.activeRequestRegistry.markStreaming(abortBroker, streamEngine);
+
+                            // A stream armed while the drain is already running
+                            // must not outlive the deadline the fan-out has
+                            // passed — end it before it reaches the wire. Read
+                            // via the getter: the entry guard narrowed the field
+                            // itself to false for this closure, but dispatch may
+                            // have overlapped the start of a drain.
+                            if (this.isDraining === true)
+                            {
+                                streamEngine.endForServerShutdown();
+                            }
                         }
                     }
-                }
-                else
-                {
-                    // Buffered response: the body is fully materialised, so
-                    // nothing framework-side consumes the signal again —
-                    // detach from the native signal deterministically.
-                    abortBroker.release();
-                }
+                    else
+                    {
+                        // Buffered response: the body is fully materialised, so
+                        // nothing framework-side consumes the signal again —
+                        // detach from the native signal deterministically.
+                        abortBroker.release();
+                    }
 
-                return bunResponse;
+                    return bunResponse;
+                }
+                catch (dispatchError)
+                {
+                    // Transport-level last resort for a throw the kernel's
+                    // containment never saw (e.g. an unsupported HTTP
+                    // method rejected while building the request). Release
+                    // the broker — idempotent, and releasing untracks —
+                    // so the registry never strands the entry; a `finally`
+                    // would be wrong, since a successful streaming
+                    // response must keep its broker alive until the stream
+                    // engine's own terminal state. Answering the bare 500
+                    // here (rather than rethrowing) keeps the failure
+                    // surface framework-owned — Bun's default rendering
+                    // would serve an HTML stack page in development.
+                    abortBroker.release();
+
+                    log().channel("Server").error(
+                        "Request dispatch failed before the HTTP kernel's exception containment — answering a bare 500.",
+                        {
+                            method: request.method,
+                            url: request.url,
+                            error: dispatchError instanceof Error ? dispatchError.message : String(dispatchError),
+                        }
+                    );
+
+                    return new Response(null, { status: 500 });
+                }
             },
         });
 
@@ -264,6 +293,17 @@ export class HttpServer
     public get isDraining(): boolean
     {
         return this.draining;
+    }
+
+    /**
+     * How many requests the shutdown-drain registry currently tracks. The
+     * ledger must never leak a finished request — every entry untracks
+     * when its broker releases — so outside an in-flight request or an
+     * open stream this is always zero.
+     */
+    public get activeRequestCount(): number
+    {
+        return this.activeRequestRegistry.size;
     }
 
     private async performStop(

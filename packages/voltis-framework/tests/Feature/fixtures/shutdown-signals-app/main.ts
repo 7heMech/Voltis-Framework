@@ -46,7 +46,30 @@ try
         });
     }
 
+    const slowShutdownCallbackMs = application.config<number>("app.slowShutdownCallbackMs", 0);
+
+    if (slowShutdownCallbackMs > 0)
+    {
+        application.onShutdown(() => new Promise<void>((resolve) => {
+            setTimeout(resolve, slowShutdownCallbackMs);
+        }));
+    }
+
     application.run();
+
+    if (application.config<boolean>("app.programmaticShutdown", false) === true)
+    {
+        // A sequence started by CODE, not a signal — the signal-join tests
+        // send SIGTERM while it is mid-flight (held open by the slow
+        // callback above). The marker tells the spawning test the sequence
+        // is genuinely running before it signals.
+        const programmaticShutdown = application.shutdown();
+        process.stdout.write("FIXTURE_PROGRAMMATIC_SHUTDOWN_STARTED\n");
+
+        programmaticShutdown.catch(function (shutdownError: unknown): void {
+            process.stderr.write(`FIXTURE_PROGRAMMATIC_SHUTDOWN_FAILED:${String(shutdownError)}\n`);
+        });
+    }
 }
 catch
 {
