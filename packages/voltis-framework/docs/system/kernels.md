@@ -183,6 +183,8 @@ export class HttpKernel extends HttpKernelDefinition
 
 Most apps never override this. Default to leaving it alone unless you have a specific reason.
 
+`KernelDefinition` deliberately has no `shutdown()` hook. Teardown belongs to the [graceful shutdown](./shutdown.md) lifecycle — module `shutdown()` hooks for owned resources, `app.onShutdown(...)` for one-off app-level cleanup — which covers every current channel without per-kernel machinery.
+
 ## Why this shape
 
 - **Framework-owned wiring.** Userland doesn't know which fluent method on `Application` corresponds to which declared field. Adding a new HTTP-channel concern in a framework version bump means updating one abstract — every existing userland kernel picks it up automatically.
@@ -198,3 +200,4 @@ Most apps never override this. Default to leaving it alone unless you have a spe
 - [Request logging](../logging/request-logging.md) — where `RequestLoggingMiddleware` typically lives in a real app.
 - [Request lifecycle](../architecture/request-lifecycle.md) — what the runtime kernel does on every request once boot is complete.
 - [Application boot](./application-boot.md) — where kernel definitions' `register()` and `boot()` run in the overall boot sequence.
+- [Graceful shutdown](./shutdown.md) — the teardown lifecycle; why kernel definitions have no `shutdown()` hook of their own.

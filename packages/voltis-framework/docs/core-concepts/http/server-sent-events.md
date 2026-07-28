@@ -162,6 +162,16 @@ Two things to keep in mind:
 - Any stream end — clean or not — looks like a dropped connection to `EventSource`, which reconnects and re-runs the route. The contract needs both halves: the client calls `source.close()` when it receives the terminal event (`done` or `stream-error`).
 - Catching the error means the framework never logs it — the single-log mid-stream containment only fires for *uncaught* throws. Report it yourself via the logger if it should be visible.
 
+## What happens on server shutdown
+
+An event stream never ends on its own — that is its design — so during a [graceful shutdown](../../system/shutdown.md#draining-http-requests) the framework does not wait for open streams. The moment the HTTP drain begins, every open event stream is ended proactively:
+
+1. The producer's `request.signal` aborts with the server-shutdown reason, stopping its upstream work (a subscription, an LLM relay) exactly as a client disconnect would.
+2. A best-effort final comment frame — `: server shutting down` — is written to connected clients.
+3. The stream closes **cleanly**. A clean close is a complete SSE response, not an error.
+
+Clients need no special handling: `EventSource` treats any stream end as a dropped connection and [reconnects automatically](#event-ids-and-reconnection) — after a rolling deploy, the reconnect lands on the replacement process, with `Last-Event-Id` carrying resume state if you [send ids](#event-ids-and-reconnection). The comment frame is invisible to `onmessage` handlers by design; it exists so proxies and raw-protocol consumers see an orderly end rather than a silent drop.
+
 ## Errors
 
 | Error | Thrown when |
@@ -180,4 +190,5 @@ All extend `HttpStreamingError`, so `{ exceptions: [HttpStreamingError], handler
 - [Request](./request.md) — `request.lastEventId()` and `request.signal` alongside the rest of the request surface.
 - [Response](./response.md) — the buffered body helpers, status, and header API `eventStream()` composes with.
 - [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) — Bun's idle timeout, Nginx buffering and read timeouts, and the reverse-proxy deployment picture.
+- [Graceful shutdown](../../system/shutdown.md#draining-http-requests) — the drain that ends open event streams proactively, and the rest of the teardown sequence around it.
 - [Content Negotiation](./content-negotiation.md) — the `MediaType.EventStream` media type in the negotiation vocabulary.

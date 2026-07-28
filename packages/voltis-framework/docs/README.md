@@ -175,7 +175,7 @@ This documentation covers how to use the framework, understand its architecture,
 
 - [Application boot](./system/application-boot.md) — the full ordered walkthrough from `new Application()` to a server accepting traffic: the constructor, `boot()`, the system-kernel module and container assembly, and `run()`
 - [Kernels](./system/kernels.md) — userland kernel definitions (`HttpKernel`, `JobKernel`, `ConsoleKernel`), the `kernels` constructor option on `App`, and how userland declarations flow into the runtime kernels at boot
-- [Graceful shutdown](./system/shutdown.md) — `SIGTERM`/`SIGINT` handling, the current shutdown sequence, logger drain, idempotency, embeddability, and the known limitations to plan around
+- [Graceful shutdown](./system/shutdown.md) — the full teardown lifecycle: the six-step sequence, the stream-aware HTTP drain, the two tuning knobs and their watchdog, module `shutdown()` hooks, `app.onShutdown()` callbacks, progress observers, exit codes, and embedded use
 
 ---
 

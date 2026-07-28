@@ -121,6 +121,8 @@ router.post('/import', async (context) => {
 
 The rejection you observe is an `AbortError` `DOMException` whose message names the client disconnect — never invent your own classification; compare against `context.request.signal.reason` or just rethrow.
 
+The same mechanics carry [graceful shutdown](../../system/shutdown.md#draining-http-requests): an in-progress upload gets the drain window to finish, and one that outlives it has `request.signal` aborted with the server-shutdown reason — the pending read rejects identically, the cleanup-and-rethrow pattern above runs unchanged, and the kernel answers the still-connected client `503` with `Retry-After: 1` rather than treating the unwind as an application failure.
+
 ## Decoding text as it arrives
 
 Chunks are raw bytes, and chunk boundaries are **byte** boundaries — a multi-byte character can arrive split across two chunks. Decode with a single stateful `TextDecoder`, in **fatal** mode so malformed input fails loudly instead of being silently repaired with replacement characters (the same strictness the buffered `text()` accessor applies):
@@ -185,4 +187,5 @@ An oversized streamed body throws the existing `PayloadTooLargeException` (`413`
 - [Response streaming](./streaming.md) — the outbound sibling: `response.stream()`, the shared disconnect signal, and the echo composition's other half.
 - [Input transforms](./input-transforms.md) — the buffered-path normalisation streamed bodies deliberately skip.
 - [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) — idle timeouts and reverse-proxy limits around long-lived requests.
+- [Graceful shutdown](../../system/shutdown.md#draining-http-requests) — the drain window uploads get on shutdown, and the `503` a drain-terminated upload is answered with.
 - [Exception handling](../exception-handling.md) — mapping `PayloadTooLargeException` or the `HttpStreamingError` family to custom handlers.

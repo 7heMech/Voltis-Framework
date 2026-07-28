@@ -8,15 +8,16 @@ extend it when building framework features, but it is never exported to userland
 
 > This is a contributor-facing page. If you are building an application, you want
 > [Modules](../core-concepts/modules.md) — the userland `Module` with the same
-> `register()` / `boot()` hooks.
+> `register()` / `boot()` / `shutdown()` hooks.
 
 ## The contract
 
-A `FrameworkModule` exposes two lifecycle hooks:
+A `FrameworkModule` exposes three lifecycle hooks:
 
 ```ts
 public abstract register(container: ServiceContainer): void;
-public boot(container: ServiceContainer): void | Promise<void>;   // default: no-op
+public boot(container: ServiceContainer): void | Promise<void>;       // default: no-op
+public shutdown(container: ServiceContainer): void | Promise<void>;   // default: no-op
 ```
 
 They run as **two full passes, never interleaved**: every framework module's
@@ -46,6 +47,18 @@ canonical case), not for wiring. **Always declare `boot()` on every subclass**,
 even as an explicit no-op — the hook should be visibly ready for future
 post-config work. The base class defaults it to a no-op, so this is a readiness
 convention, not a behavioural requirement.
+
+### `shutdown()` — reverse-order teardown
+
+`shutdown()` runs during [graceful shutdown](../system/shutdown.md), in reverse
+registration order and **after** every userland module's hook — app modules can
+still use framework services during their own teardown. By the time it runs, the
+HTTP listener has stopped and in-flight requests have drained. Use it to release
+the resources the module owns (the future Database module's connection-pool
+drain is the designed first occupant); hooks are continue-on-error, and the
+logger is still fully usable — the shutdown coordinator closes it *after* all
+hooks, which is also why the Logging module's own hook must never close it. The
+same declare-even-as-a-no-op readiness convention as `boot()` applies.
 
 ## The registration verbs
 
@@ -135,7 +148,8 @@ only.
 ## Related
 
 - [Dependency injection](./dependency-injection.md) — the four resolution paths a framework registration feeds, and why registries are identity-keyed.
-- [Modules](../core-concepts/modules.md) — the userland counterpart with the same `register()` / `boot()` hook names.
+- [Modules](../core-concepts/modules.md) — the userland counterpart with the same `register()` / `boot()` / `shutdown()` hook names.
 - [Application boot](../system/application-boot.md) — where framework `register()` and `boot()` run in the overall boot timeline.
+- [Graceful shutdown](../system/shutdown.md) — the sequence framework `shutdown()` hooks run inside, as step 4 of 6.
 - [Loading sequence](../config/loading-sequence.md) — the config-tree view, including what `register()` may and may not read.
 - [Production builds](../deployment/production-builds.md) — why every framework registration needs an explicit `typeName` string literal.

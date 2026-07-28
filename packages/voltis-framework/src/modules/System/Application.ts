@@ -692,7 +692,7 @@ export class Application
 
     /**
      * Run the graceful-shutdown sequence: drain the HTTP listener
-     * (stream-aware, bounded by `app.shutdown.drainTimeoutMs`), run
+     * (stream-aware, bounded by `app.shutdown.httpDrainTimeoutMs`), run
      * {@link onShutdown} callbacks, run module `shutdown()` hooks in
      * reverse registration order (userland, then framework), dispose the
      * container, and finally drain and close the logger. The whole run

@@ -55,8 +55,11 @@ exists until `boot()` has run.
 2. **Fail-loud config guards** — required files are checked immediately and a
    missing one throws a file-specific error rather than failing later as an
    opaque `undefined`: `AppConfigMissingError` (missing `app.hostname` / `app.port`),
-   `LoggingConfigMissingError`, `CorsConfigMissingError`. The logger is then
-   reconfigured from `config/logging.ts`, and CORS from `config/cors.ts`.
+   `LoggingConfigMissingError`, `CorsConfigMissingError`. The optional
+   `app.shutdown` block is resolved here too — a malformed timeout throws
+   `InvalidShutdownTimeoutError` (see [Graceful shutdown](./shutdown.md#configuration)).
+   The logger is then reconfigured from `config/logging.ts`, and CORS from
+   `config/cors.ts`.
 3. **Run each kernel definition's `boot()`** — the post-config hook on the
    userland kernels, before the system kernel takes over.
 4. **Build and boot the system kernel**, which performs the module-and-container

@@ -54,7 +54,7 @@ After `app.run()` binds the listener, the address it bound to is available on th
 | `app.serverPort` | The port the listener bound to — the OS-assigned port when `app.port` is `0`. |
 | `app.serverUrl` | The full bound URL, e.g. `http://127.0.0.1:3000/`. |
 
-Both throw if read before `app.run()` has bound the listener — there is no address until then. Setting `app.port` to `0` asks the OS for a free ephemeral port (handy in tests and dynamic environments); `serverPort` / `serverUrl` are then how you discover the port that was actually assigned.
+Both throw if read before `app.run()` has bound the listener — there is no address until then. Setting `app.port` to `0` asks the OS for a free ephemeral port (handy in tests and dynamic environments); `serverPort` / `serverUrl` are then how you discover the port that was actually assigned. During a [graceful shutdown](../system/shutdown.md) both accessors stay readable while the HTTP drain is still serving in-flight requests, and throw once the drain completes.
 
 ## Request body size ceiling
 
@@ -96,7 +96,7 @@ WebSocket support is also planned for a later release and will live alongside th
 ## Related
 
 - [Kernels — Exception handler resolution](../system/kernels.md#exception-handler-resolution) — what runs between "a request arrives at the listener" and "a response is written back".
-- [Graceful shutdown](../system/shutdown.md) — `app.shutdown()` (and `SIGTERM` / `SIGINT`) stop the listener, gracefully draining in-flight requests before the process exits.
+- [Graceful shutdown](../system/shutdown.md) — `app.shutdown()` (and `SIGTERM` / `SIGINT`) stop the listener with a bounded, stream-aware drain: in-flight requests get a shared window to finish, new arrivals are refused `503`, and open event streams are ended proactively.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — how `APP_HOSTNAME` and `APP_PORT` are read in production builds.
 - [Response streaming](../core-concepts/http/streaming.md) — the streamed responses the long-lived-connection handling above exists for.
 - [Server-sent events](../core-concepts/http/server-sent-events.md) — event streams, heartbeats, and the proxy-safe headers they send by default.

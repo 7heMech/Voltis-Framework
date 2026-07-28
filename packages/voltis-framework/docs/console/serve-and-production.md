@@ -21,6 +21,27 @@ Boots the application, binds the HTTP server, and prints the startup summary:
 
 Serve is the one command that calls `Application.run()` — every other command boots the app but never binds a socket. Ctrl+C triggers the framework's [graceful shutdown](../system/shutdown.md).
 
+## What Ctrl+C does
+
+`serve` attaches the framework's shutdown reporter before starting the server, so one Ctrl+C runs the full [graceful shutdown sequence](../system/shutdown.md#the-shutdown-sequence) with a live narrative:
+
+```
+  Shutting down — press Ctrl+C again to force quit
+  ⠙ Draining HTTP requests — 3 in flight…
+  ✔ HTTP drained (412ms) — 3 request(s) were in flight
+  ✔ Shutdown callbacks complete (2ms)
+  ✔ Modules stopped (5ms)
+  ✔ Shutdown complete in 0.5s
+```
+
+- **The spinner shows the live in-flight count** while requests drain; it only appears when there is actually work in flight, and degrades to plain lines in non-TTY and production-bundle contexts like every other console component.
+- **A second Ctrl+C forces the exit** — `Force quit — second SIGINT received during shutdown; exiting immediately.` and exit code 1. (One press never force-quits by accident: signal echoes from the process group and the CLI wrapper are recognised and ignored.)
+- **Failures stay visible.** A failed step prints a `⚠` warning naming the step and continues; a timed-out run prints `✗ Shutdown timed out after 30.0s during '<step>' — forcing exit` on stderr.
+- **`--quiet` silences the happy path** — errors and warnings still emit on stderr.
+- The log lines keep interleaving on the terminal — the reporter lines carry the operator-only extras (the force-quit hint, live counts), the log carries the channel-stamped record.
+
+Exit codes: `0` for a clean shutdown; `1` when a step failed, the watchdog fired, or the exit was forced.
+
 ## The two dispatch tiers
 
 `bin/voltis` routes every invocation through one of two tiers:

@@ -334,9 +334,11 @@ The framework registers the same singleton Logger on the service container under
 
 ## Graceful shutdown
 
-The logger's drain — flushing the async queue, awaiting each transport's `flush()`, then closing each transport — is what runs when the framework's shutdown sequence calls `await log().close()`. That call is the load-bearing piece of `Application.shutdown()` today, so a transport's `close()` is also the only place where a misbehaving sink can stall the entire shutdown.
+The logger's drain — flushing the async queue, awaiting each transport's `flush()`, then closing each transport — runs as the **final step** of the framework's [shutdown sequence](../system/shutdown.md#the-shutdown-sequence). Closing last is deliberate: every earlier step (the HTTP drain, your `shutdown()` hooks, container disposal) can still `log()`, and the queue flush guarantees their final entries are persisted before file writers are torn down.
 
-The full shutdown sequence — signal handlers, idempotency, the embeddable design, and the current limitations — lives in [Graceful Shutdown](../system/shutdown.md). You should not wire your own `SIGTERM`/`SIGINT` handlers in `main.ts` — the framework registers them automatically.
+A misbehaving sink cannot stall the process indefinitely: the whole sequence — the logger close included — races the shutdown watchdog (`app.shutdown.timeoutMs`, default 30s). If a transport's `close()` hangs, the watchdog names the `logger-close` step, flushes what it can within a short grace, and the process exits with code 1 rather than hanging until the orchestrator's `SIGKILL`.
+
+The full sequence — signal handling, drain behaviour, hooks, and failure semantics — lives in [Graceful Shutdown](../system/shutdown.md). You should not wire your own `SIGTERM`/`SIGINT` handlers in `main.ts` — the framework registers them automatically.
 
 ---
 

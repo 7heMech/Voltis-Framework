@@ -133,6 +133,8 @@ container.singleton("DatabaseConnection", DatabaseConnection);
 
 Use singletons for expensive shared resources like database connections, configuration objects, or caches.
 
+"Application lifetime" ends at [graceful shutdown](../system/shutdown.md#container-disposal): the container releases every held instance in the sequence's `container-dispose` step, and resolving from it afterwards throws `ContainerDisposedError` — a use-after-shutdown bug fails loud instead of running against torn-down services.
+
 ### `container.requestScoped()` — Request-Scoped
 
 One instance per HTTP request. All classes resolved during the same request share the same instance. Instances are disposed when the request finishes.

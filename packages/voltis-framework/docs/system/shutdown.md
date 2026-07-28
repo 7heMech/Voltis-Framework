@@ -1,95 +1,302 @@
 # Graceful Shutdown
 
-When a Voltis application receives a termination signal — `SIGTERM` from an orchestrator like Kubernetes, or `SIGINT` from `Ctrl+C` in development — the framework runs a coordinated shutdown sequence before the process exits. This page describes exactly what that sequence does today.
+When a Voltis application receives a termination signal — `SIGTERM` from an orchestrator, or `SIGINT` from `Ctrl+C` in development — the framework runs a coordinated, bounded shutdown sequence before the process exits: it drains in-flight HTTP work, runs your cleanup hooks, tears down modules and the container, flushes the logger, and exits with the right code. The same sequence is available programmatically as `await app.shutdown()` for embedded and test use.
 
-> **Scope of this page.** Voltis's shutdown lifecycle is intentionally minimal in this release. It stops the HTTP listener — gracefully, letting in-flight requests finish — and drains the logging queue before exiting with the correct code. Several production-grade concerns remain **not yet implemented** — module-level cleanup hooks, container disposal, shutdown timeouts. The honest list is in [Limitations of the current shutdown sequence](#limitations-of-the-current-shutdown-sequence) below. Expect this page to expand as those features land.
+The design goals, in order:
 
-## Signal handlers
-
-`Application.run()` registers handlers for two signals using `process.once()` (single-fire registration so duplicate signals don't trigger duplicate sequences):
-
-| Signal | When | Exit code |
-|---|---|---|
-| `SIGTERM` | Sent by orchestrators (Kubernetes, SystemD, container runtimes) requesting graceful termination | 0 on clean shutdown, 1 if shutdown rejected |
-| `SIGINT` | Sent by `Ctrl+C` in interactive sessions | 0 on clean shutdown, 1 if shutdown rejected |
-
-When either signal arrives, the handler:
-
-1. Logs an `INFO`-level entry — `"Received SIGTERM; beginning graceful shutdown..."` — on the `Application` channel so the operator can see the signal was received.
-2. Calls `Application.shutdown()` (described below) and awaits its completion.
-3. Calls `process.exit(0)` on a clean shutdown, or `process.exit(1)` if `shutdown()` rejected.
-
-You should **not** wire your own SIGTERM/SIGINT handlers in `main.ts` — the framework does it automatically, and adding your own may interfere with the shutdown ordering.
+- **Never lose work silently.** In-flight requests get a real window to finish; terminated work is logged.
+- **Never hang.** Every run races a tunable watchdog — a hung hook or a stalling log sink cannot hold the process open until the orchestrator's `SIGKILL`.
+- **Always say what happened.** Every step is timed and recorded into a typed report; failures name the step (and the exact hook) responsible.
 
 ## The shutdown sequence
 
-`Application.shutdown()` is the framework's single entry point for tearing down the app. The current sequence:
+`app.shutdown()` runs six steps, always in this order:
 
-1. **Idempotency check** — if a shutdown is already in flight, return the same promise so the second caller awaits the first. Multiple SIGTERM/SIGINT signals or programmatic `app.shutdown()` calls coalesce into a single sequence.
-2. **Log the shutdown line** at `WARN` level on the `Application` channel. The choice of `WARN` (not `FATAL`) is deliberate — graceful shutdown is an expected operator action, not an unrecoverable failure. `FATAL` would misclassify the event in monitoring and alerting.
-3. **Stop the HTTP listener** — `await`s the server's graceful stop: it stops accepting new connections and waits for in-flight requests (and open WebSocket connections) to finish before returning. A boot that never called `run()` has no listener, so this is a no-op. See [HTTP listener stop](#http-listener-stop) below.
-4. **Drain the logger** — `await this.logger.close()` does the real teardown work. See [Logger drain](#logger-drain) below.
+| # | Step | What it does |
+|---|---|---|
+| 1 | `http-drain` | Stops the HTTP listener and drains in-flight requests — stream-aware, bounded by the [drain window](#configuration). |
+| 2 | `app-callbacks` | Runs [`app.onShutdown(...)`](#one-off-cleanup-apponshutdown) callbacks in registration order. |
+| 3 | `userland-module-hooks` | Runs your modules' [`shutdown()` hooks](#module-shutdown-hooks) in **reverse** registration order. |
+| 4 | `framework-module-hooks` | Runs the framework modules' own `shutdown()` hooks, also in reverse order. |
+| 5 | `container-dispose` | Releases the [service container's](#container-disposal) held instances. |
+| 6 | `logger-close` | Flushes the async log queue and closes every transport — always last, so every earlier step could log. |
 
-That is the complete current sequence.
+Step names are stable string literals — they appear exactly as above in log lines, in the [shutdown report](#the-shutdown-report), and on the error types, in development and minified production builds alike.
 
-## HTTP listener stop
+Two properties of the sequence are worth internalising:
 
-Stopping the listener delegates to Bun's graceful `server.stop()`: the server stops accepting new connections, then **waits for every in-flight request (and open WebSocket) to complete** before the stop resolves. New traffic is refused immediately; work already in progress is allowed to finish.
+- **Every step always runs.** Teardown is best-effort: one failing hook must not leave connection pools open or the logger unflushed, so a failure is logged and recorded, and the sequence continues. The *first* failure is then surfaced as a typed rejection **after** the run completes — see [Failure and timeout semantics](#failure-and-timeout-semantics).
+- **Teardown mirrors boot.** Boot runs framework modules → userland modules → your app's runtime; shutdown unwinds in the opposite direction: app-level callbacks first, then userland modules, then framework modules. Your cleanup code always runs while everything it might depend on is still alive.
 
-Two consequences worth knowing:
+## Signal handling
 
-- A boot that only called `boot()` (never `run()`) has no bound listener, so the stop is a safe no-op — `shutdown()` behaves identically whether or not the server was serving.
-- The drain is **unbounded** — there is no shutdown timeout yet (see the limitations below), so a request that never completes holds shutdown open until the OS sends `SIGKILL`. Keep handlers short and well-behaved.
+`Application.run()` registers handlers for both termination signals:
 
-## Logger drain
+| Signal | Sent by | Result |
+|---|---|---|
+| `SIGTERM` | Orchestrators (Kubernetes, systemd, container runtimes) | Graceful shutdown, then exit `0` (clean) or `1` (failed / timed out) |
+| `SIGINT` | `Ctrl+C` in a terminal | Same as `SIGTERM` |
 
-`Logger.close()` is the only piece of shutdown that runs substantive cleanup. It does:
+On the first signal the handler logs `Received SIGTERM; beginning graceful shutdown...` at `INFO` on the `Application` channel, runs the sequence, and exits with the outcome's code.
 
-1. `await this.flush()` — drains the async log queue (every queued record that hasn't been written yet) and awaits every transport's `flush()` method.
-2. `await Promise.all(transports.map(t => t.close()))` — runs each transport's `close()` method. `FileTransport` releases its open WriteStream handle; `ConsoleTransport` is a no-op; `RotatingFileTransport` closes the current rotation file.
+Do **not** wire your own `SIGTERM` / `SIGINT` handlers in `main.ts` — the framework installs them automatically, and a second handler would race the framework's ordering. For cleanup, use a [module `shutdown()` hook](#module-shutdown-hooks) or [`app.onShutdown(...)`](#one-off-cleanup-apponshutdown) instead.
 
-This ordering matters: the queue is fully written **before** transports are closed, so the `WARN`-level "shutting down" line emitted in step 2 of the shutdown sequence is persisted to disk before file writers are torn down. Without that ordering, your final log entry — the one that says you're shutting down — would be lost.
+### A second signal forces the exit
 
-## Idempotency
+A repeat signal while a shutdown is already running is treated as the operator insisting: the framework announces the force quit (one synchronous stderr line, or the console reporter's `Force quit` line when serving) and calls `process.exit(1)` immediately, abandoning whatever the sequence was still doing.
 
-`Application.shutdown()` stores its in-flight promise in a private `activeShutdown: Promise<void> | null` field. Subsequent calls return the same promise instead of starting a second sequence. This protects against:
+One subtlety makes this safe to use from a terminal: a single `Ctrl+C` is delivered to the whole foreground process group **and** re-forwarded by wrapper processes (`bun voltis serve` runs your app under one), so the same physical key press can land as several signal deliveries within milliseconds. Deliveries inside a short duplicate-delivery window (500ms) are recognised as echoes of the first press and ignored — one `Ctrl+C` always gets the graceful path, and only a genuinely separate second press forces the exit.
 
-- Both `SIGTERM` and `SIGINT` arriving in quick succession (e.g., a `Ctrl+C` followed by an orchestrator's `SIGTERM`).
-- Programmatic `app.shutdown()` calls overlapping with a signal-triggered shutdown.
-- Test harnesses or embedded callers triggering shutdown more than once.
+### Exit codes
 
-The promise is never reset to `null` — once shutdown has started, every subsequent call observes the same promise.
+| Outcome | Exit code |
+|---|---|
+| Clean shutdown | `0` |
+| A step failed (sequence still completed) | `1` |
+| Watchdog fired (sequence abandoned) | `1` |
+| Second signal during shutdown (forced) | `1` |
 
-## Embeddability — why `shutdown()` doesn't call `process.exit()`
+## Draining HTTP requests
 
-`Application.shutdown()` deliberately does **not** call `process.exit()` itself. The signal handler calls it after `shutdown()` resolves. This split exists so:
+The `http-drain` step is stream-aware — it distinguishes new arrivals, finite in-flight work, and infinite streams, and handles each correctly.
 
-- **Tests** can drive shutdown without killing the test process.
-- **Embedded callers** (CLI tools, harness processes, multi-app runners) can call `app.shutdown()` and continue doing their own work afterwards.
-- **The exit code** is a concern of the operator-facing layer (the signal handler), not the framework core.
+### New arrivals are refused
 
-If you call `Application.shutdown()` programmatically from your own code, the framework will tear itself down — but your process keeps running until you explicitly exit.
+The instant the drain begins, the server answers every new request `503 Service Unavailable` with `Retry-After: 1` and `Connection: close`, before any framework work runs. This includes requests arriving on **already-established keep-alive connections** — Bun's graceful stop closes the listener but still delivers requests on connections that were open before the stop, so the refusal guard (not the listener close) is what actually ends service. `Connection: close` makes the client's transport drop the connection after the refusal; `Retry-After: 1` tells well-behaved clients and load balancers the condition is retryable — against the replacement instance in a rolling deploy.
 
-## Limitations of the current shutdown sequence
+### Event streams are ended proactively
 
-Several concerns are **not yet handled** by the current shutdown sequence. Be aware of these when deploying a Voltis app to production:
+Server-sent event streams never end on their own — that is their design — so waiting for them would hold shutdown open forever. Instead the drain ends every open SSE connection immediately: each stream receives a best-effort final comment frame (`: server shutting down`) and a **clean close**. A clean close is a complete SSE response, and `EventSource` clients auto-reconnect by protocol — after a deploy, the reconnect lands on the replacement process. See [Server-sent events — server shutdown](../core-concepts/http/server-sent-events.md#what-happens-on-server-shutdown).
 
-- **No module-level shutdown hooks.** Neither `FrameworkModule` nor userland `Module` has a `shutdown()` lifecycle method. Modules that hold resources — database connections, queue workers, timers, background tasks — have no framework-provided hook to clean those up.
-- **No container disposal.** `ServiceContainer` has no `dispose()` method; singleton instances are never released explicitly.
-- **No shutdown timeout.** The HTTP drain and the logger close are both unbounded — if an in-flight request never completes, or a transport's `close()` hangs (for example, a network log sink that cannot drain), the process hangs until the operating system sends `SIGKILL` — typically 30 seconds later under Kubernetes' default `terminationGracePeriodSeconds`.
-- **No registration API for one-off cleanup.** To add custom shutdown work today, you would need to subclass `Application` — there is no `app.onShutdown(callback)` hook yet.
+### Finite work gets the drain window
 
-These are tracked together as deferred work and will be addressed in a future release. In the meantime:
+Everything else in flight — buffered handlers, streamed downloads, `request.bodyStream()` uploads — gets the **drain window** (`app.shutdown.httpDrainTimeoutMs`, default 10 seconds) to finish naturally. The window is **one shared budget for all in-flight requests collectively**, not a per-request allowance: a drain with thirty in-flight requests still ends at most 10 seconds after it began. While the drain waits, it polls the live in-flight count — that is what feeds the `Draining HTTP requests — 3 in flight…` spinner on `voltis serve`.
 
-- Keep request handlers short and idempotent where possible.
-- For Kubernetes deployments, the default `terminationGracePeriodSeconds` (30s) is your effective shutdown ceiling — the framework cannot enforce a shorter one and does not coordinate around it.
-- If you have userland resources that absolutely must close gracefully (a database connection pool, a queue worker), be aware that the framework will not invoke them today.
+A window of `0` skips the wait entirely: new work is refused and in-flight work is terminated immediately.
+
+### At the deadline, remaining work is terminated
+
+When the window expires, the drain terminates whatever is left:
+
+- **Buffered requests** have their request signal aborted with the framework's server-shutdown reason. A handler that unwinds because of that abort is *not* treated as an application failure — no error-level log, no exception-handler dispatch. Its still-connected client receives the same **`503` + `Retry-After: 1`** as the refusal path, because a drain-killed request is retryable by definition. (Contrast: a handler unwound by a **client disconnect** produces an empty `500` placeholder — nobody is left on that socket to read anything, so the status is bookkeeping only.)
+- **Finite streams** (downloads, NDJSON exports) are errored server-side rather than closed, so the framework never stamps a cut-off body as complete. One honest caveat about what the *client* sees is below.
+- **A handler that ignores its aborted signal** cannot be cancelled — JavaScript has no preemption. The drain waits one further grace second, logs a warning naming the count still pending, and moves on. The [overall watchdog](#failure-and-timeout-semantics) remains the hard backstop.
+
+> **Caveat — terminated downloads look complete to clients (Bun).** When the drain errors a finite stream at the deadline, Bun (verified on 1.3.14) ends the chunked response body *cleanly* on the wire: the client sees a normal end-of-body, not a network error — `curl` exits `0`. The server logs the truncation, but a client cannot detect it from the transport alone. If your application streams files where integrity matters, send a `Content-Length` up front where the size is known, or verify downloads at the application level (checksums, manifest sizes). This is a runtime behaviour, not a framework choice; the framework's server-side doctrine (error, never close, a cut-off stream) is in place so the correct client-visible signal appears as soon as the runtime carries it.
+
+### What the drain means for your handlers
+
+Handlers that respect [`request.signal`](../core-concepts/http/streaming.md#the-client-disconnect-signal) get graceful termination for free — the same abort signal that fires on client disconnect fires on shutdown, so upstream `fetch` calls, database queries, and stream producers wired to it stop promptly. Handlers that ignore the signal still work; they just rely on finishing within the drain window.
+
+## Configuration
+
+Shutdown tuning lives in an optional `shutdown` block inside the already-required `config/app.ts` — no new config file, and both keys have framework defaults, so the block itself is optional:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `app.shutdown.httpDrainTimeoutMs` | `10000` | The HTTP drain window — one shared budget, in milliseconds, for **all** in-flight requests collectively to finish. `0` disables the window (refuse and terminate immediately). |
+| `app.shutdown.timeoutMs` | `30000` | The overall shutdown ceiling — the tunable force-exit budget for the **whole** sequence, watchdog-enforced. |
+
+```typescript
+// config/app.ts
+export const appConfig = {
+    // ...name, port, key, etc.
+    shutdown: {
+        httpDrainTimeoutMs: env<number>('APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS', 10000),
+        timeoutMs: env<number>('APP_SHUTDOWN_TIMEOUT_MS', 30000),
+    },
+};
+```
+
+The `create-voltis` template ships this block backed by two env vars — `APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS` and `APP_SHUTDOWN_TIMEOUT_MS` — declared in `env.schema.ts` with the defaults above, so deployments tune shutdown without touching code.
+
+Validation is fail-loud at boot. A present value must be a safe integer of milliseconds: the drain window accepts `>= 0`, the overall ceiling accepts `1` to `2147483647` (the largest delay a JavaScript timer can honour — larger values would silently clamp and misfire, so they are rejected as config errors). A malformed value throws `InvalidShutdownTimeoutError` naming the key, the received value, and the requirement. One coherent-but-suspicious pairing — a drain window *larger* than the overall ceiling — boots with a warning, because the watchdog would cut the drain short.
+
+### Tuning guidance
+
+- **Keep your orchestrator's grace period above `timeoutMs`.** Under Kubernetes, `terminationGracePeriodSeconds` (default 30s) is the time between `SIGTERM` and `SIGKILL`. If it is at or below your `timeoutMs`, the orchestrator kills the process before the framework's own watchdog can conclude, log, and exit — you lose the diagnosis. Set the grace period comfortably above `timeoutMs` (for the defaults: 35–40s), or lower `timeoutMs`.
+- **The drain window shares the ceiling.** Everything after the drain — your hooks, a future database pool drain, the logger flush — runs inside `timeoutMs - httpDrainTimeoutMs` in the worst case. The defaults leave 20 seconds for teardown after a fully-consumed drain; keep that headroom in mind when raising the drain window.
+- **`httpDrainTimeoutMs: 0` is for tests and emergency restarts,** where terminating in-flight work immediately is acceptable. Production deployments should give real traffic a real window.
+
+## Module `shutdown()` hooks
+
+Every userland module can override `shutdown()` — the teardown counterpart to `boot()`:
+
+```typescript
+// modules/Billing/BillingModule.ts
+import { Module } from 'voltis/system';
+import type { ServiceContainer } from 'voltis/container';
+import { StripeEventBuffer } from '@modules/Billing/Infrastructure/Services/StripeEventBuffer';
+
+export class BillingModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        // ...bindings
+    }
+
+    public override async shutdown(container: ServiceContainer): Promise<void>
+    {
+        // Flush buffered work, close connections, stop timers.
+        const eventBuffer = await container.resolve(StripeEventBuffer);
+        await eventBuffer.flushPendingEvents();
+    }
+}
+```
+
+The contract:
+
+- **Reverse registration order.** The last module to boot is the first to shut down, so dependents tear down before their dependencies.
+- **The HTTP drain has already finished.** No request is mid-flight while your hook runs — it is safe to close what handlers were using.
+- **Framework services are still fully alive.** Userland hooks run *before* the framework modules' own hooks and *long* before the logger closes, so your hook can resolve services, use the framework's facades, and `log()` freely.
+- **Continue-on-error.** A throwing hook is logged (`error` level, naming the module), recorded in the report, and the remaining modules still tear down. The failure surfaces at the end as a `ShutdownStepFailedError`.
+- **Typical work:** closing client connections, flushing buffers, stopping background timers or pollers, releasing file handles.
+
+Framework modules have the same hook, run after userland's in their own reverse order. Today they are explicit no-ops — placeholders for the resources future modules will own (the Database module's connection-pool drain is the designed first occupant). The one deliberate exception: the Logging module's hook never closes the logger — the coordinator owns the logger's lifecycle as the sequence's final step, because "last among module hooks" is not "last overall".
+
+## One-off cleanup: `app.onShutdown()`
+
+For app-level cleanup that doesn't belong to any module, register a callback:
+
+```typescript
+// bootstrap/App.ts
+import { App } from 'voltis/system';
+
+export function createApplication(basePath: string)
+{
+    const application = new App({ basePath: basePath, kernels: { /* ... */ } });
+
+    application.onShutdown(async () => {
+        await flushAnalyticsBuffer();
+    });
+
+    return application;
+}
+```
+
+- Callbacks run in **registration order**, as step 2 — after the HTTP drain, **before** any module hook. That ordering is deliberate: teardown mirrors boot, and app-level cleanup may still need everything the modules are about to tear down (a callback flushing work will need the database pool a future `DatabaseFrameworkModule.shutdown()` closes).
+- `onShutdown` is fluent (returns the application) and accepts sync or async callbacks.
+- A throwing callback is logged, recorded, and does not stop the remaining callbacks or steps.
+- Registration is allowed any time **before** shutdown begins — including from a module's `boot()` via the `app()` helper. Registering after shutdown has started throws.
+
+If you find one growing into real resource management, promote it to a module `shutdown()` hook — callbacks are for wiring-level odds and ends, hooks are for owned resources.
+
+## Watching progress: `app.onShutdownProgress()`
+
+Observers are the *watching* counterpart to `onShutdown`'s *doing* — a live feed of the sequence for presentation. `voltis serve` attaches the framework's console reporter automatically; embedders can attach their own:
+
+```typescript
+import type { ShutdownObserver } from 'voltis/system';
+```
+
+| Method | Fires |
+|---|---|
+| `shutdownStarted()` | Once, when the sequence begins. |
+| `stepStarted(step)` | *(optional)* At each step's leading edge. |
+| `drainProgress(pendingRequests)` | On each drain poll tick, with the live in-flight count. |
+| `stepFinished(record)` | After each step, with its outcome and duration. |
+| `shutdownFinished(report)` | Once, with the full [report](#the-shutdown-report) — the last ordinary notification. |
+| `forcedExit(signalName)` | On a second signal, immediately before `process.exit(1)`. |
+
+The contract for implementors: every method is called synchronously on the shutdown path and is guarded — a throwing observer is reported to stderr and never breaks the shutdown itself. After `stepStarted("logger-close")` the logger is being torn down, so observers must write to the terminal or stderr rather than `log()`. `forcedExit` is followed immediately by `process.exit(1)`, so only synchronous output survives it.
+
+Observers are additive presentation, never load-bearing: with none attached, the sequence is still fully narrated by the logger (`Application` channel for lifecycle, `Server` channel for the drain).
+
+## The shutdown report
+
+`app.shutdown()` resolves with a typed record of the run:
+
+```typescript
+import type { ShutdownReport, ShutdownStepRecord } from 'voltis/system';
+
+const report: ShutdownReport = await app.shutdown();
+
+report.outcome;      // "clean" — a rejection carries "failed" / "timed-out" reports
+report.durationMs;   // total wall time
+report.steps;        // one ShutdownStepRecord per step: name, outcome, durationMs,
+                     // detail (the hook/callback it was on), error (when failed)
+```
+
+Each step record's `outcome` is `"completed"`, `"failed"`, or `"skipped"` — a shutdown of an application that never booted records the kernel-dependent steps (drain, module hooks, container) as `skipped` rather than pretending they ran. On failed and timed-out runs the report travels on the error instead — see below.
+
+## Failure and timeout semantics
+
+`app.shutdown()` has exactly three endings, and the signal handler maps them to exit codes mechanically:
+
+- **Clean** — resolves with the report. Exit `0`.
+- **A step failed** — the sequence still ran to completion (best-effort teardown), then rejects with `ShutdownStepFailedError`: the first failure's step and detail, the underlying error as `cause`, and the full report attached (later failures are in the step records). Exit `1`.
+- **The watchdog fired** — the run exceeded `timeoutMs`. The sequence is abandoned and `shutdown()` rejects with `ShutdownTimedOutError`, naming the step — and, where known, the exact hook — still in flight (`stepInFlight`, `stepDetail`, `timeoutMs`, partial report). Before rejecting, the framework writes the diagnosis to the log and flushes the logger best-effort (bounded by a one-second grace) so the "timed out during X" line reaches disk even though the sequence never closed the logger cleanly. Exit `1`.
+
+All three error types are importable from `voltis/system` (`ShutdownError` is the family's base):
+
+```typescript
+import { ShutdownStepFailedError, ShutdownTimedOutError } from 'voltis/system';
+
+try
+{
+    await app.shutdown();
+}
+catch (error)
+{
+    if (error instanceof ShutdownTimedOutError)
+    {
+        console.error(`Hung during '${error.stepInFlight}' (${error.stepDetail ?? 'no detail'})`);
+    }
+}
+```
+
+One caveat for embedded callers: a hung step cannot be cancelled — JavaScript offers no preemption — so after a timeout its promise is left dangling and may keep the event loop alive. A server process exits regardless (the signal handler calls `process.exit(1)`); an embedded caller that must outlive a timed-out shutdown should be aware the hung work may still be running.
+
+## Container disposal
+
+Step 5 calls `ServiceContainer.dispose()`: the container releases every held instance — framework singletons and userland singleton instances — while keeping its *recipes* (bindings, factories, the dependency map). Resolving from a disposed container throws `ContainerDisposedError`, which turns any use-after-shutdown bug into a loud, named failure instead of work quietly running against half-torn-down services.
+
+Request-scoped stores are not the container's concern here: the HTTP drain completed in step 1, and each request's scoped store was disposed by the kernel when that request finished.
+
+## What it looks like on `voltis serve`
+
+`serve` attaches the console shutdown reporter before it starts the server, so `Ctrl+C` produces an operator-readable narrative alongside the log lines:
+
+```
+  Shutting down — press Ctrl+C again to force quit
+  ⠙ Draining HTTP requests — 3 in flight…
+  ✔ HTTP drained (412ms) — 3 request(s) were in flight
+  ✔ Shutdown callbacks complete (2ms)
+  ✔ Modules stopped (5ms)
+  ✔ Shutdown complete in 0.5s
+```
+
+On a timed-out run the final line becomes `✗ Shutdown timed out after 30.0s during 'userland-module-hooks' (BillingModule) — forcing exit`, and a second `Ctrl+C` prints `Force quit — second SIGINT received during shutdown; exiting immediately.` Under `--quiet` the happy path is silent and failures still emit on stderr; in non-TTY and production-bundle contexts the spinner degrades to plain lines. See [Serve and production](../console/serve-and-production.md#what-ctrlc-does).
+
+## Embedded and programmatic use
+
+`app.shutdown()` deliberately never calls `process.exit()` — the exit decision belongs to the operator-facing layer (the signal handler), not the framework core. That keeps the framework embeddable:
+
+- **Tests** drive full shutdowns without killing the test process.
+- **Embedded callers** (CLI tools, harnesses, multi-app runners) call `await app.shutdown()`, inspect the report or catch the typed rejection, and carry on.
+- **Idempotency**: concurrent and repeated `shutdown()` calls — including a signal racing a programmatic call — coalesce onto one sequence and share its outcome.
+- **A never-served boot** is fine: with no listener bound, the drain has nothing to do and completes immediately. A never-*booted* application is fine too — the kernel-dependent steps are recorded `skipped` and the framework defaults stand in for the unresolved config.
+- **`app.serverUrl` / `app.serverPort` stay readable during the drain** (in-flight requests are still being served) and throw once the drain completes.
+
+## Limitations
+
+The honest list of what the shutdown lifecycle does not cover yet:
+
+- **Terminated finite streams reach clients as a clean end-of-body** on the current Bun runtime — see the [caveat above](#at-the-deadline-remaining-work-is-terminated). Integrity-critical downloads should be verifiable at the application level.
+- **No per-channel drain coordination.** Jobs, queues, and events do not exist yet; when the Job runtime lands, its worker drain will slot in as a step between app callbacks and module hooks (module `shutdown()` hooks are the seam today).
+- **No kernel-level hooks.** `KernelDefinition` has `boot()` but deliberately no `shutdown()` — teardown belongs to module hooks and `onShutdown` callbacks for now.
+- **No readiness-probe integration.** The framework does not expose a "draining" health endpoint for load balancers to poll; orchestrator endpoint removal and the drain run independently.
+- **Cluster / multi-worker shutdown** is out of scope until the multi-worker request model lands (post-v1).
 
 ---
 
 ## Related
 
-- [HTTP server](../servers/http.md) — the listener that shutdown stops, plus the `app.serverPort` / `app.serverUrl` accessors for the bound address.
-- [Logger — graceful shutdown](../logging/index.md#graceful-shutdown) — the underlying drain that the framework calls during shutdown.
-- [Kernels](./kernels.md) — the boot side of the lifecycle. The kernel's `register()` and `boot()` hooks are documented today; the symmetric `shutdown()` hook does not yet exist.
-- [Application boot](./application-boot.md) — the full boot sequence this shutdown path tears back down.
+- [HTTP server](../servers/http.md) — the listener the drain stops, and the `app.serverPort` / `app.serverUrl` accessors.
+- [Modules — the `shutdown()` hook](../core-concepts/modules.md#the-shutdown-hook) — the module lifecycle this page's step 3 runs.
+- [Server-sent events — server shutdown](../core-concepts/http/server-sent-events.md#what-happens-on-server-shutdown) — the proactive clean close and client auto-reconnect.
+- [Response streaming](../core-concepts/http/streaming.md#what-happens-on-server-shutdown) — how finite streams experience the drain deadline.
+- [Logger — graceful shutdown](../logging/index.md#graceful-shutdown) — the queue flush and transport close behind step 6.
+- [Serve and production](../console/serve-and-production.md) — the operator-facing shutdown output on `voltis serve`.
+- [Config and env in production](../deployment/config-and-env-in-production.md) — the `APP_SHUTDOWN_*` env vars and the orchestrator grace-period checklist item.
+- [Application boot](./application-boot.md) — the boot sequence this page tears back down.
