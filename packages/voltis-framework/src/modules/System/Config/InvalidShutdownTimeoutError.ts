@@ -1,9 +1,10 @@
 /**
- * Thrown at boot when a present `app.shutdown.*` timeout value is
- * malformed. Absent keys are fine (framework defaults apply); a value that
- * IS supplied must be an integer count of milliseconds the shutdown
- * sequence can actually honour — mirroring `InvalidHeartbeatIntervalError`
- * for the `http.streaming` block.
+ * Thrown at boot when the `app.shutdown` block — or a present timeout
+ * value inside it — is malformed. An absent or null block and absent keys
+ * are fine (framework defaults apply); anything that IS supplied must be
+ * the documented shape: an object whose timeouts are integer counts of
+ * milliseconds the shutdown sequence can actually honour — mirroring
+ * `InvalidHeartbeatIntervalError` for the `http.streaming` block.
  */
 export class InvalidShutdownTimeoutError extends Error
 {

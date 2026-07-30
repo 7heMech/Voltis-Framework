@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { InvalidShutdownTimeoutError } from "@voltis/modules/System/Config/InvalidShutdownTimeoutError";
-import type { AppShutdownConfigShape } from "@voltis/modules/System/Config/ShutdownConfig";
 import { ShutdownConfigResolver } from "@voltis/modules/System/Config/ShutdownConfigResolver";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import {
@@ -39,7 +38,7 @@ function captureSynchronouslyThrownError(action: () => unknown): unknown
 }
 
 /** The rejection captured for `shape`, asserted to be the resolver's own error class. */
-function captureRejection(shape: AppShutdownConfigShape): InvalidShutdownTimeoutError
+function captureRejection(shape: unknown): InvalidShutdownTimeoutError
 {
     const thrownError = captureSynchronouslyThrownError(() => ShutdownConfigResolver.resolve(shape));
 
@@ -99,6 +98,41 @@ describe("ShutdownConfigResolver", () => {
 
             expect(resolved.httpDrainTimeoutMs).toBe(250);
             expect(resolved.timeoutMs).toBe(30_000);
+        });
+    });
+
+    describe("a present block of the wrong type fails loud — never a silent fall-back to the defaults", () => {
+        // `shutdown: 5000` is the give-away misconfiguration: an operator
+        // who believes they set the overall ceiling must not ship with a
+        // 10s drain inside a 30s watchdog and no signal at all. Every case
+        // pins the BLOCK-level rejection, not a per-key one.
+        test("a number is rejected, naming the block and the expected object shape", () => {
+            const error = captureRejection(5000);
+
+            expect(error.message).toContain("'app.shutdown'");
+            expect(error.message).toContain("an object with optional 'httpDrainTimeoutMs' and 'timeoutMs' keys");
+            expect(error.message).toContain("received 5000");
+        });
+
+        test("a string is rejected — a mode-like value is not a timings object", () => {
+            const error = captureRejection("fast");
+
+            expect(error.message).toContain("'app.shutdown'");
+            expect(error.message).toContain("an object with optional 'httpDrainTimeoutMs' and 'timeoutMs' keys");
+        });
+
+        test("an array is rejected — typeof [] is 'object', so the guard must check for arrays explicitly", () => {
+            const error = captureRejection([10_000, 30_000]);
+
+            expect(error.message).toContain("'app.shutdown'");
+            expect(error.message).toContain("an object with optional 'httpDrainTimeoutMs' and 'timeoutMs' keys");
+        });
+
+        test("a boolean is rejected — 'shutdown: true' configures nothing", () => {
+            const error = captureRejection(true);
+
+            expect(error.message).toContain("'app.shutdown'");
+            expect(error.message).toContain("an object with optional 'httpDrainTimeoutMs' and 'timeoutMs' keys");
         });
     });
 

@@ -1,4 +1,3 @@
-import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { Logger } from "@voltis/modules/Logging/Logger";
 import type { ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
 import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
@@ -114,7 +113,7 @@ export class ShutdownCoordinator
         const startedAt = performance.now();
 
         this.notifyObservers((observer) => observer.shutdownStarted());
-        log().channel("Application").warn("Application shutting down...");
+        this.logger.channel("Application").warn("Application shutting down...");
 
         const raceOutcome = await this.raceAgainstWatchdog(this.runSequence());
 
@@ -175,7 +174,7 @@ export class ShutdownCoordinator
 
                 if (step !== "logger-close")
                 {
-                    log().channel("Application").debug(
+                    this.logger.channel("Application").debug(
                         `Shutdown step '${step}' completed in ${Math.round(durationMs)}ms.`
                     );
                 }
@@ -195,7 +194,7 @@ export class ShutdownCoordinator
 
             if (step !== "logger-close")
             {
-                log().channel("Application").error(
+                this.logger.channel("Application").error(
                     `Shutdown step '${step}' failed — continuing with the remaining steps.`,
                     { error: error instanceof Error ? error.message : String(error) }
                 );
@@ -251,7 +250,7 @@ export class ShutdownCoordinator
             }
             catch (error)
             {
-                log().channel("Application").error(
+                this.logger.channel("Application").error(
                     `Shutdown ${callbackLabel} failed — continuing with the remaining callbacks.`,
                     { error: error instanceof Error ? error.message : String(error) }
                 );
@@ -312,7 +311,7 @@ export class ShutdownCoordinator
 
         for (const failure of failures)
         {
-            log().channel("Application").error(
+            this.logger.channel("Application").error(
                 `${tier} module shutdown hook '${failure.moduleName}' failed — its teardown may be incomplete.`,
                 { error: failure.error instanceof Error ? failure.error.message : String(failure.error) }
             );
@@ -344,7 +343,7 @@ export class ShutdownCoordinator
         // The last line the file transports can carry — the run's exact
         // total duration is only known after this step, so observers
         // report the final figure instead.
-        log().channel("Application").info("Graceful shutdown steps complete — closing the logger.");
+        this.logger.channel("Application").info("Graceful shutdown steps complete — closing the logger.");
         await this.logger.close();
         return { outcome: "completed" };
     }
@@ -400,7 +399,7 @@ export class ShutdownCoordinator
         // Diagnose to the log FIRST, then flush best-effort so the line
         // reaches disk even though the sequence never got to close the
         // logger cleanly.
-        log().channel("Application").error(timedOutError.message);
+        this.logger.channel("Application").error(timedOutError.message);
         await this.closeLoggerBestEffort();
 
         this.notifyObservers((observer) => observer.shutdownFinished(partialReport));

@@ -22,7 +22,6 @@ import type { SystemKernel } from "@voltis/modules/System/SystemKernel";
 import type { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import {
     ensureTestLoggerBootstrapped,
-    flushTestLogger,
     installCapturingLogger,
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
@@ -181,10 +180,12 @@ class FakeSystemKernel
     }
 }
 
-/** The only Logger member the coordinator uses is `close()`. */
+/** The two Logger members the coordinator uses: `channel()` and `close()`. */
 class FakeLogger
 {
     public closeCallCount: number = 0;
+    /** Every narration line the coordinator wrote through this logger. */
+    public readonly loggedMessages: string[] = [];
 
     private readonly recorder: ShutdownEventRecorder;
     private readonly onClose: (() => Promise<void>) | null;
@@ -193,6 +194,26 @@ class FakeLogger
     {
         this.recorder = recorder;
         this.onClose = onClose;
+    }
+
+    /**
+     * The coordinator narrates through its INJECTED logger (never the
+     * global `log()` facade — a second app's boot would repoint that),
+     * so the fake records what was written at every level.
+     */
+    public channel(_channelName: string): Record<"debug" | "info" | "warn" | "error", (message: string) => void>
+    {
+        const recordMessage = (message: string): void =>
+        {
+            this.loggedMessages.push(message);
+        };
+
+        return {
+            debug: recordMessage,
+            info: recordMessage,
+            warn: recordMessage,
+            error: recordMessage,
+        };
     }
 
     public async close(): Promise<void>
@@ -498,12 +519,11 @@ describe("ShutdownCoordinator", () => {
     let recorder: ShutdownEventRecorder;
 
     beforeEach(() => {
-        // The coordinator narrates through the global `log()` helper.
-        // Capturing it keeps the suite quiet AND makes the two
-        // "must not log after the logger is gone" guards assertable.
-        // A logger is bootstrapped first so that restoring always has a
-        // real logger to put back: a watchdog test's abandoned sequence
-        // keeps tearing down (and logging) after its test has ended.
+        // The coordinator narrates through its INJECTED FakeLogger, so
+        // narration assertions read `loggedMessages` on the instance a
+        // test constructed. The global logger is still bootstrapped and
+        // captured purely to keep the suite quiet if anything else in the
+        // process logs while these tests run.
         ensureTestLoggerBootstrapped();
         capturedLogging = installCapturingLogger();
         getGlobalLogger().setLevel(LogLevel.DEBUG);
@@ -513,11 +533,6 @@ describe("ShutdownCoordinator", () => {
     afterEach(() => {
         capturedLogging.restore();
     });
-
-    function capturedMessages(): readonly string[]
-    {
-        return capturedLogging.transport.records().map((logRecord) => logRecord.message);
-    }
 
     describe("phase order", () => {
         test("runs the six phases in the documented order: HTTP drain, app callbacks, userland hooks, framework hooks, container dispose, logger close", async () => {
@@ -994,19 +1009,19 @@ describe("ShutdownCoordinator", () => {
             const kernel = new FakeSystemKernel(recorder, {
                 onDispose: (): void => { throw disposeError; },
             });
+            const logger = new FakeLogger(recorder);
             const coordinator = createCoordinator({
                 recorder: recorder,
                 kernel: kernel,
-                logger: new FakeLogger(recorder),
+                logger: logger,
             });
 
             const caught = expectStepFailedError(await runCapturingRejection(coordinator));
-            await flushTestLogger();
 
             expect(caught.step).toBe("container-dispose");
             expect(caught.cause).toBe(disposeError);
             expect(findStepRecord(reportFrom(caught), "logger-close").outcome).toBe("completed");
-            expect(capturedMessages()).toContain(
+            expect(logger.loggedMessages).toContain(
                 "Shutdown step 'container-dispose' failed — continuing with the remaining steps."
             );
         });
@@ -1024,27 +1039,26 @@ describe("ShutdownCoordinator", () => {
             });
 
             const caught = expectStepFailedError(await runCapturingRejection(coordinator));
-            await flushTestLogger();
 
             expect(caught.step).toBe("logger-close");
             expect(caught.cause).toBe(loggerCloseError);
             expect(findStepRecord(reportFrom(caught), "logger-close").outcome).toBe("failed");
-            expect(capturedMessages()).not.toContain(
+            expect(logger.loggedMessages).not.toContain(
                 "Shutdown step 'logger-close' failed — continuing with the remaining steps."
             );
         });
 
         test("emits a completion line for every phase except logger-close — nothing may log once the logger is closed", async () => {
+            const logger = new FakeLogger(recorder);
             const coordinator = createCoordinator({
                 recorder: recorder,
                 kernel: new FakeSystemKernel(recorder),
-                logger: new FakeLogger(recorder),
+                logger: logger,
             });
 
             await coordinator.run();
-            await flushTestLogger();
 
-            const completionMessages = capturedMessages().filter((message) => message.startsWith("Shutdown step '"));
+            const completionMessages = logger.loggedMessages.filter((message) => message.startsWith("Shutdown step '"));
 
             expect(completionMessages.some((message) => message.startsWith("Shutdown step 'container-dispose' completed in"))).toBe(true);
             expect(completionMessages.some((message) => message.startsWith("Shutdown step 'logger-close' completed in"))).toBe(false);

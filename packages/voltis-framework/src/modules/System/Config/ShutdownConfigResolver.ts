@@ -1,11 +1,20 @@
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { InvalidShutdownTimeoutError } from "@voltis/modules/System/Config/InvalidShutdownTimeoutError";
-import type { AppShutdownConfigShape, ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
+import type { ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
 import {
     DEFAULT_HTTP_DRAIN_TIMEOUT_MS,
     DEFAULT_SHUTDOWN_TIMEOUT_MS,
     MAXIMUM_SHUTDOWN_TIMEOUT_MS,
 } from "@voltis/modules/System/Config/ShutdownConfig";
+
+/**
+ * The `app.shutdown` block as it comes off the UNVALIDATED config tree —
+ * both keys deliberately `unknown` until `validateTimeout` narrows them.
+ */
+type RawShutdownBlock = {
+    readonly httpDrainTimeoutMs?: unknown;
+    readonly timeoutMs?: unknown;
+};
 
 /**
  * Resolves the optional `app.shutdown` block against the framework
@@ -21,12 +30,9 @@ export class ShutdownConfigResolver
 {
     public static readonly displayName: string = "ShutdownConfigResolver";
 
-    public static resolve(shutdownShape: AppShutdownConfigShape | null | undefined): ResolvedShutdownConfig
+    public static resolve(shutdownShape: unknown): ResolvedShutdownConfig
     {
-        // A null block is folded into the absent case deliberately — the
-        // one place a null is tolerated. A null on either INDIVIDUAL key
-        // is rejected by the per-key validation below.
-        const shape = shutdownShape ?? {};
+        const shape = ShutdownConfigResolver.requireShutdownBlockShape(shutdownShape);
 
         const httpDrainTimeoutMs = ShutdownConfigResolver.validateTimeout(
             "app.shutdown.httpDrainTimeoutMs",
@@ -53,9 +59,36 @@ export class ShutdownConfigResolver
         return { httpDrainTimeoutMs: httpDrainTimeoutMs, timeoutMs: timeoutMs };
     }
 
+    /**
+     * Narrow the raw `app.shutdown` value off the config tree. A null or
+     * absent block means "all defaults" — the one place a nullish value
+     * is tolerated (a null on either INDIVIDUAL key is rejected by the
+     * per-key validation). A PRESENT block of any other type is a config
+     * mistake, not an absence: silently resolving to the framework
+     * defaults would ship timings the operator believes they overrode.
+     */
+    private static requireShutdownBlockShape(shutdownShape: unknown): RawShutdownBlock
+    {
+        if (shutdownShape === null || shutdownShape === undefined)
+        {
+            return {};
+        }
+
+        if (typeof shutdownShape !== "object" || Array.isArray(shutdownShape))
+        {
+            throw new InvalidShutdownTimeoutError(
+                "app.shutdown",
+                shutdownShape,
+                "an object with optional 'httpDrainTimeoutMs' and 'timeoutMs' keys"
+            );
+        }
+
+        return shutdownShape as RawShutdownBlock;
+    }
+
     private static validateTimeout(
         configKey: string,
-        configuredValue: number | undefined,
+        configuredValue: unknown,
         defaultMs: number,
         minimumMs: number,
         maximumMs?: number
