@@ -248,6 +248,21 @@ export class HttpKernel
                     );
 
                     context.response.empty(HttpStatus.SERVICE_UNAVAILABLE).setHeader("Retry-After", "1");
+
+                    // Re-DERIVED from the per-request CORS state on the
+                    // context, not preserved from the response: the CORS
+                    // after-phase only runs after a successful next(), so a
+                    // handler that unwound mid-dispatch never had the
+                    // headers applied (and reset() wipes any an
+                    // after-middleware did set). Without
+                    // Access-Control-Allow-Origin a cross-origin caller's
+                    // fetch() rejects opaquely and its retry-on-503 logic
+                    // never sees the status.
+                    if (this.corsRequestProcessor !== null)
+                    {
+                        this.corsRequestProcessor.reapplyCorsHeadersAfterError(context);
+                    }
+
                     return await this.finaliseResponse(context, null);
                 }
 

@@ -828,6 +828,52 @@ describe("HttpServer shutdown drain", () => {
         });
     });
 
+    describe("a response that discards one stream and arms another", () => {
+        test("stays visible to the drain — the replacement event stream is still ended proactively instead of holding shutdown open", async () => {
+            // response.stream() then response.eventStream() on the same
+            // response: the body replacement discards the first engine. A
+            // discard must not release the request's broker — release
+            // untracks, and an untracked replacement SSE would be invisible
+            // to the drain: never ended proactively, holding Bun's graceful
+            // stop open for the whole budget.
+            const router = new Router();
+            router.get("/re-armed", (context) => {
+                context.response.stream(async () => {
+                    // Discarded before it reaches the wire — never runs.
+                });
+
+                return context.response.eventStream(async (stream) => {
+                    // One event so the response's first bytes flush (fetch
+                    // resolves on headers, and headers ride the first
+                    // chunk); then park — only the drain's proactive end
+                    // can close this stream.
+                    await stream.send({ data: "ready" });
+                    await new Promise<void>(() => {});
+                });
+            });
+
+            const server = startTrackedServer(router);
+
+            // Resolves once the first chunk flushed, which happens after
+            // the fetch closure returned — so markStreaming has run by now.
+            const response = await fetch(`http://127.0.0.1:${server.boundPort}/re-armed`);
+
+            // The regression would read 0 here: the discard released the
+            // broker, untracking the request before the SSE was marked.
+            expect(server.activeRequestCount).toBe(1);
+
+            const startedAt = performance.now();
+            await server.stop({ httpDrainTimeoutMs: 5_000 });
+            const elapsedMs = performance.now() - startedAt;
+
+            // Proactively ended as an event stream — nowhere near the
+            // 5-second budget an invisible stream would have consumed.
+            expect(elapsedMs).toBeLessThan(2_000);
+
+            await response.body?.cancel();
+        }, 15_000);
+    });
+
     describe("idempotence, memoisation and restart", () => {
         test("concurrent stop() calls share one drain — the second call never starts a drain of its own", async () => {
             const server = startTrackedServer(new Router());

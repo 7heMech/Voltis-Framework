@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Context } from "@voltis/modules/Http/Context";
+import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
+import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { HttpExceptionHandler } from "@voltis/modules/Http/ExceptionHandling/HttpExceptionHandler";
@@ -193,6 +195,62 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
                     (record) => record.level === LogLevel.ERROR
                 );
                 expect(errorRecords).toHaveLength(0);
+            }
+            finally
+            {
+                restoreLogger();
+            }
+        });
+
+        test("re-applies CORS headers on the shutdown 503 — a cross-origin caller must be able to READ the retryable status rather than hit an opaque CORS failure", async () =>
+        {
+            // The CORS after-phase only runs after a successful next(), so
+            // a handler unwound by the drain never had its CORS headers
+            // applied — the kernel must re-derive them from the prepared
+            // per-request state. Without the re-apply, the 503 arrives with
+            // no Access-Control-Allow-Origin, the browser blocks it,
+            // fetch() rejects with a TypeError, and the caller's
+            // retry-on-503 logic never sees the status this branch exists
+            // to deliver.
+            const broker = RequestAbortBroker.standalone();
+            const router = new Router();
+            const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
+            const corsRequestProcessor = new CorsRequestProcessor();
+
+            corsRequestProcessor.configureGlobalPolicy({
+                origins: ["http://frontend.voltis.test"],
+                methods: "*",
+                headers: "*",
+            });
+            middlewareGlobalRegistry.registerBeforeMiddleware(new CorsMiddleware(corsRequestProcessor));
+
+            const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry, corsRequestProcessor);
+
+            router.get("/draining", (context) =>
+            {
+                broker.abortForServerShutdown();
+                throw context.request.signal.reason;
+            });
+            router.compile();
+
+            const corsContext = testContext(
+                new Request("https://voltis.test/draining", {
+                    method: "GET",
+                    headers: { Origin: "http://frontend.voltis.test" },
+                }),
+                { abortBroker: broker }
+            );
+
+            const { restore: restoreLogger } = installCapturingLogger();
+
+            try
+            {
+                const response = await httpKernel.handle(corsContext);
+                await flushTestLogger();
+
+                expect(response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+                expect(response.headers.get("Retry-After")).toBe("1");
+                expect(response.headers.get("Access-Control-Allow-Origin")).toBe("http://frontend.voltis.test");
             }
             finally
             {

@@ -843,8 +843,14 @@ describe("StreamedResponseBody", () =>
             producerGate.resolve();
         });
 
-        test("a sentinel discard releases the broker — a native abort after the discard never fires the composite signal", async () =>
+        test("a sentinel discard leaves the broker live — the request's abort authority survives a body replacement, so a native abort after the discard still fires the composite signal", async () =>
         {
+            // A discard ends the STREAM, not the request: the response is
+            // about to carry a replacement body (json() after stream(), an
+            // error reset, a re-armed stream), and that replacement still
+            // needs client-disconnect delivery and shutdown-drain tracking.
+            // Releasing on discard was the regression that made a re-armed
+            // event stream invisible to the graceful-shutdown drain.
             const { controller, broker } = nativeBrokeredRequest();
 
             const engine = StreamedResponseBody.forCallback(async (stream) =>
@@ -855,7 +861,7 @@ describe("StreamedResponseBody", () =>
             await engine.readable.cancel(StreamedResponseBody.bodyDiscardedReason);
             controller.abort();
 
-            expect(broker.signal.aborted).toBe(false);
+            expect(broker.signal.aborted).toBe(true);
         });
 
         test("a producer failure releases the broker — the errored stream detaches the native listener too", async () =>

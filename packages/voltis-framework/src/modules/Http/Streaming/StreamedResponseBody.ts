@@ -486,14 +486,22 @@ export class StreamedResponseBody
         this.markEnded();
         this.cancelRelaySource(reason);
 
-        if (isFrameworkDiscard === false)
+        if (isFrameworkDiscard === true)
         {
-            // Consumer-side cancellation — Bun's guaranteed client
-            // disconnect path. A framework discard (HEAD, 304, reset,
-            // body replacement) is NOT a disconnect: release only.
-            this.broker.abortForClientDisconnect();
+            // A framework discard (HEAD, 304, reset, body replacement)
+            // ends THIS stream, not the request — the response lives on
+            // with a replacement body, so the broker stays unreleased:
+            // it remains the request's abort authority (a re-armed stream
+            // still needs client-disconnect delivery) and stays tracked
+            // by the shutdown drain. Whoever owns the replacement
+            // releases — the server's buffered branch, or a re-armed
+            // engine at its own terminal state.
+            return;
         }
 
+        // Consumer-side cancellation — Bun's guaranteed client disconnect
+        // path.
+        this.broker.abortForClientDisconnect();
         this.broker.release();
     }
 
