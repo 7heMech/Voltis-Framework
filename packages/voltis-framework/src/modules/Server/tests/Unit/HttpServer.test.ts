@@ -792,13 +792,15 @@ describe("HttpServer shutdown drain", () => {
             router.get("/arms-late", streamingHandler);
 
             const server = startTrackedServer(router);
-            // The outcome handlers are attached at creation, not awaited at
-            // the end: the drain tears this connection down, so the promise
-            // settles mid-test and an unattached rejection would surface as
-            // an unhandled error against whichever test is running.
-            const responseSettled = fetch(`http://127.0.0.1:${server.boundPort}/arms-late`).then(
-                async (response) => { await response.body?.cancel(); },
-                () => undefined
+            // The outcome handlers are attached at creation, not awaited
+            // until the bounded race below: the promise settles mid-test,
+            // and an unattached rejection would surface as an unhandled
+            // error against whichever test is running. Reading the body TO
+            // COMPLETION (rather than cancelling it) is the load-bearing
+            // half — see the race below.
+            const clientRead = fetch(`http://127.0.0.1:${server.boundPort}/arms-late`).then(
+                async (response) => ({ ending: "completed" as const, body: await response.text() }),
+                () => ({ ending: "connection-cut" as const })
             );
 
             // The handler is inside the closure and past the draining guard.
@@ -816,15 +818,35 @@ describe("HttpServer shutdown drain", () => {
             await sleep(50);
             await stopPromise;
 
+            // Sanity, not the pin: the deadline fan-out already aborted the
+            // tracked (engineless) entry with the same sentinel before the
+            // stream was armed, so these hold with or without the closure's
+            // isDraining re-check.
             expect(armedStreamSignal).not.toBeNull();
-            // Ended by the shutdown path specifically, identified by the
-            // shared sentinel — a client disconnect or a discard would abort
-            // with a different reason and pass a weaker assertion.
             expect((armedStreamSignal as unknown as AbortSignal).aborted).toBe(true);
             expect((armedStreamSignal as unknown as AbortSignal).reason)
                 .toBe(RequestAbortBroker.serverShutdownReason);
 
-            await responseSettled;
+            // THE pin for the re-check: only ending the stream lets this
+            // read reach end-of-body. An abort alone leaves the stream open
+            // — the engine aborts the broker signal, it does not listen to
+            // it — and without the re-check this race times out instead.
+            const readOutcome = await Promise.race([
+                clientRead,
+                sleep(2_000).then(() => ({ ending: "read-timed-out" as const })),
+            ]);
+
+            if (readOutcome.ending !== "completed")
+            {
+                throw new Error(
+                    `Expected the late-armed stream's body read to complete cleanly, got: ${readOutcome.ending}`
+                );
+            }
+
+            // Ended before anything was consumed, so the best-effort
+            // ": server shutting down" comment frame is legitimately absent
+            // — the clean EMPTY close is the teardown's signature here.
+            expect(readOutcome.body).toBe("");
         });
     });
 
@@ -977,15 +999,31 @@ describe("HttpServer shutdown drain", () => {
 
             server.start("127.0.0.1", 0);
 
-            // A stale draining flag or memoised stop leaking across
-            // listeners would make the restarted server refuse every request
-            // with 503 and ignore the next stop() entirely.
+            // A stale draining flag leaking across listeners would make the
+            // restarted server refuse every request with 503.
             expect(server.isDraining).toBe(false);
 
             const response = await fetch(`http://127.0.0.1:${server.boundPort}/ping`);
 
             expect(response.status).toBe(200);
             expect(await response.text()).toBe("ok");
+
+            // Prove the restart cleared the MEMOISED stop too, not just the
+            // draining flag: a stale memo would hand this second stop() the
+            // first drain's already-settled promise — no new drain would
+            // run, so the fresh progress observer would never fire and the
+            // new listener would leak unreleased.
+            const drainProgressReports: number[] = [];
+
+            await server.stop({
+                httpDrainTimeoutMs: 50,
+                onDrainProgress: (pendingRequests) => {
+                    drainProgressReports.push(pendingRequests);
+                },
+            });
+
+            expect(drainProgressReports.length).toBeGreaterThan(0);
+            expect(() => server.boundPort).toThrow();
         });
 
         test("stop() called from inside a live request handler completes, and the request that triggered it still receives its response", async () => {
