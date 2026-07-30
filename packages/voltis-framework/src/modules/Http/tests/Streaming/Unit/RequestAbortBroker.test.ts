@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import {
+    ensureTestLoggerBootstrapped,
+    flushTestLogger,
+    installCapturingLogger,
+} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+
+// The release fan-out logs through the global log() facade when a listener
+// throws — a logger must exist for that path to be assertable at all.
+ensureTestLoggerBootstrapped();
 
 const slowTest = test.skipIf(slowTestsEnabled() === false);
 
@@ -292,6 +301,45 @@ describe("RequestAbortBroker.release — detaching from the native signal", () =
         expect(broker.isAborted).toBe(true);
         expect(broker.signal.aborted).toBe(true);
         expect(broker.signal.reason).toBe(reasonBeforeRelease);
+    });
+
+    test("a throwing release listener is contained — the remaining listeners still fire and the failure is logged, not propagated", async () =>
+    {
+        // The release fan-out is what the shutdown drain's terminal
+        // accounting hangs off (the registry untracks via onRelease). A
+        // throw escaping here would unwind endAllForShutdown mid-loop and
+        // abandon the requests it had not yet terminated.
+        const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
+
+        try
+        {
+            const broker = RequestAbortBroker.standalone();
+            const notifiedListeners: string[] = [];
+
+            broker.onRelease(() =>
+            {
+                notifiedListeners.push("first");
+                throw new Error("first listener exploded");
+            });
+            broker.onRelease(() =>
+            {
+                notifiedListeners.push("second");
+            });
+
+            expect(() => broker.release()).not.toThrow();
+            expect(notifiedListeners).toEqual(["first", "second"]);
+
+            await flushTestLogger();
+
+            const fanOutFailures = capturingTransport.records().filter(
+                (record) => record.message.includes("A release listener threw during the broker's release fan-out")
+            );
+            expect(fanOutFailures).toHaveLength(1);
+        }
+        finally
+        {
+            restoreLogger();
+        }
     });
 });
 
@@ -663,12 +711,14 @@ describe("RequestAbortBroker.onRelease — observing the terminal point", () =>
         expect(broker.isAborted).toBe(false);
     });
 
-    test("a throwing release listener propagates out of release() and skips the listeners registered after it — the notification loop is deliberately unguarded", () =>
+    test("a throwing release listener is contained — the listeners registered after it still fire, and release() never throws", () =>
     {
-        // Pins the current contract: release listeners are framework-internal
-        // (the active-request registry's untracking), so the broker does not
-        // isolate them. A listener that throws is a framework bug and is
-        // surfaced loudly at the release call site rather than swallowed.
+        // The fan-out is what the shutdown drain's terminal accounting
+        // hangs off (the registry untracks via onRelease): a throw escaping
+        // release() would unwind endAllForShutdown mid-loop and abandon
+        // the requests it had not yet terminated. The failure is logged
+        // instead — asserted by the containment case in the release
+        // describe above.
         const broker = RequestAbortBroker.standalone();
         const recorder = createReleaseRecorder();
 
@@ -679,19 +729,18 @@ describe("RequestAbortBroker.onRelease — observing the terminal point", () =>
         });
         broker.onRelease(recorder.listenerNamed("after-thrower"));
 
-        expect(() => broker.release()).toThrow("release listener blew up");
+        expect(() => broker.release()).not.toThrow();
 
-        expect(recorder.firedOrder).toEqual(["before-thrower"]);
+        expect(recorder.firedOrder).toEqual(["before-thrower", "after-thrower"]);
 
-        // The broker is still consistent afterwards: release completed its
-        // own state transition before notifying, so it stays released and a
-        // second release() is a no-op rather than a partial replay.
+        // The broker stays consistent afterwards: released exactly once, a
+        // second release() is a no-op rather than a partial replay...
         broker.release();
-        expect(recorder.firedOrder).toEqual(["before-thrower"]);
+        expect(recorder.firedOrder).toEqual(["before-thrower", "after-thrower"]);
 
         // ...and a listener registered afterwards still fires immediately.
         broker.onRelease(recorder.listenerNamed("registered-after-failure"));
-        expect(recorder.firedOrder).toEqual(["before-thrower", "registered-after-failure"]);
+        expect(recorder.firedOrder).toEqual(["before-thrower", "after-thrower", "registered-after-failure"]);
     });
 });
 

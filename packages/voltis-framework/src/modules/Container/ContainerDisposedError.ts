@@ -1,5 +1,5 @@
 /**
- * Thrown when a service is resolved from a {@link ServiceContainer} after
+ * Thrown when a service is resolved from a `ServiceContainer` after
  * `dispose()` has released its instances during graceful shutdown. A
  * disposed container keeps its registrations (recipes) but has dropped
  * every held instance — resolving would silently rebuild services the

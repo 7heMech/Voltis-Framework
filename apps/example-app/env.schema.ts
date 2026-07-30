@@ -41,11 +41,11 @@ export const envSchema = defineEnvSchema({
     // the overall force-exit ceiling for the whole shutdown sequence (ms).
     APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS: {
         type: 'number',
-        default: 10000,
+        optional: true,
     },
     APP_SHUTDOWN_TIMEOUT_MS: {
         type: 'number',
-        default: 30000,
+        optional: true,
     },
 
     // HTTP — trusted reverse proxies / load balancers (X-Forwarded-*).

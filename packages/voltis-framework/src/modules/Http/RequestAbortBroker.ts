@@ -1,3 +1,5 @@
+import { log } from "@voltis/modules/Logging/Helpers/log";
+
 /**
  * The framework-owned, per-request abort authority — one composite
  * `AbortSignal` that fires when the client is gone, regardless of which
@@ -247,7 +249,26 @@ export class RequestAbortBroker
 
         for (const releaseListener of releaseListenersToNotify)
         {
-            releaseListener();
+            try
+            {
+                releaseListener();
+            }
+            catch (releaseListenerError)
+            {
+                // One throwing listener must not skip the rest: this
+                // fan-out is what the shutdown drain's terminal accounting
+                // hangs off, and an escaping throw would unwind
+                // endAllForShutdown mid-loop, abandoning the requests it
+                // had not yet terminated.
+                log().channel("HTTP").error(
+                    "A release listener threw during the broker's release fan-out — continuing with the remaining listeners.",
+                    {
+                        error: releaseListenerError instanceof Error
+                            ? releaseListenerError.message
+                            : String(releaseListenerError),
+                    }
+                );
+            }
         }
     }
 

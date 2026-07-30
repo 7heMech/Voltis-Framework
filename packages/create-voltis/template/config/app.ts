@@ -19,16 +19,17 @@ export const appConfig = {
     hostname: env<string>('APP_HOSTNAME', '0.0.0.0'),
     port: env<number>('APP_PORT', 80),
     url: env<string>('APP_URL', 'http://127.0.0.1:80'),
-    // Graceful-shutdown tuning — both values optional with these framework
-    // defaults. httpDrainTimeoutMs: one shared window for ALL in-flight
+    // Graceful-shutdown tuning — both values optional; an unset key falls
+    // through to the framework defaults (10s drain, 30s ceiling), which
+    // stay authoritative in one place. httpDrainTimeoutMs: one shared window for ALL in-flight
     // HTTP requests collectively to finish once shutdown begins — not a
     // per-request allowance (0 = no window, abort immediately).
     // timeoutMs: the overall force-exit ceiling for the whole shutdown
     // sequence. Keep your orchestrator's grace period ABOVE timeoutMs so
     // the framework, not a forced kill, ends the process.
     shutdown: {
-        httpDrainTimeoutMs: env<number>('APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS', 10000),
-        timeoutMs: env<number>('APP_SHUTDOWN_TIMEOUT_MS', 30000),
+        httpDrainTimeoutMs: env<number>('APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS'),
+        timeoutMs: env<number>('APP_SHUTDOWN_TIMEOUT_MS'),
     },
     timezone: env<string>('APP_TIMEZONE', 'UTC'),
     // Currently affects Intl-mediated date/number formatting only

@@ -1252,6 +1252,31 @@ describe("ShutdownCoordinator", () => {
             expect(observer.finishedReports).toHaveLength(1);
         });
 
+        test("a step finishing INSIDE the timeout logger grace is muted too — the ending is delivered before the flush wait, never contradicted after it", async () => {
+            // Regression: the best-effort flush once sat between the
+            // watchdog firing and observers being muted, so a step that
+            // completed during that window narrated AFTER the run had been
+            // declared over. The slow-closing logger holds the grace open
+            // while the stalled hook finishes inside it.
+            const kernel = new FakeSystemKernel(recorder, {
+                userlandPass: stallingModuleHookPass("SlowBillingModule", 600),
+            });
+            const logger = new FakeLogger(recorder, async (): Promise<void> => { await waitFor(500); });
+            const observer = new RecordingShutdownObserver();
+            const coordinator = createCoordinator({
+                recorder: recorder,
+                kernel: kernel,
+                logger: logger,
+                observers: [observer],
+                timings: { httpDrainTimeoutMs: 5, timeoutMs: 200 },
+            });
+
+            expectTimedOutError(await runCapturingRejection(coordinator));
+
+            expect(observer.notifications[observer.notifications.length - 1]).toBe("shutdownFinished:timed-out");
+            expect(observer.notifications).not.toContain("stepFinished:userland-module-hooks:completed");
+        });
+
         test("keeps tearing down in the background after the watchdog fires — the abandoned sequence still disposes the container", async () => {
             const kernel = new FakeSystemKernel(recorder, {
                 userlandPass: stallingModuleHookPass("SlowBillingModule", 600),

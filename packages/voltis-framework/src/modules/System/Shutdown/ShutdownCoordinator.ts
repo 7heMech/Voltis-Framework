@@ -396,16 +396,17 @@ export class ShutdownCoordinator
             partialReport
         );
 
-        // Diagnose to the log FIRST, then flush best-effort so the line
-        // reaches disk even though the sequence never got to close the
-        // logger cleanly.
+        // Diagnose to the log first, and deliver the ending to observers
+        // BEFORE the logger grace below: the abandoned sequence is still
+        // running, and a step that happens to finish during that wait must
+        // not narrate after the run has been declared over.
         this.logger.channel("Application").error(timedOutError.message);
-        await this.closeLoggerBestEffort();
-
         this.notifyObservers((observer) => observer.shutdownFinished(partialReport));
-        // The abandoned sequence may still be running — mute it so a step
-        // that eventually finishes cannot narrate past the ending.
         this.observersMuted = true;
+
+        // Flush best-effort so the diagnosis reaches disk even though the
+        // sequence never got to close the logger cleanly.
+        await this.closeLoggerBestEffort();
 
         throw timedOutError;
     }
