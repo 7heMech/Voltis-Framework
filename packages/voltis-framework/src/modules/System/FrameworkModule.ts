@@ -100,7 +100,9 @@ export abstract class FrameworkModule
      * registration order (last registered, first shut down) and AFTER every
      * userland module's `shutdown()` — so app modules can still use
      * framework services during their own teardown. By the time this runs,
-     * the HTTP listener has stopped and in-flight requests have drained.
+     * the HTTP listener has stopped and in-flight requests have drained —
+     * though a handler that ignored its abort signal may still be running
+     * (the drain logs how many it abandoned).
      *
      * Override to release the resources this module owns: close connection
      * pools, stop workers, cancel timers, flush buffers. Hooks are

@@ -138,7 +138,7 @@ public async shutdown(container: ServiceContainer): Promise<void>
 The contract:
 
 - **Reverse registration order.** The last module to boot is the first to shut down, so dependents tear down before their dependencies.
-- **The HTTP drain has already completed** — no request is mid-flight while your hook runs.
+- **The HTTP drain has already completed** — every request the drain could terminate has ended; a handler that ignored its abort signal may still be running (the drain logs how many it abandoned).
 - **Framework services are still fully alive.** Userland hooks run before the framework's own teardown and well before the logger closes, so `shutdown()` can resolve services and `log()` freely.
 - **Continue-on-error.** A throwing hook is logged and recorded, and the remaining modules still tear down; the failure surfaces afterwards as a typed `ShutdownStepFailedError`.
 

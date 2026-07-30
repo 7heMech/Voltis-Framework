@@ -53,7 +53,9 @@ convention, not a behavioural requirement.
 `shutdown()` runs during [graceful shutdown](../system/shutdown.md), in reverse
 registration order and **after** every userland module's hook — app modules can
 still use framework services during their own teardown. By the time it runs, the
-HTTP listener has stopped and in-flight requests have drained. Use it to release
+HTTP listener has stopped and in-flight requests have drained — though a
+handler that ignored its abort signal may still be running (the drain logs
+how many it abandoned). Use it to release
 the resources the module owns (the future Database module's connection-pool
 drain is the designed first occupant); hooks are continue-on-error, and the
 logger is still fully usable — the shutdown coordinator closes it *after* all

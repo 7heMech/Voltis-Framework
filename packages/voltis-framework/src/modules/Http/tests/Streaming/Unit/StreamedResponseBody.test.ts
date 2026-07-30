@@ -1713,6 +1713,53 @@ describe("StreamedResponseBody", () =>
             expect(caughtError).toBe(RequestAbortBroker.serverShutdownReason);
         });
 
+        test("a broker already aborted by a client disconnect keeps its ORIGINAL reason on the wire — the teardown reads the signal's live reason, not the shutdown sentinel", async () =>
+        {
+            // Reachable in production: the drain-deadline fan-out reaches a
+            // live stream whose client already vanished. The broker aborted
+            // with the disconnect reason (first abort wins), but the stream
+            // lives on — the engine aborts its signal, it does not listen
+            // to it — so the teardown must propagate the reason the signal
+            // actually carries. Hard-coding the shutdown sentinel instead
+            // would relabel a disconnect as a drain.
+            const broker = RequestAbortBroker.standalone();
+            let recordedSourceCancelReason: unknown = null;
+
+            const source = new ReadableStream<Uint8Array | string>({
+                start: function(controller)
+                {
+                    controller.enqueue("first chunk");
+                },
+                cancel: function(reason)
+                {
+                    recordedSourceCancelReason = reason;
+                },
+            });
+
+            const engine = StreamedResponseBody.forSource(source, broker);
+            const reader = engine.readable.getReader();
+
+            // The relay is live and consuming before the disconnect lands.
+            expect(decodeChunk((await reader.read()).value)).toBe("first chunk");
+
+            broker.abortForClientDisconnect();
+            const clientDisconnectReason = broker.signal.reason;
+            expect(clientDisconnectReason).not.toBe(RequestAbortBroker.serverShutdownReason);
+
+            engine.endForServerShutdown();
+
+            const readRejection = await reader.read().then(
+                () => null,
+                (readError: unknown) => readError
+            );
+
+            expect(readRejection).toBe(clientDisconnectReason);
+            expect(readRejection).not.toBe(RequestAbortBroker.serverShutdownReason);
+
+            await sleepMs(10);
+            expect(recordedSourceCancelReason).toBe(clientDisconnectReason);
+        });
+
         test("an upstream whose cancel() throws cannot stall the drain — the wire is still errored with the sentinel and the broker released once", async () =>
         {
             const { broker, releaseCallCount } = releaseCountedBroker();

@@ -382,6 +382,31 @@ describe("ShutdownConsoleReporter", () => {
             expect(captured.stdout()).toContain("3 request(s) were in flight");
         });
 
+        test("a spinner that fails to construct is reported as a comment line — never a silent failure, and the drain script still completes", async () => {
+            const captured = createCapturedStreams();
+            const io = new ConsoleIo(
+                { verbosity: Verbosity.Normal, interactive: false, ansiMode: AnsiMode.Never },
+                captured.streams
+            );
+
+            // Degradation resolves a plain handle, so a REJECTION here is a
+            // genuine fault — it must reach the operator, not vanish.
+            spyOn(io, "spinner").mockRejectedValue(new Error("spinner library import failed"));
+            const reporter = new ShutdownConsoleReporter(io);
+
+            reporter.drainProgress(2);
+            await flushPendingSpinnerWork();
+
+            expect(captured.stdout()).toContain("Progress spinner unavailable — continuing with plain output.");
+            expect(captured.stdout()).toContain("spinner library import failed");
+
+            // The rest of the drain script is unaffected by the cosmetic
+            // failure — and stderr stays reserved for real step failures.
+            reporter.stepFinished(completedStep("http-drain", 412));
+            expect(captured.stdout()).toContain("2 request(s) were in flight");
+            expect(captured.stderr()).toBe("");
+        });
+
         test("progress ticks arriving after the drain finished are ignored — no resurrected spinner, no throw", async () => {
             const captured = createReporter();
 

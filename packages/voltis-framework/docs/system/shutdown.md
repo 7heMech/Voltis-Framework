@@ -147,7 +147,7 @@ export class BillingModule extends Module
 The contract:
 
 - **Reverse registration order.** The last module to boot is the first to shut down, so dependents tear down before their dependencies.
-- **The HTTP drain has already finished.** No request is mid-flight while your hook runs — it is safe to close what handlers were using.
+- **The HTTP drain has already finished.** Every request the drain could terminate has ended, and no new work can arrive. One caveat: a handler that ignored its abort signal may still be executing (the drain logs how many it abandoned), so a resource closed here can surface as an error inside such an already-abandoned request.
 - **Framework services are still fully alive.** Userland hooks run *before* the framework modules' own hooks and *long* before the logger closes, so your hook can resolve services, use the framework's facades, and `log()` freely.
 - **Continue-on-error.** A throwing hook is logged (`error` level, naming the module), recorded in the report, and the remaining modules still tear down. The failure surfaces at the end as a `ShutdownStepFailedError`.
 - **Typical work:** closing client connections, flushing buffers, stopping background timers or pollers, releasing file handles.

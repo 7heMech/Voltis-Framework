@@ -82,9 +82,16 @@ export class ShutdownConsoleReporter implements ShutdownObserver
                 }
 
                 this.spinnerHandle = handle;
-            }).catch(() =>
+            }).catch((spinnerError: unknown) =>
             {
-                // Spinner unavailable — the completion line still prints.
+                // Genuinely unexpected — spinner degradation (non-TTY,
+                // no-ansi, missing library) resolves a plain handle rather
+                // than rejecting. The logger is mid-teardown by now, so
+                // ConsoleIo is the only reporting channel left; the drain
+                // keeps narrating through plain lines either way.
+                this.io.comment(
+                    `  Progress spinner unavailable — continuing with plain output. (${String(spinnerError)})`
+                );
             });
         }
     }

@@ -298,46 +298,11 @@ class EventStreamCollector
 describe("Graceful HTTP drain across a real shutdown (feature)", () => {
     FeatureTestHarness.installIsolation();
 
-    test("a slow request that is mid-flight when shutdown begins still receives its complete 200 response, and the drain waits for it", async () => {
-        const featureApp = await FeatureApp.serve("shutdown-app");
-        const probeKey = uniqueProbeKey("slow");
-
-        const inFlightRequest = featureApp.fetch(`/slow?key=${probeKey}&ms=300`);
-
-        // Shutdown must begin while the handler is genuinely running — not
-        // before it is dispatched, which would prove nothing about draining.
-        await waitUntilTrue(
-            "the /slow handler to enter",
-            () => DrainProbeStore.snapshot(probeKey).handlerEntered,
-            2_000
-        );
-
-        const shutdownRun = featureApp.app.shutdown();
-
-        const response = await inFlightRequest;
-        expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({ completed: true, key: probeKey });
-
-        const report = await shutdownRun;
-        expect(report.outcome).toBe("clean");
-
-        const drainStep = httpDrainStep(report);
-        expect(drainStep.outcome).toBe("completed");
-
-        // The drain genuinely waited for the request rather than resolving as
-        // soon as the listener closed — the handler still had ~300ms to run.
-        expect(drainStep.durationMs).toBeGreaterThanOrEqual(150);
-
-        const probeSnapshot = DrainProbeStore.snapshot(probeKey);
-        expect(probeSnapshot.handlerCompleted).toBe(true);
-
-        // Pins WHICH path produced the 200: the request finished on its own
-        // inside the window. Had it been terminated at the deadline instead,
-        // its signal would carry the server-shutdown abort reason.
-        expect(probeSnapshot.abortReasonMessages).toEqual([]);
-    }, 15_000);
-
-    test("the drain waits for every in-flight request, not just the first to finish — the slowest of several still receives its complete response", async () => {
+    test("the config-wired drain waits for every in-flight request — the slowest of several still gets its complete response, and the report records the completed step", async () => {
+        // The feature tier's unique contribution over the Server unit tier:
+        // `app.shutdown.httpDrainTimeoutMs` from config/app.ts genuinely
+        // reaches HttpServer.stop through a real boot, and the drain's
+        // outcome lands in the ShutdownReport the caller receives.
         const featureApp = await FeatureApp.serve("shutdown-app");
         const quickKey = uniqueProbeKey("quick");
         const slowestKey = uniqueProbeKey("slowest");
@@ -363,9 +328,12 @@ describe("Graceful HTTP drain across a real shutdown (feature)", () => {
         const report = await shutdownRun;
         expect(report.outcome).toBe("clean");
 
+        const drainStep = httpDrainStep(report);
+        expect(drainStep.outcome).toBe("completed");
+
         // The drain did not stop at the first request to finish: it was still
         // open ~600ms later when the slowest one completed.
-        expect(httpDrainStep(report).durationMs).toBeGreaterThanOrEqual(400);
+        expect(drainStep.durationMs).toBeGreaterThanOrEqual(400);
 
         for (const probeKey of [quickKey, slowestKey])
         {

@@ -32,7 +32,9 @@ export abstract class Module
      * Optional teardown that runs during graceful shutdown, in REVERSE
      * registration order (last booted, first shut down) — dependents tear
      * down before their dependencies. Runs after the HTTP listener has
-     * stopped and in-flight requests have drained, and BEFORE framework
+     * stopped and in-flight requests have drained (a handler that ignored
+     * its abort signal may still be running — the drain logs how many it
+     * abandoned), and BEFORE framework
      * modules shut down, so framework services (and the logger) are still
      * fully usable here.
      *
