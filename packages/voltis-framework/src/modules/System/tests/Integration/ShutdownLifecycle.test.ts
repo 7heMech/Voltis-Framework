@@ -81,8 +81,6 @@ type RestorableSpy = { readonly mockRestore: () => void };
 // when a test fails midway — a leaked app holds a bound port and an open logger.
 const applicationsAwaitingTeardown = new Set<Application>();
 const installedSpies: RestorableSpy[] = [];
-let terminationSignalListenersBeforeTest: readonly unknown[] = [];
-let interruptSignalListenersBeforeTest: readonly unknown[] = [];
 
 /**
  * Reset every framework global a real boot mutates. Mirrors the feature
@@ -102,37 +100,6 @@ function resetFrameworkGlobals(): void
     resetGlobalValidationConfig();
     resetGlobalApplication();
     resetCompiledArtefactsForTesting();
-}
-
-function captureSignalListeners(): void
-{
-    terminationSignalListenersBeforeTest = process.listeners("SIGTERM");
-    interruptSignalListenersBeforeTest = process.listeners("SIGINT");
-}
-
-/**
- * Remove the SIGTERM/SIGINT handlers `Application.run()` installed during a
- * test. They are per-application and outlive its shutdown, so without this the
- * process accumulates one dead handler per served app — which trips Node's
- * max-listeners warning and leaves handlers closed over torn-down apps.
- */
-function removeSignalListenersAddedDuringTest(): void
-{
-    for (const terminationListener of process.listeners("SIGTERM"))
-    {
-        if (terminationSignalListenersBeforeTest.includes(terminationListener) === false)
-        {
-            process.off("SIGTERM", terminationListener);
-        }
-    }
-
-    for (const interruptListener of process.listeners("SIGINT"))
-    {
-        if (interruptSignalListenersBeforeTest.includes(interruptListener) === false)
-        {
-            process.off("SIGINT", interruptListener);
-        }
-    }
 }
 
 async function bootFixtureApplication(): Promise<Application>
@@ -306,9 +273,12 @@ describe("Application graceful shutdown lifecycle over a real boot", () => {
     beforeEach(() => {
         resetFrameworkGlobals();
         ShutdownHookLog.reset();
-        captureSignalListeners();
     });
 
+    // No signal-listener sweep here: a settled `shutdown()` detaches the
+    // SIGTERM/SIGINT listeners `run()` bound (pinned by the listener
+    // lifecycle tests below), and `tearDownBootedApplications()` settles a
+    // shutdown for every app a test booted.
     afterEach(async () => {
         restoreInstalledSpies();
 
@@ -318,7 +288,6 @@ describe("Application graceful shutdown lifecycle over a real boot", () => {
         }
         finally
         {
-            removeSignalListenersAddedDuringTest();
             await rm(resolvePath(fixtureBasePath, "storage"), { recursive: true, force: true });
             resetFrameworkGlobals();
         }
@@ -763,6 +732,42 @@ describe("Application graceful shutdown lifecycle over a real boot", () => {
             expect(countRecordedEntries("callback:never-booted")).toBe(1);
             // Nothing was ever registered, so no module hook could have run.
             expect(labelsRecordedFor("shutdown")).toEqual([]);
+        });
+    });
+
+    describe("the SIGTERM/SIGINT listeners run() binds", () => {
+        test("are detached once the shutdown sequence resolves — repeated boots in one process cannot accumulate listeners over disposed applications", async () => {
+            const terminationListenersBeforeRun = process.listeners("SIGTERM").length;
+            const interruptListenersBeforeRun = process.listeners("SIGINT").length;
+
+            const application = await bootAndRunFixtureApplication();
+
+            expect(process.listeners("SIGTERM").length).toBe(terminationListenersBeforeRun + 1);
+            expect(process.listeners("SIGINT").length).toBe(interruptListenersBeforeRun + 1);
+
+            await application.shutdown();
+
+            expect(process.listeners("SIGTERM").length).toBe(terminationListenersBeforeRun);
+            expect(process.listeners("SIGINT").length).toBe(interruptListenersBeforeRun);
+        });
+
+        test("are detached even when the sequence rejects — a failed teardown must not strand listeners either", async () => {
+            const terminationListenersBeforeRun = process.listeners("SIGTERM").length;
+            const interruptListenersBeforeRun = process.listeners("SIGINT").length;
+
+            const application = await bootAndRunFixtureApplication();
+
+            ShutdownHookLog.scheduleShutdownFailure(
+                AlphaModule.moduleLabel,
+                new Error("Fixture module teardown failed deliberately.")
+            );
+
+            const shutdownFailure = await application.shutdown().then(() => null, (error: unknown) => error);
+            forgetApplication(application);
+
+            expect(shutdownFailure).toBeInstanceOf(ShutdownStepFailedError);
+            expect(process.listeners("SIGTERM").length).toBe(terminationListenersBeforeRun);
+            expect(process.listeners("SIGINT").length).toBe(interruptListenersBeforeRun);
         });
     });
 

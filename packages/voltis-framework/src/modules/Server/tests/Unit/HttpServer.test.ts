@@ -599,6 +599,81 @@ describe("HttpServer shutdown drain", () => {
         });
     });
 
+    describe("a rejected graceful stop", () => {
+        test("is treated as a failed drain — in-flight work is terminated via the shutdown fan-out rather than silently abandoned as a clean stop", async () => {
+            const enteredHandler = createTrackedGate();
+            const releaseHandler = createTrackedGate();
+            let observedAbortReason: unknown = null;
+
+            const router = new Router();
+            router.get("/parked", async (context) => {
+                enteredHandler.open();
+                context.request.signal.addEventListener("abort", () => {
+                    observedAbortReason = context.request.signal.reason;
+                });
+
+                await releaseHandler.waitUntilOpened();
+
+                return context.response.text("late");
+            });
+
+            const server = startTrackedServer(router);
+
+            const settledClientOutcome = fetch(`http://127.0.0.1:${server.boundPort}/parked`)
+                .catch((clientError: unknown) => clientError);
+            await enteredHandler.waitUntilOpened();
+
+            // Fault injection: wrap the native Bun server so `stop()`
+            // rejects instead of settling. The cast reaches the private
+            // field deliberately — there is no public seam for a failure
+            // Bun never produces on its own, and the drain must still
+            // handle it defensively.
+            type NativeServerSlot = { server: ReturnType<typeof Bun.serve> | null };
+            const serverSlot = server as unknown as NativeServerSlot;
+            const nativeBunServer = serverSlot.server;
+
+            if (nativeBunServer === null)
+            {
+                throw new Error("The started server must hold a native Bun server.");
+            }
+
+            serverSlot.server = new Proxy(nativeBunServer, {
+                // The receiver is the TARGET, not the proxy: Bun's native
+                // getters (pendingRequests) brand-check `this` and throw
+                // when invoked on anything but the real server instance.
+                get: function(target, property)
+                {
+                    if (property === "stop")
+                    {
+                        return () => Promise.reject(new Error("native stop refused"));
+                    }
+
+                    const value = Reflect.get(target, property, target);
+
+                    return typeof value === "function" ? value.bind(target) : value;
+                },
+            });
+
+            // A generous budget proves the force path came from observing
+            // the rejection, not from the budget deadline expiring.
+            const startedAt = performance.now();
+            await server.stop({ httpDrainTimeoutMs: 5_000 });
+            const elapsedMs = performance.now() - startedAt;
+
+            // The fan-out terminated the parked request with the shutdown
+            // reason — the silent-abandon regression would leave this null.
+            expect(observedAbortReason).toBe(RequestAbortBroker.serverShutdownReason);
+            expect(elapsedMs).toBeLessThan(4_000);
+            expect(server.activeRequestCount).toBe(0);
+
+            // The real listener was never closed by the rejecting stub —
+            // stop it directly so the socket does not outlive the test.
+            releaseHandler.open();
+            await settledClientOutcome;
+            await nativeBunServer.stop(true);
+        });
+    });
+
     describe("a response stream armed while the drain is already running", () => {
         test("is ended immediately rather than living past the deadline the fan-out already passed", async () => {
             // The narrow window this covers: a request that entered the fetch

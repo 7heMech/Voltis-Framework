@@ -127,6 +127,14 @@ export class Application
     // that same press (see DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS) are
     // measured against this.
     private firstShutdownSignalAtMs: number | null = null;
+    // The SIGTERM/SIGINT listeners run() bound, kept so they can be
+    // detached once the shutdown sequence settles — a multi-boot process
+    // (embedded hosts, test suites) must not accumulate listeners closed
+    // over disposed applications. Empty before run() and after detachment.
+    private boundShutdownSignalListeners: ReadonlyArray<{
+        readonly signalName: "SIGTERM" | "SIGINT";
+        readonly listener: () => void;
+    }> = [];
     private readonly registeredShutdownCallbacks: ShutdownCallback[] = [];
     private readonly shutdownObservers: ShutdownObserver[] = [];
     // Resolved once during boot() from the optional `app.shutdown` block;
@@ -743,6 +751,14 @@ export class Application
 
         this.activeShutdown = shutdownCoordinator.run();
 
+        // The signal listeners' job ends with the sequence — detach on
+        // settle, whichever way it settles. This is a side-observer: the
+        // rejection stays observable to callers on the returned promise,
+        // and the force-exit window stays open for the whole in-flight
+        // sequence.
+        const detachSignalListeners = (): void => this.detachShutdownSignalListeners();
+        this.activeShutdown.then(detachSignalListeners, detachSignalListeners);
+
         return this.activeShutdown;
     }
 
@@ -911,6 +927,9 @@ export class Application
      * Without the join, `process.on` would suppress the runtime's default
      * terminate behaviour and the signal would be dropped entirely — under
      * an orchestrator the pod would then hang until SIGKILL.
+     *
+     * The listeners are detached once the shutdown sequence settles — see
+     * {@link detachShutdownSignalListeners}.
      */
     private registerShutdownSignalHandlers(): void
     {
@@ -944,8 +963,34 @@ export class Application
             this.exitWhenShutdownSettles();
         };
 
-        process.on("SIGTERM", () => handleShutdownSignal("SIGTERM"));
-        process.on("SIGINT", () => handleShutdownSignal("SIGINT"));
+        const terminationListener = (): void => handleShutdownSignal("SIGTERM");
+        const interruptListener = (): void => handleShutdownSignal("SIGINT");
+
+        process.on("SIGTERM", terminationListener);
+        process.on("SIGINT", interruptListener);
+
+        this.boundShutdownSignalListeners = [
+            { signalName: "SIGTERM", listener: terminationListener },
+            { signalName: "SIGINT", listener: interruptListener },
+        ];
+    }
+
+    /**
+     * Remove the SIGTERM/SIGINT listeners `run()` bound. Called once the
+     * shutdown sequence settles — their job (starting a graceful shutdown,
+     * force-exiting on an insisting second signal) ends with the sequence,
+     * and leaving them attached would accumulate listeners over disposed
+     * applications in a process that boots more than one app. Idempotent,
+     * and a no-op for an application that never ran.
+     */
+    private detachShutdownSignalListeners(): void
+    {
+        for (const { signalName, listener } of this.boundShutdownSignalListeners)
+        {
+            process.off(signalName, listener);
+        }
+
+        this.boundShutdownSignalListeners = [];
     }
 
     /**

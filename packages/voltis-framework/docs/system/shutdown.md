@@ -275,6 +275,7 @@ On a timed-out run the final line becomes `✗ Shutdown timed out after 30.0s du
 - **Tests** drive full shutdowns without killing the test process.
 - **Embedded callers** (CLI tools, harnesses, multi-app runners) call `await app.shutdown()`, inspect the report or catch the typed rejection, and carry on.
 - **Idempotency**: concurrent and repeated `shutdown()` calls — including a signal racing a programmatic call — coalesce onto one sequence and share its outcome. A signal that lands while a programmatic sequence is mid-flight also chains the process exit onto it (`0` clean, `1` failed), so an orchestrator's `SIGTERM` is honoured even when the application started the shutdown itself.
+- **Process hygiene**: once the sequence settles, the `SIGTERM`/`SIGINT` listeners `run()` registered are removed — a process that boots several applications in turn (embedded hosts, test harnesses) never accumulates listeners over disposed apps.
 - **A never-served boot** is fine: with no listener bound, the drain has nothing to do and completes immediately. A never-*booted* application is fine too — the kernel-dependent steps are recorded `skipped` and the framework defaults stand in for the unresolved config.
 - **`app.serverUrl` / `app.serverPort` stay readable during the drain** (in-flight requests are still being served) and throw once the drain completes.
 

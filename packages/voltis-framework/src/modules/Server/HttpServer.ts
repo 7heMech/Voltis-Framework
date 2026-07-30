@@ -333,16 +333,51 @@ export class HttpServer
         }
 
         const gracefulStop = server.stop();
+
+        // Side-observer for the one signal the drain has that Bun could not
+        // stop the server: `promiseSettledWithin` deliberately treats a
+        // rejection as "settled", so without this a rejected graceful stop
+        // would read as a clean drain and the force path would be skipped,
+        // silently abandoning every in-flight request. The original promise
+        // keeps its rejection for the waits below, which all attach their
+        // own handlers.
+        const gracefulStopFailure: { rejected: boolean; reason: unknown } = {
+            rejected: false,
+            reason: null,
+        };
+
+        gracefulStop.catch((stopError: unknown) =>
+        {
+            gracefulStopFailure.rejected = true;
+            gracefulStopFailure.reason = stopError;
+        });
+
         const drainedWithinBudget = await this.awaitDrain(server, gracefulStop, httpDrainTimeoutMs, onDrainProgress);
 
-        if (drainedWithinBudget === false)
+        if (gracefulStopFailure.rejected === true)
+        {
+            log().channel("Server").warn(
+                "Bun's graceful stop rejected instead of settling — treating the drain as failed and terminating any in-flight requests.",
+                {
+                    error: gracefulStopFailure.reason instanceof Error
+                        ? gracefulStopFailure.reason.message
+                        : String(gracefulStopFailure.reason),
+                }
+            );
+        }
+
+        if (drainedWithinBudget === false || gracefulStopFailure.rejected === true)
         {
             const terminatedCount = this.activeRequestRegistry.endAllForShutdown();
 
             if (terminatedCount > 0)
             {
+                const terminationCause = gracefulStopFailure.rejected === true
+                    ? "the graceful stop rejected"
+                    : `the drain budget of ${httpDrainTimeoutMs}ms expired`;
+
                 log().channel("Server").warn(
-                    `Drain budget of ${httpDrainTimeoutMs}ms expired — terminated ${terminatedCount} in-flight request(s).`
+                    `Terminated ${terminatedCount} in-flight request(s) — ${terminationCause}.`
                 );
             }
 

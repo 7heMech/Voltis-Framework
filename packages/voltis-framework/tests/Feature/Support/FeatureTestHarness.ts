@@ -20,12 +20,6 @@ export type FeatureIsolationOptions = {
     readonly envVars?: readonly string[];
 };
 
-// The signals `Application.run()` installs handlers for, and which isolation
-// therefore has to sweep back up after every served app.
-const TERMINATION_SIGNALS = ["SIGTERM", "SIGINT"] as const;
-
-type TerminationSignal = typeof TERMINATION_SIGNALS[number];
-
 /**
  * Per-test isolation and fixture-path helpers for feature tests.
  *
@@ -71,16 +65,18 @@ export class FeatureTestHarness
 
     /**
      * Install full per-test isolation for the enclosing `describe` block:
-     * snapshot/restore the named env vars, reset every framework global,
-     * remove the process-level signal handlers any served app registered, and
+     * snapshot/restore the named env vars, reset every framework global, and
      * shut down any app booted through `FeatureApp` (releasing its bound port
      * and removing its storage dir). Call once at the top of the block.
+     *
+     * Signal handlers need no sweep here: a settled `Application.shutdown()`
+     * detaches the SIGTERM/SIGINT listeners `run()` bound, and
+     * `FeatureApp.shutdownAll()` settles a shutdown for every served app.
      */
     public static installIsolation(options: FeatureIsolationOptions = {}): void
     {
         const envVarNames = options.envVars ?? [];
         const envSnapshot = new Map<string, string | undefined>();
-        let signalListenerSnapshot = FeatureTestHarness.captureSignalListeners();
 
         beforeEach(() => {
             envSnapshot.clear();
@@ -91,14 +87,12 @@ export class FeatureTestHarness
                 delete Bun.env[variableName];
             }
 
-            signalListenerSnapshot = FeatureTestHarness.captureSignalListeners();
             FeatureTestHarness.resetFrameworkGlobals();
         });
 
         afterEach(async () => {
             await FeatureApp.shutdownAll();
             await FeatureFixtureComposer.removeAll();
-            FeatureTestHarness.removeSignalListenersAddedSince(signalListenerSnapshot);
             FeatureTestHarness.resetFrameworkGlobals();
 
             for (const [variableName, originalValue] of envSnapshot)
@@ -113,48 +107,5 @@ export class FeatureTestHarness
                 }
             }
         });
-    }
-
-    /**
-     * Snapshot the process-level termination-signal handlers currently
-     * installed. `Application.run()` registers SIGTERM / SIGINT handlers with
-     * `process.on` (deliberately not `once`, so a repeat signal can force an
-     * exit), and nothing removes them when the app is torn down — so every
-     * served app would otherwise leave a pair behind, each closed over a
-     * disposed application, until the runner passes Node's listener-count
-     * warning threshold.
-     */
-    private static captureSignalListeners(): ReadonlyMap<TerminationSignal, readonly Function[]>
-    {
-        const snapshot = new Map<TerminationSignal, readonly Function[]>();
-
-        for (const signalName of TERMINATION_SIGNALS)
-        {
-            snapshot.set(signalName, [...process.listeners(signalName)]);
-        }
-
-        return snapshot;
-    }
-
-    /**
-     * Remove every termination-signal handler registered since the snapshot,
-     * leaving any the surrounding process installed for its own reasons.
-     */
-    private static removeSignalListenersAddedSince(
-        snapshot: ReadonlyMap<TerminationSignal, readonly Function[]>
-    ): void
-    {
-        for (const signalName of TERMINATION_SIGNALS)
-        {
-            const originalListeners = snapshot.get(signalName) ?? [];
-
-            for (const listener of process.listeners(signalName))
-            {
-                if (originalListeners.includes(listener) === false)
-                {
-                    process.off(signalName, listener as (...args: unknown[]) => void);
-                }
-            }
-        }
     }
 }
