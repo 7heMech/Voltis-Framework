@@ -409,6 +409,48 @@ describe("ServiceContainer disposal", () => {
             expect(thrownError).toBeInstanceOf(ContainerDisposedError);
         });
 
+        test("a factory straddling dispose() cannot pull NEW services through context.resolve — the mid-flight sub-resolution fails loud with ContainerDisposedError", async () => {
+            // The complement of the write-back case above: an in-flight
+            // resolution may FINISH the work it already has, but the
+            // factory-context resolve is guarded like every other entry
+            // point — recipes survive disposal, so an unguarded resolve
+            // here would quietly rebuild services the shutdown sequence
+            // just released.
+            const container = createTestServiceContainer();
+            const factoryGate = createResolutionGate();
+            let subResolutionError: unknown = null;
+
+            container.bindFactory("LateDependency", () => ({ marker: "late" }));
+            container.bindFactorySingleton("HeldConnection", async (context) => {
+                await factoryGate.waitForOpen;
+
+                try
+                {
+                    await context.resolve("LateDependency");
+                }
+                catch (resolveError)
+                {
+                    subResolutionError = resolveError;
+                    throw resolveError;
+                }
+
+                return { marker: "connection" };
+            });
+
+            const inFlightOutcome = container.resolve("HeldConnection").then(
+                () => null,
+                (resolutionError: unknown) => resolutionError
+            );
+
+            container.dispose();
+            factoryGate.open();
+
+            // The guard fired INSIDE the factory, and the same error is what
+            // the original caller's in-flight resolution settles with.
+            expect(await inFlightOutcome).toBeInstanceOf(ContainerDisposedError);
+            expect(subResolutionError).toBeInstanceOf(ContainerDisposedError);
+        });
+
         test("registration fails loud on a disposed container — dispose() cleared the collision guards' backing state, so accepting a late registration would disarm them", async () => {
             const container = createTestServiceContainer();
             container.dispose();

@@ -524,11 +524,22 @@ export class ServiceContainer
             // which starts a fresh detector — that path is documented as the advanced
             // escape hatch, and users wanting cycle detection should prefer `context.resolve`.
             return await factory({
-                resolve: (token) => this.dependencyResolver.resolveWithinActiveResolution(
-                    token,
-                    { requestScopedInstanceStore: requestScopedInstanceStore },
-                    circularDependencyDetector
-                ),
+                resolve: (token) =>
+                {
+                    // Guarded like every other resolution entry point: a
+                    // factory awaited across dispose() may finish the work
+                    // it already has, but it must not pull NEW services out
+                    // of a torn-down container — the recipes survive
+                    // disposal, so an unguarded resolve here would quietly
+                    // rebuild services the shutdown sequence just released.
+                    this.assertNotDisposed("resolve a service");
+
+                    return this.dependencyResolver.resolveWithinActiveResolution(
+                        token,
+                        { requestScopedInstanceStore: requestScopedInstanceStore },
+                        circularDependencyDetector
+                    );
+                },
                 container: this,
                 requestScopedInstanceStore: requestScopedInstanceStore,
             });
