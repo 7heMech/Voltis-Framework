@@ -37,7 +37,11 @@ export class KeepAliveConnection
 
     private readonly port: number;
     private socket: Socket<undefined> | null = null;
-    private bufferedText: string = "";
+    // Raw octets, deliberately NOT decoded on arrival: Content-Length counts
+    // bytes, and a per-chunk decode would corrupt any multi-byte sequence
+    // split across a TCP chunk boundary. Text exists only after a complete
+    // response has been split off.
+    private bufferedBytes: Uint8Array = new Uint8Array(0);
     private connectionFailure: Error | null = null;
     private wakeReader: (() => void) | null = null;
 
@@ -85,7 +89,7 @@ export class KeepAliveConnection
 
             if (framed !== null)
             {
-                this.bufferedText = framed.remainder;
+                this.bufferedBytes = framed.remainder;
 
                 return framed.response;
             }
@@ -100,7 +104,7 @@ export class KeepAliveConnection
             if (performance.now() > deadline)
             {
                 throw new Error(
-                    `Timed out waiting for a complete response. Buffered: ${JSON.stringify(this.bufferedText)}`
+                    `Timed out waiting for a complete response. Buffered: ${JSON.stringify(this.decodeForDiagnostics())}`
                 );
             }
 
@@ -119,7 +123,11 @@ export class KeepAliveConnection
 
     private acceptBytes(chunk: Buffer): void
     {
-        this.bufferedText += chunk.toString("utf-8");
+        const combinedBytes = new Uint8Array(this.bufferedBytes.byteLength + chunk.byteLength);
+        combinedBytes.set(this.bufferedBytes, 0);
+        combinedBytes.set(chunk, this.bufferedBytes.byteLength);
+
+        this.bufferedBytes = combinedBytes;
         this.wakeReader?.();
     }
 
@@ -143,39 +151,80 @@ export class KeepAliveConnection
     }
 
     /**
-     * Split one complete HTTP/1.1 response off the front of the buffered bytes,
-     * or return null while it is still incomplete. Content-Length framing is
-     * enough here: every response this suite reads over a raw socket is a small
-     * buffered body.
+     * Split one complete HTTP/1.1 response off the front of the buffered
+     * octets, or return null while it is still incomplete. All framing
+     * arithmetic is in BYTES — `Content-Length` counts octets, never UTF-16
+     * code units — and the body is decoded to text only once its full byte
+     * range is present, so a multi-byte character can never be mis-framed or
+     * decoded around a chunk split. Only Content-Length framing is supported;
+     * a response without the header fails loud rather than being read as an
+     * empty body with the real payload left in the buffer.
      */
-    private splitFramedResponse(): { readonly response: RawHttpResponse; readonly remainder: string } | null
+    private splitFramedResponse(): { readonly response: RawHttpResponse; readonly remainder: Uint8Array } | null
     {
-        const headerBlockEnd = this.bufferedText.indexOf("\r\n\r\n");
+        const headerBlockEnd = KeepAliveConnection.indexOfHeaderTerminator(this.bufferedBytes);
 
         if (headerBlockEnd === -1)
         {
             return null;
         }
 
-        const head = this.bufferedText.slice(0, headerBlockEnd);
+        // The head is ASCII by the HTTP/1.1 grammar, so decoding it before
+        // the body has fully arrived is safe.
+        const head = new TextDecoder("utf-8").decode(this.bufferedBytes.slice(0, headerBlockEnd));
         const contentLengthMatch = /\r\ncontent-length:\s*(\d+)/i.exec(`\r\n${head}`);
-        const contentLength = contentLengthMatch === null ? 0 : Number(contentLengthMatch[1]);
+
+        if (contentLengthMatch === null)
+        {
+            throw new Error(
+                "The response carries no Content-Length header — only Content-Length framing is supported " +
+                `on this raw connection (chunked or EOF-delimited responses cannot be split off). Head: ${JSON.stringify(head)}`
+            );
+        }
+
+        const contentLength = Number(contentLengthMatch[1]);
         const bodyStart = headerBlockEnd + 4;
 
-        if (this.bufferedText.length - bodyStart < contentLength)
+        if (this.bufferedBytes.byteLength - bodyStart < contentLength)
         {
             return null;
         }
 
         const [statusLine, ...headerLines] = head.split("\r\n");
+        const bodyBytes = this.bufferedBytes.slice(bodyStart, bodyStart + contentLength);
 
         return {
             response: {
                 statusLine: statusLine ?? "",
                 headerBlock: headerLines.join("\r\n"),
-                body: this.bufferedText.slice(bodyStart, bodyStart + contentLength),
+                body: new TextDecoder("utf-8").decode(bodyBytes),
             },
-            remainder: this.bufferedText.slice(bodyStart + contentLength),
+            remainder: this.bufferedBytes.slice(bodyStart + contentLength),
         };
+    }
+
+    /** The `\r\n\r\n` head terminator's byte offset, or -1 while absent. */
+    private static indexOfHeaderTerminator(bytes: Uint8Array): number
+    {
+        for (let byteIndex = 0; byteIndex + 3 < bytes.byteLength; byteIndex++)
+        {
+            if (
+                bytes[byteIndex] === 0x0d
+                && bytes[byteIndex + 1] === 0x0a
+                && bytes[byteIndex + 2] === 0x0d
+                && bytes[byteIndex + 3] === 0x0a
+            )
+            {
+                return byteIndex;
+            }
+        }
+
+        return -1;
+    }
+
+    /** Lossy text view of the buffer, for timeout diagnostics only. */
+    private decodeForDiagnostics(): string
+    {
+        return new TextDecoder("utf-8").decode(this.bufferedBytes);
     }
 }

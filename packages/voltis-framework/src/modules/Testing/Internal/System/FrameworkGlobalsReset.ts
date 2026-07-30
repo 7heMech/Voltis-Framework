@@ -1,0 +1,36 @@
+import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
+import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
+import { resetGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
+import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
+import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
+import { resetGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
+import { clearGlobalConfigState } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
+import { resetGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
+import { resetGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
+import { resetGlobalValidationConfig } from "@voltis/modules/Validation/Internal/ValidationConfigAccessor";
+
+/**
+ * Reset every framework global a real `Application` boot mutates — the
+ * config tree, logger, hash / encryption managers, clock, validation
+ * registries, the global Application, and compiled-artefact state —
+ * returning the process to a clean slate. Safe to call when nothing was
+ * set: every reset is a no-op against an empty slot.
+ *
+ * This is the ONE definition of the boot-isolation sweep. Both the
+ * feature-test harness and any module-local test that runs a full boot
+ * call it, so adding a new framework global means adding its reset here
+ * once — never updating hand-maintained copies that can drift apart.
+ */
+export function resetFrameworkGlobals(): void
+{
+    clearGlobalConfigState();
+    resetGlobalLogger();
+    resetGlobalHashManager();
+    resetGlobalEncryptionManager();
+    resetBoundClock();
+    resetGlobalRuleRegistry();
+    resetGlobalNamedRuleResolver();
+    resetGlobalValidationConfig();
+    resetGlobalApplication();
+    resetCompiledArtefactsForTesting();
+}

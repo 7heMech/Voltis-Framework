@@ -5,16 +5,10 @@ import { fileURLToPath } from "node:url";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { ConsoleFrameworkModule } from "@voltis/modules/Console/ConsoleFrameworkModule";
 import { ContainerDisposedError } from "@voltis/modules/Container/ContainerDisposedError";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import { resetGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
-import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
 import { LoggingFrameworkModule } from "@voltis/modules/Logging/LoggingFrameworkModule";
 import { Application } from "@voltis/modules/System/Application";
-import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
 import type { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
-import { resetGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
 import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
 import type {
     ShutdownReport,
@@ -23,10 +17,7 @@ import type {
     ShutdownStepRecord,
 } from "@voltis/modules/System/Shutdown/ShutdownReport";
 import { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
-import { clearGlobalConfigState } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { resetGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
-import { resetGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
-import { resetGlobalValidationConfig } from "@voltis/modules/Validation/Internal/ValidationConfigAccessor";
+import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import { AlphaModule } from "../fixtures/shutdown-lifecycle/modules/Alpha/AlphaModule";
 import { BetaModule } from "../fixtures/shutdown-lifecycle/modules/Beta/BetaModule";
 import { GammaModule } from "../fixtures/shutdown-lifecycle/modules/Gamma/GammaModule";
@@ -81,26 +72,6 @@ type RestorableSpy = { readonly mockRestore: () => void };
 // when a test fails midway — a leaked app holds a bound port and an open logger.
 const applicationsAwaitingTeardown = new Set<Application>();
 const installedSpies: RestorableSpy[] = [];
-
-/**
- * Reset every framework global a real boot mutates. Mirrors the feature
- * harness's `resetFrameworkGlobals()` — without it, one boot's config tree,
- * logger, managers, clock and validation registries bleed into the next test
- * (and into unrelated suites sharing the process).
- */
-function resetFrameworkGlobals(): void
-{
-    clearGlobalConfigState();
-    resetGlobalLogger();
-    resetGlobalHashManager();
-    resetGlobalEncryptionManager();
-    resetBoundClock();
-    resetGlobalRuleRegistry();
-    resetGlobalNamedRuleResolver();
-    resetGlobalValidationConfig();
-    resetGlobalApplication();
-    resetCompiledArtefactsForTesting();
-}
 
 async function bootFixtureApplication(): Promise<Application>
 {
