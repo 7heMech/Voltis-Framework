@@ -409,29 +409,50 @@ describe("ServiceContainer disposal", () => {
             expect(thrownError).toBeInstanceOf(ContainerDisposedError);
         });
 
-        test("registration methods carry no disposal guard: a framework singleton registered after dispose() is accepted but can never be resolved", async () => {
+        test("registration fails loud on a disposed container — dispose() cleared the collision guards' backing state, so accepting a late registration would disarm them", async () => {
             const container = createTestServiceContainer();
             container.dispose();
 
-            // Registration is not one of the guarded entry points — bind() and
-            // registerFrameworkSingleton() both succeed on a disposed container, and
-            // the registered instance is retained by the registry that dispose() just
-            // cleared. Only the resolution paths fail loud.
-            expect(() => container.bind("LateUserlandInterface", UserlandServiceStandIn)).not.toThrow();
-            expect(() => {
+            // Registering on a torn-down container is a programmer error,
+            // and dispose() wiped the framework-instance registry the
+            // duplicate/collision guards read — an accepted registration
+            // here would create a container where has() answers true but
+            // resolve() throws. Every registration family is guarded:
+            // userland bindings, factory bindings, and both framework
+            // registration shapes.
+            const bindError = await captureThrownError(async () => {
+                container.bind("LateUserlandInterface", UserlandServiceStandIn);
+            });
+            const frameworkSingletonError = await captureThrownError(async () => {
                 container.registerFrameworkSingleton(
                     HeldFrameworkClock,
                     new HeldFrameworkClock(),
                     "HeldFrameworkClock"
                 );
-            }).not.toThrow();
+            });
+            const factoryBindingError = await captureThrownError(async () => {
+                container.bindFactory("LateFactoryInterface", () => new UserlandServiceStandIn());
+            });
+            const frameworkFactoryError = await captureThrownError(async () => {
+                container.registerFrameworkSingletonFactory(
+                    HeldFrameworkClock,
+                    () => new HeldFrameworkClock(),
+                    "HeldFrameworkClock"
+                );
+            });
 
-            expect(container.has("LateUserlandInterface")).toBe(true);
-            expect(container.has("HeldFrameworkClock")).toBe(true);
+            expect(bindError).toBeInstanceOf(ContainerDisposedError);
+            expect((bindError as ContainerDisposedError).message).toContain("register a binding");
+            expect(frameworkSingletonError).toBeInstanceOf(ContainerDisposedError);
+            expect((frameworkSingletonError as ContainerDisposedError).message).toContain("register a framework singleton");
+            expect(factoryBindingError).toBeInstanceOf(ContainerDisposedError);
+            expect((factoryBindingError as ContainerDisposedError).message).toContain("register a factory binding");
+            expect(frameworkFactoryError).toBeInstanceOf(ContainerDisposedError);
+            expect((frameworkFactoryError as ContainerDisposedError).message).toContain("register a framework factory");
 
-            const thrownError = await captureThrownError(() => container.resolve("HeldFrameworkClock"));
-
-            expect(thrownError).toBeInstanceOf(ContainerDisposedError);
+            // Nothing was accepted: the rejected registrations left no trace.
+            expect(container.has("LateUserlandInterface")).toBe(false);
+            expect(container.has("HeldFrameworkClock")).toBe(false);
         });
     });
 

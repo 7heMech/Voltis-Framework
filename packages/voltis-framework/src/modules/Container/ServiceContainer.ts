@@ -104,6 +104,7 @@ export class ServiceContainer
         typeName?: string
     ): this
     {
+        this.assertNotDisposed("register a framework singleton");
         const resolvedTypeName = typeName ?? frameworkConstructor.name;
 
         this.assertFrameworkTypeNameNotReservedByFactory(resolvedTypeName);
@@ -137,6 +138,7 @@ export class ServiceContainer
         typeName: string
     ): this
     {
+        this.assertNotDisposed("register a framework factory");
         return this.registerFrameworkFactoryBinding(frameworkConstructor, factory, Lifetime.SINGLETON, typeName);
     }
 
@@ -154,6 +156,7 @@ export class ServiceContainer
         typeName: string
     ): this
     {
+        this.assertNotDisposed("register a framework factory");
         return this.registerFrameworkFactoryBinding(frameworkConstructor, factory, Lifetime.TRANSIENT, typeName);
     }
 
@@ -172,6 +175,7 @@ export class ServiceContainer
         typeName: string
     ): this
     {
+        this.assertNotDisposed("register a framework factory");
         return this.registerFrameworkFactoryBinding(frameworkConstructor, factory, Lifetime.REQUEST_SCOPED, typeName);
     }
 
@@ -180,6 +184,7 @@ export class ServiceContainer
         implementation: ServiceConstructor<InstanceType>
     ): this
     {
+        this.assertNotDisposed("register a binding");
         this.assertNotRegisteringDuringFactoryExecution();
         this.assertTokenDoesNotCollideWithFrameworkInstance(token);
         this.bindingRegistry.register({
@@ -196,6 +201,7 @@ export class ServiceContainer
         implementation: ServiceConstructor<InstanceType>
     ): this
     {
+        this.assertNotDisposed("register a binding");
         this.assertNotRegisteringDuringFactoryExecution();
         this.assertTokenDoesNotCollideWithFrameworkInstance(token);
         this.bindingRegistry.register({
@@ -220,6 +226,7 @@ export class ServiceContainer
         implementation: ServiceConstructor<InstanceType>
     ): this
     {
+        this.assertNotDisposed("register a binding");
         this.assertNotRegisteringDuringFactoryExecution();
         this.assertTokenDoesNotCollideWithFrameworkInstance(token);
         this.bindingRegistry.register({
@@ -250,6 +257,7 @@ export class ServiceContainer
         factory: ServiceFactory<InstanceType>
     ): this
     {
+        this.assertNotDisposed("register a factory binding");
         return this.registerFactoryBinding(token, factory, Lifetime.TRANSIENT);
     }
 
@@ -271,6 +279,7 @@ export class ServiceContainer
         factory: ServiceFactory<InstanceType>
     ): this
     {
+        this.assertNotDisposed("register a factory binding");
         return this.registerFactoryBinding(token, factory, Lifetime.SINGLETON);
     }
 
@@ -291,6 +300,7 @@ export class ServiceContainer
         factory: ServiceFactory<InstanceType>
     ): this
     {
+        this.assertNotDisposed("register a factory binding");
         return this.registerFactoryBinding(token, factory, Lifetime.REQUEST_SCOPED);
     }
 

@@ -53,6 +53,14 @@ export class SubprocessApp
 
     private static readonly DEFAULT_READY_TIMEOUT_MS: number = 30_000;
     private static readonly READY_POLL_INTERVAL_MS: number = 20;
+    // Ceiling on any wait for the child to exit. Generous against the
+    // slowest legitimate graceful shutdown a test drives, but bounded: a
+    // wait that expires throws a diagnostic naming the surviving pid
+    // instead of hanging the whole test file on an unbounded await.
+    private static readonly EXIT_WAIT_TIMEOUT_MS: number = 20_000;
+    // After a SIGKILL nothing legitimate is slow — only pipe draining
+    // remains, so the teardown wait is far tighter.
+    private static readonly TERMINATE_WAIT_TIMEOUT_MS: number = 5_000;
 
     // The framework's own startup line, which also carries the OS-assigned
     // port the fixture bound (its configured `app.port` is 0).
@@ -184,12 +192,13 @@ export class SubprocessApp
     /**
      * Wait for the app to exit and report how it ended. Resolves only once the
      * output pumps have drained too, so the captured stdout / stderr include
-     * every line written on the way out.
+     * every line written on the way out. Bounded — a child that outlives
+     * `timeoutMs` fails the wait with a diagnostic instead of hanging the
+     * test on an unbounded await.
      */
-    public async waitForExit(): Promise<SubprocessExit>
+    public async waitForExit(timeoutMs: number = SubprocessApp.EXIT_WAIT_TIMEOUT_MS): Promise<SubprocessExit>
     {
-        await this.childProcess.exited;
-        await Promise.all(this.outputPumps);
+        await this.awaitExitAndDrainedOutput(timeoutMs, "waiting for the app to exit");
 
         return {
             exitCode: this.childProcess.exitCode,
@@ -198,18 +207,19 @@ export class SubprocessApp
     }
 
     /**
-     * Guaranteed teardown: SIGKILL the process group if the app is still
-     * running, then remove the `storage/` directory its boot wrote (the
-     * dependency-map cache), leaving the fixture tree as it was found.
+     * Guaranteed teardown: SIGKILL the process group AND the pid itself if
+     * the app is still running, then remove the `storage/` directory its
+     * boot wrote (the dependency-map cache), leaving the fixture tree as it
+     * was found. The exit wait is bounded — the one path that exists to
+     * guarantee no orphan must itself be unable to stall.
      */
     public async terminate(): Promise<void>
     {
         try
         {
-            this.killProcessGroupIfRunning();
+            this.killIfRunning();
 
-            await this.childProcess.exited;
-            await Promise.all(this.outputPumps);
+            await this.awaitExitAndDrainedOutput(SubprocessApp.TERMINATE_WAIT_TIMEOUT_MS, "terminating the app");
             await rm(joinPath(this.fixtureBasePath, "storage"), { recursive: true, force: true });
         }
         finally
@@ -256,7 +266,7 @@ export class SubprocessApp
         });
     }
 
-    private killProcessGroupIfRunning(): void
+    private killIfRunning(): void
     {
         if (this.childProcess.exitCode !== null || this.childProcess.signalCode !== null)
         {
@@ -280,6 +290,66 @@ export class SubprocessApp
             if (errorCode !== "ESRCH")
             {
                 throw killError;
+            }
+        }
+
+        // Direct-pid fallback: a group kill can report ESRCH while the child
+        // still lives (if `detached` did not take effect, the child is not
+        // its own group leader and the group id resolves to nothing).
+        // SIGKILL is uncatchable, so a live child cannot survive both; on a
+        // child that just exited this is a harmless no-op.
+        this.childProcess.kill("SIGKILL");
+    }
+
+    /**
+     * Wait for the child to exit AND both output pipes to drain, bounded by
+     * `timeoutMs`. On expiry, throws a diagnostic naming the surviving pid
+     * and everything captured so far — never a silent hang.
+     */
+    private async awaitExitAndDrainedOutput(timeoutMs: number, waitDescription: string): Promise<void>
+    {
+        const settledInTime = await SubprocessApp.promiseSettledWithin(
+            Promise.all([this.childProcess.exited, ...this.outputPumps]),
+            timeoutMs
+        );
+
+        if (settledInTime === false)
+        {
+            throw new Error(
+                `Timed out ${waitDescription}: pid ${this.childProcess.pid} had not exited ` +
+                `(with its output drained) within ${timeoutMs}ms.\n` +
+                `--- stdout ---\n${this.capturedStandardOutput}\n` +
+                `--- stderr ---\n${this.capturedStandardError}`
+            );
+        }
+    }
+
+    /**
+     * Whether the promise settles within the window. The timer is always
+     * cleared so an expired or abandoned wait never pins the test runner's
+     * event loop. A rejection propagates to the caller — only fulfilment
+     * counts as a settled wait here, and none of the awaited exit/pump
+     * promises reject in normal teardown.
+     */
+    private static async promiseSettledWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean>
+    {
+        let timer: ReturnType<typeof setTimeout> | null = null;
+
+        try
+        {
+            return await Promise.race([
+                promise.then(() => true),
+                new Promise<boolean>((resolve) =>
+                {
+                    timer = setTimeout(() => resolve(false), timeoutMs);
+                }),
+            ]);
+        }
+        finally
+        {
+            if (timer !== null)
+            {
+                clearTimeout(timer);
             }
         }
     }

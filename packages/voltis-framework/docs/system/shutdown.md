@@ -249,7 +249,7 @@ One caveat for embedded callers: a hung step cannot be cancelled — JavaScript 
 
 ## Container disposal
 
-Step 5 calls `ServiceContainer.dispose()`: the container releases every held instance — framework singletons and userland singleton instances — while keeping its *recipes* (bindings, factories, the dependency map). Resolving from a disposed container throws `ContainerDisposedError`, which turns any use-after-shutdown bug into a loud, named failure instead of work quietly running against half-torn-down services.
+Step 5 calls `ServiceContainer.dispose()`: the container releases every held instance — framework singletons and userland singleton instances — while keeping its *recipes* (bindings, factories, the dependency map). Resolving from — or registering on — a disposed container throws `ContainerDisposedError`, which turns any use-after-shutdown bug into a loud, named failure instead of work quietly running against half-torn-down services.
 
 Request-scoped stores are not the container's concern here: the HTTP drain completed in step 1, and each request's scoped store was disposed by the kernel when that request finished.
 
