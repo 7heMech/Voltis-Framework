@@ -3,6 +3,7 @@ import { DependencyMapCompiler } from "@voltis/modules/Container/MapCompilation/
 import type { CompiledDependencyMapArtefacts } from "@voltis/modules/Container/MapCompilation/DependencyMapCompiler";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
+import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConstructorName";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
@@ -16,7 +17,9 @@ import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/Middlew
 import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
+import type { HttpServerStopOptions } from "@voltis/modules/Server/HttpServer";
 import { Application } from "@voltis/modules/System/Application";
+import type { ModuleShutdownFailure } from "@voltis/modules/System/Shutdown/ShutdownReport";
 import type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { CompiledDependencyMapHydrator } from "@voltis/modules/System/CompiledDependencyMapHydrator";
@@ -79,6 +82,9 @@ export class SystemKernel
     private readonly exceptionHandlers: readonly ExceptionHandlerMapping[];
     private serverManager!: ServerManager;
     private serviceContainer!: ServiceContainer;
+    // Retained past boot so the shutdown passes can iterate the loaded
+    // userland modules in reverse registration order.
+    private moduleRegistrar: ModuleRegistrar | null = null;
 
     public constructor(options: SystemKernelOptions)
     {
@@ -126,6 +132,7 @@ export class SystemKernel
 
         kernelLog.debug("Discovering userland modules...");
         const moduleRegistrar = await this.loadUserlandModules(installedCompiledArtefacts);
+        this.moduleRegistrar = moduleRegistrar;
         kernelLog.info(`Discovered ${moduleRegistrar.moduleCount()} userland modules.`);
 
         kernelLog.debug("Collecting module config contributions...");
@@ -237,9 +244,56 @@ export class SystemKernel
         this.serverManager.startAll();
     }
 
-    public async stop(): Promise<void>
+    public async stop(options?: HttpServerStopOptions): Promise<void>
     {
-        await this.serverManager.stopAll();
+        await this.serverManager.stopAll(options);
+    }
+
+    /**
+     * Run every userland module's `shutdown()` hook in reverse registration
+     * order — the shutdown coordinator's userland teardown pass. Returns
+     * the collected hook failures (the pass continues past them).
+     */
+    public async shutdownUserlandModules(
+        onModuleHook: (moduleName: string) => void
+    ): Promise<readonly ModuleShutdownFailure[]>
+    {
+        if (this.moduleRegistrar === null)
+        {
+            return [];
+        }
+
+        return this.moduleRegistrar.shutdownAll(this.serviceContainer, onModuleHook);
+    }
+
+    /**
+     * Run every framework module's `shutdown()` hook in reverse
+     * registration order (Console first, Logging last) — after the
+     * userland pass, so app modules could still use framework services
+     * during their own teardown. Continue-on-error like the userland pass.
+     */
+    public async shutdownFrameworkModules(
+        onModuleHook: (moduleName: string) => void
+    ): Promise<readonly ModuleShutdownFailure[]>
+    {
+        const failures: ModuleShutdownFailure[] = [];
+
+        for (const frameworkModule of [...this.frameworkModules].reverse())
+        {
+            const moduleName = readConstructorName(frameworkModule.constructor);
+            onModuleHook(moduleName);
+
+            try
+            {
+                await frameworkModule.shutdown(this.serviceContainer);
+            }
+            catch (error)
+            {
+                failures.push({ moduleName: moduleName, error: error });
+            }
+        }
+
+        return failures;
     }
 
     public get serverPort(): number

@@ -28,6 +28,26 @@ export abstract class Module
         void container;
     }
 
+    /**
+     * Optional teardown that runs during graceful shutdown, in REVERSE
+     * registration order (last booted, first shut down) — dependents tear
+     * down before their dependencies. Runs after the HTTP listener has
+     * stopped and in-flight requests have drained (a handler that ignored
+     * its abort signal may still be running — the drain logs how many it
+     * abandoned), and BEFORE framework
+     * modules shut down, so framework services (and the logger) are still
+     * fully usable here.
+     *
+     * Override to release resources this module owns: close connections,
+     * stop background work, cancel timers, flush queues. Hooks are
+     * continue-on-error — a throwing hook is logged and the remaining
+     * modules still tear down. Default is a no-op.
+     */
+    public shutdown(container: ServiceContainer): void | Promise<void>
+    {
+        void container;
+    }
+
     protected registerServiceProviders(
         container: ServiceContainer,
         definitions: ReadonlyArray<ServiceProviderDefinition>

@@ -1,0 +1,464 @@
+import { afterEach } from "bun:test";
+import { rm } from "node:fs/promises";
+import { join as joinPath } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** The signals the shutdown feature tests deliver to a spawned app. */
+export type SubprocessSignal = "SIGTERM" | "SIGINT" | "SIGKILL";
+
+/**
+ * How a spawned app's process ended. Both halves matter: `exitCode` is the
+ * code the app chose for itself, while a non-null `signalCode` means the app
+ * never got to choose — the signal's default disposition killed it. A
+ * graceful shutdown always shows a code and no signal.
+ */
+export type SubprocessExit = {
+    readonly exitCode: number | null;
+    readonly signalCode: string | null;
+};
+
+export type SubprocessAppOptions = {
+    /** Extra environment for the child, layered over the inherited env. */
+    readonly env?: Readonly<Record<string, string>>;
+    /** How long the readiness line may take to appear before `start()` fails. */
+    readonly readyTimeoutMs?: number;
+};
+
+/**
+ * A feature-test application running in its own OS process.
+ *
+ * The in-process {@link FeatureApp} cannot reach process-level behaviour —
+ * signal delivery, exit codes, and the diagnostics the framework writes
+ * straight to stderr moments before `process.exit`. This harness spawns a
+ * fixture's own `main.ts` instead and drives it exactly as an operator (or an
+ * orchestrator) would: real signals in, real exit code out.
+ *
+ * Two deliberate choices shape it:
+ *
+ * - **The fixture's `main.ts` is spawned directly** (`bun main.ts`), never via
+ *   `voltis serve`. A wrapper process would die of SIGINT's own default
+ *   disposition on a second press and mask the behaviour of the application
+ *   underneath — the very thing these tests exist to observe.
+ * - **The child gets its own process group** (`detached`), so a signal can be
+ *   delivered to the group, which is what a terminal's Ctrl+C does. Signalling
+ *   the group of a child that shared the runner's group would signal the test
+ *   runner itself.
+ */
+export class SubprocessApp
+{
+    // Every spawned app is tracked so the teardown afterEach can guarantee no
+    // child outlives its test — an orphaned app would hold its port and keep
+    // writing into a pipe nobody reads.
+    private static readonly activeSubprocessApps = new Set<SubprocessApp>();
+
+    private static readonly DEFAULT_READY_TIMEOUT_MS: number = 30_000;
+    private static readonly READY_POLL_INTERVAL_MS: number = 20;
+    // Ceiling on any wait for the child to exit. Generous against the
+    // slowest legitimate graceful shutdown a test drives, but bounded: a
+    // wait that expires throws a diagnostic naming the surviving pid
+    // instead of hanging the whole test file on an unbounded await.
+    private static readonly EXIT_WAIT_TIMEOUT_MS: number = 20_000;
+    // After a SIGKILL nothing legitimate is slow — only pipe draining
+    // remains, so the teardown wait is far tighter.
+    private static readonly TERMINATE_WAIT_TIMEOUT_MS: number = 5_000;
+
+    // The framework's own startup line, which also carries the OS-assigned
+    // port the fixture bound (its configured `app.port` is 0). Anchored to
+    // the line terminator: the pattern runs against an accumulating pipe
+    // buffer, and without the anchor a poll landing mid-chunk could
+    // capture a TRUNCATED port ("...:5" of ":5341") and point every
+    // subsequent fetch at a port the app never bound.
+    private static readonly SERVER_READY_PATTERN: RegExp = /HTTP server started on (\S+?):(\d+)\r?\n/;
+
+    private readonly childProcess: Bun.Subprocess<"ignore", "pipe", "pipe">;
+    private readonly fixtureBasePath: string;
+    private readonly outputPumps: readonly Promise<void>[];
+
+    private capturedStandardOutput: string = "";
+    private capturedStandardError: string = "";
+    private servedBaseUrl: string | null = null;
+
+    private constructor(childProcess: Bun.Subprocess<"ignore", "pipe", "pipe">, fixtureBasePath: string)
+    {
+        this.childProcess = childProcess;
+        this.fixtureBasePath = fixtureBasePath;
+        // Start draining both pipes immediately: a child whose stdout pipe
+        // fills would block on its next write, which would look exactly like
+        // a hung shutdown.
+        this.outputPumps = [
+            this.pumpStandardOutput(childProcess.stdout),
+            this.pumpStandardError(childProcess.stderr),
+        ];
+    }
+
+    /**
+     * Spawn a fixture app and resolve once it is genuinely serving — detected
+     * by the framework's own "HTTP server started on <host>:<port>" line,
+     * which also carries the OS-assigned port. A child that never reaches that
+     * line fails loud with everything it wrote, so a broken fixture surfaces
+     * as a readable error rather than a mystery timeout.
+     */
+    public static async start(fixtureName: string, options: SubprocessAppOptions = {}): Promise<SubprocessApp>
+    {
+        const fixtureBasePath = SubprocessApp.fixturePath(fixtureName);
+        const childProcess = Bun.spawn({
+            cmd: ["bun", "main.ts"],
+            cwd: fixtureBasePath,
+            env: { ...SubprocessApp.minimalSpawnEnvironment(), ...(options.env ?? {}) },
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+            // Own process group — see the class docblock.
+            detached: true,
+        });
+
+        const subprocessApp = new SubprocessApp(childProcess, fixtureBasePath);
+
+        // Tracked before readiness is awaited: a fixture that fails to boot
+        // must still be torn down by the afterEach rather than orphaned.
+        SubprocessApp.activeSubprocessApps.add(subprocessApp);
+
+        await subprocessApp.awaitServerReady(options.readyTimeoutMs ?? SubprocessApp.DEFAULT_READY_TIMEOUT_MS);
+
+        return subprocessApp;
+    }
+
+    public get baseUrl(): string
+    {
+        if (this.servedBaseUrl === null)
+        {
+            throw new Error("This SubprocessApp is not serving yet — SubprocessApp.start() resolves once it is.");
+        }
+
+        return this.servedBaseUrl;
+    }
+
+    /** Everything the app has written to stdout so far (INFO and below). */
+    public get standardOutput(): string
+    {
+        return this.capturedStandardOutput;
+    }
+
+    /** Everything the app has written to stderr so far (WARN and above). */
+    public get standardError(): string
+    {
+        return this.capturedStandardError;
+    }
+
+    /** Send a real HTTP request to the spawned app over loopback. */
+    public fetch(path: string, init: RequestInit = {}): Promise<Response>
+    {
+        return fetch(new URL(path, this.baseUrl).href, init);
+    }
+
+    /**
+     * Deliver a signal to the app's whole process group — the delivery shape a
+     * terminal uses for Ctrl+C, and the one the framework's duplicate-delivery
+     * window exists to cope with.
+     */
+    public signal(signalName: SubprocessSignal): void
+    {
+        process.kill(-this.childProcess.pid, signalName);
+    }
+
+    /**
+     * Wait until the app's captured stdout contains `fragment` — the
+     * deterministic handshake for "the child has demonstrably reached this
+     * point" (a fixture marker line, a framework log line), replacing
+     * wall-clock sleeps that would race the child on a loaded machine.
+     * Fails loud with everything captured so far when the fragment never
+     * appears, or when the app exits before writing it.
+     */
+    public async waitForStandardOutput(fragment: string, timeoutMs: number = 5_000): Promise<void>
+    {
+        const deadline = performance.now() + timeoutMs;
+
+        while (performance.now() < deadline)
+        {
+            if (this.capturedStandardOutput.includes(fragment))
+            {
+                return;
+            }
+
+            if (this.childProcess.exitCode !== null || this.childProcess.signalCode !== null)
+            {
+                throw new Error(this.describeOutputWaitFailure(fragment, "the app exited before writing it"));
+            }
+
+            await Bun.sleep(SubprocessApp.READY_POLL_INTERVAL_MS);
+        }
+
+        throw new Error(
+            this.describeOutputWaitFailure(fragment, `it never appeared within ${timeoutMs}ms`)
+        );
+    }
+
+    /**
+     * Wait for the app to exit and report how it ended. Resolves only once the
+     * output pumps have drained too, so the captured stdout / stderr include
+     * every line written on the way out. Bounded — a child that outlives
+     * `timeoutMs` fails the wait with a diagnostic instead of hanging the
+     * test on an unbounded await.
+     */
+    public async waitForExit(timeoutMs: number = SubprocessApp.EXIT_WAIT_TIMEOUT_MS): Promise<SubprocessExit>
+    {
+        await this.awaitExitAndDrainedOutput(timeoutMs, "waiting for the app to exit");
+
+        return {
+            exitCode: this.childProcess.exitCode,
+            signalCode: this.childProcess.signalCode,
+        };
+    }
+
+    /**
+     * Guaranteed teardown: SIGKILL the process group AND the pid itself if
+     * the app is still running, then remove the `storage/` directory its
+     * boot wrote (the dependency-map cache), leaving the fixture tree as it
+     * was found. The exit wait is bounded — the one path that exists to
+     * guarantee no orphan must itself be unable to stall.
+     */
+    public async terminate(): Promise<void>
+    {
+        try
+        {
+            this.killIfRunning();
+
+            await this.awaitExitAndDrainedOutput(SubprocessApp.TERMINATE_WAIT_TIMEOUT_MS, "terminating the app");
+            await rm(joinPath(this.fixtureBasePath, "storage"), { recursive: true, force: true });
+        }
+        finally
+        {
+            // Untracked even when teardown fails, so one broken teardown is
+            // surfaced once rather than retried by every later afterEach.
+            SubprocessApp.activeSubprocessApps.delete(this);
+        }
+    }
+
+    /**
+     * Tear down every app spawned this test. Each is torn down independently
+     * so one failure cannot orphan the rest; failures are collected and
+     * rethrown once all have settled.
+     */
+    public static async terminateAll(): Promise<void>
+    {
+        const outcomes = await Promise.allSettled(
+            [...SubprocessApp.activeSubprocessApps].map((subprocessApp) => subprocessApp.terminate())
+        );
+
+        const failures = outcomes
+            .filter((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected")
+            .map((outcome) => outcome.reason);
+
+        if (failures.length > 0)
+        {
+            throw new AggregateError(
+                failures,
+                `SubprocessApp.terminateAll: ${failures.length} app(s) failed to terminate cleanly.`
+            );
+        }
+    }
+
+    /**
+     * Install the guaranteed-teardown afterEach for the enclosing `describe`
+     * block. Call once at the top of the block — a leaked child process must
+     * never survive its test.
+     */
+    public static installTeardown(): void
+    {
+        afterEach(async () => {
+            await SubprocessApp.terminateAll();
+        });
+    }
+
+    private killIfRunning(): void
+    {
+        if (this.childProcess.exitCode !== null || this.childProcess.signalCode !== null)
+        {
+            return;
+        }
+
+        try
+        {
+            // Last resort by design: a test that reaches teardown with a live
+            // child has already made its assertions, and no signal handler may
+            // be allowed to keep the process alive any longer.
+            this.signal("SIGKILL");
+        }
+        catch (killError)
+        {
+            const errorCode = (killError as { readonly code?: string }).code;
+
+            // The app can exit between the liveness check above and the kill;
+            // that race is expected. Anything else is a real teardown fault
+            // and must not be swallowed.
+            if (errorCode !== "ESRCH")
+            {
+                throw killError;
+            }
+        }
+
+        // Direct-pid fallback: a group kill can report ESRCH while the child
+        // still lives (if `detached` did not take effect, the child is not
+        // its own group leader and the group id resolves to nothing).
+        // SIGKILL is uncatchable, so a live child cannot survive both; on a
+        // child that just exited this is a harmless no-op.
+        this.childProcess.kill("SIGKILL");
+    }
+
+    /**
+     * Wait for the child to exit AND both output pipes to drain, bounded by
+     * `timeoutMs`. On expiry, throws a diagnostic naming the surviving pid
+     * and everything captured so far — never a silent hang.
+     */
+    private async awaitExitAndDrainedOutput(timeoutMs: number, waitDescription: string): Promise<void>
+    {
+        const settledInTime = await SubprocessApp.promiseSettledWithin(
+            Promise.all([this.childProcess.exited, ...this.outputPumps]),
+            timeoutMs
+        );
+
+        if (settledInTime === false)
+        {
+            throw new Error(
+                `Timed out ${waitDescription}: pid ${this.childProcess.pid} had not exited ` +
+                `(with its output drained) within ${timeoutMs}ms.\n` +
+                `--- stdout ---\n${this.capturedStandardOutput}\n` +
+                `--- stderr ---\n${this.capturedStandardError}`
+            );
+        }
+    }
+
+    /**
+     * Whether the promise settles within the window. The timer is always
+     * cleared so an expired or abandoned wait never pins the test runner's
+     * event loop. A rejection propagates to the caller — only fulfilment
+     * counts as a settled wait here, and none of the awaited exit/pump
+     * promises reject in normal teardown.
+     */
+    private static async promiseSettledWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean>
+    {
+        let timer: ReturnType<typeof setTimeout> | null = null;
+
+        try
+        {
+            return await Promise.race([
+                promise.then(() => true),
+                new Promise<boolean>((resolve) =>
+                {
+                    timer = setTimeout(() => resolve(false), timeoutMs);
+                }),
+            ]);
+        }
+        finally
+        {
+            if (timer !== null)
+            {
+                clearTimeout(timer);
+            }
+        }
+    }
+
+    private async awaitServerReady(readyTimeoutMs: number): Promise<void>
+    {
+        const deadline = performance.now() + readyTimeoutMs;
+
+        while (performance.now() < deadline)
+        {
+            const readyMatch = SubprocessApp.SERVER_READY_PATTERN.exec(this.capturedStandardOutput);
+
+            if (readyMatch !== null)
+            {
+                this.servedBaseUrl = `http://${readyMatch[1]}:${readyMatch[2]}`;
+                return;
+            }
+
+            if (this.childProcess.exitCode !== null || this.childProcess.signalCode !== null)
+            {
+                throw new Error(this.describeStartFailure("exited before it started serving", readyTimeoutMs));
+            }
+
+            await Bun.sleep(SubprocessApp.READY_POLL_INTERVAL_MS);
+        }
+
+        throw new Error(this.describeStartFailure("never reported a bound HTTP server", readyTimeoutMs));
+    }
+
+    private describeStartFailure(reason: string, readyTimeoutMs: number): string
+    {
+        return (
+            `The spawned fixture app ${reason} within ${readyTimeoutMs}ms.\n` +
+            `--- stdout ---\n${this.capturedStandardOutput}\n` +
+            `--- stderr ---\n${this.capturedStandardError}`
+        );
+    }
+
+    private describeOutputWaitFailure(fragment: string, reason: string): string
+    {
+        return (
+            `Waited for the app's stdout to contain ${JSON.stringify(fragment)}, but ${reason}.\n` +
+            `--- stdout ---\n${this.capturedStandardOutput}\n` +
+            `--- stderr ---\n${this.capturedStandardError}`
+        );
+    }
+
+    private async pumpStandardOutput(stream: ReadableStream<Uint8Array>): Promise<void>
+    {
+        for await (const decodedChunk of SubprocessApp.decodeStreamAsText(stream))
+        {
+            this.capturedStandardOutput += decodedChunk;
+        }
+    }
+
+    private async pumpStandardError(stream: ReadableStream<Uint8Array>): Promise<void>
+    {
+        for await (const decodedChunk of SubprocessApp.decodeStreamAsText(stream))
+        {
+            this.capturedStandardError += decodedChunk;
+        }
+    }
+
+    private static async *decodeStreamAsText(stream: ReadableStream<Uint8Array>): AsyncGenerator<string>
+    {
+        // Non-fatal on purpose: a child killed mid-write can leave a partial
+        // UTF-8 sequence, and losing the diagnostics to a decode throw would
+        // be worse than one replacement character in captured test output.
+        const decoder = new TextDecoder("utf-8");
+
+        for await (const chunk of stream)
+        {
+            yield decoder.decode(chunk, { stream: true });
+        }
+
+        yield decoder.decode();
+    }
+
+    private static fixturePath(fixtureName: string): string
+    {
+        return fileURLToPath(new URL(`../fixtures/${fixtureName}`, import.meta.url));
+    }
+
+    /**
+     * The minimal environment a spawned fixture needs to run `bun` at all —
+     * deliberately NOT the runner's full environment. The spawn is hermetic
+     * by construction: an ambient `APP_ENV` or `LOG_LEVEL` in a developer's
+     * shell (or CI) can never change what a fixture boots. Only the
+     * fixture's own `env.schema.ts` defaults and the caller's explicit
+     * `options.env` overrides decide that.
+     */
+    private static minimalSpawnEnvironment(): Record<string, string>
+    {
+        const spawnEnvironment: Record<string, string> = {};
+
+        for (const variableName of ["PATH", "HOME", "TMPDIR"])
+        {
+            const inheritedValue = Bun.env[variableName];
+
+            if (inheritedValue !== undefined)
+            {
+                spawnEnvironment[variableName] = inheritedValue;
+            }
+        }
+
+        return spawnEnvironment;
+    }
+}

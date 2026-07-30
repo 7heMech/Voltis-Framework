@@ -58,6 +58,10 @@ import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
  */
 export class HttpFrameworkModule extends FrameworkModule
 {
+    // Names this module in shutdown diagnostics (a hung hook is reported
+    // by displayName), which must survive minification.
+    public static readonly displayName: string = "HttpFrameworkModule";
+
     private configuration: TrustedProxyConfiguration | null = null;
 
     public override register(container: ServiceContainer): void
@@ -238,6 +242,12 @@ export class HttpFrameworkModule extends FrameworkModule
                 "public hosts (e.g. 'shop.example.com')."
             );
         }
+    }
+
+    public override shutdown(_container: ServiceContainer): void
+    {
+        // No teardown required — the HTTP listener itself is drained and
+        // stopped by the shutdown sequence before module hooks run.
     }
 
     // Validate the optional `http.streaming.heartbeatIntervalMs` value: a present value must be a

@@ -35,6 +35,19 @@ export const envSchema = defineEnvSchema({
         default: 'en-GB',
     },
 
+    // Graceful shutdown — consumed by config/app.ts (`app.shutdown.*`).
+    // The HTTP drain value is one shared window for ALL in-flight requests
+    // collectively to finish (ms; 0 disables the window); the timeout is
+    // the overall force-exit ceiling for the whole shutdown sequence (ms).
+    APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS: {
+        type: 'number',
+        optional: true,
+    },
+    APP_SHUTDOWN_TIMEOUT_MS: {
+        type: 'number',
+        optional: true,
+    },
+
     // HTTP — trusted reverse proxies / load balancers (X-Forwarded-*).
     // Empty (the default) trusts none: clientIp is the raw socket peer and
     // forwarded headers are ignored. A comma-separated list of IPs/CIDRs

@@ -96,10 +96,9 @@ Mutations touch implementation source only — never a test file, fixture, doc, 
 
 ## 6. Net-zero gate (mandatory, every audit)
 
-- Re-run `git status --porcelain`; it must equal the section-0 snapshot **exactly** — the single
-  new line in `.claude/skills/test-suite-audit-voltis/audit-log.md` is the only permitted
-  addition.
-- Any other difference → the report opens with `⚠ INTEGRITY:` listing the residue paths (and any
+- Re-run `git status --porcelain`; it must equal the section-0 snapshot **exactly** — the audit
+  leaves nothing behind.
+- Any difference → the report opens with `⚠ INTEGRITY:` listing the residue paths (and any
   `audit-temp` stash entry) with how to recover, before anything else.
 - Restoration is via **Edit** (mutations), **file delete** (probes), and **`git stash pop`**
   (stashes) — never via `git reset --hard`, `git clean`, or `git checkout` / `git restore` on

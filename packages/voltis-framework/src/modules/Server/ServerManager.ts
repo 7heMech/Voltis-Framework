@@ -1,5 +1,6 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { HttpServer } from "@voltis/modules/Server/HttpServer";
+import type { HttpServerStopOptions } from "@voltis/modules/Server/HttpServer";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
@@ -98,9 +99,9 @@ export class ServerManager
         this.httpServer.start(this.hostname, this.port);
     }
 
-    public async stopAll(): Promise<void>
+    public async stopAll(options?: HttpServerStopOptions): Promise<void>
     {
-        await this.httpServer.stop();
+        await this.httpServer.stop(options);
     }
 
     public get boundPort(): number

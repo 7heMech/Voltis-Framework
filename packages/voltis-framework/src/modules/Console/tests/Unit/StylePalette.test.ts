@@ -58,6 +58,8 @@ describe("StylePalette", () => {
 
         test("successGlyph() is empty so plain output carries no decorative glyph", () => {
             expect(plainPalette.successGlyph()).toBe("");
+            expect(plainPalette.failureGlyph()).toBe("");
+            expect(plainPalette.warningGlyph()).toBe("");
         });
     });
 
@@ -82,6 +84,8 @@ describe("StylePalette", () => {
 
         test("successGlyph() is the tick glyph followed by a space", () => {
             expect(colourPalette.successGlyph()).toBe("✔ ");
+            expect(colourPalette.failureGlyph()).toBe("✗ ");
+            expect(colourPalette.warningGlyph()).toBe("⚠ ");
         });
     });
 

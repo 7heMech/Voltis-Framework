@@ -1,5 +1,6 @@
 import { BindingRegistry } from "@voltis/modules/Container/BindingRegistry";
 import type { CircularDependencyDetector } from "@voltis/modules/Container/CircularDependencyDetector";
+import { ContainerDisposedError } from "@voltis/modules/Container/ContainerDisposedError";
 import { DependencyResolver } from "@voltis/modules/Container/DependencyResolver";
 import { FrameworkFactoryRegistrationBook } from "@voltis/modules/Container/FrameworkFactoryRegistrationBook";
 import { FrameworkInstanceRegistry } from "@voltis/modules/Container/FrameworkInstanceRegistry";
@@ -51,6 +52,10 @@ export class ServiceContainer
     // factory invocations that occur when a factory calls `context.resolve(...)` on a
     // dependency that is itself factory-bound.
     private factoryExecutionDepth: number;
+    // Flipped by dispose() during graceful shutdown; resolution paths guard
+    // on it so a torn-down container fails loud instead of silently
+    // rebuilding released services.
+    private disposed: boolean;
 
     public constructor(options: ServiceContainerOptions)
     {
@@ -63,6 +68,7 @@ export class ServiceContainer
         this.frameworkFactoryRegistrationBook = new FrameworkFactoryRegistrationBook();
         this.singletonInstanceStore = new SingletonInstanceStore();
         this.factoryExecutionDepth = 0;
+        this.disposed = false;
         this.dependencyResolver = new DependencyResolver({
             basePath: this.basePath,
             bindingRegistry: this.bindingRegistry,
@@ -98,6 +104,7 @@ export class ServiceContainer
         typeName?: string
     ): this
     {
+        this.assertNotDisposed("register a framework singleton");
         const resolvedTypeName = typeName ?? frameworkConstructor.name;
 
         this.assertFrameworkTypeNameNotReservedByFactory(resolvedTypeName);
@@ -131,6 +138,7 @@ export class ServiceContainer
         typeName: string
     ): this
     {
+        this.assertNotDisposed("register a framework factory");
         return this.registerFrameworkFactoryBinding(frameworkConstructor, factory, Lifetime.SINGLETON, typeName);
     }
 
@@ -148,6 +156,7 @@ export class ServiceContainer
         typeName: string
     ): this
     {
+        this.assertNotDisposed("register a framework factory");
         return this.registerFrameworkFactoryBinding(frameworkConstructor, factory, Lifetime.TRANSIENT, typeName);
     }
 
@@ -166,6 +175,7 @@ export class ServiceContainer
         typeName: string
     ): this
     {
+        this.assertNotDisposed("register a framework factory");
         return this.registerFrameworkFactoryBinding(frameworkConstructor, factory, Lifetime.REQUEST_SCOPED, typeName);
     }
 
@@ -174,6 +184,7 @@ export class ServiceContainer
         implementation: ServiceConstructor<InstanceType>
     ): this
     {
+        this.assertNotDisposed("register a binding");
         this.assertNotRegisteringDuringFactoryExecution();
         this.assertTokenDoesNotCollideWithFrameworkInstance(token);
         this.bindingRegistry.register({
@@ -190,6 +201,7 @@ export class ServiceContainer
         implementation: ServiceConstructor<InstanceType>
     ): this
     {
+        this.assertNotDisposed("register a binding");
         this.assertNotRegisteringDuringFactoryExecution();
         this.assertTokenDoesNotCollideWithFrameworkInstance(token);
         this.bindingRegistry.register({
@@ -214,6 +226,7 @@ export class ServiceContainer
         implementation: ServiceConstructor<InstanceType>
     ): this
     {
+        this.assertNotDisposed("register a binding");
         this.assertNotRegisteringDuringFactoryExecution();
         this.assertTokenDoesNotCollideWithFrameworkInstance(token);
         this.bindingRegistry.register({
@@ -244,6 +257,7 @@ export class ServiceContainer
         factory: ServiceFactory<InstanceType>
     ): this
     {
+        this.assertNotDisposed("register a factory binding");
         return this.registerFactoryBinding(token, factory, Lifetime.TRANSIENT);
     }
 
@@ -265,6 +279,7 @@ export class ServiceContainer
         factory: ServiceFactory<InstanceType>
     ): this
     {
+        this.assertNotDisposed("register a factory binding");
         return this.registerFactoryBinding(token, factory, Lifetime.SINGLETON);
     }
 
@@ -285,6 +300,7 @@ export class ServiceContainer
         factory: ServiceFactory<InstanceType>
     ): this
     {
+        this.assertNotDisposed("register a factory binding");
         return this.registerFactoryBinding(token, factory, Lifetime.REQUEST_SCOPED);
     }
 
@@ -323,6 +339,8 @@ export class ServiceContainer
         requestScopedInstanceStore?: RequestScopedInstanceStore
     ): Promise<InstanceType>
     {
+        this.assertNotDisposed("resolve a service");
+
         return this.dependencyResolver.resolve(token, {
             requestScopedInstanceStore: requestScopedInstanceStore,
         });
@@ -386,7 +404,47 @@ export class ServiceContainer
 
     public createRequestScopedInstanceStore(): RequestScopedInstanceStore
     {
+        this.assertNotDisposed("open a request scope");
+
         return new RequestScopedInstanceStore();
+    }
+
+    /**
+     * Release every held service instance — the container-dispose phase of
+     * graceful shutdown. Clears the singleton cache and the framework
+     * instance registry so held services (and everything they reference)
+     * become collectable; registrations and the dependency map are recipes,
+     * not resources, and are left in place. Subsequent resolutions and new
+     * request scopes fail loud with {@link ContainerDisposedError}.
+     * A resolution already in flight is allowed to settle for its caller,
+     * but the disposed singleton store discards its write-back — the cache
+     * can never be repopulated once released. Idempotent. Request-scoped
+     * stores already open are unaffected — each kernel disposes its own
+     * per-request store, and the drain has completed before this runs.
+     */
+    public dispose(): void
+    {
+        if (this.disposed === true)
+        {
+            return;
+        }
+
+        this.disposed = true;
+        this.singletonInstanceStore.dispose();
+        this.frameworkInstanceRegistry.clear();
+    }
+
+    public get isDisposed(): boolean
+    {
+        return this.disposed;
+    }
+
+    private assertNotDisposed(attemptedAction: string): void
+    {
+        if (this.disposed === true)
+        {
+            throw new ContainerDisposedError(attemptedAction);
+        }
     }
 
     /**
@@ -398,11 +456,19 @@ export class ServiceContainer
      */
     public async loadConstructorByClassKey(classKey: string): Promise<ServiceConstructor>
     {
+        this.assertNotDisposed("load a constructor by class key");
+
         return this.dependencyResolver.loadConstructorByClassKey(classKey);
     }
 
     public getInvocationParameterResolver(): InvocationParameterResolver
     {
+        // Guarded like resolve(): this getter is how the kernels reach
+        // parameter resolution for every controller action and console
+        // command, so it must fail as loud as the direct paths once the
+        // container has released its instances.
+        this.assertNotDisposed("resolve invocation parameters");
+
         return this.invocationParameterResolver;
     }
 
@@ -458,11 +524,22 @@ export class ServiceContainer
             // which starts a fresh detector — that path is documented as the advanced
             // escape hatch, and users wanting cycle detection should prefer `context.resolve`.
             return await factory({
-                resolve: (token) => this.dependencyResolver.resolveWithinActiveResolution(
-                    token,
-                    { requestScopedInstanceStore: requestScopedInstanceStore },
-                    circularDependencyDetector
-                ),
+                resolve: (token) =>
+                {
+                    // Guarded like every other resolution entry point: a
+                    // factory awaited across dispose() may finish the work
+                    // it already has, but it must not pull NEW services out
+                    // of a torn-down container — the recipes survive
+                    // disposal, so an unguarded resolve here would quietly
+                    // rebuild services the shutdown sequence just released.
+                    this.assertNotDisposed("resolve a service");
+
+                    return this.dependencyResolver.resolveWithinActiveResolution(
+                        token,
+                        { requestScopedInstanceStore: requestScopedInstanceStore },
+                        circularDependencyDetector
+                    );
+                },
                 container: this,
                 requestScopedInstanceStore: requestScopedInstanceStore,
             });

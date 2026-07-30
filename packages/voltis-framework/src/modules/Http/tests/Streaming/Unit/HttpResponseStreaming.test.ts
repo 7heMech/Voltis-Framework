@@ -45,6 +45,61 @@ function createRecordingRelaySource(): RecordingRelaySource
     return { source, cancelReasons };
 }
 
+/**
+ * Every call that replaces or clears the current body. Shared by the
+ * `hasStreamingBody` and `streamedBodyEngine` tables — html/text/xml/setBody
+ * included — so each row pins that the call routes through the `replaceBody`
+ * choke point rather than leaving a stale armed stream (or a stale engine
+ * handle on it) behind.
+ */
+const bodyDiscardingCalls: ReadonlyArray<[string, (response: HttpResponse) => void]> = [
+    ["json()", (response) => { response.json({ ok: true }); }],
+    ["html()", (response) => { response.html("x"); }],
+    ["text()", (response) => { response.text("x"); }],
+    ["xml()", (response) => { response.xml({ ok: true }); }],
+    ["setBody() with a plain string", (response) => { response.setBody("plain string"); }],
+    ["discardBody()", (response) => { response.discardBody(); }],
+    ["notModified()", (response) => { response.notModified(); }],
+    ["reset()", (response) => { response.reset(); }],
+    ["empty()", (response) => { response.empty(); }],
+    ["redirect()", (response) => { response.redirect("https://voltis.test/next"); }],
+];
+
+/** Buffered body writers — none of them ever arms a streaming body. */
+const bufferedBodyWriters: ReadonlyArray<[string, (response: HttpResponse) => void]> = [
+    ["json()", (response) => { response.json({ ok: true }); }],
+    ["text()", (response) => { response.text("plain"); }],
+    ["html()", (response) => { response.html("<p>x</p>"); }],
+    ["xml()", (response) => { response.xml({ ok: true }); }],
+    ["xmlRaw()", (response) => { response.xmlRaw("<status>ok</status>"); }],
+    ["setBody() with a plain string", (response) => { response.setBody("plain string"); }],
+    ["empty()", (response) => { response.empty(); }],
+    ["redirect()", (response) => { response.redirect("https://voltis.test/next"); }],
+];
+
+/**
+ * The engine currently armed on a response, failing the test loudly when
+ * there is none — so identity assertions read against a concrete engine
+ * instead of an optional chain that would quietly compare `undefined`.
+ */
+function armedEngineOf(response: HttpResponse): StreamedResponseBody
+{
+    const engine = response.streamedBodyEngine;
+
+    if (engine === null)
+    {
+        throw new Error("Expected the response to carry a streamed body engine, but it had none.");
+    }
+
+    return engine;
+}
+
+/** The response's current body, typed as the stream it is expected to be. */
+function armedBodyOf(response: HttpResponse): ReadableStream<Uint8Array>
+{
+    return response.body as ReadableStream<Uint8Array>;
+}
+
 /** Consume a streamed body to completion and decode it as UTF-8 text. */
 // Capped drain: a stream that never ends fails the test loudly instead of
 // stalling the runner to the per-test timeout (the engine suite's pattern).
@@ -117,22 +172,6 @@ describe("HttpResponse.hasStreamingBody — derived truth table", () => {
         expect(response.hasStreamingBody).toBe(true);
         response.discardBody();
     });
-
-    // Every buffered body writer appears here — html/text/xml/setBody
-    // included — pinning that each one routes through the replaceBody
-    // choke point rather than leaving a stale armed stream behind.
-    const bodyDiscardingCalls: ReadonlyArray<[string, (response: HttpResponse) => void]> = [
-        ["json()", (response) => { response.json({ ok: true }); }],
-        ["html()", (response) => { response.html("x"); }],
-        ["text()", (response) => { response.text("x"); }],
-        ["xml()", (response) => { response.xml({ ok: true }); }],
-        ["setBody() with a plain string", (response) => { response.setBody("plain string"); }],
-        ["discardBody()", (response) => { response.discardBody(); }],
-        ["notModified()", (response) => { response.notModified(); }],
-        ["reset()", (response) => { response.reset(); }],
-        ["empty()", (response) => { response.empty(); }],
-        ["redirect()", (response) => { response.redirect("https://voltis.test/next"); }],
-    ];
 
     test.each(bodyDiscardingCalls)(
         "flips back to false when %s discards an armed stream body",
@@ -649,5 +688,137 @@ describe("HttpResponse.setBody(readable) — the header-silent escape hatch", ()
 
         nativeController.abort(new Error("late native abort"));
         expect(broker.isAborted).toBe(false);
+    });
+});
+
+describe("HttpResponse.streamedBodyEngine — the shutdown drain's handle on the current streaming body", () => {
+    // The drain reaches a live stream's lifecycle exclusively through this
+    // getter: it ends the stream and reads its kind (SSE closes cleanly,
+    // finite errors). Two properties matter — the engine handed back must
+    // be the one that produced the body currently on the response, and no
+    // engine may survive the body it belonged to.
+    test("stream(callback) exposes the engine behind the current body — the very stream the wire consumes", () => {
+        const response = new HttpResponse();
+
+        response.stream(() => {});
+
+        const engine = armedEngineOf(response);
+        // Identity, not merely "some engine": ending a detached engine
+        // would leave the real in-flight stream running through shutdown.
+        expect(engine.readable).toBe(armedBodyOf(response));
+        expect(engine.isEventStream).toBe(false);
+
+        response.discardBody();
+    });
+
+    test("stream(readable) — the relay form — exposes its engine, classified as a finite stream", () => {
+        const response = new HttpResponse();
+
+        response.stream(new ReadableStream<Uint8Array>({}));
+
+        expect(armedEngineOf(response).readable).toBe(armedBodyOf(response));
+        expect(armedEngineOf(response).isEventStream).toBe(false);
+
+        response.discardBody();
+    });
+
+    test("eventStream() exposes an engine that reports itself as an event stream — the classification the drain reads to close SSE cleanly", () => {
+        const response = new HttpResponse();
+
+        response.eventStream(async () => {}, { heartbeatIntervalMs: 0 });
+
+        expect(armedEngineOf(response).readable).toBe(armedBodyOf(response));
+        expect(armedEngineOf(response).isEventStream).toBe(true);
+
+        response.discardBody();
+    });
+
+    test("a raw setBody(readable) exposes an engine too — the header-silent hatch is drained like any other streaming body", () => {
+        const response = new HttpResponse();
+
+        response.setBody(new ReadableStream<Uint8Array>({}));
+
+        expect(armedEngineOf(response).readable).toBe(armedBodyOf(response));
+        expect(armedEngineOf(response).isEventStream).toBe(false);
+
+        response.discardBody();
+    });
+
+    test("is null on a fresh response that has no body at all", () => {
+        expect(new HttpResponse().streamedBodyEngine).toBeNull();
+    });
+
+    test.each(bufferedBodyWriters)("is null for a buffered body written by %s — there is no stream for the drain to end", (_label, write) => {
+        const response = new HttpResponse();
+
+        write(response);
+
+        expect(response.streamedBodyEngine).toBeNull();
+    });
+
+    test.each(bodyDiscardingCalls)(
+        "goes back to null when %s replaces an armed streaming body — a stale engine never outlives its body",
+        (_label, discard) => {
+            const response = new HttpResponse();
+            response.stream(() => {});
+            expect(response.streamedBodyEngine).not.toBeNull();
+
+            discard(response);
+
+            expect(response.streamedBodyEngine).toBeNull();
+        }
+    );
+
+    test("a second stream() hands back the NEW engine — never the discarded first one", () => {
+        const response = new HttpResponse();
+        response.stream(() => {});
+        const firstEngine = armedEngineOf(response);
+
+        response.stream(() => {});
+
+        expect(armedEngineOf(response)).not.toBe(firstEngine);
+        expect(armedEngineOf(response).readable).toBe(armedBodyOf(response));
+        // The replaced engine was torn down by the discard, so a drain
+        // holding the old reference would be ending an already-dead stream
+        // while the live one ran on.
+        expect(firstEngine.isEnded).toBe(true);
+
+        response.discardBody();
+    });
+
+    test("re-setting the SAME armed body keeps the engine — the drain does not lose its handle on an in-flight stream", () => {
+        const response = new HttpResponse();
+        response.setBody(new ReadableStream<Uint8Array>({}));
+        const armedEngine = armedEngineOf(response);
+
+        // setBody short-circuits on an identical body rather than wrapping
+        // it a second time; the engine must survive that short-circuit.
+        response.setBody(armedBodyOf(response));
+
+        expect(armedEngineOf(response)).toBe(armedEngine);
+        expect(armedEngine.isEnded).toBe(false);
+
+        response.discardBody();
+    });
+
+    test("the pipeThrough middleware pattern re-homes the getter onto the outer engine wrapping the transformed stream", async () => {
+        const response = new HttpResponse();
+        response.stream(async (stream) => {
+            await stream.write("alpha");
+        }, { contentType: "text/plain" });
+
+        const innerEngine = armedEngineOf(response);
+        const armedBody = armedBodyOf(response);
+
+        // pipeThrough LOCKS the armed body, so the re-set does not discard
+        // it — but the drain must still reach whatever is now ON the
+        // response, which is the outer wrapper rather than the inner
+        // producer feeding it.
+        response.setBody(armedBody.pipeThrough(new TransformStream<Uint8Array, Uint8Array>()));
+
+        expect(armedEngineOf(response)).not.toBe(innerEngine);
+        expect(armedEngineOf(response).readable).toBe(armedBodyOf(response));
+
+        expect(await drainToText(armedBodyOf(response))).toBe("alpha");
     });
 });

@@ -2,6 +2,7 @@ import packageDefinition from "../../../../package.json" with { type: "json" };
 
 import { Command } from "@voltis/modules/Console/Command";
 import type { BoxLine } from "@voltis/modules/Console/Io/BoxRenderer";
+import { ShutdownConsoleReporter } from "@voltis/modules/Console/Rendering/ShutdownConsoleReporter";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 
 /**
@@ -33,6 +34,11 @@ export class ServeCommand extends Command
         {
             this.fail("serve needs a booted Voltis application — run it from inside a Voltis project directory.");
         }
+
+        // The operator watches shutdown in this terminal: attach the
+        // console progress reporter before the signal handlers (registered
+        // by run()) can ever start a sequence.
+        application.onShutdownProgress(new ShutdownConsoleReporter(this.io));
 
         application.run();
 

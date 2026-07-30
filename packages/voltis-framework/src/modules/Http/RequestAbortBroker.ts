@@ -1,3 +1,5 @@
+import { log } from "@voltis/modules/Logging/Helpers/log";
+
 /**
  * The framework-owned, per-request abort authority — one composite
  * `AbortSignal` that fires when the client is gone, regardless of which
@@ -22,6 +24,13 @@
  * `DOMException`s named `AbortError`, matching what `fetch` aborts produce,
  * so `signal.throwIfAborted()` and `signal.reason` behave as expected.
  *
+ * Beyond disconnect evidence, graceful shutdown aborts the same signal:
+ * `abortForServerShutdown()` fires the shared {@link serverShutdownReason}
+ * sentinel when the server drains in-flight requests, so producers and
+ * handlers stop their upstream work through the one signal they already
+ * observe. Consumers distinguish the cases by identity against that
+ * sentinel when they need to.
+ *
  * One broker exists per request: constructed in `HttpServer`'s fetch
  * closure and threaded into both `HttpRequest` (the read side) and
  * `HttpResponse` (the write side — stream teardown aborts it) via
@@ -32,12 +41,27 @@ export class RequestAbortBroker
 {
     public static readonly displayName: string = "RequestAbortBroker";
 
+    /**
+     * The shared abort reason for a server-shutdown drain — one identity
+     * sentinel fanned out to every live request, mirroring
+     * `StreamedResponseBody.bodyDiscardedReason`. It stays an
+     * `AbortError`-named `DOMException` (the broker's documented reason
+     * contract, so `throwIfAborted()` and library interop hold); code that
+     * must tell shutdown apart from a client disconnect compares
+     * `signal.reason` against this sentinel by identity.
+     */
+    public static readonly serverShutdownReason: DOMException = new DOMException(
+        "The server is shutting down before the response completed.",
+        "AbortError"
+    );
+
     private readonly controller: AbortController;
     private nativeSignal: AbortSignal | null;
     private nativeAbortListener: (() => void) | null;
     private readonly describedMethod: string | null;
     private readonly describedUrl: string | null;
     private released: boolean;
+    private releaseListeners: Array<() => void>;
 
     private constructor(nativeSignal: AbortSignal | null, describedMethod: string | null, describedUrl: string | null)
     {
@@ -47,6 +71,7 @@ export class RequestAbortBroker
         this.describedMethod = describedMethod;
         this.describedUrl = describedUrl;
         this.released = false;
+        this.releaseListeners = [];
 
         // Pin the abort reason in a JS-observed slot. On Bun <= 1.3.14, a
         // reason held only in the signal's native slot can be
@@ -145,16 +170,41 @@ export class RequestAbortBroker
     }
 
     /**
+     * Abort because the server is draining for shutdown — fanned out by
+     * `HttpServer.stop()` through the active-request registry so every
+     * live request's signal fires with the one shared
+     * {@link serverShutdownReason} sentinel. Idempotent, like every abort.
+     */
+    public abortForServerShutdown(): void
+    {
+        this.controller.abort(RequestAbortBroker.serverShutdownReason);
+    }
+
+    /**
      * Abort with a caller-supplied reason. Prefer the named methods above;
      * this exists for tests and for propagating an upstream cancellation
      * reason verbatim.
      */
-    // TODO (graceful shutdown): add a server-shutdown abort source so
-    // HttpServer.stop() can fan out one "server closing" reason to every
-    // live request signal via the future ActiveRequestRegistry.
     public abort(reason: unknown): void
     {
         this.controller.abort(reason);
+    }
+
+    /**
+     * Observe the broker's terminal point: the listener fires exactly once,
+     * when {@link release} runs — or immediately when the broker is already
+     * released. The active-request registry keys its untracking off this,
+     * because release-exactly-once IS the request's terminal invariant.
+     */
+    public onRelease(releaseListener: () => void): void
+    {
+        if (this.released === true)
+        {
+            releaseListener();
+            return;
+        }
+
+        this.releaseListeners.push(releaseListener);
     }
 
     /**
@@ -183,6 +233,43 @@ export class RequestAbortBroker
 
         this.nativeSignal = null;
         this.nativeAbortListener = null;
+
+        this.notifyReleaseListeners();
+    }
+
+    /**
+     * Fire every registered release listener exactly once, clearing the
+     * list first so a listener registered DURING notification (via
+     * `onRelease` on an already-released broker) is not re-run.
+     */
+    private notifyReleaseListeners(): void
+    {
+        const releaseListenersToNotify = this.releaseListeners;
+        this.releaseListeners = [];
+
+        for (const releaseListener of releaseListenersToNotify)
+        {
+            try
+            {
+                releaseListener();
+            }
+            catch (releaseListenerError)
+            {
+                // One throwing listener must not skip the rest: this
+                // fan-out is what the shutdown drain's terminal accounting
+                // hangs off, and an escaping throw would unwind
+                // endAllForShutdown mid-loop, abandoning the requests it
+                // had not yet terminated.
+                log().channel("HTTP").error(
+                    "A release listener threw during the broker's release fan-out — continuing with the remaining listeners.",
+                    {
+                        error: releaseListenerError instanceof Error
+                            ? releaseListenerError.message
+                            : String(releaseListenerError),
+                    }
+                );
+            }
+        }
     }
 
     private wireNativeSignal(nativeSignal: AbortSignal): void

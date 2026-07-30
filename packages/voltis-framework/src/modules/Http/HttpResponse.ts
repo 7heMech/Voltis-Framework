@@ -70,6 +70,11 @@ export class HttpResponse
     private cookieJar: CookieJar;
     private abortBroker: RequestAbortBroker | null;
     private readonly streamingConfig: ResolvedStreamingConfig | null;
+    // The engine behind the CURRENT streaming body, kept alongside the
+    // readable it produced so the server's shutdown drain can reach the
+    // stream's lifecycle (end it, classify SSE vs finite). Nulled whenever
+    // replaceBody() swaps the streaming body out.
+    private streamEngine: StreamedResponseBody | null;
 
     /**
      * Both parameters are framework wiring, threaded by `Context.create` on
@@ -87,6 +92,7 @@ export class HttpResponse
         this.cookieJar = new CookieJar();
         this.abortBroker = abortBroker ?? null;
         this.streamingConfig = streamingConfig ?? null;
+        this.streamEngine = null;
     }
 
     /**
@@ -175,6 +181,7 @@ export class HttpResponse
 
             const engine = StreamedResponseBody.forSource(body, this.resolveAbortBroker());
             this.replaceBody(engine.readable);
+            this.streamEngine = engine;
             return this;
         }
 
@@ -361,6 +368,7 @@ export class HttpResponse
         this.responseHeaders.delete("Content-Length");
 
         this.replaceBody(engine.readable);
+        this.streamEngine = engine;
         return this;
     }
 
@@ -410,6 +418,7 @@ export class HttpResponse
         this.responseHeaders.delete("Content-Length");
 
         this.replaceBody(engine.readable);
+        this.streamEngine = engine;
         return this;
     }
 
@@ -754,6 +763,19 @@ export class HttpResponse
     }
 
     /**
+     * The engine behind the current streaming body, or `null` for buffered
+     * bodies. Framework wiring — read by the server's fetch closure to
+     * register in-flight streams with the shutdown drain (see
+     * {@link queuedCookies} for the public-but-framework-facing pattern).
+     * Guarded on {@link hasStreamingBody} so a stale reference can never
+     * outlive the body it belonged to.
+     */
+    public get streamedBodyEngine(): StreamedResponseBody | null
+    {
+        return this.hasStreamingBody === true ? this.streamEngine : null;
+    }
+
+    /**
      * Discard the body while leaving status and headers untouched.
      * Framework wiring — the kernel calls this on the HEAD branch so a
      * streamed body is properly cancelled (its producer never runs) rather
@@ -778,13 +800,16 @@ export class HttpResponse
     {
         const currentBody = this.responseBody;
 
-        if (
-            currentBody instanceof ReadableStream
-            && currentBody !== nextBody
-            && currentBody.locked === false
-        )
+        if (currentBody instanceof ReadableStream && currentBody !== nextBody)
         {
-            void currentBody.cancel(StreamedResponseBody.bodyDiscardedReason).catch(() => {});
+            // The outgoing stream's engine no longer backs this response —
+            // whichever arm site called in sets the replacement afterwards.
+            this.streamEngine = null;
+
+            if (currentBody.locked === false)
+            {
+                void currentBody.cancel(StreamedResponseBody.bodyDiscardedReason).catch(() => {});
+            }
         }
 
         this.responseBody = nextBody;

@@ -90,7 +90,7 @@ A handler that unwinds *because* this signal fired (an upstream `fetch` rejectin
 Once the stream starts flowing, the status line and headers are already on the wire — an HTTP fundamental, not a framework limitation — so a producer failure can never become an error response. The framework's contract for that moment:
 
 - The failure is logged **once**, at error level on the `HTTP` channel (the exception pipeline never sees it — it is structurally off the stack).
-- The stream is terminated as **detectable truncation**: the connection ends without the final chunk, so clients and proxies can tell the body is incomplete. It is never closed as if complete — a truncated payload stamped "done" would be silent corruption.
+- The stream is terminated as an **error, never a clean close**: the framework never stamps a cut-off body as complete — a truncated payload marked "done" would be silent corruption. One runtime caveat: on the current Bun runtime (1.3.14, tracked upstream in [oven-sh/bun#36477](https://github.com/oven-sh/bun/issues/36477)) a terminated chunked body still reaches the client as a normal end-of-body rather than a transport error, so clients cannot reliably detect the truncation on their own — see [the shutdown-drain caveat](../../system/shutdown.md#at-the-deadline-remaining-work-is-terminated), which applies here identically. Where integrity matters, send a `Content-Length` when the size is known, or verify at the application level.
 - The request signal is **not** aborted — a producer bug is a server-side failure, not a client disconnect, and firing userland disconnect cleanup for it would conflate the two.
 
 Errors thrown while *arming* the stream — before the handler returns — still get the full negotiated `500` treatment, because nothing has been sent yet.
@@ -124,6 +124,15 @@ One measurement caveat: `RequestLoggingMiddleware` durations (and any timing mid
 
 Bun closes idle connections after 10 seconds by default. The framework disables that timeout for the specific requests whose response is a stream, so a quiet stream is not killed mid-flight — buffered requests keep the normal timeout. Reverse proxies impose their own read timeouts on top; see [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) for the deployment picture, and [heartbeats](./server-sent-events.md#heartbeats) for how event streams stay alive through them.
 
+## What happens on server shutdown
+
+In-flight streams participate in the [graceful shutdown](../../system/shutdown.md#draining-http-requests) drain:
+
+- **Finite streams** — downloads, exports, relays — get the shared drain window (`app.shutdown.httpDrainTimeoutMs`, default 10 seconds) to finish naturally, alongside every other in-flight request.
+- **At the deadline**, an unfinished stream's request signal aborts with the framework's server-shutdown reason — the same signal as a client disconnect, so a producer wired to [`request.signal`](#the-client-disconnect-signal) stops its upstream work for free — and the stream is errored server-side rather than closed as complete, exactly as for a [mid-stream producer failure](#when-a-producer-fails-mid-stream) (the same runtime caveat about what the client sees applies).
+- **Event streams are not given the window** — they are ended proactively and cleanly the moment the drain begins, because they would otherwise never end. See [Server-sent events — server shutdown](./server-sent-events.md#what-happens-on-server-shutdown).
+- **A stream armed mid-drain** (a handler that was already running when shutdown began) is ended before it reaches the wire.
+
 ## The raw escape hatch
 
 `setBody(readable)` accepts a `ReadableStream` and arms it with the **same transport lifecycle** as `stream()`'s relay form — lazy start, idle-timeout handling, disconnect propagation into `request.signal`, upstream cancellation on disconnect or discard, and mid-stream failure containment — but touches **no headers at all**: no default content type, no status change. It is the header-silent form, for when every header is already exactly as you want it (the [middleware stream-transform pattern](#middleware-and-streamed-responses) is the canonical case). Prefer `stream()` / `eventStream()` everywhere else — they manage the header side too. Chunks must be `Uint8Array` or `string`, as with the relay form.
@@ -149,4 +158,5 @@ All streaming errors extend the `HttpStreamingError` base (itself extending `Err
 - [Response](./response.md) — the buffered body helpers this page extends, and the raw `setBody()` escape hatch's home.
 - [Request](./request.md) — `context.request.signal` alongside the rest of the request surface.
 - [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) — idle timeouts, proxy buffering, and running streams behind Nginx.
+- [Graceful shutdown](../../system/shutdown.md#draining-http-requests) — the drain window streams get on shutdown, and what termination at the deadline looks like.
 - [Caching and conditional requests](./caching.md) — `304 Not Modified` conversion, one of the discard paths that skips the producer entirely.

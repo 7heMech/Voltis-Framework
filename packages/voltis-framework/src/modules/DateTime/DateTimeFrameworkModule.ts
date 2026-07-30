@@ -49,6 +49,10 @@ const REQUIRED_DATETIME_CONFIG_KEYS: readonly string[] = [
  */
 export class DateTimeFrameworkModule extends FrameworkModule
 {
+    // Names this module in shutdown diagnostics (a hung hook is reported
+    // by displayName), which must survive minification.
+    public static readonly displayName: string = "DateTimeFrameworkModule";
+
     public override register(container: ServiceContainer): void
     {
         Clock.bind(new SystemClock());
@@ -93,5 +97,10 @@ export class DateTimeFrameworkModule extends FrameworkModule
                 throw new DateTimeConfigMissingError(requiredKey);
             }
         }
+    }
+
+    public override shutdown(_container: ServiceContainer): void
+    {
+        // No teardown required — nothing held to release.
     }
 }

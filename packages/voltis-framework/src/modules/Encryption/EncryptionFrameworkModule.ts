@@ -87,6 +87,10 @@ type AppKeyConfigSlice = {
  */
 export class EncryptionFrameworkModule extends FrameworkModule
 {
+    // Names this module in shutdown diagnostics (a hung hook is reported
+    // by displayName), which must survive minification.
+    public static readonly displayName: string = "EncryptionFrameworkModule";
+
     public override register(container: ServiceContainer): void
     {
         // Fail-loud presence check on every required key. Each key
@@ -228,5 +232,10 @@ export class EncryptionFrameworkModule extends FrameworkModule
         // here per the always-declare-boot() convention so a
         // future contributor has an obvious place to land eager
         // post-config setup if one surfaces.
+    }
+
+    public override shutdown(_container: ServiceContainer): void
+    {
+        // No teardown required — nothing held to release.
     }
 }

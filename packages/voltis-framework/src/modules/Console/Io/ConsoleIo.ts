@@ -125,6 +125,22 @@ export class ConsoleIo
         );
     }
 
+    /**
+     * `"✗ "` when styling is on; empty when output must stay plain — for
+     * composing failure lines whose glyph must obey the same gate
+     * `success()` applies internally.
+     */
+    public failureGlyph(): string
+    {
+        return this.palette.failureGlyph();
+    }
+
+    /** `"⚠ "` when styling is on; empty when output must stay plain. */
+    public warningGlyph(): string
+    {
+        return this.palette.warningGlyph();
+    }
+
     public warn(message: string, options?: WriteOptions): void
     {
         if (options?.verbosity !== undefined && this.verbosityLevel < options.verbosity)

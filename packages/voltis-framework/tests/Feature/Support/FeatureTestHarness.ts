@@ -1,16 +1,8 @@
 import { afterEach, beforeEach } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { resetBoundClock } from "@voltis/modules/DateTime/Internal/GlobalClockAccessor";
-import { resetGlobalEncryptionManager } from "@voltis/modules/Encryption/Internal/GlobalEncryptionManagerAccessor";
-import { resetGlobalHashManager } from "@voltis/modules/Hashing/Internal/GlobalHashManagerAccessor";
-import { resetGlobalLogger } from "@voltis/modules/Logging/GlobalLoggerAccessor";
-import { resetCompiledArtefactsForTesting } from "@voltis/modules/System/CompiledArtefacts";
-import { resetGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
-import { clearGlobalConfigState } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
-import { resetGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
-import { resetGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
-import { resetGlobalValidationConfig } from "@voltis/modules/Validation/Internal/ValidationConfigAccessor";
+import { resetFrameworkGlobals } from "@voltis/modules/Testing/Internal/System/FrameworkGlobalsReset";
 import { FeatureApp } from "./FeatureApp";
+import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
 
 export type FeatureIsolationOptions = {
     // Env vars a test reads at boot (e.g. APP_PORT). They are snapshotted and
@@ -45,21 +37,13 @@ export class FeatureTestHarness
 
     /**
      * Reset every framework global a boot mutates, returning the process to a
-     * clean slate. Safe to call when nothing was set — every reset is a no-op
-     * against an empty slot.
+     * clean slate. Delegates to the ONE shared definition in
+     * `Testing/Internal/System/FrameworkGlobalsReset` — a new framework
+     * global gets its reset added there once, never in per-suite copies.
      */
     public static resetFrameworkGlobals(): void
     {
-        clearGlobalConfigState();
-        resetGlobalLogger();
-        resetGlobalHashManager();
-        resetGlobalEncryptionManager();
-        resetBoundClock();
-        resetGlobalRuleRegistry();
-        resetGlobalNamedRuleResolver();
-        resetGlobalValidationConfig();
-        resetGlobalApplication();
-        resetCompiledArtefactsForTesting();
+        resetFrameworkGlobals();
     }
 
     /**
@@ -67,6 +51,10 @@ export class FeatureTestHarness
      * snapshot/restore the named env vars, reset every framework global, and
      * shut down any app booted through `FeatureApp` (releasing its bound port
      * and removing its storage dir). Call once at the top of the block.
+     *
+     * Signal handlers need no sweep here: a settled `Application.shutdown()`
+     * detaches the SIGTERM/SIGINT listeners `run()` bound, and
+     * `FeatureApp.shutdownAll()` settles a shutdown for every served app.
      */
     public static installIsolation(options: FeatureIsolationOptions = {}): void
     {
@@ -86,18 +74,35 @@ export class FeatureTestHarness
         });
 
         afterEach(async () => {
-            await FeatureApp.shutdownAll();
-            FeatureTestHarness.resetFrameworkGlobals();
-
-            for (const [variableName, originalValue] of envSnapshot)
+            // Nested finally: `shutdownAll()` deliberately rethrows a failed
+            // teardown, and fixture removal can fail on its own — neither
+            // may skip the globals reset or the env restore, or one failing
+            // test would poison every later suite sharing the process.
+            try
             {
-                if (originalValue === undefined)
+                await FeatureApp.shutdownAll();
+            }
+            finally
+            {
+                try
                 {
-                    delete Bun.env[variableName];
+                    await FeatureFixtureComposer.removeAll();
                 }
-                else
+                finally
                 {
-                    Bun.env[variableName] = originalValue;
+                    FeatureTestHarness.resetFrameworkGlobals();
+
+                    for (const [variableName, originalValue] of envSnapshot)
+                    {
+                        if (originalValue === undefined)
+                        {
+                            delete Bun.env[variableName];
+                        }
+                        else
+                        {
+                            Bun.env[variableName] = originalValue;
+                        }
+                    }
                 }
             }
         });

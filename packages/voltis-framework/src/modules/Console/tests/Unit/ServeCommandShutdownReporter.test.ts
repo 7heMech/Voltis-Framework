@@ -1,0 +1,218 @@
+import { describe, expect, test } from "bun:test";
+
+import { CommandContext } from "@voltis/modules/Console/CommandContext";
+import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
+import { Input } from "@voltis/modules/Console/Input/Input";
+import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
+import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
+import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
+import { ShutdownConsoleReporter } from "@voltis/modules/Console/Rendering/ShutdownConsoleReporter";
+import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import type { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
+import type { Application } from "@voltis/modules/System/Application";
+import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
+
+/**
+ * `ServeCommand` is the ONLY place in the framework that attaches the shutdown
+ * progress reporter, so nothing else can pin this wiring: delete the
+ * `onShutdownProgress(...)` line and every reporter unit test still passes
+ * while a real `voltis serve` silently loses its entire shutdown output.
+ *
+ * The ordering assertion carries equal weight. `Application.run()` installs the
+ * SIGTERM / SIGINT handlers, so a signal can start a shutdown the instant it
+ * returns — and `onShutdownProgress` THROWS once a shutdown is in flight.
+ * Attaching after `run()` would therefore be a latent race that a happy-path
+ * test would never surface.
+ */
+
+type RecordedApplicationCall = "onShutdownProgress" | "run";
+
+type ServeCommandProbe = {
+    readonly command: ServeCommand;
+    readonly attachedObservers: readonly ShutdownObserver[];
+    readonly callOrder: readonly RecordedApplicationCall[];
+    readonly io: ConsoleIo;
+    readonly stdout: () => string;
+};
+
+function createDiscardingStream(collect: (chunk: string) => void): NodeJS.WriteStream
+{
+    return {
+        write: function (chunk: string): boolean
+        {
+            collect(chunk);
+            return true;
+        },
+    } as unknown as NodeJS.WriteStream;
+}
+
+/**
+ * A stand-in `Application` exposing only what `ServeCommand.handle()` touches,
+ * recording the order in which it is touched. `serverUrl` and `config` are
+ * read for the startup box; `run()` binds nothing here.
+ */
+function createRecordingApplication(
+    attachedObservers: ShutdownObserver[],
+    callOrder: RecordedApplicationCall[]
+): Application
+{
+    return {
+        onShutdownProgress: function (observer: ShutdownObserver): unknown
+        {
+            callOrder.push("onShutdownProgress");
+            attachedObservers.push(observer);
+            return this;
+        },
+        run: function (): void
+        {
+            callOrder.push("run");
+        },
+        serverUrl: "http://127.0.0.1:3000/",
+        config: function (): string
+        {
+            return "test";
+        },
+    } as unknown as Application;
+}
+
+/**
+ * Bind a command to its io and context exactly as `ConsoleCommandInvoker`
+ * does at dispatch time — the fields are protected, and the invoker itself
+ * assigns them through the same cast, so this mirrors production wiring
+ * rather than inventing a test-only entry point.
+ */
+function bindCommandForDispatch(command: ServeCommand, context: CommandContext): void
+{
+    const consoleFields = command as unknown as { io: ConsoleIo; context: CommandContext };
+
+    consoleFields.context = context;
+    consoleFields.io = context.io;
+}
+
+function createServeCommandProbe(): ServeCommandProbe
+{
+    let stdoutText = "";
+
+    const streams: ConsoleIoStreams = {
+        stdout: createDiscardingStream((chunk) => { stdoutText += chunk; }),
+        stderr: createDiscardingStream(() => {}),
+    };
+    const io = new ConsoleIo(
+        { verbosity: Verbosity.Normal, interactive: false, ansiMode: AnsiMode.Never },
+        streams
+    );
+
+    const attachedObservers: ShutdownObserver[] = [];
+    const callOrder: RecordedApplicationCall[] = [];
+
+    const context = new CommandContext({
+        commandName: "serve",
+        basePath: "/tmp",
+        input: new Input({ signature: defineSignature("serve"), values: {} }),
+        io: io,
+        application: createRecordingApplication(attachedObservers, callOrder),
+        signalTrapRegistry: {
+            trap: function (): void {},
+            dispose: function (): void {},
+        } as unknown as SignalTrapRegistry,
+    });
+
+    const command = new ServeCommand();
+    bindCommandForDispatch(command, context);
+
+    return {
+        command: command,
+        attachedObservers: attachedObservers,
+        callOrder: callOrder,
+        io: io,
+        stdout: () => stdoutText,
+    };
+}
+
+/**
+ * `ServeCommand.handle()` never resolves by design — the server lives in the
+ * event loop and the signal handlers own termination. Race it against a short
+ * settle so the test observes the wiring it performs on the way in without
+ * hanging on the promise that is meant to stay pending.
+ */
+async function runServeUntilItParks(probe: ServeCommandProbe): Promise<void>
+{
+    const parked = Symbol("serve-still-running");
+    const outcome = await Promise.race([
+        probe.command.handle(),
+        new Promise<symbol>((resolve) => { setTimeout(() => resolve(parked), 50); }),
+    ]);
+
+    expect(outcome).toBe(parked);
+}
+
+describe("ServeCommand — attaching the shutdown progress reporter", () => {
+    test("attaches exactly one observer, and it is a ShutdownConsoleReporter", async () => {
+        const probe = createServeCommandProbe();
+
+        await runServeUntilItParks(probe);
+
+        expect(probe.attachedObservers).toHaveLength(1);
+        expect(probe.attachedObservers[0]).toBeInstanceOf(ShutdownConsoleReporter);
+    });
+
+    test("attaches the reporter BEFORE run() installs the signal handlers that can start a shutdown", async () => {
+        // Regression guard for an ordering race rather than a stylistic
+        // preference: `onShutdownProgress` throws once a shutdown has begun,
+        // and `run()` is what makes a shutdown possible. Reversing these two
+        // lines would only fail when a signal arrived in the window between
+        // them — never in a normal run.
+        const probe = createServeCommandProbe();
+
+        await runServeUntilItParks(probe);
+
+        expect(probe.callOrder).toEqual(["onShutdownProgress", "run"]);
+    });
+
+    test("builds the reporter over the command's own ConsoleIo, so shutdown output honours the invocation's verbosity", async () => {
+        // The reporter must write through the same io the command was given —
+        // constructing a fresh one would silently ignore --quiet / --no-ansi
+        // and write to the real process streams instead of the command's.
+        const probe = createServeCommandProbe();
+
+        await runServeUntilItParks(probe);
+
+        const attachedReporter = probe.attachedObservers[0];
+
+        if (attachedReporter === undefined)
+        {
+            throw new Error("Expected serve to attach a shutdown observer.");
+        }
+
+        const stdoutBeforeAnnouncing = probe.stdout();
+        attachedReporter.shutdownStarted();
+
+        // The header reached THIS probe's captured stream, which only the
+        // command's own io writes to.
+        expect(probe.stdout().length).toBeGreaterThan(stdoutBeforeAnnouncing.length);
+        expect(probe.stdout()).toContain("Shutting down");
+    });
+
+    test("a serve invocation with no booted application fails before wiring anything up", async () => {
+        // The application-tier guard runs first, so a bootless invocation must
+        // not leave a half-wired observer behind on its way out.
+        const probe = createServeCommandProbe();
+        const bootlessContext = new CommandContext({
+            commandName: "serve",
+            basePath: "/tmp",
+            input: new Input({ signature: defineSignature("serve"), values: {} }),
+            io: probe.io,
+            application: null,
+            signalTrapRegistry: {
+                trap: function (): void {},
+                dispose: function (): void {},
+            } as unknown as SignalTrapRegistry,
+        });
+
+        const command = new ServeCommand();
+        bindCommandForDispatch(command, bootlessContext);
+
+        await expect(command.handle()).rejects.toThrow(/booted Voltis application/);
+        expect(probe.attachedObservers).toHaveLength(0);
+    });
+});

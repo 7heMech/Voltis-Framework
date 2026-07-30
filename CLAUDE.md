@@ -69,6 +69,9 @@ The following rule files are automatically loaded and apply to all work in this 
 **Character encoding** — UTF-8 at every boundary, UTF-16 in memory: the length-measure rules, the smart-normalisation rule, and what new boundary-owning modules (e.g. Database) must negotiate.
 @.claude/rules/voltis-character-encoding.md
 
+**Code standards checklist** — the Dos and Don'ts to read before writing code and to sweep the finished diff against: empty catches, silenced diagnostics, vague names, implied state.
+@.claude/rules/voltis-code-standards-checklist.md
+
 **Coding style** — General style, Laravel-inspired conventions, object literals, and reference-first wiring.
 @.claude/rules/voltis-coding-style.md
 

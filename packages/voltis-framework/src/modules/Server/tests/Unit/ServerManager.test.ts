@@ -68,16 +68,28 @@ describe("ServerManager lifecycle (boot / startAll / stopAll)", () => {
         expect(manager.url.startsWith("http://")).toBe(true);
     });
 
-    test("stopAll() releases the listener — boundPort is no longer readable afterwards", async () => {
+    test("stopAll() releases the OS listener — boundPort throws afterwards and the freed port can be re-bound at once", async () => {
         const manager = buildManager("127.0.0.1", 0);
         manager.boot();
         bootedManagers.push(manager);
         manager.startAll();
-        expect(manager.boundPort).toBeGreaterThan(0);
+        const previouslyBoundPort = manager.boundPort;
+        expect(previouslyBoundPort).toBeGreaterThan(0);
 
         await manager.stopAll();
 
         expect(() => manager.boundPort).toThrow(/before the HTTP server has started/);
+
+        // The load-bearing proof: boundPort throwing only shows the field was
+        // cleared. Binding a second manager to the exact same port shows the
+        // OS socket is genuinely released — while a listener lives, that bind
+        // fails loudly (see the occupied-port case below).
+        const rebindingManager = buildManager("127.0.0.1", previouslyBoundPort);
+        rebindingManager.boot();
+        bootedManagers.push(rebindingManager);
+        rebindingManager.startAll();
+
+        expect(rebindingManager.boundPort).toBe(previouslyBoundPort);
     });
 
     test("stopAll() after boot() is a safe no-op when the server was never started", async () => {
@@ -133,5 +145,50 @@ describe("ServerManager lifecycle (boot / startAll / stopAll)", () => {
         bootedManagers.push(managerB);
 
         expect(() => managerB.startAll()).toThrow();
+    });
+
+    /**
+     * `stopAll(options)` is the seam the shutdown sequence drives: it hands
+     * the resolved drain settings down to the underlying HttpServer. This
+     * test pins that BOTH fields arrive intact; the drain behaviour itself
+     * is owned by the HttpServer tests and is not repeated here.
+     *
+     * The drain-progress observer is the signal, because it is the one drain
+     * behaviour visible from outside the server: a positive budget enters
+     * the polling loop and reports the in-flight count at least once, while
+     * a budget of `0` short-circuits before any report. Asserting both
+     * halves is what distinguishes "the options were forwarded" from "the
+     * observer never ran at all".
+     */
+    test("stopAll() forwards the drain options to the server — a positive budget reports drain progress where a 0 budget skips the window entirely", async () => {
+        const pollingManager = buildManager("127.0.0.1", 0);
+        pollingManager.boot();
+        bootedManagers.push(pollingManager);
+        pollingManager.startAll();
+
+        const pollingReports: number[] = [];
+        await pollingManager.stopAll({
+            httpDrainTimeoutMs: 50,
+            onDrainProgress: (pendingRequests: number) => pollingReports.push(pendingRequests),
+        });
+
+        // onDrainProgress reached the server: the poll loop invoked it.
+        expect(pollingReports.length).toBeGreaterThan(0);
+
+        const zeroBudgetManager = buildManager("127.0.0.1", 0);
+        zeroBudgetManager.boot();
+        bootedManagers.push(zeroBudgetManager);
+        zeroBudgetManager.startAll();
+
+        const zeroBudgetReports: number[] = [];
+        await zeroBudgetManager.stopAll({
+            httpDrainTimeoutMs: 0,
+            onDrainProgress: (pendingRequests: number) => zeroBudgetReports.push(pendingRequests),
+        });
+
+        // httpDrainTimeoutMs reached the server too: a dropped budget would
+        // fall back to the framework's 10s default, which polls and reports
+        // exactly like the manager above.
+        expect(zeroBudgetReports).toEqual([]);
     });
 });

@@ -16,6 +16,7 @@ import type { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
 import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunner";
 import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
@@ -223,13 +224,48 @@ export class HttpKernel
             const errorWasAlreadyReported = error instanceof AlreadyReportedError;
             const originalError = errorWasAlreadyReported ? error.original : error;
 
-            // A handler that unwound because the CLIENT disconnected (its
-            // abort-class error matches an aborted request signal) is not an
-            // application failure: nobody receives the response, so the
-            // layered handler dispatch is skipped and the event is recorded
-            // at debug level rather than as a noisy error-level 500.
+            // A handler that unwound because its request signal fired — the
+            // client disconnected, or the server is draining for shutdown —
+            // is not an application failure: the layered handler dispatch is
+            // skipped and the event is recorded at debug level rather than
+            // as a noisy error-level 500. The two causes share the quiet
+            // path but differ in who is still listening: a drained request's
+            // socket is live, so the caller gets the same 503 + Retry-After
+            // the drain guard gives new arrivals (retryable against the
+            // replacement instance — a bare 500 would read as an app bug no
+            // sane retry policy retries); a disconnected client left nobody
+            // to read anything, so that placeholder stays an empty 500.
+            // Connection teardown is not signalled here — the framework
+            // never sets hop-by-hop headers; the server's drain guard owns
+            // ending the connection.
             if (this.isClientAbortError(originalError, context))
             {
+                if (this.isServerShutdownAbort(context))
+                {
+                    log().channel("HTTP").debug(
+                        "Server shutting down mid-request — handler unwound; answering 503 and suppressing error dispatch.",
+                        { method: context.request.method, path: context.request.path }
+                    );
+
+                    context.response.empty(HttpStatus.SERVICE_UNAVAILABLE).setHeader("Retry-After", "1");
+
+                    // Re-DERIVED from the per-request CORS state on the
+                    // context, not preserved from the response: the CORS
+                    // after-phase only runs after a successful next(), so a
+                    // handler that unwound mid-dispatch never had the
+                    // headers applied (and reset() wipes any an
+                    // after-middleware did set). Without
+                    // Access-Control-Allow-Origin a cross-origin caller's
+                    // fetch() rejects opaquely and its retry-on-503 logic
+                    // never sees the status.
+                    if (this.corsRequestProcessor !== null)
+                    {
+                        this.corsRequestProcessor.reapplyCorsHeadersAfterError(context);
+                    }
+
+                    return await this.finaliseResponse(context, null);
+                }
+
                 log().channel("HTTP").debug(
                     "Client disconnected mid-request — handler unwound; suppressing error dispatch.",
                     { method: context.request.method, path: context.request.path }
@@ -612,12 +648,15 @@ export class HttpKernel
     }
 
     /**
-     * Whether a handler error is the unwind of a client disconnect: the
-     * request's composite abort signal has fired AND the error is
+     * Whether a handler error is the unwind of an aborted request signal:
+     * the request's composite abort signal has fired AND the error is
      * abort-class — either the signal's own reason (e.g. an upstream
      * `fetch` rejected with it) or any `AbortError`-named `DOMException`.
-     * An unrelated error thrown while the signal happens to be aborted
-     * still takes the normal exception path.
+     * The server-shutdown abort satisfies this by design (its shared
+     * sentinel is an `AbortError`-named `DOMException` and IS the signal's
+     * reason), so shutdown unwinds ride the same quiet suppression as
+     * client disconnects. An unrelated error thrown while the signal
+     * happens to be aborted still takes the normal exception path.
      */
     private isClientAbortError(error: unknown, context: Context): boolean
     {
@@ -634,6 +673,16 @@ export class HttpKernel
         }
 
         return error instanceof DOMException && error.name === "AbortError";
+    }
+
+    /**
+     * Whether the request's signal was aborted by the graceful-shutdown
+     * drain — an identity check against the broker's shared sentinel, used
+     * only to word the suppression log truthfully.
+     */
+    private isServerShutdownAbort(context: Context): boolean
+    {
+        return context.request.signal.reason === RequestAbortBroker.serverShutdownReason;
     }
 
     /**

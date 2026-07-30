@@ -28,10 +28,19 @@ import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { Logger } from "@voltis/modules/Logging/Logger";
 import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
+import type { AppShutdownConfigShape, ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
+import {
+    DEFAULT_HTTP_DRAIN_TIMEOUT_MS,
+    DEFAULT_SHUTDOWN_TIMEOUT_MS,
+} from "@voltis/modules/System/Config/ShutdownConfig";
+import { ShutdownConfigResolver } from "@voltis/modules/System/Config/ShutdownConfigResolver";
 import { FatalBootErrorReporter } from "@voltis/modules/System/FatalBootErrorReporter";
 import { frameworkModules } from "@voltis/modules/System/FrameworkModules";
 import { setGlobalApplication } from "@voltis/modules/System/GlobalApplicationAccessor";
 import { KernelDefinition } from "@voltis/modules/System/KernelDefinition";
+import { ShutdownCoordinator } from "@voltis/modules/System/Shutdown/ShutdownCoordinator";
+import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
+import type { ShutdownCallback, ShutdownReport } from "@voltis/modules/System/Shutdown/ShutdownReport";
 import { SystemKernel } from "@voltis/modules/System/SystemKernel";
 import { getCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
 import { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
@@ -54,6 +63,19 @@ const REQUIRED_APP_CONFIG_KEYS: readonly string[] = [
 
 export class Application
 {
+    /**
+     * One press of Ctrl+C can reach this process as SEVERAL near-instant
+     * signal deliveries: the terminal signals the whole foreground process
+     * group, AND wrapper processes (`bun run` / `bun voltis`) forward the
+     * signal to their child on top. Deliveries inside this window are
+     * treated as the same operator action; only a signal arriving AFTER it
+     * — a deliberate second press — escalates to a forced exit. The echo
+     * lands within a few milliseconds, so this window clears it by orders
+     * of magnitude while staying short enough that an impatient operator's
+     * second press still forces the exit.
+     */
+    private static readonly DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS: number = 500;
+
     private readonly basePath: string;
     private readonly router: Router;
     private readonly middlewareGlobalRegistry: MiddlewareGlobalRegistry;
@@ -96,10 +118,29 @@ export class Application
     private booted: boolean = false;
     // True once run() has bound the HTTP listener. serverUrl / serverPort read
     // from the bound server, so they guard on this rather than on `booted` — a
-    // booted-but-not-run app has no listener and no port yet.
+    // booted-but-not-run app has no listener and no port yet. Flipped back to
+    // false when the shutdown sequence completes its HTTP drain.
     private running: boolean = false;
     private corsConfigured: boolean = false;
-    private activeShutdown: Promise<void> | null = null;
+    private activeShutdown: Promise<ShutdownReport> | null = null;
+    // When the first termination signal arrived — duplicate deliveries of
+    // that same press (see DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS) are
+    // measured against this.
+    private firstShutdownSignalAtMs: number | null = null;
+    // The SIGTERM/SIGINT listeners run() bound, kept so they can be
+    // detached once the shutdown sequence settles — a multi-boot process
+    // (embedded hosts, test suites) must not accumulate listeners closed
+    // over disposed applications. Empty before run() and after detachment.
+    private boundShutdownSignalListeners: ReadonlyArray<{
+        readonly signalName: "SIGTERM" | "SIGINT";
+        readonly listener: () => void;
+    }> = [];
+    private readonly registeredShutdownCallbacks: ShutdownCallback[] = [];
+    private readonly shutdownObservers: ShutdownObserver[] = [];
+    // Resolved once during boot() from the optional `app.shutdown` block;
+    // null until then (a never-booted shutdown falls back to the framework
+    // defaults).
+    private resolvedShutdownConfig: ResolvedShutdownConfig | null = null;
 
     public constructor(options: ApplicationOptions)
     {
@@ -325,6 +366,49 @@ export class Application
     }
 
     /**
+     * Register a one-off cleanup callback for graceful shutdown — app-level
+     * wiring that doesn't naturally belong to a module's `shutdown()` hook.
+     * Callbacks run sequentially in registration order, after the HTTP
+     * drain and BEFORE module hooks, so everything modules provide (and
+     * the logger) is still fully usable inside them. A throwing callback
+     * is logged and recorded; the remaining callbacks and shutdown steps
+     * still run. Registrable any time before shutdown begins — including
+     * after boot.
+     */
+    public onShutdown(callback: ShutdownCallback): this
+    {
+        if (this.activeShutdown !== null)
+        {
+            throw new Error("Cannot register a shutdown callback once shutdown has begun.");
+        }
+
+        this.registeredShutdownCallbacks.push(callback);
+
+        return this;
+    }
+
+    /**
+     * Attach a progress observer for the graceful-shutdown sequence — the
+     * watching counterpart to {@link onShutdown}'s doing. The console
+     * `serve` command attaches its terminal reporter here; embedders can
+     * attach their own. Observers are additive (notified in registration
+     * order), purely presentational, and guarded — a throwing observer
+     * never breaks shutdown. With none attached the sequence is narrated
+     * by the logger alone.
+     */
+    public onShutdownProgress(observer: ShutdownObserver): this
+    {
+        if (this.activeShutdown !== null)
+        {
+            throw new Error("Cannot attach a shutdown observer once shutdown has begun.");
+        }
+
+        this.shutdownObservers.push(observer);
+
+        return this;
+    }
+
+    /**
      * Register command classes that live OUTSIDE the conventional scan
      * roots (e.g. shipped by a package). Commands inside
      * `modules/<M>/Interface/Commands/` or `shared/Interface/Commands/`
@@ -513,6 +597,7 @@ export class Application
             log().channel("Application").info("Configuration loaded successfully.");
 
             this.requireApplicationConfig();
+            this.resolvedShutdownConfig = this.resolveShutdownConfig();
             this.applyLoggerConfig();
             this.configureCorsFromConfig();
 
@@ -614,39 +699,65 @@ export class Application
     }
 
     /**
-     * Drain the logger queue and close every transport so no records are
-     * silently lost when the process exits.
+     * Run the graceful-shutdown sequence: drain the HTTP listener
+     * (stream-aware, bounded by `app.shutdown.httpDrainTimeoutMs`), run
+     * {@link onShutdown} callbacks, run module `shutdown()` hooks in
+     * reverse registration order (userland, then framework), dispose the
+     * container, and finally drain and close the logger. The whole run
+     * races the `app.shutdown.timeoutMs` watchdog.
+     *
+     * Resolves with a {@link ShutdownReport} on a clean run. Rejects with
+     * `ShutdownStepFailedError` when a step failed (the sequence is
+     * best-effort — every later step still ran), or `ShutdownTimedOutError`
+     * when the watchdog fired — in that case the hung step's promise is
+     * left dangling and may keep the event loop alive until the process
+     * exits.
      *
      * Deliberately does not call `process.exit()` — the framework stays
      * embeddable and testable, and the caller (typically the signal handler
-     * registered by `run()`) decides the exit code.
+     * registered by `run()`) decides the exit code: 0 on resolution, 1 on
+     * rejection.
      *
-     * The shutdown line is logged at `warn` (not `fatal`): graceful shutdown is
-     * an expected operator action, not an unrecoverable failure. Reliability is
-     * unchanged — {@link Logger.close} awaits {@link Logger.flush} first, so the
-     * enqueued record is written before transports are torn down.
+     * Idempotent: concurrent and repeated calls coalesce onto one
+     * sequence. The shutdown line is logged at `warn` (not `fatal`):
+     * graceful shutdown is an expected operator action, not an
+     * unrecoverable failure.
      */
-    public async shutdown(): Promise<void>
+    public async shutdown(): Promise<ShutdownReport>
     {
         if (this.activeShutdown !== null)
         {
             return this.activeShutdown;
         }
 
-        this.activeShutdown = (async (): Promise<void> => {
-            log().channel("Application").warn("Application shutting down...");
-
-            // Stop accepting connections and release the bound port before
-            // tearing down logging. Guarded by `booted` because only that path
-            // constructs the kernel; the stop itself is idempotent and a no-op
-            // when `run()` never bound a socket.
-            if (this.booted)
+        const shutdownCoordinator = new ShutdownCoordinator({
+            // Only a booted application has a kernel to tear down; the
+            // coordinator records kernel steps as skipped otherwise.
+            kernel: this.booted ? this.kernel : null,
+            logger: this.logger,
+            shutdownCallbacks: [...this.registeredShutdownCallbacks],
+            // A never-booted shutdown has no resolved config — fall back to
+            // the framework defaults rather than requiring a config tree.
+            timings: this.resolvedShutdownConfig ?? {
+                httpDrainTimeoutMs: DEFAULT_HTTP_DRAIN_TIMEOUT_MS,
+                timeoutMs: DEFAULT_SHUTDOWN_TIMEOUT_MS,
+            },
+            observers: [...this.shutdownObservers],
+            markHttpStopped: () =>
             {
-                await this.kernel.stop();
-            }
+                this.running = false;
+            },
+        });
 
-            await this.logger.close();
-        })();
+        this.activeShutdown = shutdownCoordinator.run();
+
+        // The signal listeners' job ends with the sequence — detach on
+        // settle, whichever way it settles. This is a side-observer: the
+        // rejection stays observable to callers on the returned promise,
+        // and the force-exit window stays open for the whole in-flight
+        // sequence.
+        const detachSignalListeners = (): void => this.detachShutdownSignalListeners();
+        this.activeShutdown.then(detachSignalListeners, detachSignalListeners);
 
         return this.activeShutdown;
     }
@@ -799,21 +910,165 @@ export class Application
         });
     }
 
+    /**
+     * SIGTERM/SIGINT → graceful shutdown → exit 0, or exit 1 when the
+     * sequence failed or timed out. Registered with `process.on` (not
+     * `once`) deliberately: a repeat signal while a shutdown is already
+     * running is the operator insisting — announce it and force-exit
+     * immediately rather than letting the default handler kill the process
+     * silently mid-teardown. Repeat deliveries inside the
+     * duplicate-delivery window are the SAME press echoed through the
+     * process group and wrapper forwarding, never an escalation — they are
+     * ignored so one Ctrl+C in a terminal always gets the graceful path.
+     *
+     * A signal that lands while a PROGRAMMATIC `shutdown()` is already in
+     * flight is a real request to terminate, not an echo — it joins the
+     * running sequence, and the process exits with that sequence's outcome.
+     * Without the join, `process.on` would suppress the runtime's default
+     * terminate behaviour and the signal would be dropped entirely — under
+     * an orchestrator the pod would then hang until SIGKILL.
+     *
+     * The listeners are detached once the shutdown sequence settles — see
+     * {@link detachShutdownSignalListeners}.
+     */
     private registerShutdownSignalHandlers(): void
     {
         const handleShutdownSignal = (signalName: string): void => {
-            log().channel("Application").info(`Received ${signalName}; beginning graceful shutdown...`);
 
-            this.shutdown()
-                .then(function() {
-                    process.exit(0);
-                })
-                .catch(function() {
-                    process.exit(1);
-                });
+            if (this.activeShutdown !== null)
+            {
+                if (this.firstShutdownSignalAtMs === null)
+                {
+                    // Programmatic shutdown in flight and no signal seen
+                    // yet: this is the first signal, so record it (only
+                    // genuine repeats after it escalate) and chain the
+                    // process exit onto the coalesced sequence.
+                    this.firstShutdownSignalAtMs = performance.now();
+                    log().channel("Application").info(`Received ${signalName} during an in-progress shutdown; exiting when it completes...`);
+                    this.exitWhenShutdownSettles();
+                    return;
+                }
+
+                if (this.isDuplicateSignalDelivery(this.firstShutdownSignalAtMs))
+                {
+                    return;
+                }
+
+                this.announceForcedExit(signalName);
+                process.exit(1);
+            }
+
+            this.firstShutdownSignalAtMs = performance.now();
+            log().channel("Application").info(`Received ${signalName}; beginning graceful shutdown...`);
+            this.exitWhenShutdownSettles();
         };
 
-        process.once("SIGTERM", () => handleShutdownSignal("SIGTERM"));
-        process.once("SIGINT", () => handleShutdownSignal("SIGINT"));
+        const terminationListener = (): void => handleShutdownSignal("SIGTERM");
+        const interruptListener = (): void => handleShutdownSignal("SIGINT");
+
+        process.on("SIGTERM", terminationListener);
+        process.on("SIGINT", interruptListener);
+
+        this.boundShutdownSignalListeners = [
+            { signalName: "SIGTERM", listener: terminationListener },
+            { signalName: "SIGINT", listener: interruptListener },
+        ];
+    }
+
+    /**
+     * Remove the SIGTERM/SIGINT listeners `run()` bound. Called once the
+     * shutdown sequence settles — their job (starting a graceful shutdown,
+     * force-exiting on an insisting second signal) ends with the sequence,
+     * and leaving them attached would accumulate listeners over disposed
+     * applications in a process that boots more than one app. Idempotent,
+     * and a no-op for an application that never ran.
+     */
+    private detachShutdownSignalListeners(): void
+    {
+        for (const { signalName, listener } of this.boundShutdownSignalListeners)
+        {
+            process.off(signalName, listener);
+        }
+
+        this.boundShutdownSignalListeners = [];
+    }
+
+    /**
+     * Chain the process exit code onto the active shutdown sequence —
+     * `shutdown()` coalesces, so calling it here either starts the
+     * sequence or joins the one already running. Exit 0 on a clean run,
+     * 1 when it failed or timed out.
+     */
+    private exitWhenShutdownSettles(): void
+    {
+        this.shutdown()
+            .then(function() {
+                process.exit(0);
+            })
+            .catch(function() {
+                process.exit(1);
+            });
+    }
+
+    /**
+     * Whether a termination signal arriving during an active shutdown is
+     * an echo of the press that started it. One Ctrl+C is delivered to the
+     * whole foreground process group AND re-forwarded by wrapper processes
+     * (`bun voltis serve` runs the app under a wrapper), so the same press
+     * lands here more than once within milliseconds. A deliberate "force
+     * it" press arrives well after the window.
+     */
+    private isDuplicateSignalDelivery(firstSignalAtMs: number): boolean
+    {
+        const elapsedSinceFirstSignalMs = performance.now() - firstSignalAtMs;
+
+        return elapsedSinceFirstSignalMs < Application.DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS;
+    }
+
+    /**
+     * Announce a second-signal force-exit. Only synchronous output can
+     * survive the immediate `process.exit(1)` that follows — the logger's
+     * async queue may already be mid-close — so observers get a
+     * synchronous `forcedExit` notification and, with none attached, one
+     * direct stderr line stands in.
+     */
+    private announceForcedExit(signalName: string): void
+    {
+        for (const observer of this.shutdownObservers)
+        {
+            try
+            {
+                observer.forcedExit(signalName);
+            }
+            catch (observerError)
+            {
+                // The forced exit proceeds regardless — but surface the
+                // observer failure synchronously (the logger cannot be
+                // trusted this close to process.exit).
+                process.stderr.write(
+                    `A shutdown observer failed while announcing the forced exit: ${String(observerError)}\n`
+                );
+            }
+        }
+
+        if (this.shutdownObservers.length === 0)
+        {
+            process.stderr.write(
+                `Forced exit: second ${signalName} received during graceful shutdown — exiting immediately.\n`
+            );
+        }
+    }
+
+    /**
+     * Resolve the optional `app.shutdown` block off the config tree. The
+     * validation itself — defaults, per-key bounds, the fail-loud
+     * `InvalidShutdownTimeoutError` and the drain-exceeds-ceiling warning
+     * — is owned by {@link ShutdownConfigResolver}.
+     */
+    private resolveShutdownConfig(): ResolvedShutdownConfig
+    {
+        return ShutdownConfigResolver.resolve(
+            this.requireConfigRepository().get<AppShutdownConfigShape | undefined>("app.shutdown", undefined)
+        );
     }
 }

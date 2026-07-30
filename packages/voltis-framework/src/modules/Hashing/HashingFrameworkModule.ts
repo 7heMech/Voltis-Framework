@@ -64,6 +64,10 @@ const REQUIRED_HASHING_CONFIG_KEYS: readonly string[] = [
  */
 export class HashingFrameworkModule extends FrameworkModule
 {
+    // Names this module in shutdown diagnostics (a hung hook is reported
+    // by displayName), which must survive minification.
+    public static readonly displayName: string = "HashingFrameworkModule";
+
     public override register(container: ServiceContainer): void
     {
         for (const requiredKey of REQUIRED_HASHING_CONFIG_KEYS)
@@ -157,5 +161,10 @@ export class HashingFrameworkModule extends FrameworkModule
             `Argon2id calibrated: m=${info.memoryCost}, t=${info.timeCost}, p=${info.parallelisation} ` +
             `(target ~${calibrationOptions.targetMs}ms, cap ${calibrationOptions.maxMemoryMb} MiB)`
         );
+    }
+
+    public override shutdown(_container: ServiceContainer): void
+    {
+        // No teardown required — nothing held to release.
     }
 }

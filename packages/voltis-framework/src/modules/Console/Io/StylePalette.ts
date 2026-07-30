@@ -96,6 +96,18 @@ export class StylePalette
         return this.ansiEnabled ? "✔ " : "";
     }
 
+    /** `"✗ "` when styling is on; empty when output must stay plain. */
+    public failureGlyph(): string
+    {
+        return this.ansiEnabled ? "✗ " : "";
+    }
+
+    /** `"⚠ "` when styling is on; empty when output must stay plain. */
+    public warningGlyph(): string
+    {
+        return this.ansiEnabled ? "⚠ " : "";
+    }
+
     /**
      * Chalk's capability detection for the real process stdout —
      * `FORCE_COLOR`, `TERM`, and CI awareness. `false` from a stream

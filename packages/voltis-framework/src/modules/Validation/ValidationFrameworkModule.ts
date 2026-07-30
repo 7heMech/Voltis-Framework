@@ -36,6 +36,10 @@ const REQUIRED_VALIDATION_CONFIG_KEYS: readonly string[] = [
  */
 export class ValidationFrameworkModule extends FrameworkModule
 {
+    // Names this module in shutdown diagnostics (a hung hook is reported
+    // by displayName), which must survive minification.
+    public static readonly displayName: string = "ValidationFrameworkModule";
+
     public override register(container: ServiceContainer): void
     {
         const registry = new RuleRegistry();
@@ -103,5 +107,10 @@ export class ValidationFrameworkModule extends FrameworkModule
         // Hook is declared per the always-declare-`boot`
         // convention so future post-config work has an obvious
         // home without a churn diff.
+    }
+
+    public override shutdown(_container: ServiceContainer): void
+    {
+        // No teardown required — nothing held to release.
     }
 }

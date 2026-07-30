@@ -123,6 +123,29 @@ public async boot(container: ServiceContainer): Promise<void>
 
 ---
 
+## The `shutdown()` Hook
+
+`shutdown()` is the teardown counterpart to `boot()`. It runs during [graceful shutdown](../system/shutdown.md), receives the same container, and is where a module releases the resources it owns:
+
+```typescript
+public async shutdown(container: ServiceContainer): Promise<void>
+{
+    const syncScheduler = await container.resolve(CalendarSyncScheduler);
+    syncScheduler.cancelPendingTimers();
+}
+```
+
+The contract:
+
+- **Reverse registration order.** The last module to boot is the first to shut down, so dependents tear down before their dependencies.
+- **The HTTP drain has already completed** — every request the drain could terminate has ended; a handler that ignored its abort signal may still be running (the drain logs how many it abandoned).
+- **Framework services are still fully alive.** Userland hooks run before the framework's own teardown and well before the logger closes, so `shutdown()` can resolve services and `log()` freely.
+- **Continue-on-error.** A throwing hook is logged and recorded, and the remaining modules still tear down; the failure surfaces afterwards as a typed `ShutdownStepFailedError`.
+
+Use `shutdown()` for resources the module owns: closing client connections, flushing buffers, stopping background timers or pollers. For one-off app-level cleanup that belongs to no module, use [`app.onShutdown(...)`](../system/shutdown.md#one-off-cleanup-apponshutdown) instead. The default is a no-op — modules with nothing to release simply don't override it.
+
+---
+
 ## Module Lifecycle Order
 
 At startup, Voltis runs the following steps in order:
@@ -143,6 +166,8 @@ This ordering guarantees:
 - Every module's `register()` sees a fully-built config tree — including other modules' contributions.
 - All bindings are available before any module boots.
 - All routes are registered before the server accepts requests.
+
+At shutdown the order unwinds: the HTTP listener drains first, then `shutdown(container)` runs on all modules in **reverse** discovery order (step 3 of the [shutdown sequence](../system/shutdown.md#the-shutdown-sequence)), followed by the framework's own teardown.
 
 ---
 
@@ -277,4 +302,5 @@ A module can ship config defaults via the optional `config()` hook. See [Module 
 - [Routing](./routing.md) — how to register routes inside a module's `boot()`.
 - [Configuration](../config/index.md) — how `env()`, `config()`, and the module `config()` hook fit together.
 - [Application boot](../system/application-boot.md) — the authoritative boot timeline these module hooks run within.
-- [Framework modules](../architecture/framework-modules.md) — the framework-side counterpart to a userland module, with the same `register()` / `boot()` hook names.
+- [Graceful shutdown](../system/shutdown.md) — the full teardown sequence the `shutdown()` hook runs inside, including `app.onShutdown(...)` for cleanup that belongs to no module.
+- [Framework modules](../architecture/framework-modules.md) — the framework-side counterpart to a userland module, with the same `register()` / `boot()` / `shutdown()` hook names.

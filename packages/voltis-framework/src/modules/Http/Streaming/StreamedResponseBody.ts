@@ -46,8 +46,9 @@ export type EventStreamCallback = (stream: EventStreamWriter) => void | Promise<
  *     means "the client is gone", and firing userland disconnect cleanup
  *     for a server-side bug would conflate the two.
  *   - **Every terminal state releases the broker exactly once** and clears
- *     the heartbeat — the invariants the future graceful-shutdown registry
- *     will lean on.
+ *     the heartbeat — the invariants the server's active-request registry
+ *     leans on: broker release is what untracks an in-flight request, and
+ *     `endForServerShutdown()` is one more terminal state obeying them.
  */
 export class StreamedResponseBody
 {
@@ -186,6 +187,18 @@ export class StreamedResponseBody
     }
 
     /**
+     * Whether this engine drives a server-sent event stream. Derived from
+     * the heartbeat, which {@link forEventStream} always constructs (even
+     * at interval 0, where it never ticks) — the shutdown drain uses this
+     * to tell open-ended event streams (ended proactively, closed cleanly)
+     * from finite streams (given the drain window, then errored).
+     */
+    public get isEventStream(): boolean
+    {
+        return this.heartbeat !== null;
+    }
+
+    /**
      * The request's composite abort signal — surfaced on the writers so a
      * producer can pass it upstream (`fetch(url, { signal })`) and observe
      * disconnect without reaching back to the request object.
@@ -232,6 +245,70 @@ export class StreamedResponseBody
 
         this.markEnded();
         this.controller?.close();
+        this.broker.release();
+    }
+
+    /**
+     * Terminal transition for a graceful server shutdown, invoked by the
+     * active-request registry's drain fan-out. Aborts the request signal
+     * with the shared server-shutdown sentinel (so the producer's upstream
+     * work stops), then ends the wire by stream kind:
+     *
+     *   - **Event streams close cleanly** after a best-effort final comment
+     *     frame — SSE is open-ended by design, a clean close is a complete
+     *     response, and `EventSource` clients auto-reconnect (landing on
+     *     the replacement process after a deploy).
+     *   - **Finite streams are errored**, never closed: a download cut off
+     *     mid-body must surface as detectable truncation, not be stamped
+     *     complete (the same doctrine as a mid-stream producer failure).
+     *
+     * Idempotent past any terminal state, and releases the broker exactly
+     * once like every other terminal path.
+     */
+    public endForServerShutdown(): void
+    {
+        if (this.ended === true)
+        {
+            return;
+        }
+
+        const closesCleanly = this.isEventStream;
+
+        this.markEnded();
+        this.broker.abortForServerShutdown();
+        this.cancelRelaySource(this.broker.signal.reason);
+
+        try
+        {
+            if (closesCleanly === true)
+            {
+                // Only a consumed stream has a client to receive the frame;
+                // an armed-but-unread body just closes.
+                if (this.producerStarted === true)
+                {
+                    this.controller?.enqueue(StreamedResponseBody.toBytes(": server shutting down\n\n"));
+                }
+
+                this.controller?.close();
+            }
+            else
+            {
+                this.controller?.error(this.broker.signal.reason);
+            }
+        }
+        catch (controllerError)
+        {
+            // The controller was already closed or errored — the stream is
+            // finished either way; record the race rather than swallow it.
+            log().channel("HTTP").debug(
+                "Ending a response stream for shutdown found its controller already terminal — nothing further to tear down.",
+                {
+                    ...this.describeRequestForLog(),
+                    error: controllerError instanceof Error ? controllerError.message : String(controllerError),
+                }
+            );
+        }
+
         this.broker.release();
     }
 
@@ -409,14 +486,22 @@ export class StreamedResponseBody
         this.markEnded();
         this.cancelRelaySource(reason);
 
-        if (isFrameworkDiscard === false)
+        if (isFrameworkDiscard === true)
         {
-            // Consumer-side cancellation — Bun's guaranteed client
-            // disconnect path. A framework discard (HEAD, 304, reset,
-            // body replacement) is NOT a disconnect: release only.
-            this.broker.abortForClientDisconnect();
+            // A framework discard (HEAD, 304, reset, body replacement)
+            // ends THIS stream, not the request — the response lives on
+            // with a replacement body, so the broker stays unreleased:
+            // it remains the request's abort authority (a re-armed stream
+            // still needs client-disconnect delivery) and stays tracked
+            // by the shutdown drain. Whoever owns the replacement
+            // releases — the server's buffered branch, or a re-armed
+            // engine at its own terminal state.
+            return;
         }
 
+        // Consumer-side cancellation — Bun's guaranteed client disconnect
+        // path.
+        this.broker.abortForClientDisconnect();
         this.broker.release();
     }
 
