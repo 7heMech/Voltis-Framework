@@ -18,6 +18,7 @@ export type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownO
 export { ShutdownError } from "@voltis/modules/System/Shutdown/ShutdownError";
 export { ShutdownStepFailedError } from "@voltis/modules/System/Shutdown/ShutdownStepFailedError";
 export { ShutdownTimedOutError } from "@voltis/modules/System/Shutdown/ShutdownTimedOutError";
+export { InvalidShutdownTimeoutError } from "@voltis/modules/System/Config/InvalidShutdownTimeoutError";
 export type { ApplicationKernels } from "@voltis/modules/System/Types/ApplicationKernels";
 export type { ApplicationOptions } from "@voltis/modules/System/Types/ApplicationOptions";
 export { setCompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
