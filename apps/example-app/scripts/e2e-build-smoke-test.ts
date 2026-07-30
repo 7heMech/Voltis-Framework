@@ -154,8 +154,26 @@ function logSuccessComplete(message: string): void
     console.log(`${green}${line}${reset}`);
 }
 
+// Every child this script boots, so fail() can SIGKILL survivors before
+// exiting. With fixed ports 4812-4814 an orphaned bundle would poison the
+// NEXT run: bootBundle's readiness poll would succeed against the stale
+// process and smoke-test the previous build.
+const bootedServerProcesses = new Set<BundleProcess>();
+
+function killSurvivingServerProcesses(): void
+{
+    for (const bootedProcess of bootedServerProcesses)
+    {
+        if (bootedProcess.exitCode === null && bootedProcess.signalCode === null)
+        {
+            bootedProcess.kill("SIGKILL");
+        }
+    }
+}
+
 function fail(message: string): never
 {
+    killSurvivingServerProcesses();
     console.error(`\n[e2e] FAIL: ${message}`);
     process.exit(1);
 }
@@ -260,6 +278,8 @@ async function bootBundle(
         }
     );
 
+    bootedServerProcesses.add(serverProcess);
+
     for (let attempt = 0; attempt < 20; attempt += 1)
     {
         await sleep(300);
@@ -281,9 +301,13 @@ async function bootBundle(
         }
     }
 
-    serverProcess.kill();
-    const stderr = await new Response(serverProcess.stderr).text();
-    const stdout = await new Response(serverProcess.stdout).text();
+    // The bundle is being abandoned, not graded: SIGKILL ends it now — a
+    // bare kill() sends SIGTERM, which since the graceful-shutdown work
+    // STARTS the app's shutdown sequence and would hold the pipe reads
+    // below open for up to its 30s watchdog. The bounded collection means
+    // even a wedged child cannot turn this clear failure into a stall.
+    serverProcess.kill("SIGKILL");
+    const { stdout, stderr } = await collectProcessOutputWithin(serverProcess, 5_000);
     const stdoutPreview = stdout.trim().length > 0 ? stdout.trim().slice(-4000) : "(empty)";
     const stderrPreview = stderr.trim().length > 0 ? stderr.trim().slice(-4000) : "(empty)";
     fail(
@@ -396,6 +420,49 @@ async function stopBundleGracefully(
     }
 
     return shutdownPassed;
+}
+
+/**
+ * Bounded post-kill output collection for FAILURE paths: wait for both
+ * pipes to reach EOF, giving up after `timeoutMs` rather than letting a
+ * wedged child turn a clear failure report into a stalled CI job. The
+ * report matters more than completeness here.
+ */
+async function collectProcessOutputWithin(
+    serverProcess: BundleProcess,
+    timeoutMs: number
+): Promise<{ stdout: string; stderr: string }>
+{
+    const outputPromise = Promise.all([
+        new Response(serverProcess.stdout).text(),
+        new Response(serverProcess.stderr).text(),
+    ]).then(([stdout, stderr]) => ({ stdout: stdout, stderr: stderr }));
+
+    let collectionDeadlineTimer: ReturnType<typeof setTimeout> | null = null;
+
+    try
+    {
+        return await Promise.race([
+            outputPromise,
+            new Promise<{ stdout: string; stderr: string }>((resolve) =>
+            {
+                collectionDeadlineTimer = setTimeout(
+                    () => resolve({
+                        stdout: `(output not captured within ${timeoutMs}ms)`,
+                        stderr: `(output not captured within ${timeoutMs}ms)`,
+                    }),
+                    timeoutMs
+                );
+            }),
+        ]);
+    }
+    finally
+    {
+        if (collectionDeadlineTimer !== null)
+        {
+            clearTimeout(collectionDeadlineTimer);
+        }
+    }
 }
 
 /**
@@ -691,6 +758,26 @@ async function runFormValidationChecks(port: number): Promise<boolean>
     }
 
     return allPassed;
+}
+
+/**
+ * Run a dedicated check function with escape containment: a thrown error
+ * (a fetch rejection, an unexpected body shape) is reported as that
+ * check's failure instead of escaping to top level — where it would end
+ * the script with the booted servers still listening on their fixed
+ * ports, poisoning the next run.
+ */
+async function runCheckSafely(checkLabel: string, check: () => Promise<boolean>): Promise<boolean>
+{
+    try
+    {
+        return await check();
+    }
+    catch (error)
+    {
+        console.error(`  FAIL [${checkLabel}]: ${error instanceof Error ? error.message : String(error)}`);
+        return false;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1369,11 +1456,11 @@ const directBatchPassed = await runSmokeBatch(
     directPort
 );
 
-const signedRoundTripPassed = await runSignedUrlRoundTrip(directPort);
+const signedRoundTripPassed = await runCheckSafely("signed-URL round-trip", () => runSignedUrlRoundTrip(directPort));
 
-const inputExpansionPassed = await runInputExpansionChecks(directPort);
+const inputExpansionPassed = await runCheckSafely("input expansion", () => runInputExpansionChecks(directPort));
 
-const formValidationPassed = await runFormValidationChecks(directPort);
+const formValidationPassed = await runCheckSafely("form validation", () => runFormValidationChecks(directPort));
 
 const directPassed = directBatchPassed && signedRoundTripPassed && inputExpansionPassed && formValidationPassed;
 

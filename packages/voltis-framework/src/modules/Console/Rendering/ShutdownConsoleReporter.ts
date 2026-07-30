@@ -128,6 +128,17 @@ export class ShutdownConsoleReporter implements ShutdownObserver
                 );
                 this.warnOnFailure(record);
                 return;
+            default:
+                // A step this reporter has no bespoke rendering for — a
+                // future coordinator step, or a record from a newer
+                // framework — still reaches the operator as a generic line
+                // rather than vanishing from the narrative. Failures warn
+                // on stderr through the same path as every named step.
+                this.printStepLine(
+                    record,
+                    `${String(record.step)} complete (${this.formatDuration(record.durationMs)})`
+                );
+                return;
         }
     }
 

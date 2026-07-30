@@ -213,7 +213,7 @@ const report: ShutdownReport = await app.shutdown();
 
 report.outcome;      // "clean" — a rejection carries "failed" / "timed-out" reports
 report.durationMs;   // total wall time
-report.steps;        // one ShutdownStepRecord per step: name, outcome, durationMs,
+report.steps;        // one ShutdownStepRecord per step: step, outcome, durationMs,
                      // detail (the hook/callback it was on), error (when failed)
 ```
 

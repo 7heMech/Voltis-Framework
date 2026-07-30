@@ -997,18 +997,19 @@ describe("ShutdownConsoleReporter", () => {
             expect(captured.stdoutLines()).toHaveLength(1);
         });
 
-        test("a step name the reporter has no branch for is ignored rather than throwing", () => {
+        test("a step name the reporter has no branch for is rendered as a generic completion line — a future coordinator step stays visible instead of vanishing", () => {
             const captured = createReporter();
 
             // Guards the observer contract if a seventh coordinator step is
-            // ever added: the reporter must stay silent, never crash the
-            // shutdown path it is only observing.
+            // ever added: the operator still sees the step (generically
+            // rendered), and the reporter never crashes the shutdown path
+            // it is only observing.
             const unknownStep = { step: "quantum-flush", detail: null, outcome: "completed", durationMs: 1 };
 
             expect(() => {
                 captured.reporter.stepFinished(unknownStep as unknown as ShutdownStepRecord);
             }).not.toThrow();
-            expect(captured.stdoutText()).toBe("");
+            expect(captured.stdoutLines()).toEqual(["quantum-flush complete (1ms)"]);
             expect(captured.stderrText()).toBe("");
         });
 
