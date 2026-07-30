@@ -562,40 +562,81 @@ describe("HttpServer shutdown drain", () => {
             expect(server.isDraining).toBe(true);
         });
 
-        test("a NaN budget establishes no deadline — the drain waits for in-flight work to finish on its own instead of terminating it", async () => {
-            // Every comparison against NaN is false, so neither the
-            // no-grace short-circuit (`<= 0`) nor the deadline check
-            // (`remainingMs <= 0`) can ever fire. The drain therefore ends
-            // only when the in-flight request completes by itself. A NaN
-            // reaches here solely through a direct stop() call — the
-            // `app.shutdown.httpDrainTimeoutMs` config path rejects it at
-            // boot as a non-safe-integer.
+        test("a NaN budget takes the no-grace path — in-flight work is terminated immediately, with not a single progress tick, instead of the poll loop spinning without a deadline", async () => {
+            // NaN poisons the deadline arithmetic: every comparison against
+            // it is false, so without the finiteness guard the poll loop
+            // could never terminate — and `setTimeout(fn, NaN)` coerces to
+            // ~0ms, so it would busy-spin, re-invoking onDrainProgress on
+            // every event-loop turn. A NaN reaches here solely through a
+            // direct stop() call — the `app.shutdown.httpDrainTimeoutMs`
+            // config path rejects it at boot as a non-safe-integer.
             const enteredHandler = createTrackedGate();
-            let abortWasObserved: boolean = false;
+            const releaseHandler = createTrackedGate();
+            let observedAbortReason: unknown = null;
+            let drainProgressReports = 0;
 
             const router = new Router();
-            router.get("/slow", async (context) => {
+            router.get("/parked", async (context) => {
                 enteredHandler.open();
                 context.request.signal.addEventListener("abort", () => {
-                    abortWasObserved = true;
+                    observedAbortReason = context.request.signal.reason;
                 });
 
-                await sleep(250);
+                await releaseHandler.waitUntilOpened();
 
-                return context.response.text("finished");
+                return context.response.text("late");
             });
 
             const server = startTrackedServer(router);
-            const responsePromise = fetch(`http://127.0.0.1:${server.boundPort}/slow`);
+            const settledClientOutcome = fetch(`http://127.0.0.1:${server.boundPort}/parked`)
+                .catch((clientError: unknown) => clientError);
             await enteredHandler.waitUntilOpened();
 
-            await server.stop({ httpDrainTimeoutMs: Number.NaN });
+            await server.stop({
+                httpDrainTimeoutMs: Number.NaN,
+                onDrainProgress: () => {
+                    drainProgressReports++;
+                },
+            });
 
-            const response = await responsePromise;
+            // The no-grace short-circuit fired: terminated via the fan-out
+            // with zero poll ticks — the spin regression would have
+            // reported progress on every event-loop turn.
+            expect(observedAbortReason).toBe(RequestAbortBroker.serverShutdownReason);
+            expect(drainProgressReports).toBe(0);
 
-            expect(response.status).toBe(200);
-            expect(await response.text()).toBe("finished");
-            expect(abortWasObserved).toBe(false);
+            releaseHandler.open();
+            await settledClientOutcome;
+        });
+
+        test("an Infinity budget is outside the drain's domain too — it takes the no-grace path rather than waiting unboundedly", async () => {
+            const enteredHandler = createTrackedGate();
+            const releaseHandler = createTrackedGate();
+            let observedAbortReason: unknown = null;
+
+            const router = new Router();
+            router.get("/parked", async (context) => {
+                enteredHandler.open();
+                context.request.signal.addEventListener("abort", () => {
+                    observedAbortReason = context.request.signal.reason;
+                });
+
+                await releaseHandler.waitUntilOpened();
+
+                return context.response.text("late");
+            });
+
+            const server = startTrackedServer(router);
+            const settledClientOutcome = fetch(`http://127.0.0.1:${server.boundPort}/parked`)
+                .catch((clientError: unknown) => clientError);
+            await enteredHandler.waitUntilOpened();
+
+            await server.stop({ httpDrainTimeoutMs: Number.POSITIVE_INFINITY });
+
+            expect(observedAbortReason).toBe(RequestAbortBroker.serverShutdownReason);
+
+            releaseHandler.open();
+            await settledClientOutcome;
         });
     });
 
@@ -671,6 +712,51 @@ describe("HttpServer shutdown drain", () => {
             releaseHandler.open();
             await settledClientOutcome;
             await nativeBunServer.stop(true);
+        });
+    });
+
+    describe("a throw mid-drain", () => {
+        test("still tears the server down — the rejection propagates to the caller, the registry is cleared, and a later stop() is a clean no-op", async () => {
+            const enteredHandler = createTrackedGate();
+            const releaseHandler = createTrackedGate();
+
+            const router = new Router();
+            router.get("/parked", async (context) => {
+                enteredHandler.open();
+
+                await releaseHandler.waitUntilOpened();
+
+                return context.response.text("late");
+            });
+
+            const server = startTrackedServer(router);
+            const settledClientOutcome = fetch(`http://127.0.0.1:${server.boundPort}/parked`)
+                .catch((clientError: unknown) => clientError);
+            await enteredHandler.waitUntilOpened();
+
+            // A caller-supplied progress observer that throws is the one
+            // public-surface way a throw can land inside the drain. It
+            // fires on the loop's first tick, before the deadline fan-out.
+            const drainFailure = await server
+                .stop({
+                    httpDrainTimeoutMs: 200,
+                    onDrainProgress: () => {
+                        throw new Error("progress observer failed deliberately");
+                    },
+                })
+                .then(() => null, (error: unknown) => error);
+
+            // Fail loud AND fail safe: the caller sees the rejection, while
+            // the teardown still ran — without it the memoised rejected
+            // stop would leave the server impossible to stop again.
+            expect(drainFailure).toBeInstanceOf(Error);
+            expect((drainFailure as Error).message).toContain("progress observer failed deliberately");
+            expect(server.activeRequestCount).toBe(0);
+
+            await server.stop({ httpDrainTimeoutMs: 0 });
+
+            releaseHandler.open();
+            await settledClientOutcome;
         });
     });
 

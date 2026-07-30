@@ -214,15 +214,25 @@ export class ShutdownCoordinator
             return { outcome: "skipped" };
         }
 
-        await this.kernel.stop({
-            httpDrainTimeoutMs: this.timings.httpDrainTimeoutMs,
-            onDrainProgress: (pendingRequests: number) =>
-            {
-                this.notifyObservers((observer) => observer.drainProgress(pendingRequests));
-            },
-        });
+        try
+        {
+            await this.kernel.stop({
+                httpDrainTimeoutMs: this.timings.httpDrainTimeoutMs,
+                onDrainProgress: (pendingRequests: number) =>
+                {
+                    this.notifyObservers((observer) => observer.drainProgress(pendingRequests));
+                },
+            });
+        }
+        finally
+        {
+            // Flips even when the drain step fails: the server's own
+            // teardown is failure-safe (the listener is released either
+            // way), so leaving `running` true would report a listener
+            // that no longer exists.
+            this.markHttpStopped();
+        }
 
-        this.markHttpStopped();
         return { outcome: "completed" };
     }
 

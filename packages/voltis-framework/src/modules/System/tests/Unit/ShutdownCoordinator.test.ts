@@ -691,9 +691,12 @@ describe("ShutdownCoordinator", () => {
             expect(recorder.positionOf("markHttpStopped")).toBeLessThan(recorder.positionOf("appCallback"));
         });
 
-        test("records http-drain as failed and leaves markHttpStopped uncalled when the kernel's stop() rejects", async () => {
-            // markHttpStopped flips `Application.running` false; a drain
-            // that never finished must not claim the listener is down.
+        test("records http-drain as failed and still flips markHttpStopped when the kernel's stop() rejects", async () => {
+            // markHttpStopped flips `Application.running` false. It flips
+            // even on a failed drain: the HTTP server's own teardown is
+            // failure-safe (the listener is released whether or not the
+            // drain threw), so leaving `running` true would report a
+            // listener that no longer exists.
             const drainError = new Error("the listener refused to stop");
             const kernel = new FakeSystemKernel(recorder, {
                 onStop: async (): Promise<void> => { throw drainError; },
@@ -710,7 +713,7 @@ describe("ShutdownCoordinator", () => {
             expect(caught.step).toBe("http-drain");
             expect(drainRecord.outcome).toBe("failed");
             expect(drainRecord.error).toBe(drainError);
-            expect(recorder.occurrencesOf("markHttpStopped")).toBe(0);
+            expect(recorder.occurrencesOf("markHttpStopped")).toBe(1);
         });
 
         test("records http-drain as failed when markHttpStopped itself throws, and still runs every later phase", async () => {
@@ -903,6 +906,7 @@ describe("ShutdownCoordinator", () => {
             expect(findStepRecord(report, "logger-close").outcome).toBe("completed");
             expect(recorder.events()).toEqual([
                 "kernel.stop",
+                "markHttpStopped",
                 "appCallback",
                 "kernel.shutdownUserlandModules",
                 "kernel.shutdownFrameworkModules",

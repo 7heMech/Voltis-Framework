@@ -52,7 +52,9 @@ export type HttpServerStopOptions = {
      * before the drain terminates them — one SHARED budget for all
      * in-flight requests collectively, never per request
      * (`app.shutdown.httpDrainTimeoutMs`, resolved by the shutdown
-     * sequence). `0` skips the window entirely. Omitted — direct calls
+     * sequence). `0` skips the window entirely, and a non-finite value
+     * (`NaN`, `±Infinity`) is treated the same — the deadline arithmetic
+     * needs a finite number to terminate. Omitted — direct calls
      * outside a coordinated shutdown — falls back to the framework's
      * `DEFAULT_HTTP_DRAIN_TIMEOUT_MS`.
      */
@@ -312,102 +314,117 @@ export class HttpServer
         onDrainProgress: ((pendingRequests: number) => void) | undefined
     ): Promise<void>
     {
-        this.draining = true;
-
-        const endedEventStreams = this.activeRequestRegistry.endEventStreamsForShutdown();
-
-        if (endedEventStreams > 0)
+        try
         {
-            log().channel("Server").info(
-                `Ended ${endedEventStreams} open event stream(s) for shutdown — clients will reconnect.`
-            );
-        }
+            this.draining = true;
 
-        const inFlightAtStop = server.pendingRequests;
+            const endedEventStreams = this.activeRequestRegistry.endEventStreamsForShutdown();
 
-        if (inFlightAtStop > 0)
-        {
-            log().channel("Server").info(
-                `HTTP server draining — ${inFlightAtStop} request(s) in flight (budget ${httpDrainTimeoutMs}ms).`
-            );
-        }
-
-        const gracefulStop = server.stop();
-
-        // Side-observer for the one signal the drain has that Bun could not
-        // stop the server: `promiseSettledWithin` deliberately treats a
-        // rejection as "settled", so without this a rejected graceful stop
-        // would read as a clean drain and the force path would be skipped,
-        // silently abandoning every in-flight request. The original promise
-        // keeps its rejection for the waits below, which all attach their
-        // own handlers.
-        const gracefulStopFailure: { rejected: boolean; reason: unknown } = {
-            rejected: false,
-            reason: null,
-        };
-
-        gracefulStop.catch((stopError: unknown) =>
-        {
-            gracefulStopFailure.rejected = true;
-            gracefulStopFailure.reason = stopError;
-        });
-
-        const drainedWithinBudget = await this.awaitDrain(server, gracefulStop, httpDrainTimeoutMs, onDrainProgress);
-
-        if (gracefulStopFailure.rejected === true)
-        {
-            log().channel("Server").warn(
-                "Bun's graceful stop rejected instead of settling — treating the drain as failed and terminating any in-flight requests.",
-                {
-                    error: gracefulStopFailure.reason instanceof Error
-                        ? gracefulStopFailure.reason.message
-                        : String(gracefulStopFailure.reason),
-                }
-            );
-        }
-
-        if (drainedWithinBudget === false || gracefulStopFailure.rejected === true)
-        {
-            const terminatedCount = this.activeRequestRegistry.endAllForShutdown();
-
-            if (terminatedCount > 0)
+            if (endedEventStreams > 0)
             {
-                const terminationCause = gracefulStopFailure.rejected === true
-                    ? "the graceful stop rejected"
-                    : `the drain budget of ${httpDrainTimeoutMs}ms expired`;
-
-                log().channel("Server").warn(
-                    `Terminated ${terminatedCount} in-flight request(s) — ${terminationCause}.`
+                log().channel("Server").info(
+                    `Ended ${endedEventStreams} open event stream(s) for shutdown — clients will reconnect.`
                 );
             }
 
-            // Forward-compat nudge only: on Bun 1.3.14 a force-stop after a
-            // prior stop() neither closes connections nor settles, so it is
-            // never awaited — the registry fan-out above is the real force.
-            void server.stop(true).catch((forceStopError: unknown) =>
+            const inFlightAtStop = server.pendingRequests;
+
+            if (inFlightAtStop > 0)
             {
-                log().channel("Server").debug(
-                    "The force-stop nudge after the drain deadline was rejected — " +
-                    "the registry fan-out has already terminated every tracked request.",
-                    { error: forceStopError instanceof Error ? forceStopError.message : String(forceStopError) }
+                log().channel("Server").info(
+                    `HTTP server draining — ${inFlightAtStop} request(s) in flight (budget ${httpDrainTimeoutMs}ms).`
                 );
+            }
+
+            const gracefulStop = server.stop();
+
+            // Side-observer for the one signal the drain has that Bun could not
+            // stop the server: `promiseSettledWithin` deliberately treats a
+            // rejection as "settled", so without this a rejected graceful stop
+            // would read as a clean drain and the force path would be skipped,
+            // silently abandoning every in-flight request. The original promise
+            // keeps its rejection for the waits below, which all attach their
+            // own handlers.
+            const gracefulStopFailure: { rejected: boolean; reason: unknown } = {
+                rejected: false,
+                reason: null,
+            };
+
+            gracefulStop.catch((stopError: unknown) =>
+            {
+                gracefulStopFailure.rejected = true;
+                gracefulStopFailure.reason = stopError;
             });
 
-            const settledAfterTermination = await HttpServer.promiseSettledWithin(
-                gracefulStop,
-                HttpServer.FORCE_DRAIN_GRACE_MS
-            );
+            const drainedWithinBudget = await this.awaitDrain(server, gracefulStop, httpDrainTimeoutMs, onDrainProgress);
 
-            if (settledAfterTermination === false)
+            if (gracefulStopFailure.rejected === true)
             {
                 log().channel("Server").warn(
-                    `${server.pendingRequests} request(s) did not terminate after the shutdown abort — abandoning the drain wait.`
+                    "Bun's graceful stop rejected instead of settling — treating the drain as failed and terminating any in-flight requests.",
+                    {
+                        error: gracefulStopFailure.reason instanceof Error
+                            ? gracefulStopFailure.reason.message
+                            : String(gracefulStopFailure.reason),
+                    }
                 );
+            }
+
+            if (drainedWithinBudget === false || gracefulStopFailure.rejected === true)
+            {
+                const terminatedCount = this.activeRequestRegistry.endAllForShutdown();
+
+                if (terminatedCount > 0)
+                {
+                    const terminationCause = gracefulStopFailure.rejected === true
+                        ? "the graceful stop rejected"
+                        : `the drain budget of ${httpDrainTimeoutMs}ms expired`;
+
+                    log().channel("Server").warn(
+                        `Terminated ${terminatedCount} in-flight request(s) — ${terminationCause}.`
+                    );
+                }
+
+                // Forward-compat nudge only: on Bun 1.3.14 a force-stop after a
+                // prior stop() neither closes connections nor settles, so it is
+                // never awaited — the registry fan-out above is the real force.
+                void server.stop(true).catch((forceStopError: unknown) =>
+                {
+                    log().channel("Server").debug(
+                        "The force-stop nudge after the drain deadline was rejected — " +
+                        "the registry fan-out has already terminated every tracked request.",
+                        { error: forceStopError instanceof Error ? forceStopError.message : String(forceStopError) }
+                    );
+                });
+
+                const settledAfterTermination = await HttpServer.promiseSettledWithin(
+                    gracefulStop,
+                    HttpServer.FORCE_DRAIN_GRACE_MS
+                );
+
+                if (settledAfterTermination === false)
+                {
+                    log().channel("Server").warn(
+                        `${server.pendingRequests} request(s) did not terminate after the shutdown abort — abandoning the drain wait.`
+                    );
+                }
+            }
+        }
+        finally
+        {
+            // The teardown must survive a throw anywhere above — skipping it
+            // would leave `activeStop` memoised as a permanent rejection and
+            // the server impossible to stop again. Identity-guarded because
+            // `start()` supports restart: a stop still in flight for the OLD
+            // server must never null a freshly started listener or wipe the
+            // requests it is tracking.
+            if (this.server === server)
+            {
+                this.activeRequestRegistry.clear();
+                this.server = null;
             }
         }
 
-        this.activeRequestRegistry.clear();
-        this.server = null;
         log().channel("Server").info("HTTP server stopped.");
     }
 
@@ -415,7 +432,10 @@ export class HttpServer
      * Wait for the graceful stop to settle within the drain budget,
      * reporting the live in-flight count on each poll tick. Returns whether
      * it settled in time; a budget of `0` reports nothing and waits for
-     * nothing.
+     * nothing. A non-finite budget (`NaN`, `±Infinity`) takes the same
+     * no-grace path — the deadline arithmetic below needs a finite number
+     * to terminate, and `NaN` would even busy-spin the poll (`setTimeout`
+     * coerces a `NaN` delay to zero).
      */
     private async awaitDrain(
         server: ReturnType<typeof Bun.serve>,
@@ -424,7 +444,7 @@ export class HttpServer
         onDrainProgress: ((pendingRequests: number) => void) | undefined
     ): Promise<boolean>
     {
-        if (httpDrainTimeoutMs <= 0)
+        if (Number.isFinite(httpDrainTimeoutMs) === false || httpDrainTimeoutMs <= 0)
         {
             return false;
         }
