@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
 import { ConsoleIo, type ConsoleIoStreams } from "@voltis/modules/Console/Io/ConsoleIo";
+import type { SpinnerHandle } from "@voltis/modules/Console/Io/Spinner";
 import type { OutputPreferences } from "@voltis/modules/Console/Io/OutputPreferences";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import { ShutdownConsoleReporter } from "@voltis/modules/Console/Rendering/ShutdownConsoleReporter";
@@ -332,9 +333,53 @@ describe("ShutdownConsoleReporter", () => {
             // reading only the last line learns how much work was in flight.
             expect(captured.stdoutLines().at(-1)).toBe("HTTP drained (412ms) — 4 request(s) were in flight");
 
-            // Three ticks share one progress line — each tick updating the
-            // existing spinner rather than opening another.
+            // One progress line only: the first tick opened it, and the
+            // later ticks — arriving before the async spinner handle was
+            // adopted — are absorbed by the spinner-requested guard. The
+            // live update path is pinned by its own case below.
             expect(countLinesContaining(captured.stdoutLines(), "Draining HTTP requests")).toBe(1);
+        });
+
+        test("ticks arriving after the spinner handle is adopted update it in place — the live count refreshes without opening another line", async () => {
+            const captured = createCapturedStreams();
+            const io = new ConsoleIo(
+                { verbosity: Verbosity.Normal, interactive: false, ansiMode: AnsiMode.Never },
+                captured.streams
+            );
+
+            const spinnerUpdates: string[] = [];
+            const recordingHandle: SpinnerHandle = {
+                update: function (text: string): void
+                {
+                    spinnerUpdates.push(text);
+                },
+                succeed: function (): void {},
+                fail: function (): void {},
+                stop: function (): void {},
+            };
+
+            const spinnerSpy = spyOn(io, "spinner").mockResolvedValue(recordingHandle);
+            const reporter = new ShutdownConsoleReporter(io);
+
+            reporter.drainProgress(3);
+            // Let the async handle be adopted before the later ticks — the
+            // half of the flow the guard-absorption case above cannot reach.
+            await flushPendingSpinnerWork();
+
+            reporter.drainProgress(2);
+            reporter.drainProgress(1);
+
+            // One spinner opened, and each later tick reached update() on
+            // the SAME handle with the live in-flight count.
+            expect(spinnerSpy).toHaveBeenCalledTimes(1);
+            expect(spinnerUpdates).toEqual([
+                "Draining HTTP requests — 2 in flight…",
+                "Draining HTTP requests — 1 in flight…",
+            ]);
+
+            // The summary still carries the peak seen across all ticks.
+            reporter.stepFinished(completedStep("http-drain", 412));
+            expect(captured.stdout()).toContain("3 request(s) were in flight");
         });
 
         test("progress ticks arriving after the drain finished are ignored — no resurrected spinner, no throw", async () => {

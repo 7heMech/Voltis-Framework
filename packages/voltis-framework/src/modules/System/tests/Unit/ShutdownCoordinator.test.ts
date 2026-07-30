@@ -24,6 +24,11 @@ import {
     ensureTestLoggerBootstrapped,
     installCapturingLogger,
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+
+// Real seconds of waiting (the watchdog's fixed 1s logger grace), so it
+// runs under the slow gate — `bun run test:all:slow` / CI executes it.
+const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 /**
  * Unit coverage for the phased graceful-shutdown workflow that
@@ -1068,13 +1073,13 @@ describe("ShutdownCoordinator", () => {
     describe("the overall watchdog", () => {
         test("abandons a run that outlives timeoutMs, naming the phase in flight and the module it was inside", async () => {
             const kernel = new FakeSystemKernel(recorder, {
-                userlandPass: stallingModuleHookPass("SlowBillingModule", 300),
+                userlandPass: stallingModuleHookPass("SlowBillingModule", 600),
             });
             const coordinator = createCoordinator({
                 recorder: recorder,
                 kernel: kernel,
                 logger: new FakeLogger(recorder),
-                timings: { httpDrainTimeoutMs: 5, timeoutMs: 40 },
+                timings: { httpDrainTimeoutMs: 5, timeoutMs: 200 },
             });
 
             const caught = expectTimedOutError(await runCapturingRejection(coordinator));
@@ -1082,15 +1087,15 @@ describe("ShutdownCoordinator", () => {
 
             expect(caught.stepInFlight).toBe("userland-module-hooks");
             expect(caught.stepDetail).toBe("SlowBillingModule");
-            expect(caught.timeoutMs).toBe(40);
+            expect(caught.timeoutMs).toBe(200);
             expect(caught.message).toBe(
-                "Graceful shutdown timed out after 40ms while step 'userland-module-hooks' (SlowBillingModule) was still running."
+                "Graceful shutdown timed out after 200ms while step 'userland-module-hooks' (SlowBillingModule) was still running."
             );
             expect(report.outcome).toBe("timed-out");
             expect(report.timedOut).toEqual({
                 step: "userland-module-hooks",
                 detail: "SlowBillingModule",
-                timeoutMs: 40,
+                timeoutMs: 200,
             });
             // The hung phase has no record — it never finished.
             expect(stepNamesOf(report)).toEqual(["http-drain", "app-callbacks"]);
@@ -1115,16 +1120,70 @@ describe("ShutdownCoordinator", () => {
             expect(reportFrom(caught).steps).toHaveLength(0);
         });
 
+        test("names 'app-callbacks' and the exact callback when an onShutdown callback is the phase that hangs", async () => {
+            // A hanging app-level cleanup is the most likely real-world
+            // shutdown hang; the diagnosis must name WHICH callback, not
+            // just the phase.
+            const coordinator = createCoordinator({
+                recorder: recorder,
+                kernel: new FakeSystemKernel(recorder),
+                logger: new FakeLogger(recorder),
+                callbacks: [
+                    (): void => { recorder.record("quickCallback"); },
+                    (): Promise<void> => new Promise<void>(() => {
+                        // Never settles — only the watchdog can end the run.
+                    }),
+                ],
+                timings: { httpDrainTimeoutMs: 5, timeoutMs: 200 },
+            });
+
+            const caught = expectTimedOutError(await runCapturingRejection(coordinator));
+
+            expect(caught.stepInFlight).toBe("app-callbacks");
+            expect(caught.stepDetail).toBe("callback #2");
+        });
+
+        slowTest("bounds the best-effort logger flush — a close() that never settles cannot hold the timed-out rejection open", async () => {
+            // The pin: concludeTimedOut races the flush against the fixed
+            // 1s watchdog logger grace. Without the race, an unsettled
+            // close() would hold the await forever — shutdown() would
+            // never reject and the process the watchdog exists to end
+            // would hang indefinitely.
+            const kernel = new FakeSystemKernel(recorder, {
+                userlandPass: stallingModuleHookPass("SlowBillingModule", 2_000),
+            });
+            const logger = new FakeLogger(recorder, () => new Promise<void>(() => {
+                // Never settles — the stalling log sink the grace exists for.
+            }));
+            const coordinator = createCoordinator({
+                recorder: recorder,
+                kernel: kernel,
+                logger: logger,
+                timings: { httpDrainTimeoutMs: 5, timeoutMs: 200 },
+            });
+
+            const startedAt = performance.now();
+            const caught = expectTimedOutError(await runCapturingRejection(coordinator));
+            const elapsedMs = performance.now() - startedAt;
+
+            expect(caught.stepInFlight).toBe("userland-module-hooks");
+            expect(logger.closeCallCount).toBe(1);
+            // Above the grace floor (the flush genuinely got its window)
+            // and far below the unbounded hang the race prevents.
+            expect(elapsedMs).toBeGreaterThan(900);
+            expect(elapsedMs).toBeLessThan(4_000);
+        }, 10_000);
+
         test("flushes the logger best-effort before throwing, so the timed-out diagnosis still reaches the transports", async () => {
             const kernel = new FakeSystemKernel(recorder, {
-                userlandPass: stallingModuleHookPass("SlowBillingModule", 300),
+                userlandPass: stallingModuleHookPass("SlowBillingModule", 600),
             });
             const logger = new FakeLogger(recorder);
             const coordinator = createCoordinator({
                 recorder: recorder,
                 kernel: kernel,
                 logger: logger,
-                timings: { httpDrainTimeoutMs: 5, timeoutMs: 40 },
+                timings: { httpDrainTimeoutMs: 5, timeoutMs: 200 },
             });
 
             expectTimedOutError(await runCapturingRejection(coordinator));
@@ -1139,14 +1198,14 @@ describe("ShutdownCoordinator", () => {
         test("still surfaces ShutdownTimedOutError when the best-effort logger close itself rejects, reporting the logger failure on stderr", async () => {
             const loggerCloseError = new Error("the file transport is already gone");
             const kernel = new FakeSystemKernel(recorder, {
-                userlandPass: stallingModuleHookPass("SlowBillingModule", 300),
+                userlandPass: stallingModuleHookPass("SlowBillingModule", 600),
             });
             const logger = new FakeLogger(recorder, async (): Promise<void> => { throw loggerCloseError; });
             const coordinator = createCoordinator({
                 recorder: recorder,
                 kernel: kernel,
                 logger: logger,
-                timings: { httpDrainTimeoutMs: 5, timeoutMs: 40 },
+                timings: { httpDrainTimeoutMs: 5, timeoutMs: 200 },
             });
 
             const stderrCapture = StderrCapture.install();
@@ -1170,7 +1229,7 @@ describe("ShutdownCoordinator", () => {
 
         test("mutes observers once the watchdog has concluded the run — a phase that finishes late cannot narrate past the ending", async () => {
             const kernel = new FakeSystemKernel(recorder, {
-                userlandPass: stallingModuleHookPass("SlowBillingModule", 150),
+                userlandPass: stallingModuleHookPass("SlowBillingModule", 600),
             });
             const observer = new RecordingShutdownObserver();
             const coordinator = createCoordinator({
@@ -1178,13 +1237,13 @@ describe("ShutdownCoordinator", () => {
                 kernel: kernel,
                 logger: new FakeLogger(recorder),
                 observers: [observer],
-                timings: { httpDrainTimeoutMs: 5, timeoutMs: 40 },
+                timings: { httpDrainTimeoutMs: 5, timeoutMs: 200 },
             });
 
             expectTimedOutError(await runCapturingRejection(coordinator));
             const notificationsAtTheEnding = [...observer.notifications];
 
-            await waitFor(350);
+            await waitFor(700);
 
             expect(observer.notifications).toEqual(notificationsAtTheEnding);
             expect(notificationsAtTheEnding).toContain("stepStarted:userland-module-hooks");
@@ -1195,23 +1254,29 @@ describe("ShutdownCoordinator", () => {
 
         test("keeps tearing down in the background after the watchdog fires — the abandoned sequence still disposes the container", async () => {
             const kernel = new FakeSystemKernel(recorder, {
-                userlandPass: stallingModuleHookPass("SlowBillingModule", 150),
+                userlandPass: stallingModuleHookPass("SlowBillingModule", 600),
             });
             const coordinator = createCoordinator({
                 recorder: recorder,
                 kernel: kernel,
                 logger: new FakeLogger(recorder),
-                timings: { httpDrainTimeoutMs: 5, timeoutMs: 40 },
+                timings: { httpDrainTimeoutMs: 5, timeoutMs: 200 },
             });
 
-            expectTimedOutError(await runCapturingRejection(coordinator));
+            const caught = expectTimedOutError(await runCapturingRejection(coordinator));
+            const partialReport = reportFrom(caught);
+            const stepsDeliveredAtTheEnding = partialReport.steps.length;
 
             expect(recorder.events()).not.toContain("kernel.container.dispose");
 
-            await waitFor(350);
+            await waitFor(700);
 
             expect(recorder.events()).toContain("kernel.shutdownFrameworkModules");
             expect(recorder.events()).toContain("kernel.container.dispose");
+            // The delivered report is a SNAPSHOT: steps the abandoned
+            // sequence keeps completing in the background must not grow a
+            // report the caller is already holding.
+            expect(partialReport.steps).toHaveLength(stepsDeliveredAtTheEnding);
         });
 
         test("lets a sequence that finishes inside timeoutMs complete cleanly — the watchdog is a ceiling, not a schedule", async () => {
@@ -1324,10 +1389,10 @@ describe("ShutdownCoordinator", () => {
             const stallingCoordinator = createCoordinator({
                 recorder: new ShutdownEventRecorder(),
                 kernel: new FakeSystemKernel(recorder, {
-                    userlandPass: stallingModuleHookPass("SlowBillingModule", 200),
+                    userlandPass: stallingModuleHookPass("SlowBillingModule", 600),
                 }),
                 logger: new FakeLogger(recorder),
-                timings: { httpDrainTimeoutMs: 5, timeoutMs: 40 },
+                timings: { httpDrainTimeoutMs: 5, timeoutMs: 200 },
             });
 
             const stepFailure = expectStepFailedError(await runCapturingRejection(failingCoordinator));
