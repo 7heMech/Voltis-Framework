@@ -166,13 +166,13 @@ export class ShutdownConsoleReporter implements ShutdownObserver
             const budget = timedOut === undefined ? report.durationMs : timedOut.timeoutMs;
 
             this.io.error(
-                `✗ Shutdown timed out after ${this.formatDuration(budget)} during ${describedStep} — forcing exit`
+                `${this.io.failureGlyph()}Shutdown timed out after ${this.formatDuration(budget)} during ${describedStep} — forcing exit`
             );
             return;
         }
 
         this.io.error(
-            `✗ Shutdown completed with failures in ${this.formatDuration(report.durationMs)} — exiting with code 1 (see logs)`
+            `${this.io.failureGlyph()}Shutdown completed with failures in ${this.formatDuration(report.durationMs)} — exiting with code 1 (see logs)`
         );
     }
 
@@ -232,7 +232,7 @@ export class ShutdownConsoleReporter implements ShutdownObserver
         // the echo boundary so a crafted name cannot smuggle terminal
         // escape sequences into the warning line.
         const detailSuffix = record.detail === null ? "" : ` (${this.io.sanitise(record.detail)})`;
-        this.io.warn(`⚠ Shutdown step '${record.step}'${detailSuffix} failed — continuing (details in the log)`);
+        this.io.warn(`${this.io.warningGlyph()}Shutdown step '${record.step}'${detailSuffix} failed — continuing (details in the log)`);
     }
 
     private endSpinner(): void

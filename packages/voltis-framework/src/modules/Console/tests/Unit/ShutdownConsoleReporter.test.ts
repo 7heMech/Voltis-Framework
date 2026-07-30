@@ -279,7 +279,7 @@ describe("ShutdownConsoleReporter", () => {
             captured.reporter.stepFinished(completedStep("framework-module-hooks", 6));
 
             expect(captured.stderrLines()).toEqual([
-                "⚠ Shutdown step 'userland-module-hooks' (BillingModule) failed — continuing (details in the log)",
+                "Shutdown step 'userland-module-hooks' (BillingModule) failed — continuing (details in the log)",
             ]);
             expect(captured.stdoutLines()).toEqual(["Modules stopped (10ms)"]);
         });
@@ -548,7 +548,7 @@ describe("ShutdownConsoleReporter", () => {
             captured.reporter.stepFinished(failedStep("userland-module-hooks", 4, hostileModuleName));
 
             expect(captured.stderrLines()).toEqual([
-                "⚠ Shutdown step 'userland-module-hooks' (Billing[31m]0;pwnedFAKE LINE) failed — continuing (details in the log)",
+                "Shutdown step 'userland-module-hooks' (Billing[31m]0;pwnedFAKE LINE) failed — continuing (details in the log)",
             ]);
             expect(captured.stderrText().includes("\u001B")).toBe(false);
             expect(captured.stderrText().includes("\u0007")).toBe(false);
@@ -560,7 +560,7 @@ describe("ShutdownConsoleReporter", () => {
             captured.reporter.stepFinished(failedStep("http-drain", 88, null));
 
             expect(captured.stderrLines()).toEqual([
-                "⚠ Shutdown step 'http-drain' failed — continuing (details in the log)",
+                "Shutdown step 'http-drain' failed — continuing (details in the log)",
             ]);
             expect(captured.stdoutText()).not.toContain("HTTP drained");
         });
@@ -571,7 +571,7 @@ describe("ShutdownConsoleReporter", () => {
             captured.reporter.stepFinished(failedStep("app-callbacks", 3, "callback #2"));
 
             expect(captured.stderrLines()).toEqual([
-                "⚠ Shutdown step 'app-callbacks' (callback #2) failed — continuing (details in the log)",
+                "Shutdown step 'app-callbacks' (callback #2) failed — continuing (details in the log)",
             ]);
             expect(captured.stdoutText()).not.toContain("Shutdown callbacks complete");
         });
@@ -582,7 +582,7 @@ describe("ShutdownConsoleReporter", () => {
             captured.reporter.stepFinished(failedStep("framework-module-hooks", 5, null));
 
             expect(captured.stderrLines()).toEqual([
-                "⚠ Shutdown step 'framework-module-hooks' failed — continuing (details in the log)",
+                "Shutdown step 'framework-module-hooks' failed — continuing (details in the log)",
             ]);
             expect(captured.stderrText()).not.toContain("null");
         });
@@ -596,7 +596,7 @@ describe("ShutdownConsoleReporter", () => {
             // a teardown failure must never be verbosity-gated into silence.
             expect(captured.stdoutText()).toBe("");
             expect(captured.stderrLines()).toEqual([
-                "⚠ Shutdown step 'container-dispose' failed — continuing (details in the log)",
+                "Shutdown step 'container-dispose' failed — continuing (details in the log)",
             ]);
         });
 
@@ -614,8 +614,8 @@ describe("ShutdownConsoleReporter", () => {
                 "Modules stopped (4ms)",
             ]);
             expect(captured.stderrLines()).toEqual([
-                "⚠ Shutdown step 'app-callbacks' (callback #1) failed — continuing (details in the log)",
-                "✗ Shutdown completed with failures in 1.5s — exiting with code 1 (see logs)",
+                "Shutdown step 'app-callbacks' (callback #1) failed — continuing (details in the log)",
+                "Shutdown completed with failures in 1.5s — exiting with code 1 (see logs)",
             ]);
         });
     });
@@ -633,7 +633,7 @@ describe("ShutdownConsoleReporter", () => {
             }));
 
             expect(captured.stderrLines()).toEqual([
-                "✗ Shutdown timed out after 30.0s during 'userland-module-hooks' (BillingModule) — forcing exit",
+                "Shutdown timed out after 30.0s during 'userland-module-hooks' (BillingModule) — forcing exit",
             ]);
             expect(captured.stderrText()).not.toContain("30.5s");
             expect(captured.stdoutText()).toBe("");
@@ -655,7 +655,7 @@ describe("ShutdownConsoleReporter", () => {
             }));
 
             expect(captured.stderrLines()).toEqual([
-                "✗ Shutdown timed out after 30.0s during 'userland-module-hooks' (Billing]0;pwnedModule) — forcing exit",
+                "Shutdown timed out after 30.0s during 'userland-module-hooks' (Billing]0;pwnedModule) — forcing exit",
             ]);
             expect(captured.stderrText().includes("\u001B")).toBe(false);
             expect(captured.stderrText().includes("\u0007")).toBe(false);
@@ -671,7 +671,7 @@ describe("ShutdownConsoleReporter", () => {
             }));
 
             expect(captured.stderrLines()).toEqual([
-                "✗ Shutdown timed out after 30.0s during 'http-drain' — forcing exit",
+                "Shutdown timed out after 30.0s during 'http-drain' — forcing exit",
             ]);
         });
 
@@ -683,7 +683,7 @@ describe("ShutdownConsoleReporter", () => {
             captured.reporter.shutdownFinished(timedOutReport(31_234));
 
             expect(captured.stderrLines()).toEqual([
-                "✗ Shutdown timed out after 31.2s during an unknown step — forcing exit",
+                "Shutdown timed out after 31.2s during an unknown step — forcing exit",
             ]);
             expect(captured.stderrText()).not.toContain("undefined");
         });
@@ -696,7 +696,7 @@ describe("ShutdownConsoleReporter", () => {
             captured.reporter.shutdownFinished(failedReport(1_234));
 
             expect(captured.stderrLines()).toEqual([
-                "✗ Shutdown completed with failures in 1.2s — exiting with code 1 (see logs)",
+                "Shutdown completed with failures in 1.2s — exiting with code 1 (see logs)",
             ]);
             expect(captured.stderrText()).not.toContain("timed out");
             expect(captured.stdoutText()).toBe("");
@@ -791,7 +791,7 @@ describe("ShutdownConsoleReporter", () => {
             }));
 
             expect(captured.stderrLines()).toEqual([
-                "✗ Shutdown timed out after 30.0s during 'framework-module-hooks' (LoggingFrameworkModule) — forcing exit",
+                "Shutdown timed out after 30.0s during 'framework-module-hooks' (LoggingFrameworkModule) — forcing exit",
             ]);
         });
 
@@ -801,7 +801,7 @@ describe("ShutdownConsoleReporter", () => {
             captured.reporter.shutdownFinished(failedReport(400));
 
             expect(captured.stderrLines()).toEqual([
-                "✗ Shutdown completed with failures in 400ms — exiting with code 1 (see logs)",
+                "Shutdown completed with failures in 400ms — exiting with code 1 (see logs)",
             ]);
         });
 
@@ -888,7 +888,7 @@ describe("ShutdownConsoleReporter", () => {
 
             expect(captured.stdoutLines()).toEqual(["  logger-close failed (7ms)"]);
             expect(captured.stderrLines()).toEqual([
-                "⚠ Shutdown step 'logger-close' failed — continuing (details in the log)",
+                "Shutdown step 'logger-close' failed — continuing (details in the log)",
             ]);
         });
     });
@@ -1021,7 +1021,7 @@ describe("ShutdownConsoleReporter", () => {
             captured.reporter.stepFinished(failedStep("userland-module-hooks", 2, "Billing🙂Module"));
 
             expect(captured.stderrLines()).toEqual([
-                "⚠ Shutdown step 'userland-module-hooks' (Billing🙂Module) failed — continuing (details in the log)",
+                "Shutdown step 'userland-module-hooks' (Billing🙂Module) failed — continuing (details in the log)",
             ]);
         });
 
@@ -1031,7 +1031,7 @@ describe("ShutdownConsoleReporter", () => {
             captured.reporter.stepFinished(failedStep("app-callbacks", 2, ""));
 
             expect(captured.stderrLines()).toEqual([
-                "⚠ Shutdown step 'app-callbacks' () failed — continuing (details in the log)",
+                "Shutdown step 'app-callbacks' () failed — continuing (details in the log)",
             ]);
         });
 
@@ -1043,7 +1043,7 @@ describe("ShutdownConsoleReporter", () => {
 
             expect(captured.stderrLines()).toEqual([
                 "Force quit — second SIGINT received during shutdown; exiting immediately.",
-                "✗ Shutdown completed with failures in 120ms — exiting with code 1 (see logs)",
+                "Shutdown completed with failures in 120ms — exiting with code 1 (see logs)",
             ]);
         });
     });
