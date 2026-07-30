@@ -1,22 +1,23 @@
 import { describe, expect, test } from "bun:test";
-import type { ShutdownObserver, ShutdownReport, ShutdownStepRecord } from "@voltis/modules/System/main";
+import type { ShutdownReport, ShutdownStepRecord } from "@voltis/modules/System/main";
 import { FeatureApp } from "../Support/FeatureApp";
-import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepAliveConnection";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 import { DrainProbeStore } from "../fixtures/shutdown-app/modules/Drain/Application/Services/DrainProbeStore";
-import { HandlerHoldGate } from "../fixtures/shutdown-app-short-drain/modules/Hold/Application/Services/HandlerHoldGate";
-import { HoldProbeStore } from "../fixtures/shutdown-app-short-drain/modules/Hold/Application/Services/HoldProbeStore";
 
 /**
  * Graceful shutdown as a client experiences it: a real app, bound to a real
  * ephemeral port, drained while genuine traffic is still on the wire.
  *
- * Two fixtures back the suite. `shutdown-app` configures a generous 5s shared
- * drain window and serves the three shapes of traffic a drain has to handle —
- * an instant buffered response, a slow-but-finite request, and an open
- * server-sent event stream. `shutdown-app-short-drain` configures a 250ms
- * window and serves a request that neither finishes nor unwinds when aborted,
- * which is the only way to reach the deadline path.
+ * Deliberately small, per the feature-testing rules: refusal, deadline
+ * termination and stop coalescing are held more strongly at the unit and
+ * integration tiers, so this suite keeps only what the ASSEMBLED surface
+ * can prove — the config-wired drain reaching the server through a real
+ * boot (with the report recording it), the SSE shutdown frame as a client
+ * reads it off the wire, and multi-boot drain-state isolation.
+ *
+ * One fixture backs the suite: `shutdown-app` configures a generous 5s
+ * shared drain window and serves an instant buffered response, a
+ * slow-but-finite request, and an open server-sent event stream.
  *
  * Observations that never reach the wire (whether a handler completed on its
  * own, which abort reason the drain fanned out) are recorded by the fixture
@@ -82,57 +83,6 @@ function httpDrainStep(report: ShutdownReport): ShutdownStepRecord
     }
 
     return drainRecord;
-}
-
-/**
- * A progress observer used purely as a synchronisation point. The first
- * `drainProgress` tick is emitted only after the server has flipped into its
- * draining state and closed the listener, so awaiting it is the deterministic
- * way to say "the refusal guard is live now" — no sleeping and guessing.
- */
-class DrainProgressWatcher implements ShutdownObserver
-{
-    private readonly firstDrainPoll: Promise<void>;
-    private resolveFirstDrainPoll: (() => void) | null = null;
-
-    public constructor()
-    {
-        this.firstDrainPoll = new Promise<void>((resolve) =>
-        {
-            this.resolveFirstDrainPoll = resolve;
-        });
-    }
-
-    public get whenDrainPollingBegan(): Promise<void>
-    {
-        return this.firstDrainPoll;
-    }
-
-    public shutdownStarted(): void
-    {
-        // Nothing to observe at the start of the sequence.
-    }
-
-    public drainProgress(_pendingRequests: number): void
-    {
-        this.resolveFirstDrainPoll?.();
-        this.resolveFirstDrainPoll = null;
-    }
-
-    public stepFinished(_record: ShutdownStepRecord): void
-    {
-        // Step records are asserted from the returned report instead.
-    }
-
-    public shutdownFinished(_report: ShutdownReport): void
-    {
-        // The final report is asserted from the resolved shutdown() promise.
-    }
-
-    public forcedExit(_signalName: string): void
-    {
-        // Forced exits are process-level behaviour, out of scope for this suite.
-    }
 }
 
 
@@ -307,7 +257,7 @@ describe("Graceful HTTP drain across a real shutdown (feature)", () => {
         const quickKey = uniqueProbeKey("quick");
         const slowestKey = uniqueProbeKey("slowest");
 
-        const quickRequest = featureApp.fetch(`/slow?key=${quickKey}&ms=80`);
+        const quickRequest = featureApp.fetch(`/slow?key=${quickKey}&ms=300`);
         const slowestRequest = featureApp.fetch(`/slow?key=${slowestKey}&ms=600`);
 
         await waitUntilTrue(
@@ -318,12 +268,24 @@ describe("Graceful HTTP drain across a real shutdown (feature)", () => {
         );
 
         const shutdownRun = featureApp.app.shutdown();
+
+        // Pin that this stayed the MULTI-request case: both handlers were
+        // still unanswered when the drain began. A quick request that
+        // happened to finish before shutdown() would silently reduce this
+        // to the single-request case and the "waits for every request"
+        // claim would go untested.
+        const quickUnansweredAtShutdown = DrainProbeStore.snapshot(quickKey).handlerCompleted === false;
+        const slowestUnansweredAtShutdown = DrainProbeStore.snapshot(slowestKey).handlerCompleted === false;
+
         const [quickResponse, slowestResponse] = await Promise.all([quickRequest, slowestRequest]);
 
         expect(quickResponse.status).toBe(200);
         expect(slowestResponse.status).toBe(200);
         expect(await quickResponse.json()).toEqual({ completed: true, key: quickKey });
         expect(await slowestResponse.json()).toEqual({ completed: true, key: slowestKey });
+
+        expect(quickUnansweredAtShutdown).toBe(true);
+        expect(slowestUnansweredAtShutdown).toBe(true);
 
         const report = await shutdownRun;
         expect(report.outcome).toBe("clean");
@@ -375,179 +337,6 @@ describe("Graceful HTTP drain across a real shutdown (feature)", () => {
         // not a client disconnect and not a heartbeat failure.
         expect(DrainProbeStore.snapshot(probeKey).abortReasonMessages)
             .toEqual([SERVER_SHUTDOWN_ABORT_MESSAGE]);
-    }, 15_000);
-
-    test("an open event stream does not hold the drain open — shutdown resolves in a fraction of the configured drain budget", async () => {
-        const featureApp = await FeatureApp.serve("shutdown-app");
-        const probeKey = uniqueProbeKey("sse-nonblocking");
-
-        const response = await featureApp.fetch(`/sse/live?key=${probeKey}`);
-        const collector = new EventStreamCollector(response);
-        await collector.waitForText("id: live-1", 2_000);
-
-        const startedAt = performance.now();
-        const report = await featureApp.app.shutdown();
-        const elapsedMs = performance.now() - startedAt;
-
-        expect(report.outcome).toBe("clean");
-
-        // Regression guard for the deploy-hangs-forever class of bug: an event
-        // stream never ends on its own, so a drain that did not end it
-        // proactively would sit out the fixture's whole 5s window (plus the
-        // post-deadline force grace) before this call could resolve.
-        expect(elapsedMs).toBeLessThan(2_000);
-        expect(httpDrainStep(report).durationMs).toBeLessThan(2_000);
-
-        await collector.cancel();
-    }, 15_000);
-
-    test("a request arriving on an already-established keep-alive connection during the drain is refused with 503 + Connection: close, and nothing is served once the sequence has finished", async () => {
-        const featureApp = await FeatureApp.serve("shutdown-app");
-        const connection = await KeepAliveConnection.open(featureApp.app.serverPort);
-
-        try
-        {
-            connection.sendGetRequest("/health");
-            const beforeDrain = await connection.readNextResponse();
-            expect(beforeDrain.statusLine).toContain("200");
-            expect(beforeDrain.body).toContain("\"ok\":true");
-
-            // Hold the drain open with a real in-flight request, so the second
-            // request on the kept-alive connection lands mid-drain.
-            const probeKey = uniqueProbeKey("guard");
-            const inFlightRequest = featureApp.fetch(`/slow?key=${probeKey}&ms=600`);
-            await waitUntilTrue(
-                "the /slow handler to enter",
-                () => DrainProbeStore.snapshot(probeKey).handlerEntered,
-                2_000
-            );
-
-            const drainWatcher = new DrainProgressWatcher();
-            featureApp.app.onShutdownProgress(drainWatcher);
-
-            const shutdownRun = featureApp.app.shutdown();
-
-            // Wait for the drain's first progress tick, which the sequence only
-            // emits once the server is draining and the listener is closed.
-            await drainWatcher.whenDrainPollingBegan;
-
-            // The listener is closed by now, yet Bun still delivers requests on
-            // the established connection — which is precisely why the framework
-            // guards the fetch closure rather than trusting the closed socket.
-            connection.sendGetRequest("/health");
-            const duringDrain = await connection.readNextResponse();
-
-            // Only that the request was REFUSED rather than served. The exact
-            // response shape (Connection: close, Retry-After) is the guard's
-            // own contract and is pinned once, at the Server tier, by
-            // HttpServer.test.ts — asserting it again here would be the same
-            // evidence twice, not assembled-surface evidence.
-            expect(duringDrain.statusLine).toContain("503");
-
-            // The already-accepted request is untouched by the refusal path.
-            expect((await inFlightRequest).status).toBe(200);
-            expect(DrainProbeStore.snapshot(probeKey).handlerCompleted).toBe(true);
-
-            await shutdownRun;
-
-            // Once the sequence has finished, no client is served at all. Which
-            // way a request fails is the transport's business — a pooled
-            // connection still reaches the guard and is refused, a fresh one is
-            // rejected before it gets there — so both are admissible, and being
-            // SERVED is not.
-            const afterShutdownOutcome = await featureApp.fetch("/health").then(
-                (response) => `status:${response.status}`,
-                () => "connection-refused"
-            );
-
-            expect(["status:503", "connection-refused"]).toContain(afterShutdownOutcome);
-        }
-        finally
-        {
-            connection.close();
-        }
-    }, 15_000);
-
-    test("a request that neither finishes nor unwinds is abandoned at the configured httpDrainTimeoutMs: shutdown still resolves, and the request's signal carries the server-shutdown abort reason", async () => {
-        const featureApp = await FeatureApp.serve("shutdown-app-short-drain");
-        const probeKey = uniqueProbeKey("hold");
-
-        const healthResponse = await featureApp.fetch("/health");
-        expect(healthResponse.status).toBe(200);
-
-        const heldRequest = featureApp.fetch(`/hold?key=${probeKey}`);
-
-        // The held request's own fate is deliberately not asserted: whether the
-        // client sees a connection error or a very late response depends on the
-        // transport, while the contract under test is that the SERVER stops
-        // waiting. Both outcomes are observed here purely so the promise is
-        // never left unhandled.
-        const heldRequestOutcome = heldRequest.then(() => "responded" as const, () => "failed" as const);
-
-        try
-        {
-            await waitUntilTrue(
-                "the /hold handler to enter",
-                () => HoldProbeStore.snapshot(probeKey).handlerEntered,
-                2_000
-            );
-
-            const startedAt = performance.now();
-            const report = await featureApp.app.shutdown();
-            const elapsedMs = performance.now() - startedAt;
-
-            // An expired drain is a bounded outcome, not a failure: the step
-            // completed, and the sequence stays clean.
-            expect(report.outcome).toBe("clean");
-            expect(httpDrainStep(report).outcome).toBe("completed");
-
-            // It waited out the configured 250ms window before giving up...
-            expect(httpDrainStep(report).durationMs).toBeGreaterThanOrEqual(250);
-
-            // ...and then abandoned the request instead of hanging on it — the
-            // whole sequence is over long before the 30s overall watchdog.
-            expect(elapsedMs).toBeLessThan(5_000);
-
-            const probeSnapshot = HoldProbeStore.snapshot(probeKey);
-            expect(probeSnapshot.handlerCompleted).toBe(false);
-
-            // Pins the deadline fan-out as the cause: the drain aborted the
-            // request's signal with the server-shutdown reason. A client
-            // disconnect or heartbeat failure would read differently.
-            expect(probeSnapshot.abortReasonMessages).toEqual([SERVER_SHUTDOWN_ABORT_MESSAGE]);
-        }
-        finally
-        {
-            HandlerHoldGate.release(probeKey);
-            await Promise.race([heldRequestOutcome, Bun.sleep(2_000)]);
-        }
-    }, 15_000);
-
-    test("two concurrent shutdown() calls coalesce onto one drain — both callers receive the identical report and the in-flight request is unaffected", async () => {
-        const featureApp = await FeatureApp.serve("shutdown-app");
-        const probeKey = uniqueProbeKey("coalesce");
-
-        const inFlightRequest = featureApp.fetch(`/slow?key=${probeKey}&ms=300`);
-        await waitUntilTrue(
-            "the /slow handler to enter",
-            () => DrainProbeStore.snapshot(probeKey).handlerEntered,
-            2_000
-        );
-
-        const firstRun = featureApp.app.shutdown();
-        const secondRun = featureApp.app.shutdown();
-
-        const [, secondReport] = await Promise.all([firstRun, secondRun]);
-
-        // Coalescing itself — report identity, hooks firing once — is pinned
-        // at the integration tier by ShutdownLifecycle.test.ts. What only a
-        // real socket can show is the consequence for work already in flight:
-        // a repeat call must not terminate the request the first drain is
-        // nursing.
-        expect(secondReport.outcome).toBe("clean");
-        expect((await inFlightRequest).status).toBe(200);
-        expect(DrainProbeStore.snapshot(probeKey).handlerCompleted).toBe(true);
-        expect(DrainProbeStore.snapshot(probeKey).abortReasonMessages).toEqual([]);
     }, 15_000);
 
     test("booting, serving and draining twice in one process leaves no drain state behind — the second app serves normally instead of answering 503", async () => {

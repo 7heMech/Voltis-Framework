@@ -9,10 +9,9 @@ import { env } from "@voltis/modules/Config/Helpers/env";
 //
 // The `shutdown` block sets a generous SHARED drain window: every request this
 // fixture serves finishes in well under a second, so a drain that runs anywhere
-// near this budget has genuinely failed to end something. The budget-expiry
-// scenario lives in the sibling `shutdown-app-short-drain` fixture instead — a
-// config file is evaluated once per process, so one fixture cannot carry two
-// different budgets.
+// near this budget has genuinely failed to end something. (Budget-expiry
+// termination is pinned at the Server unit tier, where the window is a direct
+// stop() argument rather than a per-process config file.)
 export const appConfig = {
     name: env<string>("APP_NAME", "ShutdownDrainFixtureApp"),
     // Required at boot — HttpFrameworkModule validates app.url (present + format).

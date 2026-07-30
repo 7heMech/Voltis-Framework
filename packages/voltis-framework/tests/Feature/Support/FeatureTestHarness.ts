@@ -74,19 +74,35 @@ export class FeatureTestHarness
         });
 
         afterEach(async () => {
-            await FeatureApp.shutdownAll();
-            await FeatureFixtureComposer.removeAll();
-            FeatureTestHarness.resetFrameworkGlobals();
-
-            for (const [variableName, originalValue] of envSnapshot)
+            // Nested finally: `shutdownAll()` deliberately rethrows a failed
+            // teardown, and fixture removal can fail on its own — neither
+            // may skip the globals reset or the env restore, or one failing
+            // test would poison every later suite sharing the process.
+            try
             {
-                if (originalValue === undefined)
+                await FeatureApp.shutdownAll();
+            }
+            finally
+            {
+                try
                 {
-                    delete Bun.env[variableName];
+                    await FeatureFixtureComposer.removeAll();
                 }
-                else
+                finally
                 {
-                    Bun.env[variableName] = originalValue;
+                    FeatureTestHarness.resetFrameworkGlobals();
+
+                    for (const [variableName, originalValue] of envSnapshot)
+                    {
+                        if (originalValue === undefined)
+                        {
+                            delete Bun.env[variableName];
+                        }
+                        else
+                        {
+                            Bun.env[variableName] = originalValue;
+                        }
+                    }
                 }
             }
         });

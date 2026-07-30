@@ -1530,8 +1530,23 @@ describe("ShutdownCoordinator", () => {
                 observers: [stepStartAgnosticObserver],
             });
 
-            const report = await coordinator.run();
+            const stderrCapture = StderrCapture.install();
+            let report: ShutdownReport;
 
+            try
+            {
+                report = await coordinator.run();
+            }
+            finally
+            {
+                stderrCapture.restore();
+            }
+
+            // The assertion that makes the optional-call guard falsifiable:
+            // without the `?.`, the TypeError is swallowed by the observer
+            // containment and surfaces ONLY as its stderr diagnostic — so
+            // an empty stderr is what proves the guard, not the clean run.
+            expect(stderrCapture.text()).toBe("");
             expect(report.outcome).toBe("clean");
             expect(stepStartAgnosticObserver.notifications).toEqual([
                 "shutdownStarted",

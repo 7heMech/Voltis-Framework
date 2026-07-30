@@ -204,6 +204,13 @@ describe("Signal-driven graceful shutdown of a spawned application process", () 
                 app.signal("SIGINT");
 
                 const inFlightOutcome = await inFlightRequest;
+
+                // The narrative already carried the shutdown line while the
+                // request was still unanswered — pinning genuine overlap
+                // rather than a shutdown that began after the response.
+                const narrativeWhenResponseArrived = app.standardOutput;
+                expect(narrativeWhenResponseArrived).toContain("Received SIGINT; beginning graceful shutdown");
+
                 const exit = await app.waitForExit();
 
                 expect(inFlightOutcome).toEqual({
@@ -238,6 +245,13 @@ describe("Signal-driven graceful shutdown of a spawned application process", () 
                 app.signal("SIGTERM");
 
                 const inFlightOutcome = await inFlightRequest;
+
+                // The narrative already carried the shutdown line while the
+                // request was still unanswered — pinning genuine overlap
+                // rather than a shutdown that began after the response.
+                const narrativeWhenResponseArrived = app.standardOutput;
+                expect(narrativeWhenResponseArrived).toContain("Received SIGINT; beginning graceful shutdown");
+
                 const exit = await app.waitForExit();
 
                 expect(inFlightOutcome).toEqual({
