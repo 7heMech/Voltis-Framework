@@ -105,10 +105,14 @@ export default tseslint.config(
     },
     {
         // The Config module's EnvReader is the only place legitimately allowed
-        // to read raw environment variables directly.
+        // to read raw environment variables directly. The feature-test
+        // harness shares the exemption: it snapshots/restores env vars
+        // around tests and builds spawn environments at the process
+        // boundary — both inherently raw-env work.
         files: [
             '**/Config/Env/**/*.ts',
             '**/Testing/Internal/**/*.ts',
+            '**/tests/Feature/Support/**/*.ts',
             '**/*.test.ts',
         ],
         rules: {

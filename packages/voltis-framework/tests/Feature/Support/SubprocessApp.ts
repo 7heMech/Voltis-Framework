@@ -63,8 +63,12 @@ export class SubprocessApp
     private static readonly TERMINATE_WAIT_TIMEOUT_MS: number = 5_000;
 
     // The framework's own startup line, which also carries the OS-assigned
-    // port the fixture bound (its configured `app.port` is 0).
-    private static readonly SERVER_READY_PATTERN: RegExp = /HTTP server started on (\S+?):(\d+)/;
+    // port the fixture bound (its configured `app.port` is 0). Anchored to
+    // the line terminator: the pattern runs against an accumulating pipe
+    // buffer, and without the anchor a poll landing mid-chunk could
+    // capture a TRUNCATED port ("...:5" of ":5341") and point every
+    // subsequent fetch at a port the app never bound.
+    private static readonly SERVER_READY_PATTERN: RegExp = /HTTP server started on (\S+?):(\d+)\r?\n/;
 
     private readonly childProcess: Bun.Subprocess<"ignore", "pipe", "pipe">;
     private readonly fixtureBasePath: string;
@@ -100,7 +104,7 @@ export class SubprocessApp
         const childProcess = Bun.spawn({
             cmd: ["bun", "main.ts"],
             cwd: fixtureBasePath,
-            env: { ...Bun.env, ...(options.env ?? {}) },
+            env: { ...SubprocessApp.minimalSpawnEnvironment(), ...(options.env ?? {}) },
             stdin: "ignore",
             stdout: "pipe",
             stderr: "pipe",
@@ -431,5 +435,30 @@ export class SubprocessApp
     private static fixturePath(fixtureName: string): string
     {
         return fileURLToPath(new URL(`../fixtures/${fixtureName}`, import.meta.url));
+    }
+
+    /**
+     * The minimal environment a spawned fixture needs to run `bun` at all —
+     * deliberately NOT the runner's full environment. The spawn is hermetic
+     * by construction: an ambient `APP_ENV` or `LOG_LEVEL` in a developer's
+     * shell (or CI) can never change what a fixture boots. Only the
+     * fixture's own `env.schema.ts` defaults and the caller's explicit
+     * `options.env` overrides decide that.
+     */
+    private static minimalSpawnEnvironment(): Record<string, string>
+    {
+        const spawnEnvironment: Record<string, string> = {};
+
+        for (const variableName of ["PATH", "HOME", "TMPDIR"])
+        {
+            const inheritedValue = Bun.env[variableName];
+
+            if (inheritedValue !== undefined)
+            {
+                spawnEnvironment[variableName] = inheritedValue;
+            }
+        }
+
+        return spawnEnvironment;
     }
 }

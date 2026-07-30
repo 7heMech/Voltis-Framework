@@ -34,27 +34,6 @@ import { SubprocessApp } from "../Support/SubprocessApp";
 
 const SHUTDOWN_SIGNALS_FIXTURE = "shutdown-signals-app";
 
-/**
- * Every knob the fixture's `env.schema.ts` declares, pinned explicitly. The
- * spawned child inherits the runner's environment, so leaving one unset would
- * let a value in the developer's own shell decide what the test boots.
- */
-const FIXTURE_ENV_DEFAULTS: Readonly<Record<string, string>> = {
-    APP_HOSTNAME: "127.0.0.1",
-    APP_PORT: "0",
-    APP_SHUTDOWN_TIMEOUT_MS: "30000",
-    APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS: "10000",
-    SHUTDOWN_FIXTURE_HANG_CALLBACK: "false",
-    // The observer knobs matter doubly: an ambient "true" in the runner's
-    // shell would attach the fixture observer in every test, suppressing
-    // the framework's fallback "Forced exit" stderr line and turning the
-    // not.toContain assertions below vacuously green.
-    SHUTDOWN_FIXTURE_ATTACH_OBSERVER: "false",
-    SHUTDOWN_FIXTURE_OBSERVER_THROWS: "false",
-    SHUTDOWN_FIXTURE_PROGRAMMATIC_SHUTDOWN: "false",
-    SHUTDOWN_FIXTURE_SLOW_CALLBACK_MS: "0",
-};
-
 // A signal sent within this many milliseconds of the first is treated by the
 // framework as the same operator action echoed through the process group and
 // wrapper forwarding. Mirrored from
@@ -64,12 +43,18 @@ const DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS = 500;
 
 const PROCESS_TEST_TIMEOUT_MS = 30_000;
 
+/**
+ * Spawn the fixture with only the overrides a test explicitly sets.
+ * `SubprocessApp` spawns hermetically — an ambient env var in the runner's
+ * shell never reaches the child — so every unset knob resolves to the
+ * fixture's own `env.schema.ts` default, no per-test pinning needed.
+ */
 function startShutdownSignalsApp(
     envOverrides: Readonly<Record<string, string>> = {}
 ): Promise<SubprocessApp>
 {
     return SubprocessApp.start(SHUTDOWN_SIGNALS_FIXTURE, {
-        env: { ...FIXTURE_ENV_DEFAULTS, ...envOverrides },
+        env: envOverrides,
     });
 }
 
