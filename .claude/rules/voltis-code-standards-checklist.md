@@ -6,6 +6,8 @@ A short checklist of the standards violations that keep surviving into code revi
 
 Read it **before** writing code, refer to it **during**, and sweep the finished diff against it **after** — before reporting the work done. That last pass is part of "done", not an optional extra.
 
+The sweep is eyes-on-the-diff work: read the changed hunks once with the list in hand, asking of each item whether a maintainer with no context would misread the code. Construct whatever searches help at the time — no canned commands here; they rot against the codebase's real style and go quietly blind. When something is flagged, confirm the line is genuinely this change's own — a pre-existing line that merely moved in a re-indent is not this change's to fix.
+
 Keep the list short. Add to it only when a review turns up a *recurring* miss, and keep every entry concrete.
 
 ---
@@ -107,19 +109,3 @@ A field initialised to a value that is not yet the case is a lie the debugger wi
 - Do not flip a mode flag before the operation that commits the mode has succeeded.
 
 If a nullable field feels awkward, that awkwardness is the honest cost of the value genuinely not existing yet — pay it rather than hiding it behind a plausible default.
-
----
-
-## The sweep
-
-Scan the diff you produced against every item above. A few mechanical starting points:
-
-```bash
-# Empty and comment-only catch blocks, and the promise form
-grep -rnE "catch\s*(\([^)]*\))?\s*\{\s*$" --include="*.ts" src/ | head
-grep -rn "catch(() => {})" --include="*.ts" src/
-```
-
-Greps only catch the mechanical items — 3 through 6 need eyes on the diff. Read the changed hunks once, asking of each: *would a maintainer with no context misread this?*
-
-When a sweep flags a line, check whether it is genuinely yours (`git diff master -- '*.ts' | grep -E "^\+.*<pattern>"`) before acting — a pre-existing line that merely moved during a re-indent is not this change's to fix.
