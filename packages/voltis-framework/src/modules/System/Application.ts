@@ -25,8 +25,9 @@ import { LoggerConfigurator } from "@voltis/modules/Logging/Config/LoggerConfigu
 import type { LoggingConfigShape } from "@voltis/modules/Logging/Config/LoggingConfig";
 import { LoggingConfigMissingError } from "@voltis/modules/Logging/Config/LoggingConfigMissingError";
 import { log } from "@voltis/modules/Logging/Helpers/log";
-import type { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { Logger } from "@voltis/modules/Logging/Logger";
+import { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
 import { AppConfigMissingError } from "@voltis/modules/System/Config/AppConfigMissingError";
 import type { AppShutdownConfigShape, ResolvedShutdownConfig } from "@voltis/modules/System/Config/ShutdownConfig";
 import {
@@ -102,6 +103,12 @@ export class Application
     // is capped for the whole command run. Null (the default, and always
     // for serve/HTTP boots) leaves the configured levels untouched.
     private consoleTransportLevelFloor: LogLevel | null = null;
+
+    // Set by bootForCommand() for a detached serve child (`serve
+    // --detached`): applyLoggerConfig() swaps the console transport for a
+    // NullTransport and the phase-1 pre-config logger is silenced, so
+    // structured logs flow only to the file transports.
+    private consoleTransportSuppressed: boolean = false;
 
     // Captured at construction, logged at boot start (see boot()).
     private readonly configuredKernelChannels: readonly string[];
@@ -547,8 +554,20 @@ export class Application
     public async bootForCommand(argumentVector: readonly string[]): Promise<void>
     {
         this.consoleTransportLevelFloor = ConsoleBootLoggingPolicy.resolveConsoleTransportFloor(argumentVector);
+        this.consoleTransportSuppressed = ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(argumentVector);
 
-        if (this.consoleTransportLevelFloor !== null)
+        if (this.consoleTransportSuppressed === true)
+        {
+            // A detached serve child's stdout is a capture file nobody
+            // tails. Phase 1 of the logger bootstrap is console-only, and
+            // the root gate treats a SILENT minimum as suppress-all — the
+            // pre-config equivalent of the NullTransport swap that
+            // applyLoggerConfig() performs for phase 2. Genuine pre-config
+            // fatals still reach the capture file: FatalBootErrorReporter
+            // writes via console.error, bypassing the logger by design.
+            this.logger.setLevel(LogLevel.SILENT);
+        }
+        else if (this.consoleTransportLevelFloor !== null)
         {
             // Phase 1 of the logger bootstrap is console-only, so its
             // global minimum IS the console minimum. The floor is always
@@ -597,7 +616,8 @@ export class Application
             log().channel("Application").info("Configuration loaded successfully.");
 
             this.requireApplicationConfig();
-            this.resolvedShutdownConfig = this.resolveShutdownConfig();
+            const resolvedShutdownConfig = this.resolveShutdownConfig();
+            this.resolvedShutdownConfig = resolvedShutdownConfig;
             this.applyLoggerConfig();
             this.configureCorsFromConfig();
 
@@ -616,6 +636,22 @@ export class Application
             const hostname = this.requireConfigRepository().getOrFail<string>("app.hostname");
             const port = this.requireConfigRepository().getOrFail<number>("app.port");
 
+            // The single-instance guard + status recorder is built here —
+            // not in the kernel — because everything the on-disk record
+            // needs (app identity, the resolved shutdown budget, the
+            // configured log file paths) lives on the Application at this
+            // point in the boot. `run()` arms it via ServerManager.
+            const instanceRecorder = new ServerInstanceRecorder({
+                basePath: this.basePath,
+                metadata: {
+                    appName: this.applicationName,
+                    environment: this.currentEnvironment(),
+                    resolvedShutdownTimeoutMs: resolvedShutdownConfig.timeoutMs,
+                    entry: process.argv[1] ?? "unknown",
+                    logFiles: this.logger.describeFileTransportPaths(),
+                },
+            });
+
             log().channel("Application").info("Initialising system kernel...");
             this.kernel = new SystemKernel({
                 basePath: this.basePath,
@@ -629,6 +665,7 @@ export class Application
                 port: port,
                 frameworkModules: frameworkModules,
                 exceptionHandlers: this.registeredExceptionHandlers,
+                instanceRecorder: instanceRecorder,
             });
 
             await this.kernel.boot();
@@ -661,6 +698,12 @@ export class Application
         }
         catch (error)
         {
+            // The bind may have succeeded before a later run step threw —
+            // release the instance files best-effort so the lock cannot
+            // keep naming a process that is about to die. (Never throws;
+            // stale detection reclaims anything it could not remove.)
+            this.kernel.releaseServerInstanceFiles();
+
             // Print a clear developer-friendly banner, then re-throw so the caller
             // (typically main.ts) decides whether to exit the process. Keeping the
             // framework free of process.exit keeps it embeddable and testable.
@@ -907,6 +950,7 @@ export class Application
 
         this.loggerConfigurator.apply(this.logger, loggingConfigShape, {
             consoleTransportMinimumLevelFloor: this.consoleTransportLevelFloor,
+            consoleTransportSuppressed: this.consoleTransportSuppressed,
         });
     }
 
