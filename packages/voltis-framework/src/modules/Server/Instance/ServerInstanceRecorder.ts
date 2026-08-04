@@ -49,11 +49,13 @@ export class ServerInstanceRecorder
     public static readonly displayName: string = "ServerInstanceRecorder";
 
     /**
-     * Snapshot refresh cadence. Public because `server:stop` uses it to
-     * judge heartbeat freshness when corroborating a pid's identity
-     * before escalating to SIGKILL.
+     * Snapshot refresh cadence. The heartbeat only keeps the status
+     * file's counters fresh and proves recency — nothing waits on a
+     * tick, so the cadence trades staleness of `server:status` stats
+     * against write churn. Public because `server:stop` derives its
+     * identity-corroboration freshness window from it.
      */
-    public static readonly HEARTBEAT_INTERVAL_MS: number = 5_000;
+    public static readonly HEARTBEAT_INTERVAL_MS: number = 30_000;
 
     private readonly pidFile: ServerPidFile;
     private readonly statusFile: ServerStatusFile;
