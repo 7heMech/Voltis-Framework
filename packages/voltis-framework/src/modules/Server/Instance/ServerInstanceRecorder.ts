@@ -17,7 +17,7 @@ export type ServerInstanceMetadata = {
 };
 
 /** Where the server actually bound — known only after `Bun.serve` returns. */
-export type ServerInstanceVitals = {
+export type ServerBoundAddress = {
     readonly hostname: string;
     readonly port: number;
     readonly url: string;
@@ -61,7 +61,7 @@ export class ServerInstanceRecorder
     private readonly metadata: ServerInstanceMetadata;
     private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
     private startedAtIso: string | null = null;
-    private vitals: ServerInstanceVitals | null = null;
+    private boundAddress: ServerBoundAddress | null = null;
     private readCounters: (() => LiveInstanceCounters) | null = null;
     private recorded: boolean = false;
     private heartbeatFailureLogged: boolean = false;
@@ -120,9 +120,9 @@ export class ServerInstanceRecorder
      * a successful bind), and the unref'd heartbeat that keeps the
      * snapshot's counters fresh without pinning the event loop.
      */
-    public recordStarted(vitals: ServerInstanceVitals, readCounters: () => LiveInstanceCounters): void
+    public recordStarted(boundAddress: ServerBoundAddress, readCounters: () => LiveInstanceCounters): void
     {
-        this.vitals = vitals;
+        this.boundAddress = boundAddress;
         this.readCounters = readCounters;
         this.startedAtIso = Clock.now().toIso();
         this.heartbeatFailureLogged = false;
@@ -210,16 +210,16 @@ export class ServerInstanceRecorder
     {
         // recordStarted assigns all three before the first call; the
         // non-null assertions are structural, not hopeful.
-        const vitals = this.vitals!;
+        const boundAddress = this.boundAddress!;
         const counters = this.readCounters!();
 
         return {
             pid: process.pid,
             startedAt: this.startedAtIso!,
             heartbeatAt: Clock.now().toIso(),
-            hostname: vitals.hostname,
-            port: vitals.port,
-            url: vitals.url,
+            hostname: boundAddress.hostname,
+            port: boundAddress.port,
+            url: boundAddress.url,
             appName: this.metadata.appName,
             environment: this.metadata.environment,
             requestsServed: counters.requestsServed,
