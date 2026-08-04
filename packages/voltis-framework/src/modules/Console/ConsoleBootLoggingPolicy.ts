@@ -57,4 +57,41 @@ export class ConsoleBootLoggingPolicy
 
         return null;
     }
+
+    /**
+     * Whether this run should suppress the console log transport
+     * entirely — true only for a detached serve child
+     * (`serve --detached`, spawned by `server:start`), whose stdout is
+     * a capture file nobody tails. File transports are untouched, so
+     * the logging module keeps the full record; the pre-config phase-1
+     * logger is silenced separately by `Application.bootForCommand()`.
+     *
+     * Like the serve check above, this reads raw argv before any parse.
+     * Tokens after a `--` separator are positional values, never flags,
+     * so the scan stops there.
+     */
+    public static resolveConsoleTransportSuppression(argumentVector: readonly string[]): boolean
+    {
+        const extraction = new GlobalFlagExtractor().extract(argumentVector);
+
+        if (extraction.remainingArgv[0] !== "serve")
+        {
+            return false;
+        }
+
+        for (const argumentToken of extraction.remainingArgv.slice(1))
+        {
+            if (argumentToken === "--")
+            {
+                return false;
+            }
+
+            if (argumentToken === "--detached")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

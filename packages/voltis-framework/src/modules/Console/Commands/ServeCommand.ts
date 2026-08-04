@@ -1,6 +1,7 @@
 import packageDefinition from "../../../../package.json" with { type: "json" };
 
 import { Command } from "@voltis/modules/Console/Command";
+import type { Input } from "@voltis/modules/Console/Input/Input";
 import type { BoxLine } from "@voltis/modules/Console/Io/BoxRenderer";
 import { ShutdownConsoleReporter } from "@voltis/modules/Console/Rendering/ShutdownConsoleReporter";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
@@ -22,11 +23,14 @@ export class ServeCommand extends Command
 {
     public static override readonly displayName: string = "ServeCommand";
 
-    public static readonly signature = defineSignature("serve");
+    public static readonly signature = defineSignature("serve")
+        .flag("detached", {
+            description: "Run as the detached background child of 'server:start' — terminal output is suppressed.",
+        });
 
     public static readonly description = "Boot the application and start the HTTP server.";
 
-    public async handle(): Promise<number>
+    public async handle(input: Input<typeof ServeCommand.signature>): Promise<number>
     {
         const application = this.context.application;
 
@@ -37,15 +41,23 @@ export class ServeCommand extends Command
 
         // The operator watches shutdown in this terminal: attach the
         // console progress reporter before the signal handlers (registered
-        // by run()) can ever start a sequence.
+        // by run()) can ever start a sequence. A detached child keeps the
+        // reporter too — its lines land in the capture file, a useful
+        // record of how the instance shut down.
         application.onShutdownProgress(new ShutdownConsoleReporter(this.io));
 
         application.run();
 
-        this.renderStartupBox(
-            application.serverUrl,
-            application.config<string>("app.environment") ?? "unknown"
-        );
+        // The startup box is operator décor; a detached child's stdout is
+        // a capture file, and `server:start` renders its own checklist in
+        // the terminal that matters.
+        if (input.option("detached") === false)
+        {
+            this.renderStartupBox(
+                application.serverUrl,
+                application.config<string>("app.environment") ?? "unknown"
+            );
+        }
 
         return new Promise<number>(() => {
             // Intentionally pending forever — Application.run()'s signal

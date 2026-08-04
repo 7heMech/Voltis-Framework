@@ -129,6 +129,12 @@ function createServeCommandProbe(): ServeCommandProbe
     };
 }
 
+/** A parsed serve input, as the invoker would hand it to `handle()`. */
+function serveInput(values: { readonly detached: boolean }): Input<typeof ServeCommand.signature>
+{
+    return new Input({ signature: ServeCommand.signature, values: values });
+}
+
 /**
  * `ServeCommand.handle()` never resolves by design — the server lives in the
  * event loop and the signal handlers own termination. Race it against a short
@@ -139,7 +145,7 @@ async function runServeUntilItParks(probe: ServeCommandProbe): Promise<void>
 {
     const parked = Symbol("serve-still-running");
     const outcome = await Promise.race([
-        probe.command.handle(),
+        probe.command.handle(serveInput({ detached: false })),
         new Promise<symbol>((resolve) => { setTimeout(() => resolve(parked), 50); }),
     ]);
 
@@ -212,7 +218,7 @@ describe("ServeCommand — attaching the shutdown progress reporter", () => {
         const command = new ServeCommand();
         bindCommandForDispatch(command, bootlessContext);
 
-        await expect(command.handle()).rejects.toThrow(/booted Voltis application/);
+        await expect(command.handle(serveInput({ detached: false }))).rejects.toThrow(/booted Voltis application/);
         expect(probe.attachedObservers).toHaveLength(0);
     });
 });

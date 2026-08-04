@@ -9,6 +9,7 @@ import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/Forwa
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { ActiveRequestRegistry } from "@voltis/modules/Server/ActiveRequestRegistry";
+import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
 import { DEFAULT_HTTP_DRAIN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
@@ -88,6 +89,11 @@ export class HttpServer
     private draining: boolean = false;
     private activeStop: Promise<void> | null = null;
 
+    // Requests admitted since this listener started — incremented the
+    // moment a request is tracked, so drain-refused 503s are never
+    // counted as served work. Surfaced to the instance status file.
+    private requestsServedCount: number = 0;
+
     // The server's bound scheme is fixed for its lifetime — captured once
     // from `server.url` after `Bun.serve(...)` returns, never recomputed
     // per request. Defaults to http until `start()` reads the real value.
@@ -118,14 +124,46 @@ export class HttpServer
 
     public start(hostname: string = "0.0.0.0", port: number = 80): void
     {
-        // A restarted server begins with fresh stop state — a stale memoised
-        // stop or draining flag from a previous listener must not leak in.
+        // A restarted server begins with fresh stop state and counters — a
+        // stale memoised stop, draining flag, or served count from a
+        // previous listener must not leak in.
         this.draining = false;
         this.activeStop = null;
+        this.requestsServedCount = 0;
 
+        try
+        {
+            this.server = this.createNativeServer(hostname, port);
+        }
+        catch (bindError)
+        {
+            if ((bindError as NodeJS.ErrnoException).code === "EADDRINUSE")
+            {
+                throw new PortInUseError({ hostname: hostname, port: port, cause: bindError });
+            }
+
+            throw bindError;
+        }
+
+        // The bound scheme is constant for the server's lifetime; read it
+        // once here rather than on every request. (`server.url.protocol`
+        // reflects whether `Bun.serve` was configured with TLS.)
+        this.boundScheme = this.server.url.protocol === "https:" ? HttpScheme.Https : HttpScheme.Http;
+
+        log().channel("Server").info(`HTTP server started on ${this.server.hostname}:${this.server.port}`);
+    }
+
+    /**
+     * Bind the native listener. Bind failures rethrow untouched except
+     * EADDRINUSE, which `start()` maps to the typed {@link PortInUseError}
+     * — the single-instance guard has already run by then, so the port's
+     * holder is a foreign process, not another instance of this app.
+     */
+    private createNativeServer(hostname: string, port: number): ReturnType<typeof Bun.serve>
+    {
         const maxRequestBodySize = this.resolveBunBodySizeCeiling();
 
-        this.server = Bun.serve({
+        return Bun.serve({
             hostname: hostname,
             port: port,
             ...(maxRequestBodySize !== null ? { maxRequestBodySize: maxRequestBodySize } : {}),
@@ -154,6 +192,7 @@ export class HttpServer
                 // terminal invariant — is what untracks it.
                 const abortBroker = RequestAbortBroker.fromNativeRequest(request);
                 this.activeRequestRegistry.track(abortBroker);
+                this.requestsServedCount += 1;
 
                 try
                 {
@@ -236,13 +275,6 @@ export class HttpServer
                 }
             },
         });
-
-        // The bound scheme is constant for the server's lifetime; read it
-        // once here rather than on every request. (`server.url.protocol`
-        // reflects whether `Bun.serve` was configured with TLS.)
-        this.boundScheme = this.server.url.protocol === "https:" ? HttpScheme.Https : HttpScheme.Http;
-
-        log().channel("Server").info(`HTTP server started on ${this.server.hostname}:${this.server.port}`);
     }
 
     /**
@@ -306,6 +338,16 @@ export class HttpServer
     public get activeRequestCount(): number
     {
         return this.activeRequestRegistry.size;
+    }
+
+    /**
+     * Requests admitted since this listener started — buffered, streamed,
+     * and failed dispatches alike, but never the 503-refused arrivals
+     * during a drain. Feeds the instance status file's counters.
+     */
+    public get requestsServed(): number
+    {
+        return this.requestsServedCount;
     }
 
     private async performStop(

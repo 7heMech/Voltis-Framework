@@ -26,6 +26,14 @@ const expectedTiersByCommandName: ReadonlyMap<string, FrameworkCommandTier> = ne
     ["compile", FrameworkCommandTier.Bootless],
     ["build", FrameworkCommandTier.Bootless],
     ["serve", FrameworkCommandTier.Application],
+    // The server:* commands are Bootless by necessity: start must not
+    // boot (booting would trip the single-instance guard its detached
+    // child arms), and stop/status/restart must work even when the
+    // app's current code would not boot.
+    ["server:start", FrameworkCommandTier.Bootless],
+    ["server:stop", FrameworkCommandTier.Bootless],
+    ["server:status", FrameworkCommandTier.Bootless],
+    ["server:restart", FrameworkCommandTier.Bootless],
     ["key:generate", FrameworkCommandTier.Bootless],
     ["key:rotate", FrameworkCommandTier.Bootless],
     ["create:command", FrameworkCommandTier.Bootless],

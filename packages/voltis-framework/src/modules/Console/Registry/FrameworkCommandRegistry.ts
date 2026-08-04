@@ -4,6 +4,10 @@ import { CompileCommand } from "@voltis/modules/Console/Commands/CompileCommand"
 import { KeyGenerateCommand } from "@voltis/modules/Console/Commands/KeyGenerateCommand";
 import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateCommand";
 import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
+import { ServerRestartCommand } from "@voltis/modules/Console/Commands/ServerRestartCommand";
+import { ServerStartCommand } from "@voltis/modules/Console/Commands/ServerStartCommand";
+import { ServerStatusCommand } from "@voltis/modules/Console/Commands/ServerStatusCommand";
+import { ServerStopCommand } from "@voltis/modules/Console/Commands/ServerStopCommand";
 import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
 import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
 import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
@@ -85,6 +89,31 @@ export class FrameworkCommandRegistry
                 tier: FrameworkCommandTier.Application,
                 commandClass: ServeCommand,
                 create: () => new ServeCommand(),
+            },
+            // The server:* commands are Bootless by necessity, not
+            // convenience: start must not boot (booting would trip the
+            // single-instance guard its child is about to arm), and
+            // stop/status must work even when the app's current code
+            // would not boot.
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: ServerStartCommand,
+                create: () => new ServerStartCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: ServerStopCommand,
+                create: () => new ServerStopCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: ServerStatusCommand,
+                create: () => new ServerStatusCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: ServerRestartCommand,
+                create: () => new ServerRestartCommand(),
             },
             {
                 tier: FrameworkCommandTier.Bootless,

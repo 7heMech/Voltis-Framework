@@ -64,6 +64,17 @@ export type LoggerReconfigurationOptions = {
      * log; `null` (the default) leaves the config in charge.
      */
     readonly consoleTransportMinimumLevelFloor?: LogLevel | null;
+    /**
+     * When `true`, every console transport is replaced with a
+     * {@link NullTransport} — a detached serve child's stdout is a
+     * capture file nobody tails, so structured logs flow only to the
+     * file transports. Stronger than any floor (nothing is emitted at
+     * any level); file and rotating-file transports are untouched.
+     *
+     * Set for `serve --detached` only, decided by
+     * `ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression`.
+     */
+    readonly consoleTransportSuppressed?: boolean;
 };
 
 /**
@@ -107,8 +118,9 @@ export class LoggerConfigurator
 
         const timestampZone = this.resolveTimestampZone(configShape);
         const consoleTransportMinimumLevelFloor = options?.consoleTransportMinimumLevelFloor ?? null;
+        const consoleTransportSuppressed = options?.consoleTransportSuppressed ?? false;
         const transports = configShape.transports.map((transportConfig) =>
-            this.buildTransport(transportConfig, timestampZone, consoleTransportMinimumLevelFloor)
+            this.buildTransport(transportConfig, timestampZone, consoleTransportMinimumLevelFloor, consoleTransportSuppressed)
         );
         logger.setTransports(transports);
 
@@ -214,7 +226,8 @@ export class LoggerConfigurator
     private buildTransport(
         transportConfig: LoggingTransportConfig,
         timestampZone: IanaTimeZone,
-        consoleTransportMinimumLevelFloor: LogLevel | null
+        consoleTransportMinimumLevelFloor: LogLevel | null,
+        consoleTransportSuppressed: boolean
     ): TransportContract
     {
         if (transportConfig.driver === "null")
@@ -224,6 +237,15 @@ export class LoggerConfigurator
 
         if (transportConfig.driver === "console")
         {
+            if (consoleTransportSuppressed === true)
+            {
+                // Only a detached serve child (`serve --detached`, spawned by
+                // `server:start`) suppresses the console — its stdout is a capture
+                // file nobody tails. The slot becomes a discard sink rather than
+                // being dropped, so file transports keep receiving every record.
+                return new NullTransport();
+            }
+
             const formatName = transportConfig.format ?? "pretty";
 
             // The floor only ever raises the console transport's minimum —
