@@ -272,10 +272,13 @@ Add these to your `package.json`:
 
 `dev` mirrors `start` on purpose: Bun’s `--watch` mode is not validated for Voltis apps yet. When watch mode is tested and supported, you can switch `dev` to `bun --watch main.ts` (or another watcher) without changing the rest of the workflow.
 
+`start:prod` runs the bundle in the **foreground** — the right shape under a process supervisor (systemd, Docker, Kubernetes). On a host where nothing supervises the process, `bun voltis server:start --dist` runs the same bundle **detached** with a managed lifecycle — pid/status files, `server:status` stats, graceful `server:stop`. See [Detached server management](../console/detached-server.md).
+
 ---
 
 ## Related
 
+- [Detached server management](../console/detached-server.md) — running the built bundle as a managed background process via `server:start --dist`.
 - [Config and env in production](./config-and-env-in-production.md) — where `config/*.ts` and `.env` files must live for a production deployment.
 - [Controllers](../core-concepts/controllers.md) — export requirements for controller definition classes.
 - [Service Container](../core-concepts/service-container.md) — how the container resolves services.

@@ -87,6 +87,8 @@ One browser nuance worth knowing: over HTTP/1.1, browsers cap concurrent connect
 
 Voltis ships a **single-process HTTP runtime** per `Application` instance. One `app.run()` call opens one Bun HTTP listener on the configured hostname and port.
 
+That single-instance model is actively enforced: every `run()` records the live instance under `storage/framework/` (`server.pid` + a status snapshot) and refuses to start when another live instance already holds that app directory's lock — whether the first was started by `voltis serve`, a raw `bun main.ts`, or detached via [`server:start`](../console/detached-server.md#the-single-instance-guard). A port held by a *foreign* process is a separate, equally loud failure: the bind throws a typed `PortInUseError` naming the address.
+
 Cluster, multi-process, and load-balanced models are planned for the post-v1 release cycle. They will be **additive** — your `app.*` config keys, your kernel definitions, and your userland code will not need to change to adopt them. The current single-process model is best understood as the simplest end of the eventual deployment spectrum, not as a long-term contract.
 
 WebSocket support is also planned for a later release and will live alongside the HTTP runtime under this section of the docs.
@@ -95,6 +97,7 @@ WebSocket support is also planned for a later release and will live alongside th
 
 ## Related
 
+- [Detached server management](../console/detached-server.md) — running this listener as a managed background process, the instance files behind the single-instance guard, and `server:status` stats.
 - [Kernels — Exception handler resolution](../system/kernels.md#exception-handler-resolution) — what runs between "a request arrives at the listener" and "a response is written back".
 - [Graceful shutdown](../system/shutdown.md) — `app.shutdown()` (and `SIGTERM` / `SIGINT`) stop the listener with a bounded, stream-aware drain: in-flight requests get a shared window to finish, new arrivals are refused `503`, and open event streams are ended proactively.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — how `APP_HOSTNAME` and `APP_PORT` are read in production builds.

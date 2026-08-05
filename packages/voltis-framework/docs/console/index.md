@@ -59,6 +59,7 @@ bun voltis email:send 42 -Q priority --dry-run
 - [Generators](./generators.md) — `create:command`, `create:controller`, `create:middleware`, and `create:request`.
 - [Key management](./key-management.md) — `key:generate` and `key:rotate`, and the guarantees of the `.env` editor behind them.
 - [Serve and production](./serve-and-production.md) — `voltis serve`, the two dispatch tiers, running commands from a compiled production bundle, and boot-log suppression.
+- [Detached server management](./detached-server.md) — `server:start` / `server:stop` / `server:status` / `server:restart`: running the HTTP server as a managed background process, the instance files, and the single-instance guard.
 
 ## Command lifecycle at a glance
 
