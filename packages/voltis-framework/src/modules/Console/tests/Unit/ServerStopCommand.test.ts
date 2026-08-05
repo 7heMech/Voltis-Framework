@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { CommandContext } from "@voltis/modules/Console/CommandContext";
 import { ServerStopCommand } from "@voltis/modules/Console/Commands/ServerStopCommand";
 import { CommandFailedError } from "@voltis/modules/Console/Errors/CommandFailedError";
+import type { StopReport } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
 import { Input } from "@voltis/modules/Console/Input/Input";
 import { SignalTrapRegistry } from "@voltis/modules/Console/Invocation/SignalTrapRegistry";
 import { AnsiMode } from "@voltis/modules/Console/Io/AnsiMode";
@@ -22,9 +23,10 @@ import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
  * KeyGenerateCommand harness shape.
  *
  * Command-layer scope only: `--timeout` validation, the idempotent
- * not-running outcomes, and the stale-file sweep. No test here records
- * a live pid, so no path can ever signal a real process — live
- * SIGTERM/SIGKILL behaviour belongs to the engine tests.
+ * not-running outcomes, the stale-file sweep, and the exit-code and
+ * wording contract of `renderStopReport` for every report shape. No
+ * test here records a live pid, so no path can ever signal a real
+ * process — live SIGTERM/SIGKILL behaviour belongs to the engine tests.
  */
 type CapturedStreams = {
     readonly streams: ConsoleIoStreams;
@@ -108,6 +110,63 @@ function createServerStopHarness(
 
     return {
         execute: () => command.handle(input),
+        stdout: captured.stdout,
+        stderr: captured.stderr,
+    };
+}
+
+type RenderStopReportHarness = {
+    readonly renderStopReport: (report: StopReport) => number;
+    readonly stdout: () => string;
+    readonly stderr: () => string;
+};
+
+/**
+ * Binds a command exactly as `createServerStopHarness` does, then
+ * exposes the private `renderStopReport` through the same structural
+ * cast the harness already uses for io/context binding — the shape
+ * `ServerRestartCommand.test.ts` established for `renderStopOutcome`.
+ *
+ * Why a private call: the command constructs its DetachedServerStopper
+ * internally, so the signal-outcome arms can only be reached end-to-end
+ * by live processes surviving real signals — engine-tier territory, and
+ * this suite's contract is that no test may signal a real process. The
+ * stop outcomes themselves are pinned by the stopper's own tests; these
+ * cases pin the command's OWN exit codes and wording per report shape.
+ */
+function createRenderStopReportHarness(basePath: string): RenderStopReportHarness
+{
+    const captured = createCapturedStreams();
+
+    const io = new ConsoleIo(
+        { verbosity: Verbosity.Normal, interactive: false, ansiMode: AnsiMode.Never },
+        captured.streams
+    );
+
+    const input = new Input({
+        signature: ServerStopCommand.signature,
+        values: { timeout: undefined },
+    });
+
+    const context = new CommandContext({
+        commandName: "server:stop",
+        basePath: basePath,
+        input: input,
+        io: io,
+        application: null,
+        signalTrapRegistry: new SignalTrapRegistry(),
+    });
+
+    const command = new ServerStopCommand();
+
+    const consoleFields = command as unknown as { io: ConsoleIo; context: CommandContext };
+    consoleFields.context = context;
+    consoleFields.io = io;
+
+    const renderer = command as unknown as { renderStopReport(report: StopReport): number };
+
+    return {
+        renderStopReport: (report: StopReport) => renderer.renderStopReport(report),
         stdout: captured.stdout,
         stderr: captured.stderr,
     };
@@ -260,6 +319,82 @@ describe("ServerStopCommand", () => {
 
             expect(exitCode).toBe(ExitCode.Success);
             expect(harness.stdout()).toContain("Server is not running.");
+        });
+    });
+
+    describe("renderStopReport — the command's exit code and wording per stop-report shape", () => {
+        test("a graceful 'stopped' report returns exit 0 and renders the success line with pid and wait duration — the force-kill warning does not fire", () => {
+            const harness = createRenderStopReportHarness(appRootPath);
+
+            const exitCode = harness.renderStopReport({ outcome: "stopped", pid: 43214, forced: false, waitedMs: 151 });
+
+            expect(exitCode).toBe(ExitCode.Success);
+            expect(harness.stdout()).toContain("Server stopped — pid 43214, 151ms.");
+            expect(harness.stderr()).toBe("");
+        });
+
+        test("a forced 'stopped' report returns exit 0 with the forced success line on stdout and the force-kill warning, naming pid and wait, on stderr", () => {
+            const harness = createRenderStopReportHarness(appRootPath);
+
+            const exitCode = harness.renderStopReport({ outcome: "stopped", pid: 43213, forced: true, waitedMs: 31000 });
+
+            expect(exitCode).toBe(ExitCode.Success);
+            expect(harness.stdout()).toContain("Server stopped (forced).");
+            expect(harness.stderr()).toContain("force-killed after 31000ms");
+            expect(harness.stderr()).toContain("pid 43213");
+
+            // The forced arm must not also render the graceful line —
+            // the two success messages are mutually exclusive.
+            expect(harness.stdout().includes("Server stopped — pid")).toBe(false);
+        });
+
+        test("a 'kill-skipped-uncorroborated' report returns exit 1, says SIGKILL was not sent, and prints the manual 'kill -9 <pid>' hint", () => {
+            const harness = createRenderStopReportHarness(appRootPath);
+
+            const exitCode = harness.renderStopReport({ outcome: "kill-skipped-uncorroborated", pid: 43210, waitedMs: 35000 });
+
+            expect(exitCode).toBe(ExitCode.Failure);
+            expect(harness.stderr()).toContain("survived SIGTERM for 35000ms");
+            expect(harness.stderr()).toContain("SIGKILL was not sent");
+            expect(harness.stderr()).toContain("pid 43210");
+
+            // The escape hatch is the arm's operationally critical
+            // output: the exact command an operator should run when
+            // they are certain the pid really is the server.
+            expect(harness.stdout()).toContain("kill -9 43210");
+            expect(harness.stdout()).toContain("If you are certain it is the server");
+        });
+
+        test("a 'still-running' report returns exit 1 — the message says the server survived SIGKILL and points at 'ps -p <pid>'", () => {
+            const harness = createRenderStopReportHarness(appRootPath);
+
+            const exitCode = harness.renderStopReport({ outcome: "still-running", pid: 43211, waitedMs: 37000 });
+
+            expect(exitCode).toBe(ExitCode.Failure);
+            expect(harness.stderr()).toContain("survived SIGKILL after 37000ms");
+            expect(harness.stderr()).toContain("'ps -p 43211'");
+        });
+
+        test("an 'unsignallable' report returns exit 1 with the reason passed through sanitise — a raw ANSI escape in the reason reaches neither stream", () => {
+            const harness = createRenderStopReportHarness(appRootPath);
+
+            // The ESC introducer is written as an escape sequence so the
+            // file stays plain-text; the charCodeAt pin guards the byte
+            // against silent drift. sanitise strips the introducer and
+            // leaves the sequence remainder visible as plain text.
+            const reasonWithAnsiEscape = "operation not permitted \u001B[31m(EPERM)";
+            expect(reasonWithAnsiEscape.charCodeAt(24)).toBe(0x1B);
+
+            const exitCode = harness.renderStopReport({ outcome: "unsignallable", pid: 43212, reason: reasonWithAnsiEscape });
+
+            expect(exitCode).toBe(ExitCode.Failure);
+            expect(harness.stderr()).toContain("Cannot signal pid 43212");
+            expect(harness.stderr()).toContain("may belong to another user");
+
+            // The reason text survives; the U+001B introducer does not.
+            expect(harness.stderr()).toContain("operation not permitted [31m(EPERM)");
+            expect(harness.stderr().includes("\u001B")).toBe(false);
+            expect(harness.stdout().includes("\u001B")).toBe(false);
         });
     });
 });

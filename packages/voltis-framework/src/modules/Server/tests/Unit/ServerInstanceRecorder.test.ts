@@ -21,7 +21,14 @@ import {
     installTestConfigRepository,
 } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { datetimeConfig } from "@voltis/modules/Testing/Internal/DateTime/DateTimeFixtureDefaults";
-import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { log } from "@voltis/modules/Logging/Helpers/log";
+import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
+import {
+    ensureTestLoggerBootstrapped,
+    flushTestLogger,
+    installCapturingLogger,
+} from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 /**
  * ServerInstanceRecorder owns the on-disk record of a running server:
@@ -101,6 +108,41 @@ class AlwaysFailingStatusFile extends ServerStatusFile
 }
 
 /**
+ * A ServerStatusFile whose write outcomes follow a script — entry N
+ * decides write N+1 (true = real write, false = throw), and attempts
+ * past the script's end repeat its last entry. Lets a test walk the
+ * heartbeat through fail → recover → fail again and observe the
+ * warn-once de-duplication flag resetting on recovery.
+ */
+class ScriptedOutcomeStatusFile extends ServerStatusFile
+{
+    public writeAttempts: number = 0;
+
+    private readonly writeOutcomes: readonly boolean[];
+
+    public constructor(basePath: string, writeOutcomes: readonly boolean[])
+    {
+        super(basePath);
+        this.writeOutcomes = writeOutcomes;
+    }
+
+    public override write(snapshot: ServerStatusSnapshot): void
+    {
+        const outcomeIndex = Math.min(this.writeAttempts, this.writeOutcomes.length - 1);
+        this.writeAttempts += 1;
+
+        if (this.writeOutcomes[outcomeIndex] === true)
+        {
+            super.write(snapshot);
+
+            return;
+        }
+
+        throw new Error("Simulated status snapshot write failure — scripted.");
+    }
+}
+
+/**
  * A ServerPidFile whose `remove()` throws — simulating a lock the
  * process can no longer delete (permissions yanked mid-run). Writes
  * stay real so the teardown genuinely has something to fail on.
@@ -176,6 +218,25 @@ async function pollUntil(condition: () => boolean, timeoutMs: number): Promise<b
     }
 
     return condition();
+}
+
+/**
+ * The captured records on the Server channel at one level whose message
+ * contains the given fragment — the shape every diagnostic assertion
+ * needs: WHICH branch logged, at WHICH level, saying WHAT.
+ */
+function serverRecords(
+    records: readonly LogRecord[],
+    level: LogLevel,
+    messageFragment: string
+): readonly LogRecord[]
+{
+    return records.filter(
+        (record) =>
+            record.channel === "Server"
+            && record.level === level
+            && record.message.includes(messageFragment)
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -624,5 +685,204 @@ describe("recordStopped never throws — the contract stopAll's finally relies o
         // real removal never ran because the pid removal threw first —
         // stale detection reclaims both on the next start.
         expect(existsSync(pidFilePathFor(temporaryRootPath))).toBe(true);
+    });
+});
+
+describe("diagnostic log lines — the operator-facing report each branch emits", () => {
+    // These branches surface themselves ONLY through a log line: the
+    // operator's single signal that a lock was taken over, a heartbeat
+    // is failing, or a teardown left files behind. Each case captures
+    // the global logger and pins channel, level, and wording, so
+    // deleting the logging can never ship green.
+
+    test("overwriting a stale foreign lock warns on the Server channel, naming the lock path, the dead pid, and the crashed-or-force-killed cause", async () => {
+        writeRawPidFile(temporaryRootPath, "54321\n");
+        const recorder = buildRecorder(temporaryRootPath, { signaller: new ScriptedProcessSignaller(false) });
+
+        const capture = installCapturingLogger();
+
+        try
+        {
+            recorder.assertNoLiveInstance();
+            await flushTestLogger();
+
+            const staleWarnings = serverRecords(capture.transport.records(), LogLevel.WARN, "Stale instance lock at");
+
+            expect(staleWarnings.length).toBe(1);
+            expect(staleWarnings[0]?.message).toContain(pidFilePathFor(temporaryRootPath));
+            expect(staleWarnings[0]?.message).toContain("process 54321 is no longer running");
+            expect(staleWarnings[0]?.message).toContain("crashed or was force-killed");
+        }
+        finally
+        {
+            capture.restore();
+        }
+    });
+
+    test("overwriting an own-pid lock warns that a previous in-process teardown was abandoned, naming this process's pid", async () => {
+        writeRawPidFile(temporaryRootPath, `${process.pid}\n`);
+        const recorder = buildRecorder(temporaryRootPath);
+
+        const capture = installCapturingLogger();
+
+        try
+        {
+            recorder.assertNoLiveInstance();
+            await flushTestLogger();
+
+            const ownPidWarnings = serverRecords(capture.transport.records(), LogLevel.WARN, "already names this process");
+
+            expect(ownPidWarnings.length).toBe(1);
+            expect(ownPidWarnings[0]?.message).toContain(`(${process.pid})`);
+            expect(ownPidWarnings[0]?.message).toContain("previous in-process teardown was abandoned");
+        }
+        finally
+        {
+            capture.restore();
+        }
+    });
+
+    test("a persistently failing heartbeat reports the first failure at warn and every repeat at debug — a full disk cannot flood the log at warn level", async () => {
+        const statusFile = new WriteOnceThenFailStatusFile(temporaryRootPath);
+        const recorder = buildRecorder(temporaryRootPath, { statusFile: statusFile, heartbeatIntervalMs: 20 });
+
+        const capture = installCapturingLogger();
+
+        // The capturing logger's root gate defaults to INFO — the repeat
+        // records this test exists to see are DEBUG, so open the gate.
+        log().setLevel(LogLevel.DEBUG);
+
+        try
+        {
+            recorder.recordStarted(buildBoundAddress(), () => ({ requestsServed: 0, activeRequests: 0 }));
+
+            const sawRepeatedFailures = await pollUntil(
+                () => serverRecords(capture.transport.records(), LogLevel.DEBUG, "failed again").length >= 2,
+                2_000
+            );
+
+            expect(sawRepeatedFailures).toBe(true);
+
+            // De-duplication: however many refreshes have failed by now,
+            // exactly ONE reached warn level.
+            const failureWarnings = serverRecords(
+                capture.transport.records(),
+                LogLevel.WARN,
+                "Refreshing the server status snapshot failed"
+            );
+
+            expect(failureWarnings.length).toBe(1);
+            expect(failureWarnings[0]?.message).toBe("Refreshing the server status snapshot failed.");
+            expect(String(failureWarnings[0]?.context["error"])).toContain("disk full");
+        }
+        finally
+        {
+            capture.restore();
+        }
+    });
+
+    test("a heartbeat that recovers and then fails again warns a second time — the de-duplication flag resets on success, so a new failure episode is never demoted to debug", async () => {
+        // Write script by attempt: 1 (recordStarted's publish) succeeds,
+        // 2–3 fail (warn, then debug), 4 succeeds (recovery resets the
+        // flag), 5+ fail (the second episode must open at warn again).
+        const statusFile = new ScriptedOutcomeStatusFile(temporaryRootPath, [true, false, false, true, false]);
+        const recorder = buildRecorder(temporaryRootPath, { statusFile: statusFile, heartbeatIntervalMs: 20 });
+
+        const capture = installCapturingLogger();
+
+        // The capturing logger's root gate defaults to INFO — the repeat
+        // records this test asserts stayed at DEBUG need the gate open.
+        log().setLevel(LogLevel.DEBUG);
+
+        try
+        {
+            recorder.recordStarted(buildBoundAddress(), () => ({ requestsServed: 0, activeRequests: 0 }));
+
+            const sawSecondEpisodeWarn = await pollUntil(
+                () => serverRecords(
+                    capture.transport.records(),
+                    LogLevel.WARN,
+                    "Refreshing the server status snapshot failed"
+                ).length >= 2,
+                2_000
+            );
+
+            expect(sawSecondEpisodeWarn).toBe(true);
+
+            // The repeat inside the FIRST episode stayed at debug — the
+            // second warn comes from the flag reset, not from repeats
+            // being promoted.
+            const repeatDebugRecords = serverRecords(capture.transport.records(), LogLevel.DEBUG, "failed again");
+
+            expect(repeatDebugRecords.length >= 1).toBe(true);
+        }
+        finally
+        {
+            capture.restore();
+        }
+    });
+
+    test("when the status write fails AND the pid-lock removal also fails, recordStarted rethrows the original failure and warns that stale detection will reclaim the lock", async () => {
+        const recorder = buildRecorder(temporaryRootPath, {
+            pidFile: new UnremovablePidFile(temporaryRootPath),
+            statusFile: new AlwaysFailingStatusFile(temporaryRootPath),
+        });
+
+        const capture = installCapturingLogger();
+
+        try
+        {
+            // The ORIGINAL status-write failure must propagate — the
+            // nested removal failure is demoted to the warn line, never
+            // allowed to replace the error that actually broke the start.
+            expect(
+                () => recorder.recordStarted(buildBoundAddress(), () => ({ requestsServed: 0, activeRequests: 0 }))
+            ).toThrow("Simulated status snapshot write failure at publish time.");
+
+            await flushTestLogger();
+
+            const nestedFailureWarnings = serverRecords(
+                capture.transport.records(),
+                LogLevel.WARN,
+                "Removing the instance lock after a failed status write also failed"
+            );
+
+            expect(nestedFailureWarnings.length).toBe(1);
+            expect(nestedFailureWarnings[0]?.message).toContain("stale detection will reclaim it on the next start");
+            expect(String(nestedFailureWarnings[0]?.context["error"])).toContain("permission denied");
+        }
+        finally
+        {
+            capture.restore();
+        }
+    });
+
+    test("a teardown whose file removal fails warns that stale detection will reclaim the files, carrying the removal error", async () => {
+        const recorder = buildRecorder(temporaryRootPath, { pidFile: new UnremovablePidFile(temporaryRootPath) });
+        recorder.recordStarted(buildBoundAddress(), () => ({ requestsServed: 0, activeRequests: 0 }));
+
+        // Installed after recordStarted so the capture holds only what
+        // the teardown itself reports.
+        const capture = installCapturingLogger();
+
+        try
+        {
+            recorder.recordStopped();
+            await flushTestLogger();
+
+            const removalWarnings = serverRecords(
+                capture.transport.records(),
+                LogLevel.WARN,
+                "Removing the server instance files failed"
+            );
+
+            expect(removalWarnings.length).toBe(1);
+            expect(removalWarnings[0]?.message).toContain("stale detection will reclaim them on the next start");
+            expect(String(removalWarnings[0]?.context["error"])).toContain("permission denied");
+        }
+        finally
+        {
+            capture.restore();
+        }
     });
 });

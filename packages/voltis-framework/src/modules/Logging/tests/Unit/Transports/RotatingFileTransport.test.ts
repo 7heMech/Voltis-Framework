@@ -266,6 +266,13 @@ describe("RotatingFileTransport (real disk writes)", () => {
             await transport.handle(createTestLogRecord({ message: "after-rotate" }));
             await transport.close();
 
+            // First pin that the rotation genuinely happened — `path` is a
+            // readonly field set at construction, so without this the
+            // assertions below are true even if rotation is deleted
+            // outright and the test proves nothing about it.
+            expect(existsSync(archivePath)).toBe(true);
+            expect(strategy.afterRotationCalls).toBe(1);
+
             // The rotation renamed the on-disk file to archivePath, but the
             // transport keeps writing (and reporting) the stable live path.
             expect(transport.path).toBe(livePath);
