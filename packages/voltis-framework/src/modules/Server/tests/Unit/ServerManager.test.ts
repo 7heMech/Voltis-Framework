@@ -38,6 +38,87 @@ function buildManager(hostname: string, port: number, globalMaxBodySize: number 
     });
 }
 
+/**
+ * A call-recording stand-in for the instance recorder. It subclasses the
+ * real class purely for type identity — `ServerInstanceRecorder` carries
+ * private state, so a structural fake cannot satisfy the option's type —
+ * and overrides every method the manager drives, so the base class never
+ * performs disk work or starts a heartbeat timer (its constructor only
+ * joins paths; nothing under the never-created basePath is ever touched).
+ */
+class RecordingInstanceRecorder extends ServerInstanceRecorder
+{
+    public readonly callSequence: string[] = [];
+
+    public recordedBoundAddress: ServerBoundAddress | null = null;
+
+    public capturedCountersReader: (() => LiveInstanceCounters) | null = null;
+
+    /** When set, `assertNoLiveInstance()` refuses the start by throwing it. */
+    public guardRefusal: Error | null = null;
+
+    public constructor()
+    {
+        super({
+            basePath: joinPath(tmpdir(), "voltis-server-manager-fake-recorder"),
+            metadata: {
+                appName: "recording-fake",
+                environment: "testing",
+                resolvedShutdownTimeoutMs: 0,
+                entry: "recording-fake-entry",
+                logFiles: [],
+            },
+        });
+    }
+
+    public override assertNoLiveInstance(): void
+    {
+        this.callSequence.push("assertNoLiveInstance");
+
+        if (this.guardRefusal !== null)
+        {
+            throw this.guardRefusal;
+        }
+    }
+
+    public override recordStarted(boundAddress: ServerBoundAddress, readCounters: () => LiveInstanceCounters): void
+    {
+        this.callSequence.push("recordStarted");
+        this.recordedBoundAddress = boundAddress;
+        this.capturedCountersReader = readCounters;
+    }
+
+    public override recordStopped(): void
+    {
+        this.callSequence.push("recordStopped");
+    }
+}
+
+/**
+ * A manager wired with an instance recorder and one live route, so the
+ * recorded counters closure can be exercised against a real request. Only
+ * a COMPILED router dispatches, hence the compile() before handing it
+ * over; port 0 keeps every bind collision-free.
+ */
+function buildRecordedManager(recorder: ServerInstanceRecorder): ServerManager
+{
+    const router = new Router();
+    router.get("/ping", (context) => context.response.text("pong"));
+
+    return new ServerManager({
+        router: router.compile(),
+        middlewareGlobalRegistry: new MiddlewareGlobalRegistry(),
+        corsRequestProcessor: null,
+        serviceContainer: createTestServiceContainer(),
+        trustedProxyResolver: ForwardedHeaderResolver.disabled(),
+        cookieManager: CookieManager.plaintext(),
+        hostname: "127.0.0.1",
+        port: 0,
+        inputExpander: defaultTestExpander,
+        instanceRecorder: recorder,
+    });
+}
+
 describe("ServerManager lifecycle (boot / startAll / stopAll)", () => {
     // Every manager that has booted is torn down after each test. stopAll() is
     // safe once a manager has booted — it is idempotent and a no-op when the
@@ -194,94 +275,13 @@ describe("ServerManager lifecycle (boot / startAll / stopAll)", () => {
 });
 
 /**
- * A call-recording stand-in for the instance recorder. It subclasses the
- * real class purely for type identity — `ServerInstanceRecorder` carries
- * private state, so a structural fake cannot satisfy the option's type —
- * and overrides every method the manager drives, so the base class never
- * performs disk work or starts a heartbeat timer (its constructor only
- * joins paths; nothing under the never-created basePath is ever touched).
- */
-class RecordingInstanceRecorder extends ServerInstanceRecorder
-{
-    public readonly callSequence: string[] = [];
-
-    public recordedBoundAddress: ServerBoundAddress | null = null;
-
-    public capturedCountersReader: (() => LiveInstanceCounters) | null = null;
-
-    /** When set, `assertNoLiveInstance()` refuses the start by throwing it. */
-    public guardRefusal: Error | null = null;
-
-    public constructor()
-    {
-        super({
-            basePath: joinPath(tmpdir(), "voltis-server-manager-fake-recorder"),
-            metadata: {
-                appName: "recording-fake",
-                environment: "testing",
-                resolvedShutdownTimeoutMs: 0,
-                entry: "recording-fake-entry",
-                logFiles: [],
-            },
-        });
-    }
-
-    public override assertNoLiveInstance(): void
-    {
-        this.callSequence.push("assertNoLiveInstance");
-
-        if (this.guardRefusal !== null)
-        {
-            throw this.guardRefusal;
-        }
-    }
-
-    public override recordStarted(boundAddress: ServerBoundAddress, readCounters: () => LiveInstanceCounters): void
-    {
-        this.callSequence.push("recordStarted");
-        this.recordedBoundAddress = boundAddress;
-        this.capturedCountersReader = readCounters;
-    }
-
-    public override recordStopped(): void
-    {
-        this.callSequence.push("recordStopped");
-    }
-}
-
-/**
- * A manager wired with an instance recorder and one live route, so the
- * recorded counters closure can be exercised against a real request. Only
- * a COMPILED router dispatches, hence the compile() before handing it
- * over; port 0 keeps every bind collision-free.
- */
-function buildRecordedManager(recorder: ServerInstanceRecorder): ServerManager
-{
-    const router = new Router();
-    router.get("/ping", (context) => context.response.text("pong"));
-
-    return new ServerManager({
-        router: router.compile(),
-        middlewareGlobalRegistry: new MiddlewareGlobalRegistry(),
-        corsRequestProcessor: null,
-        serviceContainer: createTestServiceContainer(),
-        trustedProxyResolver: ForwardedHeaderResolver.disabled(),
-        cookieManager: CookieManager.plaintext(),
-        hostname: "127.0.0.1",
-        port: 0,
-        inputExpander: defaultTestExpander,
-        instanceRecorder: recorder,
-    });
-}
-
-/**
  * The instance-recording wiring around the bind: `startAll()` runs the
  * single-instance guard BEFORE binding and records AFTER the bind
  * succeeds (with the real bound address and a live counters closure);
  * `stopAll()` releases the record even when the drain fails; and
  * `releaseInstanceFiles()` is the bare delegation the run-failure path
- * uses. All of it is optional — a manager without a recorder behaves
- * exactly as before.
+ * uses. All of it is optional — a manager without a recorder performs
+ * no instance recording at all.
  */
 describe("ServerManager instance recording (guard / record / release)", () => {
     const bootedManagers: ServerManager[] = [];
