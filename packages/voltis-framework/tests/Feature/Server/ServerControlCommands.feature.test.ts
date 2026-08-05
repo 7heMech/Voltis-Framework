@@ -10,11 +10,22 @@ import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
 import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
 import { Application } from "@voltis/modules/System/main";
 
+import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+
 import { DetachedServerReaper } from "../Support/DetachedServerReaper";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 import { SubprocessApp } from "../Support/SubprocessApp";
+
+// The two full serve round-trips (start → ready → live traffic → stop)
+// each pay a fixture compose plus a real detached child boot and land
+// beyond the fast-suite budget on slower hosts, so they run behind
+// `VOLTIS_TEST_SLOW=true` (the `test:feature:all:slow` script). The
+// default run keeps every other path through server:start — the
+// boot-failure, crash-forensics, and cross-process guard tests all
+// spawn real processes too, just without the full round-trip cost.
+const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 /**
  * The detached server-control surface, driven exactly as an operator drives
@@ -212,7 +223,7 @@ describe("Detached server control commands (feature)", () => {
     });
     SubprocessApp.installTeardown();
 
-    test("the full lifecycle: server:start detaches a serving instance, server:status reports it running, server:stop stops it gracefully, and a final server:status finds a clean stop with no instance files left", async () => {
+    slowTest("the full lifecycle: server:start detaches a serving instance, server:status reports it running, server:stop stops it gracefully, and a final server:status finds a clean stop with no instance files left", async () => {
         const applicationRoot = await composeDetachedServerApp();
         const pidFile = new ServerPidFile(applicationRoot);
         const statusFile = new ServerStatusFile(applicationRoot);
@@ -271,7 +282,7 @@ describe("Detached server control commands (feature)", () => {
         expect(existsSync(statusFile.path)).toBe(false);
     }, START_TEST_TIMEOUT_MS);
 
-    test("a second server:start against a live instance is refused with exit 1 naming the running pid — and the refusal leaves the first instance serving untouched", async () => {
+    slowTest("a second server:start against a live instance is refused with exit 1 naming the running pid — and the refusal leaves the first instance serving untouched", async () => {
         const applicationRoot = await composeDetachedServerApp();
         const pidFile = new ServerPidFile(applicationRoot);
 
