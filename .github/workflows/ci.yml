@@ -74,8 +74,14 @@ jobs:
       - name: Install dependencies
         run: bun install
 
-      - name: Run all tests
-        run: bun run test:all
+      # Both suites run with the slow gate open: CI is the environment that
+      # always pays the wall-clock cost, so slow-gated cases are never
+      # coverage that no automated run executes.
+      - name: Run framework tests (slow gate open)
+        run: bun run test:all:slow
+
+      - name: Run feature tests (slow gate open)
+        run: bun run test:feature:all:slow
 
       - name: Mark CI result
         if: always()

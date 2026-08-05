@@ -68,7 +68,9 @@ Above the module-local tiers sits a third, **global feature-test tier** at `pack
 Run the current internal framework test scripts from the repository root:
 
 - `bun run test:all` - run all module-local tests (Unit + Integration under `src/modules`); note this does **not** include the feature tier
+- `bun run test:all:slow` - the same module-local suite with the slow gate open (`VOLTIS_TEST_SLOW=true`), including the wall-clock-bound cases skipped by default
 - `bun run test:feature:all` - run the global feature-test tier in `tests/Feature/` (its own command, since `test:all` covers `src/` only)
+- `bun run test:feature:all:slow` - the feature tier with the slow gate open
 - `bun run test:coverage` - run Bun coverage for the module-local suite
 - `bun run test:http` - run the `Http` module test suite, including nested areas such as `Routing` and `Middleware`
 - `bun run test:http:only` - run only the top-level `Http` module test directories, excluding nested sub-areas; if none exist yet, it exits with a notice
