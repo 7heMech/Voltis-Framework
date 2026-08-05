@@ -83,8 +83,15 @@ export class ServerCaptureLog
         }
 
         const newContents = rawContents.subarray(Math.min(byteOffset, rawContents.length)).toString("utf-8");
-        const lines = newContents.split("\n");
 
-        return lines.slice(Math.max(0, lines.length - maxLines)).join("\n").trimEnd();
+        // A trailing newline TERMINATES the final line rather than opening
+        // an empty new one — dropped before slicing so maxLines counts
+        // visible lines, never a split artefact. Interior blank lines are
+        // real output and still count.
+        const visibleLines = newContents.endsWith("\n")
+            ? newContents.slice(0, -1).split("\n")
+            : newContents.split("\n");
+
+        return visibleLines.slice(Math.max(0, visibleLines.length - maxLines)).join("\n").trimEnd();
     }
 }

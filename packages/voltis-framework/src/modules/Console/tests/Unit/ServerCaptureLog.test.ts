@@ -172,23 +172,38 @@ describe("ServerCaptureLog tailFrom", () =>
         expect(tailLines).not.toContain("line 10");
     });
 
-    test("a trailing newline's empty final split segment consumes one slot of the maxLines budget", () =>
+    test("a trailing newline terminates the final line without consuming a maxLines slot — newline-terminated content still yields the full 40 visible lines", () =>
+    {
+        // Regression: the trailing newline's empty split segment used to
+        // occupy one of the 40 slots (trimEnd removed it afterwards), so
+        // the realistic console-output shape — newline-terminated —
+        // surfaced only 39 visible lines with the window starting one
+        // line late.
+        const captureLog = new ServerCaptureLog(tempBasePath);
+
+        const offsetBeforeSpawn = captureLog.sizeNow();
+
+        writeThroughAppendSession(captureLog, `${numberedLines(1, 50).join("\n")}\n`);
+
+        const tailLines = captureLog.tailFrom(offsetBeforeSpawn).split("\n");
+
+        expect(tailLines.length).toBe(40);
+        expect(tailLines[0]).toBe("line 11");
+        expect(tailLines[39]).toBe("line 50");
+    });
+
+    test("interior blank lines are real output and still count towards the maxLines budget", () =>
     {
         const captureLog = new ServerCaptureLog(tempBasePath);
 
         const offsetBeforeSpawn = captureLog.sizeNow();
 
-        // With a trailing newline (the realistic console-output shape)
-        // the split produces an empty final segment which occupies one
-        // of the 40 slots before trimEnd removes it — so 39 visible
-        // lines survive and the window starts one line later.
-        writeThroughAppendSession(captureLog, `${numberedLines(1, 50).join("\n")}\n`);
+        // Three visible lines, the middle one blank — only the trailing
+        // TERMINATOR is exempt from the budget, never interior blanks.
+        writeThroughAppendSession(captureLog, "first\n\nlast\n");
 
-        const tailLines = captureLog.tailFrom(offsetBeforeSpawn).split("\n");
-
-        expect(tailLines.length).toBe(39);
-        expect(tailLines[0]).toBe("line 12");
-        expect(tailLines[38]).toBe("line 50");
+        expect(captureLog.tailFrom(offsetBeforeSpawn, 3)).toBe("first\n\nlast");
+        expect(captureLog.tailFrom(offsetBeforeSpawn, 2)).toBe("\nlast");
     });
 
     test("an explicit maxLines of 5 keeps only the last 5 post-offset lines", () =>
