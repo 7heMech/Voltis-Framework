@@ -9,6 +9,7 @@ import type { ServerProbeResult } from "@voltis/modules/Console/ServerControl/Se
 import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
 import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
 import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
+import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 
 export type LaunchReport =
     | { readonly outcome: "entry-missing"; readonly attemptedPath: string }
@@ -177,7 +178,7 @@ export class DetachedServerLauncher
                 break;
             }
 
-            await DetachedServerLauncher.delay(DetachedServerLauncher.READINESS_POLL_INTERVAL_MS);
+            await Bun.sleep(DetachedServerLauncher.READINESS_POLL_INTERVAL_MS);
         }
 
         // Boot failures must never silently detach: an unconfirmed child
@@ -224,7 +225,7 @@ export class DetachedServerLauncher
     {
         spawnedChild.kill("SIGTERM");
 
-        const exitedGracefully = await DetachedServerLauncher.settledWithin(
+        const exitedGracefully = await PromiseSettlement.settledWithin(
             spawnedChild.exited,
             DetachedServerLauncher.TERMINATE_WAIT_MS
         );
@@ -236,7 +237,7 @@ export class DetachedServerLauncher
 
         spawnedChild.kill("SIGKILL");
 
-        return DetachedServerLauncher.settledWithin(spawnedChild.exited, DetachedServerLauncher.FORCED_KILL_WAIT_MS);
+        return PromiseSettlement.settledWithin(spawnedChild.exited, DetachedServerLauncher.FORCED_KILL_WAIT_MS);
     }
 
     /**
@@ -258,41 +259,4 @@ export class DetachedServerLauncher
         }
     }
 
-    private static delay(milliseconds: number): Promise<void>
-    {
-        return new Promise<void>((resolve) =>
-        {
-            setTimeout(resolve, milliseconds);
-        });
-    }
-
-    /**
-     * Whether the promise settles (either way) within the window — the
-     * timer is always cleared so an abandoned wait never pins the event
-     * loop, and a rejection counts as settled (observing it here keeps
-     * the runtime's unhandled-rejection report quiet for a promise this
-     * method deliberately raced).
-     */
-    private static async settledWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean>
-    {
-        let timer: ReturnType<typeof setTimeout> | null = null;
-
-        try
-        {
-            return await Promise.race([
-                promise.then(() => true, () => true),
-                new Promise<boolean>((resolve) =>
-                {
-                    timer = setTimeout(() => resolve(false), timeoutMs);
-                }),
-            ]);
-        }
-        finally
-        {
-            if (timer !== null)
-            {
-                clearTimeout(timer);
-            }
-        }
-    }
 }

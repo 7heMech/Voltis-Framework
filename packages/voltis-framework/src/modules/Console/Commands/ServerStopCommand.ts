@@ -1,8 +1,8 @@
 import { Command } from "@voltis/modules/Console/Command";
-import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
 import type { Input } from "@voltis/modules/Console/Input/Input";
 import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
 import type { StopReport } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
+import { ServerControlCommand } from "@voltis/modules/Console/ServerControl/ServerControlCommand";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 
 /**
@@ -15,7 +15,7 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  * current code would not boot. Idempotent — stopping a stopped server
  * is a success, because the goal state is already true.
  */
-export class ServerStopCommand extends Command
+export class ServerStopCommand extends ServerControlCommand
 {
     public static override readonly displayName: string = "ServerStopCommand";
 
@@ -28,7 +28,7 @@ export class ServerStopCommand extends Command
 
     public async handle(input: Input<typeof ServerStopCommand.signature>): Promise<number>
     {
-        await new TargetPathResolver(this.context.basePath).assertVoltisAppRoot();
+        await this.assertVoltisAppRoot();
 
         const timeoutOverrideMs = this.parseTimeoutOption(input.option("timeout"));
         const stopper = new DetachedServerStopper({ basePath: this.context.basePath });
@@ -94,25 +94,5 @@ export class ServerStopCommand extends Command
 
                 return Command.FAILURE;
         }
-    }
-
-    private parseTimeoutOption(rawTimeout: string | undefined): number | undefined
-    {
-        if (rawTimeout === undefined)
-        {
-            return undefined;
-        }
-
-        const parsedTimeout = Number(rawTimeout);
-
-        if (Number.isSafeInteger(parsedTimeout) === false || parsedTimeout <= 0)
-        {
-            this.fail(
-                `--timeout must be a positive integer of milliseconds, got '${this.io.sanitise(rawTimeout)}'.`,
-                Command.INVALID
-            );
-        }
-
-        return parsedTimeout;
     }
 }

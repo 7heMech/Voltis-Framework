@@ -18,6 +18,12 @@ export { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 // See `docs/utilities/string-leaf-walker.md`.
 export { StringLeafWalker } from "@voltis/modules/Utilities/StringLeafWalker/StringLeafWalker";
 
+// `PromiseSettlement` — bounded waiting on a promise ("did it settle within this window?") with
+// leak-free timers and a deliberate choice of what a rejection means: `settledWithin` absorbs it,
+// `fulfilledWithin` propagates it. See `docs/utilities/promise-settlement.md`.
+export { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+export { InvalidSettlementTimeoutError } from "@voltis/modules/Utilities/PromiseSettlement/Errors/InvalidSettlementTimeoutError";
+
 // `BracketKeyExpander` — expands flat bracket-notation keys (`user[name]`, `tags[]`) into a nested
 // object / array structure (prototype-safe, with fail-loud depth / field limits), plus its typed
 // errors. See `docs/utilities/bracket-key-expander.md`.

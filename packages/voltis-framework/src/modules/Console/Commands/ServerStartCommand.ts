@@ -1,9 +1,7 @@
-import { Command } from "@voltis/modules/Console/Command";
-import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
 import type { Input } from "@voltis/modules/Console/Input/Input";
 import { DetachedServerLauncher } from "@voltis/modules/Console/ServerControl/DetachedServerLauncher";
-import { EntryResolver } from "@voltis/modules/Console/ServerControl/EntryResolver";
 import { LaunchReportRenderer } from "@voltis/modules/Console/ServerControl/LaunchReportRenderer";
+import { ServerControlCommand } from "@voltis/modules/Console/ServerControl/ServerControlCommand";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 
 /**
@@ -17,7 +15,7 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  * instance; any boot failure is printed loud in THIS terminal and
  * leaves nothing running.
  */
-export class ServerStartCommand extends Command
+export class ServerStartCommand extends ServerControlCommand
 {
     public static override readonly displayName: string = "ServerStartCommand";
 
@@ -29,17 +27,10 @@ export class ServerStartCommand extends Command
 
     public async handle(input: Input<typeof ServerStartCommand.signature>): Promise<number>
     {
-        await new TargetPathResolver(this.context.basePath).assertVoltisAppRoot();
+        await this.assertVoltisAppRoot();
 
-        const explicitEntryPath = input.option("entry") ?? null;
         const distRequested = input.option("dist");
-
-        if (explicitEntryPath !== null && distRequested === true)
-        {
-            this.fail("Pass either --entry or --dist, not both.", Command.INVALID);
-        }
-
-        const entry = new EntryResolver().resolve(this.context.basePath, explicitEntryPath, distRequested);
+        const entry = this.resolveServerEntry(input.option("entry") ?? null, distRequested);
 
         this.io.info(`Starting detached server from '${this.io.sanitise(entry.relativePath)}'...`);
 

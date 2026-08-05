@@ -13,6 +13,7 @@ import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
 import { DEFAULT_HTTP_DRAIN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
@@ -381,12 +382,12 @@ export class HttpServer
             const gracefulStop = server.stop();
 
             // Side-observer for the one signal the drain has that Bun could not
-            // stop the server: `promiseSettledWithin` deliberately treats a
-            // rejection as "settled", so without this a rejected graceful stop
-            // would read as a clean drain and the force path would be skipped,
-            // silently abandoning every in-flight request. The original promise
-            // keeps its rejection for the waits below, which all attach their
-            // own handlers.
+            // stop the server: `PromiseSettlement.settledWithin` deliberately
+            // treats a rejection as "settled", so without this a rejected
+            // graceful stop would read as a clean drain and the force path
+            // would be skipped, silently abandoning every in-flight request.
+            // The original promise keeps its rejection for the waits below,
+            // which all attach their own handlers.
             const gracefulStopFailure: { rejected: boolean; reason: unknown } = {
                 rejected: false,
                 reason: null,
@@ -439,7 +440,7 @@ export class HttpServer
                     );
                 });
 
-                const settledAfterTermination = await HttpServer.promiseSettledWithin(
+                const settledAfterTermination = await PromiseSettlement.settledWithin(
                     gracefulStop,
                     HttpServer.FORCE_DRAIN_GRACE_MS
                 );
@@ -504,7 +505,7 @@ export class HttpServer
                 return false;
             }
 
-            const settled = await HttpServer.promiseSettledWithin(
+            const settled = await PromiseSettlement.settledWithin(
                 gracefulStop,
                 Math.min(HttpServer.DRAIN_POLL_INTERVAL_MS, remainingMs)
             );
@@ -513,37 +514,6 @@ export class HttpServer
             {
                 onDrainProgress?.(server.pendingRequests);
                 return true;
-            }
-        }
-    }
-
-    /**
-     * Whether the promise settles (either way) within the window. The timer
-     * is always cleared so an abandoned wait never pins the event loop —
-     * embedded shutdowns rely on the process exiting naturally afterwards.
-     */
-    private static async promiseSettledWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean>
-    {
-        let timer: ReturnType<typeof setTimeout> | null = null;
-
-        try
-        {
-            return await Promise.race([
-                // Rejection counts as settled too — the wait is over either
-                // way, and observing it here prevents an unhandled-rejection
-                // report when the timer wins the race.
-                promise.then(() => true, () => true),
-                new Promise<boolean>((resolve) =>
-                {
-                    timer = setTimeout(() => resolve(false), timeoutMs);
-                }),
-            ]);
-        }
-        finally
-        {
-            if (timer !== null)
-            {
-                clearTimeout(timer);
             }
         }
     }

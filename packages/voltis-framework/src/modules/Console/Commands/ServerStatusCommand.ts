@@ -3,13 +3,13 @@ import { existsSync } from "node:fs";
 import { Clock, Instant } from "voltis/datetime";
 
 import { Command } from "@voltis/modules/Console/Command";
-import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
 import type { BoxLine } from "@voltis/modules/Console/Io/BoxRenderer";
 import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
+import { ServerCaptureLog } from "@voltis/modules/Console/ServerControl/ServerCaptureLog";
+import { ServerControlCommand } from "@voltis/modules/Console/ServerControl/ServerControlCommand";
 import { ServerHttpProbe } from "@voltis/modules/Console/ServerControl/ServerHttpProbe";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignaller";
-import { ServerCaptureLog } from "@voltis/modules/Console/ServerControl/ServerCaptureLog";
 import { ServerPidFile } from "@voltis/modules/Server/Instance/ServerPidFile";
 import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
 import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/ServerStatusFile";
@@ -30,7 +30,7 @@ import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/Serve
  *
  * The exit codes make it scriptable: 0 = serving, non-zero = not.
  */
-export class ServerStatusCommand extends Command
+export class ServerStatusCommand extends ServerControlCommand
 {
     public static override readonly displayName: string = "ServerStatusCommand";
 
@@ -40,7 +40,7 @@ export class ServerStatusCommand extends Command
 
     public async handle(): Promise<number>
     {
-        await new TargetPathResolver(this.context.basePath).assertVoltisAppRoot();
+        await this.assertVoltisAppRoot();
 
         const pidFile = new ServerPidFile(this.context.basePath);
         const statusFile = new ServerStatusFile(this.context.basePath);

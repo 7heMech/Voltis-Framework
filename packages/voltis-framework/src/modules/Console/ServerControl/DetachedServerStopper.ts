@@ -251,17 +251,9 @@ export class DetachedServerStopper
                 return { dead: false, elapsedMs: Math.round(elapsedMs) };
             }
 
-            await DetachedServerStopper.delay(
+            await Bun.sleep(
                 Math.min(DetachedServerStopper.LIVENESS_POLL_INTERVAL_MS, budgetMs - elapsedMs)
             );
         }
-    }
-
-    private static delay(milliseconds: number): Promise<void>
-    {
-        return new Promise<void>((resolve) =>
-        {
-            setTimeout(resolve, milliseconds);
-        });
     }
 }

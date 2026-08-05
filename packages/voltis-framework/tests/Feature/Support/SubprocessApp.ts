@@ -3,6 +3,8 @@ import { rm } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+
 /** The signals the shutdown feature tests deliver to a spawned app. */
 export type SubprocessSignal = "SIGTERM" | "SIGINT" | "SIGKILL";
 
@@ -312,7 +314,10 @@ export class SubprocessApp
      */
     private async awaitExitAndDrainedOutput(timeoutMs: number, waitDescription: string): Promise<void>
     {
-        const settledInTime = await SubprocessApp.promiseSettledWithin(
+        // fulfilledWithin: a rejection from the exit/pump promises would
+        // propagate — only fulfilment counts as a settled wait here, and
+        // none of them reject in normal teardown.
+        const settledInTime = await PromiseSettlement.fulfilledWithin(
             Promise.all([this.childProcess.exited, ...this.outputPumps]),
             timeoutMs
         );
@@ -325,36 +330,6 @@ export class SubprocessApp
                 `--- stdout ---\n${this.capturedStandardOutput}\n` +
                 `--- stderr ---\n${this.capturedStandardError}`
             );
-        }
-    }
-
-    /**
-     * Whether the promise settles within the window. The timer is always
-     * cleared so an expired or abandoned wait never pins the test runner's
-     * event loop. A rejection propagates to the caller — only fulfilment
-     * counts as a settled wait here, and none of the awaited exit/pump
-     * promises reject in normal teardown.
-     */
-    private static async promiseSettledWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean>
-    {
-        let timer: ReturnType<typeof setTimeout> | null = null;
-
-        try
-        {
-            return await Promise.race([
-                promise.then(() => true),
-                new Promise<boolean>((resolve) =>
-                {
-                    timer = setTimeout(() => resolve(false), timeoutMs);
-                }),
-            ]);
-        }
-        finally
-        {
-            if (timer !== null)
-            {
-                clearTimeout(timer);
-            }
         }
     }
 

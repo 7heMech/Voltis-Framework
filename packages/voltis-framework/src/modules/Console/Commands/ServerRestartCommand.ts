@@ -1,11 +1,9 @@
-import { Command } from "@voltis/modules/Console/Command";
-import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
 import type { Input } from "@voltis/modules/Console/Input/Input";
 import { DetachedServerLauncher } from "@voltis/modules/Console/ServerControl/DetachedServerLauncher";
 import { DetachedServerStopper } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
 import type { StopReport } from "@voltis/modules/Console/ServerControl/DetachedServerStopper";
-import { EntryResolver } from "@voltis/modules/Console/ServerControl/EntryResolver";
 import { LaunchReportRenderer } from "@voltis/modules/Console/ServerControl/LaunchReportRenderer";
+import { ServerControlCommand } from "@voltis/modules/Console/ServerControl/ServerControlCommand";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 
 /**
@@ -16,7 +14,7 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  * gone aborts the restart — starting over a half-dead server would trip
  * the single-instance guard with a confusing message.
  */
-export class ServerRestartCommand extends Command
+export class ServerRestartCommand extends ServerControlCommand
 {
     public static override readonly displayName: string = "ServerRestartCommand";
 
@@ -31,15 +29,12 @@ export class ServerRestartCommand extends Command
 
     public async handle(input: Input<typeof ServerRestartCommand.signature>): Promise<number>
     {
-        await new TargetPathResolver(this.context.basePath).assertVoltisAppRoot();
+        await this.assertVoltisAppRoot();
 
-        const explicitEntryPath = input.option("entry") ?? null;
+        // Entry flags validate BEFORE the stop half — contradictory input
+        // must not stop a healthy server and then refuse to start again.
         const distRequested = input.option("dist");
-
-        if (explicitEntryPath !== null && distRequested === true)
-        {
-            this.fail("Pass either --entry or --dist, not both.", Command.INVALID);
-        }
+        const entry = this.resolveServerEntry(input.option("entry") ?? null, distRequested);
 
         const timeoutOverrideMs = this.parseTimeoutOption(input.option("timeout"));
         const stopper = new DetachedServerStopper({ basePath: this.context.basePath });
@@ -49,8 +44,6 @@ export class ServerRestartCommand extends Command
         });
 
         this.renderStopOutcome(stopReport);
-
-        const entry = new EntryResolver().resolve(this.context.basePath, explicitEntryPath, distRequested);
 
         this.io.info(`Starting detached server from '${this.io.sanitise(entry.relativePath)}'...`);
 
@@ -104,25 +97,5 @@ export class ServerRestartCommand extends Command
                     `${this.io.sanitise(report.reason)}. The process may belong to another user.`
                 );
         }
-    }
-
-    private parseTimeoutOption(rawTimeout: string | undefined): number | undefined
-    {
-        if (rawTimeout === undefined)
-        {
-            return undefined;
-        }
-
-        const parsedTimeout = Number(rawTimeout);
-
-        if (Number.isSafeInteger(parsedTimeout) === false || parsedTimeout <= 0)
-        {
-            this.fail(
-                `--timeout must be a positive integer of milliseconds, got '${this.io.sanitise(rawTimeout)}'.`,
-                Command.INVALID
-            );
-        }
-
-        return parsedTimeout;
     }
 }
