@@ -130,7 +130,35 @@ export class ServerInstanceRecorder
         this.heartbeatFailureLogged = false;
 
         this.pidFile.write(process.pid);
-        this.statusFile.write(this.composeSnapshot());
+
+        try
+        {
+            this.statusFile.write(this.composeSnapshot());
+        }
+        catch (snapshotError)
+        {
+            // A half-published instance must not leave the lock behind:
+            // the pid file alone would claim a server whose start is about
+            // to fail, and `recorded` never flips true on this path, so
+            // recordStopped would not reclaim it either. Removal is
+            // best-effort — stale detection covers anything it cannot
+            // reach — and the original failure always propagates.
+            try
+            {
+                this.pidFile.remove();
+            }
+            catch (removalError)
+            {
+                log().channel("Server").warn(
+                    "Removing the instance lock after a failed status write also failed — " +
+                    "stale detection will reclaim it on the next start.",
+                    { error: removalError instanceof Error ? removalError.message : String(removalError) }
+                );
+            }
+
+            throw snapshotError;
+        }
+
         this.recorded = true;
 
         this.heartbeatTimer = setInterval(() => this.refreshSnapshot(), ServerInstanceRecorder.HEARTBEAT_INTERVAL_MS);
