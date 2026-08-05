@@ -7,6 +7,8 @@ import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import { HttpServer } from "@voltis/modules/Server/HttpServer";
+import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
+import { ServerError } from "@voltis/modules/Server/Errors/ServerError";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { defaultTestExpander } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
@@ -228,7 +230,9 @@ describe("HttpServer lifecycle (bind / port / stop)", () => {
 
         // secondServer never binds (start throws before assigning the socket),
         // so there is nothing to stop; runningServer is released in afterEach.
-        expect(() => secondServer.start("127.0.0.1", occupiedPort)).toThrow();
+        // The full PortInUseError contract (fields, message, cause) is owned
+        // by the bind-failures describe below — this pins only the type.
+        expect(() => secondServer.start("127.0.0.1", occupiedPort)).toThrow(PortInUseError);
     });
 });
 
@@ -1023,7 +1027,7 @@ describe("HttpServer shutdown drain", () => {
             });
 
             expect(drainProgressReports.length).toBeGreaterThan(0);
-            expect(() => server.boundPort).toThrow();
+            expect(() => server.boundPort).toThrow(/before the HTTP server has started/);
         });
 
         test("stop() called from inside a live request handler completes, and the request that triggered it still receives its response", async () => {
@@ -1109,5 +1113,262 @@ describe("HttpServer request tracking hygiene", () => {
 
         expect(response.status).toBe(500);
         expect(server.activeRequestCount).toBe(0);
+    });
+});
+
+/**
+ * The requestsServed counter — the "requests admitted since this listener
+ * started" figure the instance status file publishes. Incremented at
+ * ADMISSION (the moment the request is tracked), so kernel-rendered
+ * failures and pre-kernel dispatch failures count, while drain-refused
+ * 503s never do; reset by start() so a restarted listener reports its own
+ * traffic rather than its predecessor's.
+ */
+describe("HttpServer requestsServed counter", () => {
+    const startedServers: HttpServer[] = [];
+    const openedConnections: KeepAliveConnection[] = [];
+
+    function startTrackedServer(router: Router): HttpServer
+    {
+        const server = startServerWithRoutes(router);
+        startedServers.push(server);
+
+        return server;
+    }
+
+    async function openTrackedConnection(port: number): Promise<KeepAliveConnection>
+    {
+        const connection = await KeepAliveConnection.open(port);
+        openedConnections.push(connection);
+
+        return connection;
+    }
+
+    beforeAll(() => {
+        // start() / stop() log via log(); bootstrap a console logger so the
+        // calls work in this Application-less unit test (a real boot does
+        // this in the Application constructor).
+        ensureTestLoggerBootstrapped();
+    });
+
+    afterEach(async () => {
+        for (const connection of openedConnections)
+        {
+            connection.close();
+        }
+
+        openedConnections.length = 0;
+
+        for (const server of startedServers)
+        {
+            await server.stop({ httpDrainTimeoutMs: 0 });
+        }
+
+        startedServers.length = 0;
+    });
+
+    test("reads 0 on a freshly started listener before any request arrives", () => {
+        const server = startTrackedServer(new Router());
+
+        expect(server.requestsServed).toBe(0);
+    });
+
+    test("counts every admitted request exactly once — successful responses and kernel-rendered 404s alike", async () => {
+        const router = new Router();
+        router.get("/ping", okHandler);
+
+        const server = startTrackedServer(router);
+
+        for (let expectedCount = 1; expectedCount <= 3; expectedCount++)
+        {
+            const response = await fetch(`http://127.0.0.1:${server.boundPort}/ping`);
+
+            expect(response.status).toBe(200);
+            expect(server.requestsServed).toBe(expectedCount);
+        }
+
+        // Admission is what counts, not success: an unmatched path still
+        // enters the fetch closure and is tracked before the kernel
+        // renders its 404.
+        const unmatchedResponse = await fetch(`http://127.0.0.1:${server.boundPort}/missing`);
+
+        expect(unmatchedResponse.status).toBe(404);
+        expect(server.requestsServed).toBe(4);
+    });
+
+    test("a dispatch that fails before the kernel's containment still counts — the request was admitted even though it answered a bare 500", async () => {
+        const router = new Router();
+        router.get("/ping", okHandler);
+
+        const server = startTrackedServer(router);
+
+        // PROPFIND is outside the framework's supported method set, so
+        // building the request throws inside the fetch closure — after the
+        // admission point, before the kernel runs. The status file's
+        // contract counts it: the listener genuinely accepted the work.
+        const response = await fetch(`http://127.0.0.1:${server.boundPort}/ping`, { method: "PROPFIND" });
+
+        expect(response.status).toBe(500);
+        expect(server.requestsServed).toBe(1);
+    });
+
+    test("a drain-refused 503 does not increment — a refused arrival is never counted as served work", async () => {
+        const router = new Router();
+        router.get("/ping", okHandler);
+
+        const server = startTrackedServer(router);
+        const connection = await openTrackedConnection(server.boundPort);
+
+        // The first request proves the connection and route are live, and
+        // seeds the counter with a known value the refusal must not move.
+        connection.sendGetRequest("/ping");
+        const servedResponse = await connection.readNextResponse();
+
+        expect(servedResponse.statusLine).toContain("200");
+        expect(server.requestsServed).toBe(1);
+
+        // stop() flips the draining flag synchronously, so the request
+        // written next arrives while the guard is armed and is refused
+        // BEFORE the admission point where the counter increments.
+        const drain = server.stop({ httpDrainTimeoutMs: 500 });
+        connection.sendGetRequest("/ping");
+        const refusedResponse = await connection.readNextResponse();
+
+        expect(refusedResponse.statusLine).toContain("503");
+        expect(server.requestsServed).toBe(1);
+
+        await drain;
+    });
+
+    test("start() after a stop() resets the counter to 0 — a restarted listener reports its own traffic, not its predecessor's", async () => {
+        const router = new Router();
+        router.get("/ping", okHandler);
+
+        const server = startTrackedServer(router);
+
+        await fetch(`http://127.0.0.1:${server.boundPort}/ping`);
+        await fetch(`http://127.0.0.1:${server.boundPort}/ping`);
+        expect(server.requestsServed).toBe(2);
+
+        await server.stop({ httpDrainTimeoutMs: 0 });
+
+        // The total survives the stop itself — the reset belongs to
+        // start() — so teardown-time reads (the final status snapshot)
+        // still see the stopped listener's real total.
+        expect(server.requestsServed).toBe(2);
+
+        server.start("127.0.0.1", 0);
+
+        expect(server.requestsServed).toBe(0);
+
+        const response = await fetch(`http://127.0.0.1:${server.boundPort}/ping`);
+
+        expect(response.status).toBe(200);
+        expect(server.requestsServed).toBe(1);
+    });
+});
+
+/**
+ * The bind-failure contract of start(): EADDRINUSE — the code Bun reports
+ * for an address held by a foreign process — is mapped to the typed
+ * PortInUseError, and every other bind failure rethrows untouched.
+ */
+describe("HttpServer bind failures", () => {
+    const startedServers: HttpServer[] = [];
+
+    function startTrackedServer(router: Router): HttpServer
+    {
+        const server = startServerWithRoutes(router);
+        startedServers.push(server);
+
+        return server;
+    }
+
+    beforeAll(() => {
+        ensureTestLoggerBootstrapped();
+    });
+
+    afterEach(async () => {
+        for (const server of startedServers)
+        {
+            await server.stop({ httpDrainTimeoutMs: 0 });
+        }
+
+        startedServers.length = 0;
+    });
+
+    test("binding an occupied port throws PortInUseError carrying the address, an 'already in use' message, and the native EADDRINUSE error as its cause", () => {
+        const occupyingServer = startTrackedServer(new Router());
+        const occupiedPort = occupyingServer.boundPort;
+
+        // The refused server never binds (start throws before assigning
+        // the socket), so there is nothing of it to stop.
+        const refusedServer = buildServer(new Router(), null);
+        let caughtError: unknown = null;
+
+        try
+        {
+            refusedServer.start("127.0.0.1", occupiedPort);
+        }
+        catch (bindError)
+        {
+            caughtError = bindError;
+        }
+
+        expect(caughtError).toBeInstanceOf(PortInUseError);
+        // Family membership: ServerError's docblock promises one
+        // instanceof catches every server lifecycle failure.
+        expect(caughtError).toBeInstanceOf(ServerError);
+
+        const portInUseError = caughtError as PortInUseError;
+
+        expect(portInUseError.hostname).toBe("127.0.0.1");
+        expect(portInUseError.port).toBe(occupiedPort);
+        expect(portInUseError.message).toContain("already in use");
+        expect(portInUseError.message).toContain(`127.0.0.1:${occupiedPort}`);
+
+        // The native bind error rides along as the cause, still carrying
+        // the EADDRINUSE code the mapping keyed on — nothing about the
+        // original failure is lost to the wrapping.
+        expect((portInUseError.cause as NodeJS.ErrnoException).code).toBe("EADDRINUSE");
+    });
+
+    test("a non-EADDRINUSE bind failure rethrows untouched — the mapping never wraps a failure it does not understand", () => {
+        // Fault injection at the private factory seam, like the rejected-
+        // stop proxy above: on Bun 1.3.14 every socket-level listen
+        // failure — occupied port, invalid hostname, privileged port — is
+        // reported with code EADDRINUSE, so no public-surface input can
+        // reach the pass-through branch.
+        const server = buildServer(new Router(), null);
+        const nativeBindRefusal = Object.assign(
+            new Error("listen EACCES: permission denied 127.0.0.1:80"),
+            { code: "EACCES" }
+        );
+
+        type NativeServerFactorySlot = {
+            createNativeServer: (hostname: string, port: number) => ReturnType<typeof Bun.serve>;
+        };
+
+        (server as unknown as NativeServerFactorySlot).createNativeServer = () =>
+        {
+            throw nativeBindRefusal;
+        };
+
+        let caughtError: unknown = null;
+
+        try
+        {
+            server.start("127.0.0.1", 0);
+        }
+        catch (bindError)
+        {
+            caughtError = bindError;
+        }
+
+        // The exact injected error surfaces — the same instance, never
+        // wrapped into PortInUseError, its errno code untouched.
+        expect(caughtError).not.toBeInstanceOf(PortInUseError);
+        expect(caughtError).toBe(nativeBindRefusal);
+        expect((caughtError as NodeJS.ErrnoException).code).toBe("EACCES");
     });
 });

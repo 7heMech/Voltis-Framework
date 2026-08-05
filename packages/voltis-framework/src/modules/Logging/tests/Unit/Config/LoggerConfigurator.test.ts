@@ -498,6 +498,195 @@ describe("LoggerConfigurator", () => {
         });
     });
 
+    describe("apply — console transport suppression", () => {
+        // Suppression exists for detached serve children: their stdout is a
+        // capture file nobody tails, so every console-driver slot becomes a
+        // NullTransport (a discard sink) while the file-backed transports in
+        // the same config keep receiving the full record stream.
+        function builtTransports(logger: Logger): ReadonlyArray<unknown>
+        {
+            return (logger as unknown as { transports: ReadonlyArray<unknown> }).transports;
+        }
+
+        test("consoleTransportSuppressed: true replaces the console-driver slot with a NullTransport", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(
+                logger,
+                makeMinimalConfig({ transports: [{ driver: "console", format: "pretty" }] }),
+                { consoleTransportSuppressed: true }
+            );
+
+            const transports = builtTransports(logger);
+            expect(transports).toHaveLength(1);
+            // The declared driver is 'console', so a NullTransport here can
+            // only have come from the suppression branch — never from the
+            // separate 'null' driver branch.
+            expect(transports[0]).toBeInstanceOf(NullTransport);
+        });
+
+        test("file and rotating-file transports in the same config are untouched by suppression and keep their resolved absolute paths", () => {
+            // verifyDirectoryAccessibility is switched off so the synthetic
+            // base path never has to exist on disk — the seam documented on
+            // LoggerConfiguratorOptions for exactly this kind of test.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({
+                applicationBasePath: "/detached-app",
+                verifyDirectoryAccessibility: false,
+            });
+
+            configurator.apply(
+                logger,
+                makeMinimalConfig({
+                    transports: [
+                        { driver: "console" },
+                        { driver: "file", path: "storage/logs/app.log" },
+                        { driver: "rotating-file", path: "storage/logs/http.log", rotation: {} },
+                    ],
+                }),
+                { consoleTransportSuppressed: true }
+            );
+
+            const transports = builtTransports(logger);
+            expect(transports).toHaveLength(3);
+            expect(transports[0]).toBeInstanceOf(NullTransport);
+            expect(transports[1]).toBeInstanceOf(FileTransport);
+            expect((transports[1] as FileTransport).path).toBe(joinPath("/detached-app", "storage/logs/app.log"));
+            expect(transports[2]).toBeInstanceOf(RotatingFileTransport);
+            expect((transports[2] as RotatingFileTransport).path).toBe(joinPath("/detached-app", "storage/logs/http.log"));
+        });
+
+        test("consoleTransportSuppressed: false and an omitted key both leave the console transport as a ConsoleTransport", () => {
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            const explicitlyOff = buildLogger();
+            configurator.apply(
+                explicitlyOff,
+                makeMinimalConfig({ transports: [{ driver: "console" }] }),
+                { consoleTransportSuppressed: false }
+            );
+            expect(builtTransports(explicitlyOff)[0]).toBeInstanceOf(ConsoleTransport);
+
+            // An options object that simply never mentions the key must
+            // default to unsuppressed — the `?? false` branch.
+            const keyOmitted = buildLogger();
+            configurator.apply(
+                keyOmitted,
+                makeMinimalConfig({ transports: [{ driver: "console" }] }),
+                { consoleTransportMinimumLevelFloor: null }
+            );
+            expect(builtTransports(keyOmitted)[0]).toBeInstanceOf(ConsoleTransport);
+        });
+
+        test("suppression wins over a consoleTransportMinimumLevelFloor and a config-declared console level — the slot is a NullTransport, not a floored ConsoleTransport", () => {
+            // A floor merely raises the console minimum; suppression removes
+            // the console entirely. When both arrive together (and the config
+            // even declares its own level), suppression must take precedence.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(
+                logger,
+                makeMinimalConfig({ transports: [{ driver: "console", level: "error" }] }),
+                { consoleTransportSuppressed: true, consoleTransportMinimumLevelFloor: LogLevel.WARN }
+            );
+
+            expect(builtTransports(logger)[0]).toBeInstanceOf(NullTransport);
+        });
+
+        test("every console transport in a multi-console config is suppressed", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(
+                logger,
+                makeMinimalConfig({
+                    transports: [
+                        { driver: "console", format: "pretty" },
+                        { driver: "console", format: "json" },
+                    ],
+                }),
+                { consoleTransportSuppressed: true }
+            );
+
+            const transports = builtTransports(logger);
+            expect(transports).toHaveLength(2);
+            expect(transports[0]).toBeInstanceOf(NullTransport);
+            expect(transports[1]).toBeInstanceOf(NullTransport);
+        });
+
+        test("a { driver: 'null' } transport builds a NullTransport under either flag value — the null driver's own branch runs ahead of the console check", () => {
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            const suppressed = buildLogger();
+            configurator.apply(
+                suppressed,
+                makeMinimalConfig({ transports: [{ driver: "null" }] }),
+                { consoleTransportSuppressed: true }
+            );
+            expect(builtTransports(suppressed)[0]).toBeInstanceOf(NullTransport);
+
+            const unsuppressed = buildLogger();
+            configurator.apply(
+                unsuppressed,
+                makeMinimalConfig({ transports: [{ driver: "null" }] }),
+                { consoleTransportSuppressed: false }
+            );
+            expect(builtTransports(unsuppressed)[0]).toBeInstanceOf(NullTransport);
+        });
+    });
+
+    describe("apply — log path fidelity through describeFileTransportPaths", () => {
+        // `server:status` and the detached-start checklist print
+        // `logger.describeFileTransportPaths()` as the "your logs are here"
+        // list — these tests pin that the configurator-resolved absolute
+        // paths are exactly what surfaces there.
+        test("relative config paths come back resolved under the application base path, in declaration order", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({
+                applicationBasePath: "/detached-app",
+                verifyDirectoryAccessibility: false,
+            });
+
+            configurator.apply(logger, makeMinimalConfig({
+                transports: [
+                    { driver: "console" },
+                    { driver: "file", path: "storage/logs/app.log" },
+                    { driver: "rotating-file", path: "storage/logs/http.log", rotation: {} },
+                ],
+            }));
+
+            expect(logger.describeFileTransportPaths()).toEqual([
+                joinPath("/detached-app", "storage/logs/app.log"),
+                joinPath("/detached-app", "storage/logs/http.log"),
+            ]);
+        });
+
+        test("suppressing the console does not change which file paths are reported — the replacement NullTransport never leaks into the list", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({
+                applicationBasePath: "/detached-app",
+                verifyDirectoryAccessibility: false,
+            });
+
+            configurator.apply(
+                logger,
+                makeMinimalConfig({
+                    transports: [
+                        { driver: "console" },
+                        { driver: "file", path: "storage/logs/app.log" },
+                    ],
+                }),
+                { consoleTransportSuppressed: true }
+            );
+
+            expect(logger.describeFileTransportPaths()).toEqual([
+                joinPath("/detached-app", "storage/logs/app.log"),
+            ]);
+        });
+    });
+
     describe("apply — processors", () => {
         test("default processor set is [EnvProcessor, RequestIdProcessor] (env on, requestId on)", () => {
             const logger = buildLogger();

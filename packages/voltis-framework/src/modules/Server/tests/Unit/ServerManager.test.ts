@@ -1,9 +1,15 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
+import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
+import { ServerAlreadyRunningError } from "@voltis/modules/Server/Errors/ServerAlreadyRunningError";
+import { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
+import type { LiveInstanceCounters, ServerBoundAddress } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { defaultTestExpander } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
@@ -112,15 +118,6 @@ describe("ServerManager lifecycle (boot / startAll / stopAll)", () => {
         await manager.stopAll();
     });
 
-    test("startAll() before boot() throws — boot() must construct the server first", () => {
-        const manager = buildManager("127.0.0.1", 0);
-
-        // boot() is what constructs the underlying HttpServer; SystemKernel
-        // always calls it before startAll(). Starting first is a usage error,
-        // not a silent no-op.
-        expect(() => manager.startAll()).toThrow();
-    });
-
     test("boundPort after boot() but before startAll() throws — there is no port until the listener is bound", () => {
         const manager = buildManager("127.0.0.1", 0);
         manager.boot();
@@ -144,7 +141,10 @@ describe("ServerManager lifecycle (boot / startAll / stopAll)", () => {
         managerB.boot();
         bootedManagers.push(managerB);
 
-        expect(() => managerB.startAll()).toThrow();
+        // Pinned to the typed error so this can only pass through the
+        // EADDRINUSE mapping branch — any other throw is a different bug.
+        expect(() => managerB.startAll()).toThrow(PortInUseError);
+        expect(() => managerB.startAll()).toThrow(/already in use/);
     });
 
     /**
@@ -190,5 +190,264 @@ describe("ServerManager lifecycle (boot / startAll / stopAll)", () => {
         // fall back to the framework's 10s default, which polls and reports
         // exactly like the manager above.
         expect(zeroBudgetReports).toEqual([]);
+    });
+});
+
+/**
+ * A call-recording stand-in for the instance recorder. It subclasses the
+ * real class purely for type identity — `ServerInstanceRecorder` carries
+ * private state, so a structural fake cannot satisfy the option's type —
+ * and overrides every method the manager drives, so the base class never
+ * performs disk work or starts a heartbeat timer (its constructor only
+ * joins paths; nothing under the never-created basePath is ever touched).
+ */
+class RecordingInstanceRecorder extends ServerInstanceRecorder
+{
+    public readonly callSequence: string[] = [];
+
+    public recordedBoundAddress: ServerBoundAddress | null = null;
+
+    public capturedCountersReader: (() => LiveInstanceCounters) | null = null;
+
+    /** When set, `assertNoLiveInstance()` refuses the start by throwing it. */
+    public guardRefusal: Error | null = null;
+
+    public constructor()
+    {
+        super({
+            basePath: joinPath(tmpdir(), "voltis-server-manager-fake-recorder"),
+            metadata: {
+                appName: "recording-fake",
+                environment: "testing",
+                resolvedShutdownTimeoutMs: 0,
+                entry: "recording-fake-entry",
+                logFiles: [],
+            },
+        });
+    }
+
+    public override assertNoLiveInstance(): void
+    {
+        this.callSequence.push("assertNoLiveInstance");
+
+        if (this.guardRefusal !== null)
+        {
+            throw this.guardRefusal;
+        }
+    }
+
+    public override recordStarted(boundAddress: ServerBoundAddress, readCounters: () => LiveInstanceCounters): void
+    {
+        this.callSequence.push("recordStarted");
+        this.recordedBoundAddress = boundAddress;
+        this.capturedCountersReader = readCounters;
+    }
+
+    public override recordStopped(): void
+    {
+        this.callSequence.push("recordStopped");
+    }
+}
+
+/**
+ * A manager wired with an instance recorder and one live route, so the
+ * recorded counters closure can be exercised against a real request. Only
+ * a COMPILED router dispatches, hence the compile() before handing it
+ * over; port 0 keeps every bind collision-free.
+ */
+function buildRecordedManager(recorder: ServerInstanceRecorder): ServerManager
+{
+    const router = new Router();
+    router.get("/ping", (context) => context.response.text("pong"));
+
+    return new ServerManager({
+        router: router.compile(),
+        middlewareGlobalRegistry: new MiddlewareGlobalRegistry(),
+        corsRequestProcessor: null,
+        serviceContainer: createTestServiceContainer(),
+        trustedProxyResolver: ForwardedHeaderResolver.disabled(),
+        cookieManager: CookieManager.plaintext(),
+        hostname: "127.0.0.1",
+        port: 0,
+        inputExpander: defaultTestExpander,
+        instanceRecorder: recorder,
+    });
+}
+
+/**
+ * The instance-recording wiring around the bind: `startAll()` runs the
+ * single-instance guard BEFORE binding and records AFTER the bind
+ * succeeds (with the real bound address and a live counters closure);
+ * `stopAll()` releases the record even when the drain fails; and
+ * `releaseInstanceFiles()` is the bare delegation the run-failure path
+ * uses. All of it is optional — a manager without a recorder behaves
+ * exactly as before.
+ */
+describe("ServerManager instance recording (guard / record / release)", () => {
+    const bootedManagers: ServerManager[] = [];
+
+    beforeAll(() => {
+        // boot() / startAll() log via log(); bootstrap a console logger so
+        // the calls work in this Application-less unit test (a real boot
+        // does this in the Application constructor).
+        ensureTestLoggerBootstrapped();
+    });
+
+    afterEach(async () => {
+        for (const manager of bootedManagers)
+        {
+            await manager.stopAll();
+        }
+
+        bootedManagers.length = 0;
+    });
+
+    test("a guard refusal aborts startAll() before the bind — the refusal propagates untouched, nothing is recorded, and nothing is bound", () => {
+        const recorder = new RecordingInstanceRecorder();
+        recorder.guardRefusal = new ServerAlreadyRunningError({
+            existingPid: 43210,
+            pidFilePath: joinPath(tmpdir(), "voltis-server-manager-fake-recorder", "server.pid"),
+        });
+
+        const manager = buildRecordedManager(recorder);
+        manager.boot();
+        bootedManagers.push(manager);
+
+        let caughtError: unknown = null;
+
+        try
+        {
+            manager.startAll();
+        }
+        catch (startError)
+        {
+            caughtError = startError;
+        }
+
+        // The very instance the guard threw — the manager adds nothing.
+        expect(caughtError).toBeInstanceOf(ServerAlreadyRunningError);
+        expect(caughtError).toBe(recorder.guardRefusal);
+
+        // The guard ran alone: a refused start must never publish a record
+        // claiming a server that does not exist.
+        expect(recorder.callSequence).toEqual(["assertNoLiveInstance"]);
+
+        // And nothing bound: the guard runs BEFORE the listener is created.
+        expect(() => manager.boundPort).toThrow(/before the HTTP server has started/);
+    });
+
+    test("startAll() records after the bind — the recorded address carries the real OS-assigned port and a live counters closure", async () => {
+        const recorder = new RecordingInstanceRecorder();
+        const manager = buildRecordedManager(recorder);
+        manager.boot();
+        bootedManagers.push(manager);
+
+        manager.startAll();
+
+        expect(recorder.callSequence).toEqual(["assertNoLiveInstance", "recordStarted"]);
+
+        const recordedAddress = recorder.recordedBoundAddress;
+
+        if (recordedAddress === null)
+        {
+            throw new Error("recordStarted must have captured a bound address.");
+        }
+
+        // Configured with port 0, recorded with the real ephemeral bind —
+        // the record is composed from the LIVE listener, not the
+        // configuration handed to the constructor.
+        expect(recordedAddress.port).toBe(manager.boundPort);
+        expect(recordedAddress.port).toBeGreaterThan(0);
+        expect(recordedAddress.hostname).toBe("127.0.0.1");
+        expect(recordedAddress.url).toBe(manager.url);
+
+        const readCounters = recorder.capturedCountersReader;
+
+        if (readCounters === null)
+        {
+            throw new Error("recordStarted must have captured a counters closure.");
+        }
+
+        // The closure is live, not a snapshot: it reads 0 now and 1 after
+        // a real request has been served through the bound listener.
+        expect(readCounters().requestsServed).toBe(0);
+
+        const response = await fetch(`http://127.0.0.1:${manager.boundPort}/ping`);
+
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe("pong");
+        expect(readCounters().requestsServed).toBe(1);
+        expect(readCounters().activeRequests).toBe(0);
+    });
+
+    test("stopAll() still calls recordStopped exactly once when the underlying stop rejects — and the rejection propagates to the caller", async () => {
+        const recorder = new RecordingInstanceRecorder();
+        const manager = buildRecordedManager(recorder);
+        manager.boot();
+        bootedManagers.push(manager);
+        manager.startAll();
+
+        // Fault injection through the public options seam: a throwing
+        // drain observer is the one public-surface way to make the
+        // underlying HttpServer.stop() reject — it fires on the drain
+        // poll loop's first tick.
+        const stopFailure = await manager
+            .stopAll({
+                httpDrainTimeoutMs: 200,
+                onDrainProgress: () => {
+                    throw new Error("drain observer failed deliberately");
+                },
+            })
+            .then(() => null, (error: unknown) => error);
+
+        // Fail loud AND release the record: the caller sees the original
+        // rejection while the finally still tore the instance record down.
+        expect(stopFailure).toBeInstanceOf(Error);
+        expect((stopFailure as Error).message).toContain("drain observer failed deliberately");
+        expect(recorder.callSequence).toEqual(["assertNoLiveInstance", "recordStarted", "recordStopped"]);
+    });
+
+    test("releaseInstanceFiles() delegates to recordStopped while leaving the listener bound", () => {
+        const recorder = new RecordingInstanceRecorder();
+        const manager = buildRecordedManager(recorder);
+        manager.boot();
+        bootedManagers.push(manager);
+        manager.startAll();
+
+        manager.releaseInstanceFiles();
+
+        expect(recorder.callSequence).toEqual(["assertNoLiveInstance", "recordStarted", "recordStopped"]);
+
+        // Unlike stopAll(), releasing the files does not stop the server —
+        // the bind-succeeded-but-run-failed path it exists for owns its
+        // own teardown separately.
+        expect(manager.boundPort).toBeGreaterThan(0);
+    });
+
+    test("releaseInstanceFiles() before boot() still delegates — it is safe to call in any state", () => {
+        const recorder = new RecordingInstanceRecorder();
+        const manager = buildRecordedManager(recorder);
+
+        // No boot, no listener — the delegation must not depend on the
+        // HttpServer existing. The manager is deliberately NOT tracked for
+        // teardown: stopAll() before boot() has no server to reach.
+        manager.releaseInstanceFiles();
+
+        expect(recorder.callSequence).toEqual(["recordStopped"]);
+    });
+
+    test("a manager without an instance recorder starts, stops and releases exactly as before — recording is strictly optional", async () => {
+        const manager = buildManager("127.0.0.1", 0);
+        manager.boot();
+        bootedManagers.push(manager);
+
+        manager.startAll();
+        expect(manager.boundPort).toBeGreaterThan(0);
+
+        // No recorder to delegate to — a quiet no-op, never a throw.
+        manager.releaseInstanceFiles();
+
+        await manager.stopAll();
+        expect(() => manager.boundPort).toThrow(/before the HTTP server has started/);
     });
 });

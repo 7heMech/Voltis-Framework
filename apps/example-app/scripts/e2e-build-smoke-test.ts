@@ -71,6 +71,17 @@
  *      within a bounded window, and (the signal that the serve command's
  *      DI-attached ShutdownConsoleReporter ran to completion) the captured
  *      output must carry the reporter's shutdown-complete line.
+ *  14. The detached server lifecycle survives minification — the bundle's
+ *      bootless `server:*` commands are driven end-to-end on their own port:
+ *      `server:start --dist` detaches a child running the SAME bundle,
+ *      writes the instance lock + status heartbeat, and the child answers a
+ *      direct HTTP fetch; `server:status` exits 0 reporting the running pid;
+ *      `server:restart --dist` replaces the instance (fresh pid in the lock,
+ *      old pid dead); `server:stop` ends it via the graceful branch, sweeps
+ *      both instance files, and flips `server:status` to its not-running
+ *      exit code. The detached child is session-independent — NOT a child of
+ *      this script — so the survivor safety net tracks it by pid from the
+ *      lock file and reaps it (SIGKILL + instance-file sweep) on any abort.
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
@@ -91,10 +102,15 @@
  *   - A SIGTERM that kills the bundle without the graceful sequence (signal
  *     handlers not installed, a shutdown step crashing or hanging post-mangle,
  *     or the process exiting non-zero after a clean teardown).
+ *   - The server:* control plane breaking once bundled — the launcher never
+ *     confirming readiness, the instance lock / status heartbeat not written
+ *     or not swept, restart leaving the old instance alive on the port, or
+ *     stop leaving the lock behind (which would block every later start).
  */
 
 import { resolve as resolvePath, dirname as dirnamePath } from "node:path";
 import { fileURLToPath } from "node:url";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import type { Subprocess } from "bun";
 
@@ -122,12 +138,31 @@ const directPort = 4812;
 const proxyXForwardedPort = 4813;
 const proxyForwardedPort = 4814;
 
+// The detached-server lifecycle (Step 9) owns its own port too — the
+// server:start child must never race the Step 2-7 bundles for a socket.
+const detachedServerPort = 4815;
+
+// Where the detached server records itself (Step 9): the instance lock and
+// the status heartbeat, both under the app root. The survivor reaper sweeps
+// these after a SIGKILL so an aborted run cannot leave a stale lock naming a
+// live pid — which would make the next run's server:start refuse to launch.
+const detachedServerPidFilePath = resolvePath(exampleAppBasePath, "storage/framework/server.pid");
+const detachedServerStatusFilePath = resolvePath(exampleAppBasePath, "storage/framework/server.status.json");
+
 // How long a SIGTERM'd bundle gets to run its graceful shutdown and exit.
 // An idle server (no in-flight requests) tears down in tens of milliseconds,
 // so this is pure headroom for a loaded CI box — while staying below the
 // app's 30s shutdown watchdog so a hung teardown fails HERE with this
 // script's diagnostics rather than as the framework's own force-exit.
 const gracefulShutdownExitTimeoutMs = 15_000;
+
+// How long one server:* control command (Step 9) gets to settle. Each
+// command carries its own internal budget — server:start polls readiness for
+// up to 30s, server:stop waits out the server's recorded shutdown budget —
+// so this is pure headroom above the largest of them, existing only so a
+// wedged control command fails HERE with diagnostics instead of stalling
+// the whole script.
+const serverControlCommandTimeoutMs = 60_000;
 
 // ---------------------------------------------------------------------------
 // Utilities
@@ -160,6 +195,71 @@ function logSuccessComplete(message: string): void
 // process and smoke-test the previous build.
 const bootedServerProcesses = new Set<BundleProcess>();
 
+// The detached server (Step 9) is NOT a child of this script — server:start
+// spawns it into its own session, so there is no Subprocess handle to hold.
+// It is tracked by pid instead, read back from the instance lock the
+// launcher writes, so the fail() path can reap it exactly like the direct
+// children above: an orphaned detached server would poison port 4815 for
+// the next run the same way an orphaned bundle would poison 4812-4814.
+const detachedServerPidsToReap = new Set<number>();
+
+/**
+ * Liveness probe via signal 0 — the ProcessSignaller semantics: EPERM
+ * proves a process exists under another user (alive for our purposes),
+ * while ESRCH and any other delivery failure mean no such process.
+ */
+function isProcessAlive(pid: number): boolean
+{
+    try
+    {
+        process.kill(pid, 0);
+        return true;
+    }
+    catch (signalError)
+    {
+        return (signalError as NodeJS.ErrnoException).code === "EPERM";
+    }
+}
+
+/**
+ * SIGKILL any tracked detached server still alive, then sweep its instance
+ * files — a SIGKILL'd server cannot remove them itself, and a stale lock
+ * naming a live-looking pid would block the next run's server:start. Runs
+ * only when Step 9 actually launched something: sweeping the instance files
+ * unconditionally could orphan a server an operator started outside this
+ * script before the detached section ever ran.
+ */
+function killDetachedServerSurvivors(): void
+{
+    if (detachedServerPidsToReap.size === 0)
+    {
+        return;
+    }
+
+    for (const detachedServerPid of detachedServerPidsToReap)
+    {
+        if (isProcessAlive(detachedServerPid) === false)
+        {
+            continue;
+        }
+
+        try
+        {
+            process.kill(detachedServerPid, "SIGKILL");
+        }
+        catch (signalError)
+        {
+            console.error(
+                `[e2e] WARN: could not SIGKILL surviving detached server pid ${detachedServerPid}: ${String(signalError)} — ` +
+                `port ${detachedServerPort} may stay occupied for the next run.`
+            );
+        }
+    }
+
+    rmSync(detachedServerPidFilePath, { force: true });
+    rmSync(detachedServerStatusFilePath, { force: true });
+}
+
 function killSurvivingServerProcesses(): void
 {
     for (const bootedProcess of bootedServerProcesses)
@@ -169,6 +269,8 @@ function killSurvivingServerProcesses(): void
             bootedProcess.kill("SIGKILL");
         }
     }
+
+    killDetachedServerSurvivors();
 }
 
 function fail(message: string): never
@@ -1693,6 +1795,363 @@ if (consolePassed)
 }
 
 // ---------------------------------------------------------------------------
+// Step 9: detached server lifecycle (server:start/status/restart/stop)
+// ---------------------------------------------------------------------------
+
+log(`Step 9 — detached server lifecycle through the bundle on port ${detachedServerPort}`);
+
+/**
+ * The pid the instance lock currently names, or `null` when the file is
+ * absent or holds anything but digits — mirrors ServerPidFile's own
+ * tolerance, because the lock is exactly what the commands read.
+ */
+function readDetachedServerPidFromInstanceLock(): number | null
+{
+    let rawPidContents: string;
+
+    try
+    {
+        rawPidContents = readFileSync(detachedServerPidFilePath, "utf-8");
+    }
+    catch (readError)
+    {
+        if ((readError as NodeJS.ErrnoException).code === "ENOENT")
+        {
+            return null;
+        }
+
+        throw readError;
+    }
+
+    const trimmedPidContents = rawPidContents.trim();
+
+    if (/^\d+$/.test(trimmedPidContents) === false)
+    {
+        return null;
+    }
+
+    return Number(trimmedPidContents);
+}
+
+/** Idempotent — hand whatever pid the instance lock names to the survivor reaper. */
+function registerDetachedServerPidFromInstanceLock(): void
+{
+    const recordedPid = readDetachedServerPidFromInstanceLock();
+
+    if (recordedPid !== null)
+    {
+        detachedServerPidsToReap.add(recordedPid);
+    }
+}
+
+/**
+ * Run one `server:*` control command through the compiled bundle with the
+ * Step 9 port env. The env reaches the COMMAND process; the detached child
+ * inherits the command's full environment by design (the operator's shell
+ * env is the deployment env), which is how the child binds 4815. The wait
+ * is bounded: a control command wedged past its own internal budgets is
+ * SIGKILL'd and fails the script loud — after registering whatever pid the
+ * instance lock names, so fail() can reap an already-spawned child.
+ */
+async function runServerControlCommand(
+    commandArguments: readonly string[]
+): Promise<{ exitCode: number; stdout: string; stderr: string }>
+{
+    const commandProcess = Bun.spawn(
+        ["bun", bundlePath, ...commandArguments, "--no-ansi"],
+        {
+            cwd: exampleAppBasePath,
+            env: {
+                ...process.env,
+                APP_PORT: String(detachedServerPort),
+                APP_HOSTNAME: "127.0.0.1",
+                APP_URL: `http://127.0.0.1:${detachedServerPort}`,
+            },
+            stdout: "pipe",
+            stderr: "pipe",
+        }
+    );
+
+    const stdoutTextPromise = new Response(commandProcess.stdout).text();
+    const stderrTextPromise = new Response(commandProcess.stderr).text();
+
+    let commandDeadlineTimer: ReturnType<typeof setTimeout> | null = null;
+    let raceOutcome: number | "timed-out";
+
+    try
+    {
+        raceOutcome = await Promise.race([
+            commandProcess.exited,
+            new Promise<"timed-out">((resolve) =>
+            {
+                commandDeadlineTimer = setTimeout(() => resolve("timed-out"), serverControlCommandTimeoutMs);
+            }),
+        ]);
+    }
+    finally
+    {
+        if (commandDeadlineTimer !== null)
+        {
+            clearTimeout(commandDeadlineTimer);
+        }
+    }
+
+    if (raceOutcome === "timed-out")
+    {
+        // The SIGKILL forces pipe EOF, settling both reads; the detached
+        // child (if one got as far as the instance lock) is registered so
+        // fail()'s reaper ends it too.
+        commandProcess.kill("SIGKILL");
+        registerDetachedServerPidFromInstanceLock();
+        const stdoutTail = (await stdoutTextPromise).trim();
+        const stderrTail = (await stderrTextPromise).trim();
+        fail(
+            `'${commandArguments.join(" ")}' did not exit within ${serverControlCommandTimeoutMs}ms — ` +
+                "the control command wedged past every internal budget it owns.\n\n" +
+                "Last stdout (tail):\n" +
+                (stdoutTail.length > 0 ? stdoutTail.slice(-4000) : "(empty)") +
+                "\n\nLast stderr (tail):\n" +
+                (stderrTail.length > 0 ? stderrTail.slice(-4000) : "(empty)")
+        );
+    }
+
+    return { exitCode: raceOutcome, stdout: await stdoutTextPromise, stderr: await stderrTextPromise };
+}
+
+let detachedPassed = true;
+
+// 9a. Pre-clean: stop is idempotent — already-stopped is the goal state, so
+// exit 0 either way — which establishes the known-empty instance state the
+// lifecycle below asserts against. This is also what unpoisons port 4815
+// after an ABORTED previous run: the pid set dies with the aborted process,
+// so a leftover detached instance is only reachable through the lock file,
+// and server:stop is the tool that reads it.
+const precleanStopResult = await runServerControlCommand(["server:stop"]);
+
+if (precleanStopResult.exitCode !== 0)
+{
+    fail(
+        `pre-clean 'server:stop' exited ${precleanStopResult.exitCode} — cannot establish a known-empty instance state.\n` +
+            `Stdout tail: ${JSON.stringify(precleanStopResult.stdout.slice(-1000))}\n` +
+            `Stderr tail: ${JSON.stringify(precleanStopResult.stderr.slice(-1000))}`
+    );
+}
+
+log("  PASS — pre-clean server:stop exits 0 (idempotent: already-stopped is the goal state)");
+
+// 9b. server:start --dist detaches a child running THIS bundle, confirms it
+// is genuinely serving, and reports its pid. The pid is registered with the
+// survivor reaper the moment the lock exists — pid tracking is the only
+// handle this script has on a session-detached grandchild.
+const startResult = await runServerControlCommand(["server:start", "--dist"]);
+registerDetachedServerPidFromInstanceLock();
+
+if (startResult.exitCode !== 0 || startResult.stdout.includes("Server running — pid ") === false)
+{
+    fail(
+        `'server:start --dist' did not report a running server: exit ${startResult.exitCode}.\n` +
+            `Stdout tail: ${JSON.stringify(startResult.stdout.slice(-1500))}\n` +
+            `Stderr tail: ${JSON.stringify(startResult.stderr.slice(-1500))}`
+    );
+}
+
+const startedPid = readDetachedServerPidFromInstanceLock();
+
+if (startedPid === null)
+{
+    fail("'server:start --dist' exited 0 but the instance lock at storage/framework/server.pid names no pid.");
+}
+
+const reportedStartPidMatch = /Server running — pid (\d+)/.exec(startResult.stdout);
+
+if (reportedStartPidMatch !== null && Number(reportedStartPidMatch[1]) === startedPid)
+{
+    log(`  PASS — server:start --dist exits 0, reports 'Server running — pid ${startedPid}', and the instance lock agrees`);
+}
+else
+{
+    console.error(
+        `  FAIL [start pid cross-check]: the pid server:start reported (${reportedStartPidMatch?.[1] ?? "none"}) ` +
+        `does not match the instance lock (${startedPid}).`
+    );
+    detachedPassed = false;
+}
+
+if (existsSync(detachedServerStatusFilePath) === true)
+{
+    log("  PASS — the status heartbeat file exists at storage/framework/server.status.json");
+}
+else
+{
+    console.error("  FAIL [start status file]: storage/framework/server.status.json was not written by the detached child");
+    detachedPassed = false;
+}
+
+// 9c. The detached child must answer real HTTP on its port, reached
+// directly by this script — not just by the launcher's own probe. Any
+// settled response proves the detached instance is serving; which routes
+// exist at / is the Step 3 batch's business, not this one's.
+try
+{
+    const detachedFetchResponse = await fetch(`http://127.0.0.1:${detachedServerPort}/`, {
+        signal: AbortSignal.timeout(2_000),
+        redirect: "manual",
+    });
+    await detachedFetchResponse.text();
+
+    log(`  PASS — direct fetch to http://127.0.0.1:${detachedServerPort}/ received an HTTP response (status ${detachedFetchResponse.status})`);
+}
+catch (fetchError)
+{
+    console.error(
+        `  FAIL [detached fetch]: no HTTP response from the detached server on port ${detachedServerPort}: ` +
+        `${fetchError instanceof Error ? fetchError.message : String(fetchError)}`
+    );
+    detachedPassed = false;
+}
+
+// 9d. server:status against the live instance: exit 0 and the running
+// branch's box line, pinned to the exact pid so a stale snapshot from a
+// previous instance could never satisfy it.
+const statusRunningResult = await runServerControlCommand(["server:status"]);
+
+if (
+    statusRunningResult.exitCode === 0
+    && statusRunningResult.stdout.includes(`running — pid ${startedPid}`)
+)
+{
+    log(`  PASS — server:status exits 0 and reports 'running — pid ${startedPid}'`);
+}
+else
+{
+    console.error(
+        `  FAIL [server:status running]: expected exit 0 reporting 'running — pid ${startedPid}', got exit ${statusRunningResult.exitCode}. ` +
+        `Stdout tail: ${JSON.stringify(statusRunningResult.stdout.slice(-800))}`
+    );
+    detachedPassed = false;
+}
+
+// 9e. server:restart --dist replaces the instance: a fresh pid in the lock,
+// and the old pid genuinely dead — not two instances fighting over 4815.
+const restartResult = await runServerControlCommand(["server:restart", "--dist"]);
+registerDetachedServerPidFromInstanceLock();
+
+const restartedPid = readDetachedServerPidFromInstanceLock();
+
+if (
+    restartResult.exitCode === 0
+    && restartResult.stdout.includes("Server running — pid ")
+    && restartedPid !== null
+    && restartedPid !== startedPid
+)
+{
+    log(`  PASS — server:restart --dist replaces the instance: pid ${startedPid} -> ${restartedPid}`);
+}
+else
+{
+    console.error(
+        `  FAIL [server:restart]: expected exit 0 with a fresh pid in the lock (old ${startedPid}), got exit ${restartResult.exitCode}, ` +
+        `lock pid ${restartedPid === null ? "missing" : restartedPid}.\n` +
+        `  Stdout tail: ${JSON.stringify(restartResult.stdout.slice(-1000))}\n` +
+        `  Stderr tail: ${JSON.stringify(restartResult.stderr.slice(-1000))}`
+    );
+    detachedPassed = false;
+}
+
+if (isProcessAlive(startedPid) === false)
+{
+    log(`  PASS — the pre-restart instance (pid ${startedPid}) is no longer running`);
+    detachedServerPidsToReap.delete(startedPid);
+}
+else
+{
+    console.error(
+        `  FAIL [restart old instance]: pid ${startedPid} is still alive after server:restart — ` +
+        "the stop half did not end the old instance."
+    );
+    detachedPassed = false;
+}
+
+// 9f. server:stop ends the instance via the graceful branch — 'Server
+// stopped — pid …' is only printed when SIGTERM sufficed; the forced branch
+// says '(forced)' and the not-running branch never names a pid — and sweeps
+// both instance files.
+const stopResult = await runServerControlCommand(["server:stop"]);
+
+if (stopResult.exitCode === 0 && stopResult.stdout.includes("Server stopped — pid ") === true)
+{
+    log("  PASS — server:stop exits 0 via the graceful branch ('Server stopped — pid …', not forced)");
+}
+else
+{
+    console.error(
+        `  FAIL [server:stop]: expected exit 0 via the graceful branch, got exit ${stopResult.exitCode}. ` +
+        `Stdout tail: ${JSON.stringify(stopResult.stdout.slice(-800))}\n` +
+        `  Stderr tail: ${JSON.stringify(stopResult.stderr.slice(-800))}`
+    );
+    detachedPassed = false;
+}
+
+const pidFileSwept = existsSync(detachedServerPidFilePath) === false;
+const statusFileSwept = existsSync(detachedServerStatusFilePath) === false;
+
+if (pidFileSwept === true && statusFileSwept === true)
+{
+    log("  PASS — server:stop swept both instance files (server.pid, server.status.json)");
+}
+else
+{
+    console.error(
+        `  FAIL [stop sweep]: pid file ${pidFileSwept ? "gone" : "REMAINS"}, ` +
+        `status file ${statusFileSwept ? "gone" : "REMAINS"} after server:stop.`
+    );
+    detachedPassed = false;
+}
+
+if (restartedPid !== null)
+{
+    if (isProcessAlive(restartedPid) === false)
+    {
+        log(`  PASS — the stopped instance (pid ${restartedPid}) is no longer running`);
+        detachedServerPidsToReap.delete(restartedPid);
+    }
+    else
+    {
+        console.error(
+            `  FAIL [stop liveness]: pid ${restartedPid} is still alive after server:stop reported success.`
+        );
+        detachedPassed = false;
+    }
+}
+
+// 9g. server:status now reports the stopped-cleanly branch: exit 1, the
+// not-running line, and NO stale-file hint — that hint only fires when
+// leftover instance files remain, which 9f just proved are gone.
+const statusStoppedResult = await runServerControlCommand(["server:status"]);
+
+if (
+    statusStoppedResult.exitCode === 1
+    && statusStoppedResult.stdout.includes("Server is not running.")
+    && statusStoppedResult.stdout.includes("Stale instance files remain") === false
+)
+{
+    log("  PASS — server:status exits 1 via the stopped-cleanly branch ('Server is not running.', no stale-file hint)");
+}
+else
+{
+    console.error(
+        `  FAIL [server:status stopped]: expected exit 1 via the stopped-cleanly branch, got exit ${statusStoppedResult.exitCode}. ` +
+        `Stdout tail: ${JSON.stringify(statusStoppedResult.stdout.slice(-800))}`
+    );
+    detachedPassed = false;
+}
+
+if (detachedPassed)
+{
+    log("Step 9 PASSED — detached server lifecycle verified through the bundle");
+}
+
+// ---------------------------------------------------------------------------
 // Teardown
 // ---------------------------------------------------------------------------
 
@@ -1701,7 +2160,7 @@ await rm(resolvePath(exampleAppBasePath, "storage/framework/cache"), { recursive
 
 const allShutdownsPassed = directShutdownPassed && proxyXForwardedShutdownPassed && proxyForwardedShutdownPassed;
 
-if (!directPassed || !proxyXForwardedPassed || !proxyForwardedPassed || !consolePassed || !allShutdownsPassed)
+if (!directPassed || !proxyXForwardedPassed || !proxyForwardedPassed || !consolePassed || !detachedPassed || !allShutdownsPassed)
 {
     fail("One or more smoke tests failed — see above for details.");
 }

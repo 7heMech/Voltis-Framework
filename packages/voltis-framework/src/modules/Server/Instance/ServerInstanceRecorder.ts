@@ -34,6 +34,14 @@ export type ServerInstanceRecorderOptions = {
     readonly pidFile?: ServerPidFile;
     readonly statusFile?: ServerStatusFile;
     readonly signaller?: ProcessSignaller;
+    /**
+     * Test seam only: overrides the heartbeat cadence so refresh
+     * behaviour is observable without waiting out the production
+     * interval. Production callers never pass it —
+     * {@link ServerInstanceRecorder.HEARTBEAT_INTERVAL_MS} is the
+     * contract.
+     */
+    readonly heartbeatIntervalMs?: number;
 };
 
 /**
@@ -61,6 +69,7 @@ export class ServerInstanceRecorder
     private readonly statusFile: ServerStatusFile;
     private readonly signaller: ProcessSignaller;
     private readonly metadata: ServerInstanceMetadata;
+    private readonly heartbeatIntervalMs: number;
     private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
     private startedAtIso: string | null = null;
     private boundAddress: ServerBoundAddress | null = null;
@@ -74,6 +83,7 @@ export class ServerInstanceRecorder
         this.statusFile = options.statusFile ?? new ServerStatusFile(options.basePath);
         this.signaller = options.signaller ?? new ProcessSignaller();
         this.metadata = options.metadata;
+        this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? ServerInstanceRecorder.HEARTBEAT_INTERVAL_MS;
     }
 
     /**
@@ -161,7 +171,7 @@ export class ServerInstanceRecorder
 
         this.recorded = true;
 
-        this.heartbeatTimer = setInterval(() => this.refreshSnapshot(), ServerInstanceRecorder.HEARTBEAT_INTERVAL_MS);
+        this.heartbeatTimer = setInterval(() => this.refreshSnapshot(), this.heartbeatIntervalMs);
         this.heartbeatTimer.unref();
 
         log().channel("Server").debug(
