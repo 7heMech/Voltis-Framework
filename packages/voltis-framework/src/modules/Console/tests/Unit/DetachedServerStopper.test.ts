@@ -176,6 +176,12 @@ function staleHeartbeatIso(): string
     return new Date(Date.now() - DetachedServerStopper.HEARTBEAT_FRESHNESS_WINDOW_MS - 60_000).toISOString();
 }
 
+/** A heartbeat timestamp comfortably beyond the freshness window in the FUTURE. */
+function futureHeartbeatIso(): string
+{
+    return new Date(Date.now() + DetachedServerStopper.HEARTBEAT_FRESHNESS_WINDOW_MS + 60_000).toISOString();
+}
+
 describe("DetachedServerStopper", () =>
 {
     beforeEach(async () =>
@@ -410,6 +416,32 @@ describe("DetachedServerStopper", () =>
             writeRecordedPid();
             // Pid matches — the stale heartbeat is the only corroboration lapse in play.
             writeSnapshot({ heartbeatAt: staleHeartbeatIso() });
+
+            const { stopper, signaller } = createStopper({ liveness: "always-alive" });
+
+            const report = await stopper.stop({ timeoutOverrideMs: 60 });
+
+            expect(report.outcome).toBe("kill-skipped-uncorroborated");
+
+            if (report.outcome !== "kill-skipped-uncorroborated")
+            {
+                throw new Error("unreachable");
+            }
+
+            expect(report.pid).toBe(RECORDED_PID);
+            expect(signaller.terminatedPids).toEqual([RECORDED_PID]);
+            expect(signaller.killedPids).toEqual([]);
+        });
+
+        test("skips SIGKILL when the snapshot's heartbeat is dated in the future — freshness is bounded on both sides", async () =>
+        {
+            writeRecordedPid();
+            // Pid matches — the future-dated heartbeat is the only corroboration
+            // lapse in play. Regression: a one-sided age check (age <= window) is
+            // satisfied by ANY negative age, so a wall clock stepped back since the
+            // write let a genuinely stale snapshot corroborate forever — and the
+            // SIGKILL it gates could reach a recycled pid.
+            writeSnapshot({ heartbeatAt: futureHeartbeatIso() });
 
             const { stopper, signaller } = createStopper({ liveness: "always-alive" });
 

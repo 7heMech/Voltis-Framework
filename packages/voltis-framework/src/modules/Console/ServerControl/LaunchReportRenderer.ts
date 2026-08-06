@@ -51,7 +51,7 @@ export class LaunchReportRenderer
 
         for (const logFilePath of report.logFiles)
         {
-            this.io.comment(`Log: ${logFilePath}`);
+            this.io.comment(`Log: ${this.io.sanitise(logFilePath)}`);
         }
 
         this.io.comment(`Console capture: ${report.capturePath}`);
@@ -63,9 +63,11 @@ export class LaunchReportRenderer
 
     private renderProbeLine(probe: ServerProbeResult, serverUrl: string): void
     {
+        // The url is read from the status file — user-writable state, so
+        // it is sanitised at the echo like every other file-sourced value.
         if (probe.outcome === "responded")
         {
-            this.io.success(`HTTP responding at ${serverUrl} — ${probe.statusCode}, ${probe.latencyMs}ms`);
+            this.io.success(`HTTP responding at ${this.io.sanitise(serverUrl)} — ${probe.statusCode}, ${probe.latencyMs}ms`);
 
             return;
         }
@@ -74,7 +76,7 @@ export class LaunchReportRenderer
         // an unreachable probe is a warning about reachability from this
         // machine, not a failed start.
         this.io.warn(
-            `HTTP probe could not reach ${serverUrl} (${this.io.sanitise(probe.reason)}) — ` +
+            `HTTP probe could not reach ${this.io.sanitise(serverUrl)} (${this.io.sanitise(probe.reason)}) — ` +
             "the process is up; verify reachability manually."
         );
     }

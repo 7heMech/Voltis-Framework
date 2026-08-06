@@ -139,6 +139,28 @@ describe("LaunchReportRenderer", () => {
             // A clean start writes nothing to stderr — no warning, no error.
             expect(harness.stderr()).toBe("");
         });
+
+        test("the status-file url and log paths are sanitised before echo — a crafted status file cannot inject escapes into the checklist", () => {
+            // url and logFiles are read from the child's status file —
+            // user-writable state at the echo boundary, exactly like the
+            // probe reason the sibling describe pins.
+            const harness = createRendererHarness();
+
+            const report = {
+                ...createStartedReport({ outcome: "responded", statusCode: 200, latencyMs: 9 }),
+                url: "http://127.0.0.1:3000/\x1B]0;owned\x07",
+                logFiles: ["/srv/app/storage/logs/\x1B[31mvoltis.log"],
+            };
+
+            const exitCode = harness.renderer.render(report, SOURCE_ENTRY_CONTEXT);
+
+            expect(exitCode).toBe(ExitCode.Success);
+            expect(harness.stdout()).toContain("HTTP responding at http://127.0.0.1:3000/]0;owned — 200, 9ms");
+            expect(harness.stdout()).toContain("Log: /srv/app/storage/logs/[31mvoltis.log");
+            expect(harness.stdout()).not.toContain("\x1B");
+            expect(harness.stdout()).not.toContain("\x07");
+            expect(harness.stderr()).toBe("");
+        });
     });
 
     describe("started — unreachable probe", () => {

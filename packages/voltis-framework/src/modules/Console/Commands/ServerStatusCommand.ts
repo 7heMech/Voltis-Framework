@@ -85,14 +85,16 @@ export class ServerStatusCommand extends ServerControlCommand
 
         if (snapshot !== null && snapshot.pid === recordedPid)
         {
+            // Snapshot strings are file contents — sanitised at the echo
+            // like every other value that originated outside the process.
             this.io.newline();
-            this.io.comment(`Started: ${snapshot.startedAt}`);
+            this.io.comment(`Started: ${this.io.sanitise(snapshot.startedAt)}`);
             this.io.comment(`Last heartbeat: ${this.describeAge(snapshot.heartbeatAt)}`);
             this.io.comment(`Requests served by then: ${snapshot.requestsServed}`);
 
             for (const logFilePath of snapshot.logFiles)
             {
-                this.io.comment(`Log: ${logFilePath}`);
+                this.io.comment(`Log: ${this.io.sanitise(logFilePath)}`);
             }
         }
 
@@ -118,22 +120,25 @@ export class ServerStatusCommand extends ServerControlCommand
         const probeResult = await new ServerHttpProbe().probe(snapshot.url);
         const heartbeatAgeMs = this.ageMsOf(snapshot.heartbeatAt);
 
+        // Snapshot strings are file contents — sanitised at the echo like
+        // every other value that originated outside the process. The
+        // probe reason embeds the file-sourced url, so it is included.
         const statusLines: BoxLine[] = [
             { label: "Status", value: `running — pid ${recordedPid}` },
-            { label: "App", value: `${snapshot.appName} (${snapshot.environment})` },
-            { label: "Address", value: snapshot.url },
+            { label: "App", value: `${this.io.sanitise(snapshot.appName)} (${this.io.sanitise(snapshot.environment)})` },
+            { label: "Address", value: this.io.sanitise(snapshot.url) },
             { label: "HTTP", value: probeResult.outcome === "responded"
                 ? `responding (${probeResult.statusCode}, ${probeResult.latencyMs}ms)`
-                : `unreachable — ${probeResult.reason}` },
+                : `unreachable — ${this.io.sanitise(probeResult.reason)}` },
             { label: "Uptime", value: this.describeUptime(snapshot.startedAt) },
             { label: "Requests", value: `${snapshot.requestsServed} served, ${snapshot.activeRequests} active` },
             { label: "Heartbeat", value: this.describeAge(snapshot.heartbeatAt) },
-            { label: "Entry", value: snapshot.entry },
+            { label: "Entry", value: this.io.sanitise(snapshot.entry) },
         ];
 
         for (const logFilePath of snapshot.logFiles)
         {
-            statusLines.push({ label: "Log", value: logFilePath });
+            statusLines.push({ label: "Log", value: this.io.sanitise(logFilePath) });
         }
 
         this.io.newline();
@@ -146,6 +151,15 @@ export class ServerStatusCommand extends ServerControlCommand
             this.io.warn(
                 "The status heartbeat is stale — the stats above may be out of date " +
                 "(the process is alive but may be wedged)."
+            );
+        }
+        else if (heartbeatAgeMs !== null
+            && heartbeatAgeMs < -DetachedServerStopper.HEARTBEAT_FRESHNESS_WINDOW_MS)
+        {
+            this.io.warn(
+                "The status heartbeat is timestamped in the future — the host clock has stepped " +
+                "back since it was written, or the status file has been edited; the stats above " +
+                "cannot be trusted as fresh."
             );
         }
 
@@ -199,7 +213,18 @@ export class ServerStatusCommand extends ServerControlCommand
             return "unknown";
         }
 
-        return `${Math.max(0, Math.round(ageMs / 1000))}s ago`;
+        const ageSeconds = Math.round(ageMs / 1000);
+
+        // A future timestamp renders honestly rather than clamping to a
+        // reassuring "0s ago", and carries an inline marker because it is
+        // never a normal display — even a small skew means the clock
+        // moved since the write. Sub-second skew still rounds to zero.
+        if (ageSeconds < 0)
+        {
+            return `${Math.abs(ageSeconds)}s in the future (Warning: clock moved)`;
+        }
+
+        return `${ageSeconds}s ago`;
     }
 
     /**

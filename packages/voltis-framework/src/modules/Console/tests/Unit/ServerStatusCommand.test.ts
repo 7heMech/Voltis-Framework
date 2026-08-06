@@ -525,6 +525,48 @@ describe("ServerStatusCommand", () => {
             expect(exitCode).toBe(Command.SUCCESS);
             expect(harness.stderr().includes("heartbeat is stale")).toBe(false);
         });
+
+        test("a heartbeat ten minutes in the FUTURE triggers the clock-skew warning and renders its age honestly — never a reassuring \"0s ago\"", async () => {
+            // Regression: freshness judged one-sided (age <= window) plus a
+            // Math.max(0, …) display clamp meant a future-dated heartbeat —
+            // clock stepped back, or an edited file — showed "0s ago" with
+            // no warning at all.
+            await writeRawPidFile(`${process.pid}\n`);
+            await writeSnapshotFile(buildSnapshot({
+                heartbeatAt: isoMillisAgo(-600_000),
+                url: acquireClosedPortUrl(),
+            }));
+            const harness = createServerStatusHarness(appDirectoryPath);
+
+            const exitCode = await harness.execute();
+
+            expect(exitCode).toBe(Command.SUCCESS);
+            expect(harness.stderr()).toContain("timestamped in the future");
+            expect(boxRowValue(harness.stdout(), "Heartbeat")).toContain("in the future");
+
+            // The future case gets its own wording — the stale message
+            // would misdiagnose it as a wedged process.
+            expect(harness.stderr().includes("heartbeat is stale")).toBe(false);
+        });
+
+        test("a heartbeat a few seconds ahead stays inside the tolerance window — no stderr warning, but the age itself carries the clock-moved marker", async () => {
+            // A future timestamp is never a normal display, however small
+            // the skew — the inline marker tells the operator so even when
+            // the full clock-skew warning does not fire.
+            await writeRawPidFile(`${process.pid}\n`);
+            await writeSnapshotFile(buildSnapshot({
+                heartbeatAt: isoMillisAgo(-5_000),
+                url: acquireClosedPortUrl(),
+            }));
+            const harness = createServerStatusHarness(appDirectoryPath);
+
+            const exitCode = await harness.execute();
+
+            expect(exitCode).toBe(Command.SUCCESS);
+            expect(boxRowValue(harness.stdout(), "Heartbeat")).toBe("5s in the future (Warning: clock moved)");
+            expect(harness.stderr().includes("timestamped in the future")).toBe(false);
+            expect(harness.stderr().includes("heartbeat is stale")).toBe(false);
+        });
     });
 
     describe("hostile snapshot contents — the file is user-writable and never trusted", () => {
@@ -550,6 +592,63 @@ describe("ServerStatusCommand", () => {
 
             // An unknowable heartbeat age cannot be judged stale.
             expect(harness.stderr().includes("heartbeat is stale")).toBe(false);
+        });
+
+        test("control characters in the snapshot's rendered strings are sanitised at the echo — no ESC byte reaches either stream while the visible remainder survives", async () => {
+            // The ESC introducers are written as escape sequences so the
+            // file stays plain-text; the charCodeAt pin guards the byte
+            // against silent drift. sanitise strips the introducer and
+            // leaves the sequence remainder visible as plain text.
+            const appNameWithOscTitle = "status-app \u001B]0;pwned";
+            expect(appNameWithOscTitle.charCodeAt(11)).toBe(0x1B);
+
+            await writeRawPidFile(`${process.pid}\n`);
+            await writeSnapshotFile(buildSnapshot({
+                appName: appNameWithOscTitle,
+                entry: "/srv/app/\u001B[2Jmain.ts",
+                logFiles: ["/srv/logs/\u001B[31mapp.log"],
+                url: acquireClosedPortUrl(),
+            }));
+            const harness = createServerStatusHarness(appDirectoryPath);
+
+            const exitCode = await harness.execute();
+
+            expect(exitCode).toBe(Command.SUCCESS);
+
+            const stdoutText = harness.stdout();
+
+            expect(boxRowValue(stdoutText, "App")).toBe("status-app ]0;pwned (testing)");
+            expect(boxRowValue(stdoutText, "Entry")).toBe("/srv/app/[2Jmain.ts");
+            expect(boxRowValue(stdoutText, "Log")).toBe("/srv/logs/[31mapp.log");
+
+            // The global pin: no raw ESC on either stream, from any field.
+            expect(stdoutText.includes("\u001B")).toBe(false);
+            expect(harness.stderr().includes("\u001B")).toBe(false);
+        });
+
+        test("control characters in an unclean exit's forensics — startedAt and log paths — are sanitised before echoing", async () => {
+            const deadPid = await spawnRealDeadPid();
+
+            // The trailing escape makes startedAt unparseable, so the RAW
+            // string echo in the "Started:" line is the surface under test.
+            const startedAtWithEscape = "2026-01-01T00:00:00.000Z\u001B[2J";
+            expect(startedAtWithEscape.charCodeAt(24)).toBe(0x1B);
+
+            await writeRawPidFile(`${deadPid}\n`);
+            await writeSnapshotFile(buildSnapshot({
+                pid: deadPid,
+                startedAt: startedAtWithEscape,
+                logFiles: ["\u001B]2;retitled/srv/app.log"],
+            }));
+            const harness = createServerStatusHarness(appDirectoryPath);
+
+            const exitCode = await harness.execute();
+
+            expect(exitCode).toBe(Command.FAILURE);
+            expect(harness.stdout()).toContain("Started: 2026-01-01T00:00:00.000Z[2J");
+            expect(harness.stdout()).toContain("Log: ]2;retitled/srv/app.log");
+            expect(harness.stdout().includes("\u001B")).toBe(false);
+            expect(harness.stderr().includes("\u001B")).toBe(false);
         });
 
         test("a snapshot smuggling a __proto__ key renders normally and never pollutes Object.prototype", async () => {

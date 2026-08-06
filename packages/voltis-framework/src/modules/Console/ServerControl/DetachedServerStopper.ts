@@ -211,7 +211,12 @@ export class DetachedServerStopper
 
         const heartbeatAgeMs = Clock.now().toEpochMilliseconds() - parsedHeartbeat.value.toEpochMilliseconds();
 
-        return heartbeatAgeMs <= DetachedServerStopper.HEARTBEAT_FRESHNESS_WINDOW_MS;
+        // Bounded on BOTH sides: a future-dated heartbeat — the wall
+        // clock stepped back since the write (NTP correction, VM
+        // resume), or an edited file — is as uncorroborating as a stale
+        // one. A one-sided check would let it corroborate SIGKILL
+        // forever, precisely the recycled-pid case the gate exists for.
+        return Math.abs(heartbeatAgeMs) <= DetachedServerStopper.HEARTBEAT_FRESHNESS_WINDOW_MS;
     }
 
     private resolveWaitBudget(
