@@ -71,6 +71,10 @@ export type LoggerReconfigurationOptions = {
      * file transports. Stronger than any floor (nothing is emitted at
      * any level); file and rotating-file transports are untouched.
      *
+     * A config left with no surviving sink by this swap — every
+     * transport a console — fails the boot with a {@link LoggerError}
+     * rather than letting a detached server run unlogged.
+     *
      * Set for `serve --detached` only, decided by
      * `ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression`.
      */
@@ -122,6 +126,12 @@ export class LoggerConfigurator
         const transports = configShape.transports.map((transportConfig) =>
             this.buildTransport(transportConfig, timestampZone, consoleTransportMinimumLevelFloor, consoleTransportSuppressed)
         );
+
+        if (consoleTransportSuppressed === true)
+        {
+            this.assertSurvivingSinkExists(transports);
+        }
+
         logger.setTransports(transports);
 
         const processors = this.buildProcessors(configShape);
@@ -148,6 +158,34 @@ export class LoggerConfigurator
         // otherwise so runWithRequestId() falls through to a plain callback execution.
         const requestIdEnabled = configShape.processors?.requestId ?? true;
         logger.setRequestIdProcessor(requestIdEnabled ? this.sharedRequestIdProcessor : null);
+    }
+
+    /**
+     * The detached-mode sink guard: suppression replaces every console
+     * transport with a discard sink, so a config whose transports were
+     * all consoles would leave the server logging nowhere — silently.
+     * A server with no log sink is a misconfiguration, not a mode, so
+     * the boot fails loudly with the fix spelled out; `server:start`'s
+     * all-or-nothing contract surfaces this message in the operator's
+     * terminal.
+     */
+    private assertSurvivingSinkExists(transports: readonly TransportContract[]): void
+    {
+        const survivingSinkExists = transports.some(
+            (transport) => transport instanceof NullTransport === false
+        );
+
+        if (survivingSinkExists === false)
+        {
+            throw new LoggerError(
+                "Detached mode would leave this app with no log sink: a detached server's console " +
+                "transports are replaced with discard sinks (its terminal is nobody's terminal), and " +
+                "no other transport in config/logging.ts survives to receive records — nothing would " +
+                "ever be logged anywhere. Add a file-backed transport — for example " +
+                "{ driver: 'rotating-file', path: 'storage/logs/app.log', rotation: { strategy: 'daily' }, " +
+                "format: 'json' } — or run the server in the foreground with 'bun voltis serve'."
+            );
+        }
     }
 
     private assertNoReservedChannelNames(configShape: LoggingConfigShape): void

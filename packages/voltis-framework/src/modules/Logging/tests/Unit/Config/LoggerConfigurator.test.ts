@@ -510,16 +510,27 @@ describe("LoggerConfigurator", () => {
 
         test("consoleTransportSuppressed: true replaces the console-driver slot with a NullTransport", () => {
             const logger = buildLogger();
-            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+            const configurator = new LoggerConfigurator({
+                applicationBasePath: "/app",
+                verifyDirectoryAccessibility: false,
+            });
 
+            // The file transport is the surviving sink the detached-mode
+            // guard demands — a console-only config is its own (throwing)
+            // case below.
             configurator.apply(
                 logger,
-                makeMinimalConfig({ transports: [{ driver: "console", format: "pretty" }] }),
+                makeMinimalConfig({
+                    transports: [
+                        { driver: "console", format: "pretty" },
+                        { driver: "file", path: "storage/logs/app.log" },
+                    ],
+                }),
                 { consoleTransportSuppressed: true }
             );
 
             const transports = builtTransports(logger);
-            expect(transports).toHaveLength(1);
+            expect(transports).toHaveLength(2);
             // The declared driver is 'console', so a NullTransport here can
             // only have come from the suppression branch — never from the
             // separate 'null' driver branch.
@@ -584,20 +595,31 @@ describe("LoggerConfigurator", () => {
             // the console entirely. When both arrive together (and the config
             // even declares its own level), suppression must take precedence.
             const logger = buildLogger();
-            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+            const configurator = new LoggerConfigurator({
+                applicationBasePath: "/app",
+                verifyDirectoryAccessibility: false,
+            });
 
             configurator.apply(
                 logger,
-                makeMinimalConfig({ transports: [{ driver: "console", level: "error" }] }),
+                makeMinimalConfig({
+                    transports: [
+                        { driver: "console", level: "error" },
+                        { driver: "file", path: "storage/logs/app.log" },
+                    ],
+                }),
                 { consoleTransportSuppressed: true, consoleTransportMinimumLevelFloor: LogLevel.WARN }
             );
 
             expect(builtTransports(logger)[0]).toBeInstanceOf(NullTransport);
         });
 
-        test("every console transport in a multi-console config is suppressed", () => {
+        test("every console transport in a multi-console config is suppressed while the file sink survives untouched", () => {
             const logger = buildLogger();
-            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+            const configurator = new LoggerConfigurator({
+                applicationBasePath: "/app",
+                verifyDirectoryAccessibility: false,
+            });
 
             configurator.apply(
                 logger,
@@ -605,24 +627,104 @@ describe("LoggerConfigurator", () => {
                     transports: [
                         { driver: "console", format: "pretty" },
                         { driver: "console", format: "json" },
+                        { driver: "file", path: "storage/logs/app.log" },
                     ],
                 }),
                 { consoleTransportSuppressed: true }
             );
 
             const transports = builtTransports(logger);
-            expect(transports).toHaveLength(2);
+            expect(transports).toHaveLength(3);
             expect(transports[0]).toBeInstanceOf(NullTransport);
             expect(transports[1]).toBeInstanceOf(NullTransport);
+            expect(transports[2]).toBeInstanceOf(FileTransport);
+        });
+
+        test("a console-only config throws LoggerError under suppression — a detached server must never run with no log sink at all", () => {
+            // Regression: suppression used to swap the only transport for a
+            // NullTransport and carry on, so a 12-factor console-only
+            // config produced a healthy detached server that logged to
+            // nothing, anywhere, with no signal. The boot now refuses.
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            let caughtError: unknown = null;
+
+            try
+            {
+                configurator.apply(
+                    logger,
+                    makeMinimalConfig({ transports: [{ driver: "console", format: "pretty" }] }),
+                    { consoleTransportSuppressed: true }
+                );
+            }
+            catch (applyError)
+            {
+                caughtError = applyError;
+            }
+
+            expect(caughtError).toBeInstanceOf(LoggerError);
+
+            const sinkError = caughtError as LoggerError;
+
+            // Path-unique phrases: the message must explain the mechanism
+            // and spell out the fix, not merely refuse.
+            expect(sinkError.message).toContain("no log sink");
+            expect(sinkError.message).toContain("config/logging.ts");
+            expect(sinkError.message).toContain("Add a file-backed transport");
+            expect(sinkError.message).toContain("driver: 'rotating-file'");
+            expect(sinkError.message).toContain("bun voltis serve");
+        });
+
+        test("a multi-console config with no file transport also throws under suppression — many consoles are still zero sinks", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() =>
+                configurator.apply(
+                    logger,
+                    makeMinimalConfig({
+                        transports: [
+                            { driver: "console", format: "pretty" },
+                            { driver: "console", format: "json" },
+                        ],
+                    }),
+                    { consoleTransportSuppressed: true }
+                )
+            ).toThrow(LoggerError);
+        });
+
+        test("without suppression a console-only config stays legal — the sink guard is a detached-mode invariant, not a general logging rule", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            configurator.apply(
+                logger,
+                makeMinimalConfig({ transports: [{ driver: "console", format: "pretty" }] }),
+                { consoleTransportSuppressed: false }
+            );
+
+            expect(builtTransports(logger)[0]).toBeInstanceOf(ConsoleTransport);
         });
 
         test("a { driver: 'null' } transport builds a NullTransport under either flag value — the null driver's own branch runs ahead of the console check", () => {
-            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+            // The suppressed run carries a file sibling because the sink
+            // guard (rightly) counts an explicit null driver as no sink —
+            // this case pins only the branch precedence, not the guard.
+            const configurator = new LoggerConfigurator({
+                applicationBasePath: "/app",
+                verifyDirectoryAccessibility: false,
+            });
 
             const suppressed = buildLogger();
             configurator.apply(
                 suppressed,
-                makeMinimalConfig({ transports: [{ driver: "null" }] }),
+                makeMinimalConfig({
+                    transports: [
+                        { driver: "null" },
+                        { driver: "file", path: "storage/logs/app.log" },
+                    ],
+                }),
                 { consoleTransportSuppressed: true }
             );
             expect(builtTransports(suppressed)[0]).toBeInstanceOf(NullTransport);
@@ -634,6 +736,19 @@ describe("LoggerConfigurator", () => {
                 { consoleTransportSuppressed: false }
             );
             expect(builtTransports(unsuppressed)[0]).toBeInstanceOf(NullTransport);
+        });
+
+        test("an explicit null-only config also throws under suppression — a deliberate discard is still zero sinks for a detached server", () => {
+            const logger = buildLogger();
+            const configurator = new LoggerConfigurator({ applicationBasePath: "/app" });
+
+            expect(() =>
+                configurator.apply(
+                    logger,
+                    makeMinimalConfig({ transports: [{ driver: "null" }] }),
+                    { consoleTransportSuppressed: true }
+                )
+            ).toThrow(LoggerError);
         });
     });
 
