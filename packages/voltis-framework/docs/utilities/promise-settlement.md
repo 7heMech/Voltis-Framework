@@ -43,7 +43,7 @@ catch (exportError)
 
 Behaviour worth relying on:
 
-- **The original promise is never altered.** `settledWithin` observes the rejection on its own derived chain — the promise you passed keeps its rejection for any handlers you attach yourself.
+- **The promise's value and rejection are untouched — but passing it marks it handled.** Both methods attach their own reactions to observe settlement, which permanently suppresses the runtime's unhandled-rejection report for that promise. The rejection itself is still there for any handlers you attach — so if a failure matters to you, attach your own `.catch`; nothing will report it for you.
 - **A rejection landing *after* the window reported `false` stays observed** — no delayed unhandled-rejection report, from either method.
 - **The window timer never outlives the call.** It is cleared on every path, so a process relying on a naturally draining event loop (embedded shutdowns, test runners) exits on time.
 - **`0` is a legal window**: an already-settled promise still reports `true` (its settlement microtask beats the timer), and an unsettled one reports `false` immediately — a usable "is it already done?" probe.

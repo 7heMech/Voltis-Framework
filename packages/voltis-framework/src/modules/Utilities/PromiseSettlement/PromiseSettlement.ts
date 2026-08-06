@@ -34,10 +34,12 @@ export class PromiseSettlement
 
     /**
      * Whether the promise settles — fulfils OR rejects — within the
-     * window. The rejection is observed by this race, so a promise that
-     * fails while being timed never triggers the runtime's
-     * unhandled-rejection report; the original promise keeps its
-     * rejection for any handlers the caller attaches.
+     * window. The race attaches its own rejection handler, so a promise
+     * that fails while being timed never triggers the runtime's
+     * unhandled-rejection report — the passed promise is thereby marked
+     * handled. Its rejection stays available to handlers the caller
+     * attaches, but nothing will report it unhandled: a caller who
+     * cares about the failure must attach their own `.catch`.
      */
     public static async settledWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean>
     {

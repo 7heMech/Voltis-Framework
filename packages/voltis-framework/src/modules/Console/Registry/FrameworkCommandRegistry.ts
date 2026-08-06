@@ -91,10 +91,10 @@ export class FrameworkCommandRegistry
                 create: () => new ServeCommand(),
             },
             // The server:* commands are Bootless by necessity, not
-            // convenience: start must not boot (booting would trip the
-            // single-instance guard its child is about to arm), and
-            // stop/status must work even when the app's current code
-            // would not boot.
+            // convenience: stop/status must work even when the app's
+            // current code would not boot, and start has no business
+            // paying a full boot just to spawn a child that boots anyway
+            // (the single-instance guard arms in the child's own run()).
             {
                 tier: FrameworkCommandTier.Bootless,
                 commandClass: ServerStartCommand,

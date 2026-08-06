@@ -9,7 +9,7 @@ bun voltis server:stop      # graceful SIGTERM shutdown, bounded, with SIGKILL e
 bun voltis server:restart   # stop the running instance, then start again
 ```
 
-All four commands operate on the app in the **current working directory** — the instance's on-disk record lives under that app's `storage/framework/`, so run them from the application root. They are [bootless](./serve-and-production.md#the-two-dispatch-tiers) by necessity, not convenience: `server:start` must not boot the app (booting would trip the very single-instance guard its child is about to arm), and `server:stop` / `server:status` must keep working even when the app's current code would not boot.
+All four commands operate on the app in the **current working directory** — the instance's on-disk record lives under that app's `storage/framework/`, so run them from the application root. They are [bootless](./serve-and-production.md#the-two-dispatch-tiers) by necessity, not convenience: `server:stop` / `server:status` must keep working even when the app's current code would not boot, and `server:start` has no business paying a full boot just to spawn a child that boots anyway — the single-instance guard arms inside the child's own `Application.run()`, not in the CLI.
 
 ## Why it exists
 

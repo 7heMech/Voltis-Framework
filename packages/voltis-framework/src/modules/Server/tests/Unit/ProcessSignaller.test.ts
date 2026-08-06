@@ -10,14 +10,39 @@ import { ProcessSignaller } from "@voltis/modules/Server/Instance/ProcessSignall
  * every other refusal.
  *
  * These tests signal only processes they spawn themselves — short-lived
- * `bun -e` children — plus signal-`0`-only probes against the test process
- * and pid 1. Every child is tracked and reaped in `afterEach` with a bounded
- * wait, so no subprocess outlives its test and no wait can hang the file.
+ * `bun -e` children — plus pid-1 probes that run only when the kernel is
+ * proven to refuse this process's signals (the permission gate below).
+ * Every child is tracked and reaped in `afterEach` with a bounded wait,
+ * so no subprocess outlives its test and no wait can hang the file.
  */
 
 const CHILD_EXIT_WAIT_MS = 5000;
 
-const isRunningAsRoot = process.getuid?.() === 0;
+/**
+ * True when this process could genuinely deliver a signal to pid 1 —
+ * running as root, or (in a container started with `--user`) as a
+ * non-root uid that happens to own pid 1. The probe sends signal `0`,
+ * which delivers nothing. Both pid-1 tests skip when it holds: their
+ * EPERM branches would be unreachable, and the SIGTERM case would
+ * genuinely terminate the system's init. A probe failure other than
+ * EPERM also skips — only a proven kernel refusal makes the EPERM
+ * pins meaningful. A uid check cannot stand in for this: non-root and
+ * unable-to-signal-init are different facts, and only the second is
+ * the one that keeps these tests safe everywhere.
+ */
+const canSignalPidOne = (() =>
+{
+    try
+    {
+        process.kill(1, 0);
+
+        return true;
+    }
+    catch (probeError)
+    {
+        return (probeError as NodeJS.ErrnoException).code !== "EPERM";
+    }
+})();
 
 const signaller = new ProcessSignaller();
 
@@ -177,11 +202,11 @@ describe("ProcessSignaller.isAlive — existence probes via signal 0", () =>
         expect(signaller.isAlive(exitedPid)).toBe(false);
     });
 
-    // As root, signal 0 to pid 1 succeeds outright and the check would pass
-    // via the plain-delivery path instead of the EPERM branch this test
-    // exists to pin — skipped there so a pass always means EPERM was
-    // translated to "alive".
-    test.skipIf(isRunningAsRoot)(
+    // Skipped whenever this process could actually signal pid 1 (root, or
+    // a same-uid container init): the check would then pass via the
+    // plain-delivery path instead of the EPERM branch this test exists to
+    // pin — a pass must always mean EPERM was translated to "alive".
+    test.skipIf(canSignalPidOne)(
         "treats pid 1 as alive — EPERM from a process we may not signal still proves a process exists",
         () =>
         {
@@ -227,11 +252,13 @@ describe("ProcessSignaller.terminate — SIGTERM with delivered / already-gone s
         expect(signaller.terminate(exitedPid)).toBe(false);
     });
 
-    // Signalling pid 1 as non-root is denied by the kernel before any
-    // delivery happens, so nothing is actually signalled. As root the
-    // SIGTERM WOULD reach pid 1 — never acceptable from a test — hence
-    // the skip.
-    test.skipIf(isRunningAsRoot)(
+    // Signalling pid 1 without permission is denied by the kernel before
+    // any delivery happens, so nothing is actually signalled. Whenever
+    // this process COULD signal pid 1 — root, or a non-root uid that owns
+    // a container's init (`docker run --user`) — the SIGTERM would
+    // genuinely reach it, which is never acceptable from a test: hence
+    // the permission-probe skip rather than a uid check.
+    test.skipIf(canSignalPidOne)(
         "rethrows EPERM for a process we may not signal — a refusal is a genuine inability, not an absence",
         () =>
         {
