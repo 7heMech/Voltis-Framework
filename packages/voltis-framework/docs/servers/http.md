@@ -87,7 +87,29 @@ One browser nuance worth knowing: over HTTP/1.1, browsers cap concurrent connect
 
 Voltis ships a **single-process HTTP runtime** per `Application` instance. One `app.run()` call opens one Bun HTTP listener on the configured hostname and port.
 
-That single-instance model is actively enforced: every `run()` records the live instance under `storage/framework/` (`server.pid` + a status snapshot) and refuses to start when another live instance already holds that app directory's lock — whether the first was started by `voltis serve`, a raw `bun main.ts`, or detached via [`server:start`](../console/detached-server.md#the-single-instance-guard). A port held by a *foreign* process is a separate, equally loud failure: the bind throws a typed `PortInUseError` naming the address.
+That single-instance model is actively enforced: every `run()` records the live instance under `storage/framework/` (`server.pid` + a status snapshot) and refuses to start when another live instance already holds that app directory's lock — whether the first was started by `voltis serve`, a raw `bun main.ts`, or detached via [`server:start`](../console/detached-server.md#the-single-instance-guard). A port held by a *foreign* process is a separate, equally loud failure: the bind throws a typed `PortInUseError` naming the address (and, because the runtime reports every bind failure identically, also naming the other possible causes — an unassignable hostname or a privileged port — with the native error attached).
+
+Both refusals surface in your `main.ts` as typed errors from one exported family — catch them around `app.run()`:
+
+```typescript
+import { ServerError, ServerAlreadyRunningError, PortInUseError } from "voltis/server";
+
+try
+{
+    await app.run();
+}
+catch (error)
+{
+    if (error instanceof ServerError)
+    {
+        // ServerAlreadyRunningError carries existingPid + pidFilePath;
+        // PortInUseError carries hostname + port with the native bind
+        // error as its cause. One instanceof catches the whole family.
+    }
+
+    throw error;
+}
+```
 
 Cluster, multi-process, and load-balanced models are planned for the post-v1 release cycle. They will be **additive** — your `app.*` config keys, your kernel definitions, and your userland code will not need to change to adopt them. The current single-process model is best understood as the simplest end of the eventual deployment spectrum, not as a long-term contract.
 

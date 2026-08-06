@@ -1269,8 +1269,8 @@ describe("HttpServer requestsServed counter", () => {
 });
 
 /**
- * The bind-failure contract of start(): EADDRINUSE — the code Bun reports
- * for an address held by a foreign process — is mapped to the typed
+ * The bind-failure contract of start(): EADDRINUSE — the one code Bun
+ * reports for every socket-level bind failure — is mapped to the typed
  * PortInUseError, and every other bind failure rethrows untouched.
  */
 describe("HttpServer bind failures", () => {
@@ -1297,7 +1297,7 @@ describe("HttpServer bind failures", () => {
         startedServers.length = 0;
     });
 
-    test("binding an occupied port throws PortInUseError carrying the address, an 'already in use' message, and the native EADDRINUSE error as its cause", () => {
+    test("binding an occupied port throws PortInUseError naming the address and all three possible causes, with the native error appended and the EADDRINUSE cause attached", () => {
         const occupyingServer = startTrackedServer(new Router());
         const occupiedPort = occupyingServer.boundPort;
 
@@ -1324,12 +1324,21 @@ describe("HttpServer bind failures", () => {
 
         expect(portInUseError.hostname).toBe("127.0.0.1");
         expect(portInUseError.port).toBe(occupiedPort);
-        expect(portInUseError.message).toContain("already in use");
         expect(portInUseError.message).toContain(`127.0.0.1:${occupiedPort}`);
 
-        // The native bind error rides along as the cause, still carrying
-        // the EADDRINUSE code the mapping keyed on — nothing about the
-        // original failure is lost to the wrapping.
+        // The message names every cause the runtime cannot distinguish —
+        // Bun reports occupied port, unassignable hostname, and
+        // privileged port with the same code, so claiming only one would
+        // send an operator hunting a process that may not exist.
+        expect(portInUseError.message).toContain("already in use by another process");
+        expect(portInUseError.message).toContain("not assignable on this machine");
+        expect(portInUseError.message).toContain("elevated privileges");
+
+        // The native bind error rides along twice over: its message is
+        // appended so the real signal is never swallowed by the wrapper,
+        // and the error object itself is the cause, still carrying the
+        // EADDRINUSE code the mapping keyed on.
+        expect(portInUseError.message).toContain(`Native error: ${(portInUseError.cause as Error).message}`);
         expect((portInUseError.cause as NodeJS.ErrnoException).code).toBe("EADDRINUSE");
     });
 

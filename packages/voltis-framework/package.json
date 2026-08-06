@@ -41,6 +41,7 @@
     "./routing": "./src/modules/Http/Routing/main.ts",
     "./logging": "./src/modules/Logging/main.ts",
     "./security": "./src/modules/Security/main.ts",
+    "./server": "./src/modules/Server/main.ts",
     "./storage": "./src/modules/Storage/main.ts",
     "./system": "./src/modules/System/main.ts",
     "./utilities": "./src/modules/Utilities/main.ts",
