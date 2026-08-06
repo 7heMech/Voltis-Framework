@@ -18,6 +18,7 @@ import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/Middlew
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { ServerManager } from "@voltis/modules/Server/ServerManager";
 import type { HttpServerStopOptions } from "@voltis/modules/Server/HttpServer";
+import type { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
 import { Application } from "@voltis/modules/System/Application";
 import type { ModuleShutdownFailure } from "@voltis/modules/System/Shutdown/ShutdownReport";
 import type { CompiledArtefacts } from "@voltis/modules/System/CompiledArtefacts";
@@ -63,6 +64,14 @@ export type SystemKernelOptions = {
      * an exception escapes a controller action.
      */
     readonly exceptionHandlers?: readonly ExceptionHandlerMapping[];
+    /**
+     * The single-instance guard + status recorder, built by the
+     * Application (which holds the config, logger paths, and shutdown
+     * timings the record needs) and threaded down to the ServerManager.
+     * Optional — kernel constructions in tests omit it, and the run
+     * path then performs no instance recording.
+     */
+    readonly instanceRecorder?: ServerInstanceRecorder;
 };
 
 export class SystemKernel
@@ -80,6 +89,7 @@ export class SystemKernel
     private readonly port: number;
     private readonly frameworkModules: readonly FrameworkModule[];
     private readonly exceptionHandlers: readonly ExceptionHandlerMapping[];
+    private readonly instanceRecorder: ServerInstanceRecorder | null;
     private serverManager!: ServerManager;
     private serviceContainer!: ServiceContainer;
     // Retained past boot so the shutdown passes can iterate the loaded
@@ -101,6 +111,7 @@ export class SystemKernel
         this.port = options.port;
         this.frameworkModules = options.frameworkModules ?? [];
         this.exceptionHandlers = options.exceptionHandlers ?? [];
+        this.instanceRecorder = options.instanceRecorder ?? null;
     }
 
     public async boot(): Promise<void>
@@ -235,6 +246,7 @@ export class SystemKernel
             globalMaxBodySize: globalMaxBodySize,
             inputExpander: inputExpander,
             streamingConfig: streamingConfig,
+            ...(this.instanceRecorder !== null ? { instanceRecorder: this.instanceRecorder } : {}),
         });
         this.serverManager.boot();
     }
@@ -247,6 +259,22 @@ export class SystemKernel
     public async stop(options?: HttpServerStopOptions): Promise<void>
     {
         await this.serverManager.stopAll(options);
+    }
+
+    /**
+     * Best-effort release of the server instance files — the failure-path
+     * sibling of the removal `stop()` performs, for a `run()` that threw
+     * after the bind had already succeeded. Safe pre-boot: a kernel that
+     * never built its ServerManager has nothing to release.
+     */
+    public releaseServerInstanceFiles(): void
+    {
+        if (this.serverManager === undefined)
+        {
+            return;
+        }
+
+        this.serverManager.releaseInstanceFiles();
     }
 
     /**

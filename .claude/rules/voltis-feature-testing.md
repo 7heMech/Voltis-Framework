@@ -98,3 +98,5 @@ Feature tests are **opt-in by necessity, not the default tier.** When asked for 
 ## Running
 
 `bun run test:feature:all` runs the suite. Note: `test:all` targets `src/` only, so it does **not** include `tests/Feature/` — run feature tests via their own command.
+
+Feature cases over the ~500ms threshold are gated behind `VOLTIS_TEST_SLOW` exactly like module-local tests (see *Slow tests* in the internal testing rules) and run via `bun run test:feature:all:slow`. CI's `/run-ci` always runs the `:slow` variants of both tiers, so gated feature cases stay covered by automation.

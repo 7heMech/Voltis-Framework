@@ -9,6 +9,8 @@ import { LogLevel, logLevelName } from "@voltis/modules/Logging/LogLevel";
 import { LogQueue } from "@voltis/modules/Logging/LogQueue";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import type { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
+import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
+import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
 
 export type LoggerOptions = {
     readonly minimumLevel: LogLevel;
@@ -70,6 +72,27 @@ export class Logger implements LoggerContract
         this.requestIdProcessor = null;
         this.channelCache = new Map<string, ChannelLogger>();
         this.logQueue = this.createQueue(options.queueMaxSize);
+    }
+
+    /**
+     * Absolute paths of every file-backed transport currently configured
+     * — what "your logs are here" surfaces (`server:status`, the
+     * detached-start checklist) print. Console and null transports have
+     * no path and are skipped.
+     */
+    public describeFileTransportPaths(): readonly string[]
+    {
+        const fileTransportPaths: string[] = [];
+
+        for (const transport of this.transports)
+        {
+            if (transport instanceof FileTransport || transport instanceof RotatingFileTransport)
+            {
+                fileTransportPaths.push(transport.path);
+            }
+        }
+
+        return fileTransportPaths;
     }
 
     public channel(channelName: string): ChannelLogger

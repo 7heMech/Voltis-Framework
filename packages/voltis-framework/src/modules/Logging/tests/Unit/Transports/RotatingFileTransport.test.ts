@@ -237,6 +237,73 @@ describe("RotatingFileTransport (real disk writes)", () => {
         });
     });
 
+    describe("path getter", () => {
+        test("returns the absolute live-file path the transport was constructed with, before any write occurs", () => {
+            // `Logger.describeFileTransportPaths` reads this getter to build
+            // the "your logs are here" list, so it must be correct from
+            // construction — not only after the first write opens the file.
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: new ProgrammableStrategy(),
+            });
+
+            expect(transport.path).toBe(livePath);
+        });
+
+        test("keeps reporting the live path after a rotation - the archive rename never changes path", async () => {
+            const strategy = new ProgrammableStrategy();
+            const transport = new RotatingFileTransport({
+                absolutePath: livePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: strategy,
+            });
+
+            await transport.handle(createTestLogRecord({ message: "before-rotate" }));
+
+            const archivePath = joinPath(temporaryDirectory, "app-archive.log");
+            strategy.triggerNextRotation(archivePath);
+            await transport.handle(createTestLogRecord({ message: "after-rotate" }));
+            await transport.close();
+
+            // First pin that the rotation genuinely happened — `path` is a
+            // readonly field set at construction, so without this the
+            // assertions below are true even if rotation is deleted
+            // outright and the test proves nothing about it.
+            expect(existsSync(archivePath)).toBe(true);
+            expect(strategy.afterRotationCalls).toBe(1);
+
+            // The rotation renamed the on-disk file to archivePath, but the
+            // transport keeps writing (and reporting) the stable live path.
+            expect(transport.path).toBe(livePath);
+            expect(transport.path).not.toBe(archivePath);
+        });
+
+        test("preserves a non-ASCII path verbatim - no Unicode normalisation of emoji or combining marks", () => {
+            // "e\u0301" (e + combining acute) differs from its NFC form
+            // "\u00E9" even though both render identically. The getter must
+            // hand back the exact string it was constructed with; escape
+            // sequences keep the decomposed form pinned in source. The
+            // transport is never written to, so the path never touches the
+            // (potentially normalising) filesystem.
+            const decomposedPath = joinPath(temporaryDirectory, "re\u0301sume\u0301 \u{1F642}.log");
+            const nfcVariant = decomposedPath.normalize("NFC");
+
+            // Fixture sanity: the two forms must genuinely differ, otherwise
+            // the verbatim assertions below would be vacuous.
+            expect(decomposedPath).not.toBe(nfcVariant);
+
+            const transport = new RotatingFileTransport({
+                absolutePath: decomposedPath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: new ProgrammableStrategy(),
+            });
+
+            expect(transport.path).toBe(decomposedPath);
+            expect(transport.path).not.toBe(nfcVariant);
+        });
+    });
+
     describe("byte counter recovery", () => {
         test("seeds bytesWrittenSinceOpen from the existing file size on construction", async () => {
             // Important so that size-based rotation does not over-grow when a

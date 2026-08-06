@@ -9,9 +9,11 @@ import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/Forwa
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { ActiveRequestRegistry } from "@voltis/modules/Server/ActiveRequestRegistry";
+import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
 import { DEFAULT_HTTP_DRAIN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
+import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import { InputTransformGlobalRegistry } from "@voltis/modules/Http/Inputs/Transforms/InputTransformGlobalRegistry";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
@@ -88,6 +90,17 @@ export class HttpServer
     private draining: boolean = false;
     private activeStop: Promise<void> | null = null;
 
+    // Requests served to completion since this listener started —
+    // incremented at each request's terminal state (its broker's
+    // release), so in-flight requests are "active", never yet "served",
+    // and drain-refused 503s are never counted at all. Surfaced to the
+    // instance status file. Overflow is a non-concern: doubles are
+    // integer-exact to 2^53 - 1 (~285 years at a million requests per
+    // second), and increments past that FREEZE the value rather than
+    // wrap — no crash, no negatives, and the snapshot validator turns a
+    // frozen 2^53 into "stats unavailable" on the read side.
+    private requestsServedCount: number = 0;
+
     // The server's bound scheme is fixed for its lifetime — captured once
     // from `server.url` after `Bun.serve(...)` returns, never recomputed
     // per request. Defaults to http until `start()` reads the real value.
@@ -118,14 +131,46 @@ export class HttpServer
 
     public start(hostname: string = "0.0.0.0", port: number = 80): void
     {
-        // A restarted server begins with fresh stop state — a stale memoised
-        // stop or draining flag from a previous listener must not leak in.
+        // A restarted server begins with fresh stop state and counters — a
+        // stale memoised stop, draining flag, or served count from a
+        // previous listener must not leak in.
         this.draining = false;
         this.activeStop = null;
+        this.requestsServedCount = 0;
 
+        try
+        {
+            this.server = this.createNativeServer(hostname, port);
+        }
+        catch (bindError)
+        {
+            if ((bindError as NodeJS.ErrnoException).code === "EADDRINUSE")
+            {
+                throw new PortInUseError({ hostname: hostname, port: port, cause: bindError });
+            }
+
+            throw bindError;
+        }
+
+        // The bound scheme is constant for the server's lifetime; read it
+        // once here rather than on every request. (`server.url.protocol`
+        // reflects whether `Bun.serve` was configured with TLS.)
+        this.boundScheme = this.server.url.protocol === "https:" ? HttpScheme.Https : HttpScheme.Http;
+
+        log().channel("Server").info(`HTTP server started on ${this.server.hostname}:${this.server.port}`);
+    }
+
+    /**
+     * Bind the native listener. Bind failures rethrow untouched except
+     * EADDRINUSE, which `start()` maps to the typed {@link PortInUseError}
+     * — the single-instance guard has already run by then, so the port's
+     * holder is a foreign process, not another instance of this app.
+     */
+    private createNativeServer(hostname: string, port: number): ReturnType<typeof Bun.serve>
+    {
         const maxRequestBodySize = this.resolveBunBodySizeCeiling();
 
-        this.server = Bun.serve({
+        return Bun.serve({
             hostname: hostname,
             port: port,
             ...(maxRequestBodySize !== null ? { maxRequestBodySize: maxRequestBodySize } : {}),
@@ -154,6 +199,17 @@ export class HttpServer
                 // terminal invariant — is what untracks it.
                 const abortBroker = RequestAbortBroker.fromNativeRequest(request);
                 this.activeRequestRegistry.track(abortBroker);
+
+                // Served means COMPLETED: the broker's release is every
+                // request's terminal invariant (buffered response handed
+                // over, stream reached its terminal state, or the
+                // transport's last-resort 500 answered), so counting there
+                // keeps "served" and "active" disjoint — a request is one
+                // or the other, never both.
+                abortBroker.onRelease(() =>
+                {
+                    this.requestsServedCount += 1;
+                });
 
                 try
                 {
@@ -236,13 +292,6 @@ export class HttpServer
                 }
             },
         });
-
-        // The bound scheme is constant for the server's lifetime; read it
-        // once here rather than on every request. (`server.url.protocol`
-        // reflects whether `Bun.serve` was configured with TLS.)
-        this.boundScheme = this.server.url.protocol === "https:" ? HttpScheme.Https : HttpScheme.Http;
-
-        log().channel("Server").info(`HTTP server started on ${this.server.hostname}:${this.server.port}`);
     }
 
     /**
@@ -308,6 +357,19 @@ export class HttpServer
         return this.activeRequestRegistry.size;
     }
 
+    /**
+     * Requests served to completion since this listener started —
+     * buffered responses once handed over, streams once they reach
+     * their terminal state, and failed dispatches once their 500 is
+     * answered. In-flight requests are `activeRequestCount`, not yet
+     * served, and the 503-refused arrivals during a drain are never
+     * counted at all. Feeds the instance status file's counters.
+     */
+    public get requestsServed(): number
+    {
+        return this.requestsServedCount;
+    }
+
     private async performStop(
         server: ReturnType<typeof Bun.serve>,
         httpDrainTimeoutMs: number,
@@ -339,12 +401,12 @@ export class HttpServer
             const gracefulStop = server.stop();
 
             // Side-observer for the one signal the drain has that Bun could not
-            // stop the server: `promiseSettledWithin` deliberately treats a
-            // rejection as "settled", so without this a rejected graceful stop
-            // would read as a clean drain and the force path would be skipped,
-            // silently abandoning every in-flight request. The original promise
-            // keeps its rejection for the waits below, which all attach their
-            // own handlers.
+            // stop the server: `PromiseSettlement.settledWithin` deliberately
+            // treats a rejection as "settled", so without this a rejected
+            // graceful stop would read as a clean drain and the force path
+            // would be skipped, silently abandoning every in-flight request.
+            // The original promise keeps its rejection for the waits below,
+            // which all attach their own handlers.
             const gracefulStopFailure: { rejected: boolean; reason: unknown } = {
                 rejected: false,
                 reason: null,
@@ -397,7 +459,7 @@ export class HttpServer
                     );
                 });
 
-                const settledAfterTermination = await HttpServer.promiseSettledWithin(
+                const settledAfterTermination = await PromiseSettlement.settledWithin(
                     gracefulStop,
                     HttpServer.FORCE_DRAIN_GRACE_MS
                 );
@@ -462,7 +524,7 @@ export class HttpServer
                 return false;
             }
 
-            const settled = await HttpServer.promiseSettledWithin(
+            const settled = await PromiseSettlement.settledWithin(
                 gracefulStop,
                 Math.min(HttpServer.DRAIN_POLL_INTERVAL_MS, remainingMs)
             );
@@ -471,37 +533,6 @@ export class HttpServer
             {
                 onDrainProgress?.(server.pendingRequests);
                 return true;
-            }
-        }
-    }
-
-    /**
-     * Whether the promise settles (either way) within the window. The timer
-     * is always cleared so an abandoned wait never pins the event loop —
-     * embedded shutdowns rely on the process exiting naturally afterwards.
-     */
-    private static async promiseSettledWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean>
-    {
-        let timer: ReturnType<typeof setTimeout> | null = null;
-
-        try
-        {
-            return await Promise.race([
-                // Rejection counts as settled too — the wait is over either
-                // way, and observing it here prevents an unhandled-rejection
-                // report when the timer wins the race.
-                promise.then(() => true, () => true),
-                new Promise<boolean>((resolve) =>
-                {
-                    timer = setTimeout(() => resolve(false), timeoutMs);
-                }),
-            ]);
-        }
-        finally
-        {
-            if (timer !== null)
-            {
-                clearTimeout(timer);
             }
         }
     }

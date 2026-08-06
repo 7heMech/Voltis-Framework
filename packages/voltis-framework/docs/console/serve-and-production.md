@@ -19,7 +19,9 @@ Boots the application, binds the HTTP server, and prints the startup summary:
 ╰─────────────────────────────────────────╯
 ```
 
-Serve is the one command that calls `Application.run()` — every other command boots the app but never binds a socket. Ctrl+C triggers the framework's [graceful shutdown](../system/shutdown.md).
+Serve is the one command that calls `Application.run()` in *your* terminal — every other command boots the app but never binds a socket. Ctrl+C triggers the framework's [graceful shutdown](../system/shutdown.md).
+
+To run the server as a **background process** instead — spawned detached, managed afterwards with `server:status` / `server:stop` — see [Detached server management](./detached-server.md).
 
 ## What Ctrl+C does
 
@@ -46,7 +48,7 @@ Exit codes: `0` for a clean shutdown; `1` when a step failed, the watchdog fired
 
 `bin/voltis` routes every invocation through one of two tiers:
 
-- **Bootless** — `build`, `compile`, `key:generate`, `key:rotate`, and the `create:*` generators run with no config, no `.env`, and no `Application` at all. This is what lets `voltis build` run in CI and `key:generate` run before the app is even bootable. Bootless commands dispatch before the command manifest is even compiled, so a broken userland command declaration (a duplicate name, a non-literal signature) can never block the recovery tier.
+- **Bootless** — `build`, `compile`, `key:generate`, `key:rotate`, the `create:*` generators, and the [`server:*` lifecycle commands](./detached-server.md) run with no config, no `.env`, and no `Application` at all. This is what lets `voltis build` run in CI, `key:generate` run before the app is even bootable, and `server:stop` stop a server whose current code no longer boots. Bootless commands dispatch before the command manifest is even compiled, so a broken userland command declaration (a duplicate name, a non-literal signature) can never block the recovery tier.
 - **Application** — `serve` and every userland command boot the app first (config, container, modules), then dispatch. Run these from inside a project directory; outside one, the CLI explains rather than guessing.
 
 Bare `voltis`, `voltis list`, and `--help` render entirely from the command manifest — your command classes are never loaded or instantiated just to be listed.
@@ -99,6 +101,7 @@ process.exit(exitCode);
 
 ## Related
 
+- [Detached server management](./detached-server.md) — `server:start` / `server:stop` / `server:status` / `server:restart`: the background-process counterpart to the foreground `serve` on this page.
 - [Production builds](../deployment/production-builds.md) — the `build` / `compile` commands and everything a deployed bundle needs.
 - [Config and env in production](../deployment/config-and-env-in-production.md) — the files that must ship alongside `dist/`.
 - [Output](./output.md#degradation) — exactly how each UX component behaves without its library.

@@ -17,6 +17,7 @@
 - [ ] `bun run test:all` — full framework unit + integration suite
 - [ ] `bun run test:e2e:build` — e2e build smoke test
 - [ ] `bun run test:feature:all` — feature test suite
+- [ ] `bun run test:all:slow` + `bun run test:feature:all:slow` — the slow-gated cases (`/run-ci` always runs these variants)
 
 <!-- voltis-pr-commands:start -->
 > **Available PR commands**

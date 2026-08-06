@@ -152,6 +152,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Generators](./console/generators.md) — `create:command` / `create:controller` / `create:middleware` / `create:request`, and extending the `Generator` base
 - [Key management](./console/key-management.md) — `key:generate` / `key:rotate` and the atomic, line-preserving `.env` editor behind them
 - [Serve and production](./console/serve-and-production.md) — `voltis serve`, the bootless vs application dispatch tiers, argv-aware production bundles, and boot-log suppression
+- [Detached server management](./console/detached-server.md) — `server:start` / `server:stop` / `server:status` / `server:restart`: the HTTP server as a managed background process, the pid/status instance files, crash visibility, and the single-instance guard
 
 ---
 
@@ -161,6 +162,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [ByteSize](./utilities/byte-size.md) — IEC binary units to plain byte counts (`ByteSize.mebibytes(16)` → `16777216`) for size settings like `http.maxBodySize`, plus the `isPositiveByteCount()` predicate
 - [StringLeafWalker](./utilities/string-leaf-walker.md) — applies a per-leaf function to every string in a nested plain-object / array structure (`StringLeafWalker.walk(value, leaf => …)`); prototype-pollution safe, skips File / Date, the primitive behind the built-in input transforms
 - [BracketKeyExpander](./utilities/bracket-key-expander.md) — expands flat bracket-notation keys (`user[name]`, `tags[]`) into nested objects / arrays (`BracketKeyExpander.expand(entries)`); prototype-pollution safe, dense index-ordered arrays, two DoS limits, the engine behind HTTP input expansion
+- [PromiseSettlement](./utilities/promise-settlement.md) — bounded waiting on a promise (`settledWithin` / `fulfilledWithin`) with leak-free timers, an explicit choice of what a rejection means, and fail-loud window validation
 
 ---
 

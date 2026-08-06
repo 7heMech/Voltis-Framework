@@ -1,6 +1,7 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { HttpServer } from "@voltis/modules/Server/HttpServer";
 import type { HttpServerStopOptions } from "@voltis/modules/Server/HttpServer";
+import type { ServerInstanceRecorder } from "@voltis/modules/Server/Instance/ServerInstanceRecorder";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
@@ -37,6 +38,11 @@ export type ServerManagerOptions = {
     readonly inputExpander: BracketKeyExpander;
     // Resolved streaming settings (SSE heartbeat interval)
     readonly streamingConfig?: ResolvedStreamingConfig | undefined;
+    // The single-instance guard + status/heartbeat recorder, built by the
+    // Application (it holds the config, logger paths, and shutdown timings
+    // the record needs). Optional — direct kernel-less constructions in
+    // tests omit it, and the run path then performs no instance recording.
+    readonly instanceRecorder?: ServerInstanceRecorder | undefined;
 };
 
 export class ServerManager
@@ -56,6 +62,7 @@ export class ServerManager
     private readonly globalMaxBodySize: number | null;
     private readonly inputExpander: BracketKeyExpander;
     private readonly streamingConfig: ResolvedStreamingConfig | undefined;
+    private readonly instanceRecorder: ServerInstanceRecorder | null;
 
     public constructor(options: ServerManagerOptions)
     {
@@ -73,6 +80,7 @@ export class ServerManager
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.inputExpander = options.inputExpander;
         this.streamingConfig = options.streamingConfig;
+        this.instanceRecorder = options.instanceRecorder ?? null;
     }
 
     public boot(): void
@@ -96,12 +104,48 @@ export class ServerManager
 
     public startAll(): void
     {
+        // Guard BEFORE the bind, record AFTER it succeeds — a refused or
+        // failed start must never leave instance files claiming a server
+        // that does not exist.
+        this.instanceRecorder?.assertNoLiveInstance();
+
         this.httpServer.start(this.hostname, this.port);
+
+        this.instanceRecorder?.recordStarted(
+            {
+                hostname: this.hostname,
+                port: this.httpServer.boundPort,
+                url: this.httpServer.url,
+            },
+            () => ({
+                requestsServed: this.httpServer.requestsServed,
+                activeRequests: this.httpServer.activeRequestCount,
+            })
+        );
     }
 
     public async stopAll(options?: HttpServerStopOptions): Promise<void>
     {
-        await this.httpServer.stop(options);
+        try
+        {
+            await this.httpServer.stop(options);
+        }
+        finally
+        {
+            // recordStopped is idempotent and never throws (removal
+            // failures are logged), so a drain error is never masked here.
+            this.instanceRecorder?.recordStopped();
+        }
+    }
+
+    /**
+     * Best-effort release of the pid/status files for failure paths where
+     * the bind succeeded but `run()` still threw — the normal removal
+     * rides {@link stopAll}. Safe to call in any state.
+     */
+    public releaseInstanceFiles(): void
+    {
+        this.instanceRecorder?.recordStopped();
     }
 
     public get boundPort(): number

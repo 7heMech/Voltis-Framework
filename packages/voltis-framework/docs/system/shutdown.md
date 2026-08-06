@@ -291,8 +291,15 @@ The honest list of what the shutdown lifecycle does not cover yet:
 
 ---
 
+## Stopping from outside the process
+
+Everything on this page is triggered the same way from another terminal: [`bun voltis server:stop`](../console/detached-server.md#serverstop) sends the `SIGTERM` this page describes to the recorded instance — foreground or detached — waits out the app's own resolved `timeoutMs` (self-reported through the instance status file, so `stop` never reads your config), and escalates to `SIGKILL` only when the process's identity is corroborated. A force-exit or `SIGKILL` skips the teardown steps above and leaves the instance files behind; `server:status` reads exactly that leftover as its unclean-exit state.
+
+---
+
 ## Related
 
+- [Detached server management](../console/detached-server.md) — `server:stop` / `server:status`: driving and observing this shutdown sequence from outside the process.
 - [HTTP server](../servers/http.md) — the listener the drain stops, and the `app.serverPort` / `app.serverUrl` accessors.
 - [Modules — the `shutdown()` hook](../core-concepts/modules.md#the-shutdown-hook) — the module lifecycle this page's step 3 runs.
 - [Server-sent events — server shutdown](../core-concepts/http/server-sent-events.md#what-happens-on-server-shutdown) — the proactive clean close and client auto-reconnect.

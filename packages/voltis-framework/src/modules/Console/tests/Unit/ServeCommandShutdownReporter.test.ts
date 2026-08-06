@@ -129,17 +129,26 @@ function createServeCommandProbe(): ServeCommandProbe
     };
 }
 
+/** A parsed serve input, as the invoker would hand it to `handle()`. */
+function serveInput(values: { readonly detached: boolean }): Input<typeof ServeCommand.signature>
+{
+    return new Input({ signature: ServeCommand.signature, values: values });
+}
+
 /**
  * `ServeCommand.handle()` never resolves by design — the server lives in the
  * event loop and the signal handlers own termination. Race it against a short
  * settle so the test observes the wiring it performs on the way in without
  * hanging on the promise that is meant to stay pending.
  */
-async function runServeUntilItParks(probe: ServeCommandProbe): Promise<void>
+async function runServeUntilItParks(
+    probe: ServeCommandProbe,
+    serveValues: { readonly detached: boolean } = { detached: false }
+): Promise<void>
 {
     const parked = Symbol("serve-still-running");
     const outcome = await Promise.race([
-        probe.command.handle(),
+        probe.command.handle(serveInput(serveValues)),
         new Promise<symbol>((resolve) => { setTimeout(() => resolve(parked), 50); }),
     ]);
 
@@ -212,7 +221,37 @@ describe("ServeCommand — attaching the shutdown progress reporter", () => {
         const command = new ServeCommand();
         bindCommandForDispatch(command, bootlessContext);
 
-        await expect(command.handle()).rejects.toThrow(/booted Voltis application/);
+        await expect(command.handle(serveInput({ detached: false }))).rejects.toThrow(/booted Voltis application/);
         expect(probe.attachedObservers).toHaveLength(0);
+    });
+});
+
+describe("ServeCommand — the startup box and --detached", () => {
+    test("a foreground serve renders the startup box — the rounded border and the Local row frame the operator's terminal", async () => {
+        const probe = createServeCommandProbe();
+
+        await runServeUntilItParks(probe, { detached: false });
+
+        // "╭" is the box renderer's top-left corner and "Local" its first
+        // label row — both exist only inside the startup box.
+        expect(probe.stdout()).toContain("╭");
+        expect(probe.stdout()).toContain("Local");
+        expect(probe.stdout()).toContain("http://127.0.0.1:3000/");
+    });
+
+    test("--detached skips the startup box while the shutdown reporter stays attached", async () => {
+        // A detached child's stdout is a capture file nobody watches, so
+        // the box is pure noise there — but the reporter must remain: its
+        // lines land in the capture file as the record of how the
+        // instance shut down.
+        const probe = createServeCommandProbe();
+
+        await runServeUntilItParks(probe, { detached: true });
+
+        expect(probe.stdout()).not.toContain("╭");
+        expect(probe.stdout()).not.toContain("Local");
+
+        expect(probe.attachedObservers).toHaveLength(1);
+        expect(probe.attachedObservers[0]).toBeInstanceOf(ShutdownConsoleReporter);
     });
 });

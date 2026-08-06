@@ -54,6 +54,12 @@ export class RotatingFileTransport extends AbstractTransport
         this.openTimestamp = Clock.now();
     }
 
+    /** The live file's absolute path — same contract as {@link FileTransport.path}. */
+    public get path(): string
+    {
+        return this.absolutePath;
+    }
+
     public override async flush(): Promise<void>
     {
         await this.fileTransport.flush();

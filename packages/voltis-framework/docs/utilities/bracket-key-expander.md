@@ -130,3 +130,4 @@ These are guarantees, not configuration.
 - [StringLeafWalker](./string-leaf-walker.md) — the sibling structure primitive: where this *builds* a nested tree from flat keys, `StringLeafWalker` *transforms* the leaves of an existing one (the two compose in the form-body path).
 - [Result](./result.md) — another `voltis/utilities` primitive: typed success/failure returns for functions where failure is part of the API surface.
 - [ByteSize](./byte-size.md) — the sibling value primitive: IEC binary units to plain byte counts for size settings.
+- [PromiseSettlement](./promise-settlement.md) — another `voltis/utilities` primitive: bounded waiting on a promise with leak-free timers.

@@ -221,6 +221,32 @@ The framework should support:
 
 Do not build a custom test runner or console abstraction.
 
+## Slow tests — the `VOLTIS_TEST_SLOW` gate
+
+Any test case whose **own runtime exceeds ~500ms** must sit behind the slow-test gate, so the default suites stay fast enough to run on every save. Gating is about wall-clock cost, never importance — critical-path coverage may live behind the gate, because automation always opens it (below).
+
+The mechanism, declared at the top of the file with the other helpers (`slowTestsEnabled` lives in `Testing/Internal/SlowTestGate`):
+
+```ts
+import { test } from "bun:test";
+import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+
+const slowTest = test.skipIf(slowTestsEnabled() === false);
+
+slowTest("escalates to SIGKILL when the SIGTERM wait expires", async () => {
+    // ...
+});
+```
+
+Rules:
+
+- **Gate per case, not per file.** The threshold applies to an individual case's runtime. Gate only the cases that genuinely wait on wall-clock — real process spawns, signal waits, timeout expiries, production-parameter hashing — and leave the file's fast cases in the default suite.
+- **Do not gate pre-emptively.** A case under the threshold stays ungated; the gate is a measured response to real runtime, not a precaution.
+- **The gate opens with `VOLTIS_TEST_SLOW=true`**, normally via the `:slow` package scripts: `test:all:slow`, `test:feature:all:slow`, and module-specific variants where they exist (e.g. `test:hashing:slow`).
+- **Every gated case must remain reachable by an automated run.** CI (`/run-ci`) always runs the `:slow` variants of both tiers, precisely so a slow-gated case is never coverage that no automated run executes — a gate nothing opens is deleted coverage wearing a green badge. If new work introduces gated cases outside those scripts' reach, wiring a runner for them is part of the same change.
+- **Prefer a fast sibling when a seam makes one cheap.** When the behaviour a slow case pins can also be pinned quickly through an existing seam (an injectable timeout, a fake process), keep a fast sibling in the default suite; where only real wall-clock can prove it, the slow-gated case standing alone is acceptable because CI runs it.
+- **Give long waits an explicit bun timeout** when a case's wall-clock can approach the runner's default per-test timeout.
+
 ## Happy paths, error paths, and edge cases
 
 Tests should cover successful behaviour, failure scenarios, and edge cases.
@@ -445,6 +471,7 @@ When a suite is built by fanning work out to multiple agents (e.g. an ultra code
 - **Correct tiers.** Choose unit / integration / feature per the definitions here and in the feature-testing rules; feature tests stay opt-in-by-necessity (assembled-surface only), never a re-run of unit/integration matrices over the wire.
 - **Quality holds per agent.** *Pin the failure path*, *try to break it*, durable names, and plain-text escapes apply to each agent's file individually — fanning out is no excuse for shallow assertions.
 - **Helpers at the top.** Declare test helpers above the test cases, never at the bottom of the file (hoisting works but reads poorly).
+- **Slow-gate wall-clock cases.** Any case over the ~500ms threshold uses the `VOLTIS_TEST_SLOW` gate per the slow-tests section above — agents must not leave real wall-clock waits ungated in the default suite, and must not invent alternative gating mechanisms.
 - **Agents never touch git.** No `git add`, `git commit`, or staging of any kind — the developer owns all git writes. Agents only write and run their own test files.
 - **Surface every bug found.** An agent that uncovers an implementation bug while writing tests may fix it ONLY when the fix is unambiguous (and still reports it); anything needing a judgement call — a behavioural trade-off, more than one valid fix, or a change to documented semantics — is left untouched, not patched on a guess. Either way the finding goes in the agent's return so the orchestrator can relay every bug (fixed or open) back to the developer to decide on. A green suite must never quietly hide a bug an agent worked around.
 - **Verify the suite as a whole.** Per-file self-checks miss cross-file / global-state interactions: after the fan-out, run the full suite together, confirm no implementation files were modified beyond any explicitly-reported obvious fixes, and audit the points above before reporting done.

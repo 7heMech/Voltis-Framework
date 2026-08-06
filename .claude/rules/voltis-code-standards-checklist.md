@@ -109,3 +109,47 @@ A field initialised to a value that is not yet the case is a lie the debugger wi
 - Do not flip a mode flag before the operation that commits the mode has succeeded.
 
 If a nullable field feels awkward, that awkwardness is the honest cost of the value genuinely not existing yet — pay it rather than hiding it behind a plausible default.
+
+## 7. Text from outside the process is sanitised at the terminal echo
+
+Anything rendered to the terminal that originated outside the process — file contents, argv, env values, network responses, child-process output, prompt answers — goes through `io.sanitise(...)` at the render site. Raw C0/C1 control bytes in such text can retitle the window, clear the screen, move the cursor, spoof extra output lines, and break box framing (width measurement counts the escape bytes as content).
+
+```typescript
+// ❌ BAD — status-file strings reach the box raw
+const statusLines: BoxLine[] = [
+    { label: "App", value: `${snapshot.appName} (${snapshot.environment})` },
+    { label: "Address", value: snapshot.url },
+];
+
+// ✅ GOOD — the echo boundary is where the sanitise call lives
+const statusLines: BoxLine[] = [
+    { label: "App", value: `${this.io.sanitise(snapshot.appName)} (${this.io.sanitise(snapshot.environment)})` },
+    { label: "Address", value: this.io.sanitise(snapshot.url) },
+];
+```
+
+No output verb sanitises for you — `io.box`, `io.comment`, and `io.error` style and pad but echo content verbatim, so the call belongs on the value at the render site. The tell-tale miss is partial coverage: one command sanitising a reason string while a sibling renders the same file's fields raw. When sweeping, trace every rendered string back to its origin — "it comes from our own status file" is still outside the process, because a file is user-writable state.
+
+## 8. A "never trusted" declaration is enforced by validation, not stated in a docblock
+
+When a docblock declares data untrusted, every field read from it is validated to its honest domain at that boundary — the declaration is documentation; the validator is the defence. Checking `typeof` (or bare finiteness) on a value that consumers *act on* leaves exactly the gap the declaration claims to close.
+
+```typescript
+// ❌ BAD — the docblock says "never trusted blindly", but the validator checks type,
+// not domain: resolvedShutdownTimeoutMs 1e21 passes, and the stop wait derived from
+// it never expires
+const hasValidNumbers = numberFields.every(
+    (fieldName) => typeof record[fieldName] === "number" && Number.isFinite(record[fieldName] as number)
+);
+return record as unknown as ServerStatusSnapshot;
+
+// ✅ GOOD — every field is bounded to what its consumers can carry, mirroring the
+// writer's own domain, and the result is rebuilt field-by-field so keys outside the
+// contract never reach readers
+const hasValidPort = ServerStatusFile.isIntegerWithin(record["port"], 1, 65_535);
+const hasValidShutdownBudget = ServerStatusFile.isIntegerWithin(
+    record["resolvedShutdownTimeoutMs"], 1, MAXIMUM_SHUTDOWN_TIMEOUT_MS
+);
+```
+
+The litmus: if a value can pass the boundary yet make a consumer hang, escalate, or misrender, the validation is lying about the trust the docblock disclaims. The numeric half of this is the *numeric inputs are validated to their honest domain* rule in the code-quality standards — this entry is its trust-boundary corollary, and adds the structural half: never return the parsed record itself (`as unknown as` passes unvalidated extra keys straight to readers); rebuild the result from the validated fields.

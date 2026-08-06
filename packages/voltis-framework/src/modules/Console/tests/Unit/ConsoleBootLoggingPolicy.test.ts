@@ -82,4 +82,50 @@ describe("ConsoleBootLoggingPolicy", () => {
             expect(ConsoleBootLoggingPolicy.resolveConsoleTransportFloor([])).toBe(LogLevel.WARN);
         });
     });
+
+    /**
+     * The detached-serve suppression check: a `serve --detached` child
+     * (spawned by `server:start`) writes to a capture file nobody tails,
+     * so its console log transport is switched off entirely. File
+     * transports are untouched — suppression only ever silences the
+     * terminal copy, never the record.
+     */
+    describe("resolveConsoleTransportSuppression — only a detached serve child is suppressed", () => {
+        test("serve --detached suppresses the console transport — its stdout is a capture file, not a terminal", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["serve", "--detached"])).toBe(true);
+        });
+
+        test("a foreground serve is never suppressed — the terminal IS the dev server console", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["serve"])).toBe(false);
+        });
+
+        test("only serve qualifies — another command carrying a --detached token keeps its console transport", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["build", "--detached"])).toBe(false);
+        });
+
+        test("a --detached after the -- terminator is a positional value, not the detached flag", () => {
+            expect(
+                ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["serve", "--", "--detached"])
+            ).toBe(false);
+        });
+
+        test("global flags before the command token are extracted first — the scan still finds serve and --detached", () => {
+            expect(
+                ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["--quiet", "serve", "--detached"])
+            ).toBe(true);
+        });
+
+        test("empty argv is never suppressed", () => {
+            expect(ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression([])).toBe(false);
+        });
+
+        test("the exact vector server:start spawns its child with is recognised — --no-ansi is a global flag and never hides --detached", () => {
+            // Pins the producer/consumer agreement: DetachedServerLauncher
+            // spawns `<entry> serve --detached --no-ansi`, and this policy
+            // must recognise that vector after global-flag extraction.
+            expect(
+                ConsoleBootLoggingPolicy.resolveConsoleTransportSuppression(["serve", "--detached", "--no-ansi"])
+            ).toBe(true);
+        });
+    });
 });

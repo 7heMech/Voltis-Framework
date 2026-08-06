@@ -5,7 +5,13 @@ import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import type { LogRecord } from "@voltis/modules/Logging/LogRecord";
 import type { ProcessorContract } from "@voltis/modules/Logging/Contracts/ProcessorContract";
 import type { TransportContract } from "@voltis/modules/Logging/Contracts/TransportContract";
+import { JsonFormatter } from "@voltis/modules/Logging/Formatters/JsonFormatter";
 import { RequestIdProcessor } from "@voltis/modules/Logging/Processors/RequestIdProcessor";
+import { ConsoleTransport } from "@voltis/modules/Logging/Transports/ConsoleTransport";
+import { FileTransport } from "@voltis/modules/Logging/Transports/FileTransport";
+import { NullTransport } from "@voltis/modules/Logging/Transports/NullTransport";
+import { RotatingFileTransport } from "@voltis/modules/Logging/Transports/RotatingFileTransport";
+import { DailyRotationStrategy } from "@voltis/modules/Logging/Transports/Rotation/DailyRotationStrategy";
 import { CapturingTransport } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 function buildLogger(options?: Partial<{
@@ -715,6 +721,131 @@ describe("Logger", () => {
             const firstFlushIndex = closeOrder.indexOf("flush-first");
             const firstCloseIndex = closeOrder.indexOf("close-first");
             expect(firstFlushIndex).toBeLessThan(firstCloseIndex);
+        });
+    });
+
+    describe("describeFileTransportPaths", () => {
+        // The paths reported here are what `server:status` and the
+        // detached-start checklist print as "your logs are here". The
+        // transports below are constructed against synthetic absolute paths
+        // and never written to, so no file handles are ever opened and no
+        // cleanup is needed — both file transports open lazily on first write.
+        function buildFileTransport(absolutePath: string): FileTransport
+        {
+            return new FileTransport({
+                absolutePath: absolutePath,
+                formatter: new JsonFormatter(),
+            });
+        }
+
+        function buildRotatingFileTransport(absolutePath: string): RotatingFileTransport
+        {
+            return new RotatingFileTransport({
+                absolutePath: absolutePath,
+                formatter: new JsonFormatter(),
+                rotationStrategy: new DailyRotationStrategy(),
+            });
+        }
+
+        function buildLoggerWithTransports(transports: readonly TransportContract[]): Logger
+        {
+            return new Logger({
+                minimumLevel: LogLevel.DEBUG,
+                defaultChannel: "Test",
+                transports: transports,
+                processors: [],
+                queueMaxSize: 100,
+            });
+        }
+
+        test("returns exactly the file and rotating-file paths, in transport declaration order, skipping console and null transports", () => {
+            const logger = buildLoggerWithTransports([
+                buildFileTransport("/synthetic/logs/first.log"),
+                new ConsoleTransport({ formatter: new JsonFormatter() }),
+                buildRotatingFileTransport("/synthetic/logs/second.log"),
+                new NullTransport(),
+                buildFileTransport("/synthetic/logs/third.log"),
+            ]);
+
+            expect(logger.describeFileTransportPaths()).toEqual([
+                "/synthetic/logs/first.log",
+                "/synthetic/logs/second.log",
+                "/synthetic/logs/third.log",
+            ]);
+        });
+
+        test("returns an empty array when only console and null transports are configured", () => {
+            const consoleOnly = buildLoggerWithTransports([
+                new ConsoleTransport({ formatter: new JsonFormatter() }),
+            ]);
+            expect(consoleOnly.describeFileTransportPaths()).toEqual([]);
+
+            const nullOnly = buildLoggerWithTransports([new NullTransport()]);
+            expect(nullOnly.describeFileTransportPaths()).toEqual([]);
+        });
+
+        test("returns an empty array when no transports are configured at all", () => {
+            const logger = buildLoggerWithTransports([]);
+
+            expect(logger.describeFileTransportPaths()).toEqual([]);
+        });
+
+        test("selection is instanceof-keyed, not duck-typed — a custom transport exposing a path property is skipped", () => {
+            // Only FileTransport and RotatingFileTransport instances name real
+            // log files. A userland transport that happens to carry a `path`
+            // property must not leak into the "your logs are here" list.
+            class PathBearingTransport extends CapturingTransport
+            {
+                public readonly path: string = "/synthetic/logs/impostor.log";
+            }
+
+            const logger = buildLoggerWithTransports([
+                new PathBearingTransport(),
+                buildFileTransport("/synthetic/logs/genuine.log"),
+            ]);
+
+            expect(logger.describeFileTransportPaths()).toEqual([
+                "/synthetic/logs/genuine.log",
+            ]);
+        });
+
+        test("reflects the current transport list after setTransports replaces it", () => {
+            // The logger is reconfigured in place at boot (Phase 1 defaults →
+            // Phase 2 config), so the report must always read the live list.
+            const logger = buildLoggerWithTransports([
+                buildFileTransport("/synthetic/logs/phase-one.log"),
+            ]);
+
+            expect(logger.describeFileTransportPaths()).toEqual(["/synthetic/logs/phase-one.log"]);
+
+            logger.setTransports([
+                buildRotatingFileTransport("/synthetic/logs/phase-two.log"),
+            ]);
+
+            expect(logger.describeFileTransportPaths()).toEqual(["/synthetic/logs/phase-two.log"]);
+        });
+
+        test("paths are reported verbatim - no Unicode normalisation of emoji or combining marks", () => {
+            // "e\u0301" (e + combining acute) and its NFC form "\u00E9" are
+            // different strings that render identically. The path must survive
+            // untouched: if anything in the reporting chain normalised it, the
+            // reported value would become the NFC variant and the assertions
+            // below would fail. Escape sequences keep the decomposed form
+            // pinned in source regardless of editor or tooling normalisation.
+            const decomposedPath = "/synthetic/logs/re\u0301sume\u0301 \u{1F642}.log";
+            const nfcVariant = decomposedPath.normalize("NFC");
+
+            // Fixture sanity: the two forms must genuinely differ, otherwise
+            // the verbatim assertions below would be vacuous.
+            expect(decomposedPath).not.toBe(nfcVariant);
+
+            const logger = buildLoggerWithTransports([
+                buildFileTransport(decomposedPath),
+            ]);
+
+            const reportedPaths = logger.describeFileTransportPaths();
+            expect(reportedPaths).toEqual([decomposedPath]);
+            expect(reportedPaths[0]).not.toBe(nfcVariant);
         });
     });
 
