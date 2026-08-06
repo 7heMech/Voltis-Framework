@@ -64,10 +64,10 @@ describe("LoggerConfigurator", () => {
             logger.setTransports([{
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
-                handle(record) { captured.push(record.message); return Promise.resolve(); },
-                handleSync(record) { captured.push(record.message); },
-                flush() { return Promise.resolve(); },
-                close() { return Promise.resolve(); },
+                handle: function(record) { captured.push(record.message); return Promise.resolve(); },
+                handleSync: function(record) { captured.push(record.message); },
+                flush: function() { return Promise.resolve(); },
+                close: function() { return Promise.resolve(); },
             }]);
             logger.setProcessors([]);
 
@@ -93,10 +93,10 @@ describe("LoggerConfigurator", () => {
             logger.setTransports([{
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
-                handle(record) { captured.push({ channel: record.channel, level: record.level }); return Promise.resolve(); },
-                handleSync(record) { captured.push({ channel: record.channel, level: record.level }); },
-                flush() { return Promise.resolve(); },
-                close() { return Promise.resolve(); },
+                handle: function(record) { captured.push({ channel: record.channel, level: record.level }); return Promise.resolve(); },
+                handleSync: function(record) { captured.push({ channel: record.channel, level: record.level }); },
+                flush: function() { return Promise.resolve(); },
+                close: function() { return Promise.resolve(); },
             }]);
             // Strip env processor since config repo isn't installed.
             logger.setProcessors([]);
@@ -161,10 +161,10 @@ describe("LoggerConfigurator", () => {
             logger.setTransports([{
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
-                handle(record) { captured.push({ channel: record.channel, level: record.level }); return Promise.resolve(); },
-                handleSync(record) { captured.push({ channel: record.channel, level: record.level }); },
-                flush() { return Promise.resolve(); },
-                close() { return Promise.resolve(); },
+                handle: function(record) { captured.push({ channel: record.channel, level: record.level }); return Promise.resolve(); },
+                handleSync: function(record) { captured.push({ channel: record.channel, level: record.level }); },
+                flush: function() { return Promise.resolve(); },
+                close: function() { return Promise.resolve(); },
             }]);
             logger.setProcessors([]);
 
@@ -189,10 +189,10 @@ describe("LoggerConfigurator", () => {
             const capturingTransport = {
                 minimumLevel: LogLevel.DEBUG,
                 bubble: true,
-                handle(record: { message: string }) { captured.push(record.message); return Promise.resolve(); },
-                handleSync(record: { message: string }) { captured.push(record.message); },
-                flush() { return Promise.resolve(); },
-                close() { return Promise.resolve(); },
+                handle: function(record: { message: string }) { captured.push(record.message); return Promise.resolve(); },
+                handleSync: function(record: { message: string }) { captured.push(record.message); },
+                flush: function() { return Promise.resolve(); },
+                close: function() { return Promise.resolve(); },
             };
 
             // First apply — Billing has a debug override.
