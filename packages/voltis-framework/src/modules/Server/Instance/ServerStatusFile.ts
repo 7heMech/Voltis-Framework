@@ -1,6 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join as joinPath } from "node:path";
 
+import { MAXIMUM_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
+
 /**
  * What the running server publishes about itself: identity, where it
  * is listening, live counters, and its own resolved shutdown budget —
@@ -107,9 +109,23 @@ export class ServerStatusFile
     }
 
     /**
-     * Structural validation of an untrusted parsed value — every field a
-     * reader renders must exist with the right primitive type, or the
-     * whole snapshot is rejected as `null`.
+     * Validation of an untrusted parsed value — every field a reader
+     * renders must exist with the right primitive type AND sit inside
+     * its honest domain, or the whole snapshot is rejected as `null`.
+     * Readers ACT on these numbers (`server:stop` derives its wait
+     * budget from `resolvedShutdownTimeoutMs` and gates SIGKILL on the
+     * snapshot), so `typeof` alone is not enough: a negative or
+     * beyond-safe-integer value that passed here would become a hung
+     * stop or an instant escalation downstream. This validator is the
+     * single trust boundary — readers rely on its bounds and add none
+     * of their own.
+     *
+     * The numeric bounds mirror what the writer can produce: a pid is
+     * positive, a bound TCP port is 1–65535, counters are non-negative,
+     * and the shutdown budget is what `ShutdownConfigResolver` enforces
+     * at boot — [1, MAXIMUM_SHUTDOWN_TIMEOUT_MS]. The returned object
+     * is rebuilt field-by-field so keys outside the contract never
+     * reach readers.
      */
     private static asSnapshot(candidate: unknown): ServerStatusSnapshot | null
     {
@@ -120,27 +136,59 @@ export class ServerStatusFile
 
         const record = candidate as Record<string, unknown>;
 
-        const hasValidPid = typeof record["pid"] === "number"
-            && Number.isSafeInteger(record["pid"])
-            && (record["pid"] as number) > 0;
+        const hasValidPid = ServerStatusFile.isIntegerWithin(record["pid"], 1, Number.MAX_SAFE_INTEGER);
+        const hasValidPort = ServerStatusFile.isIntegerWithin(record["port"], 1, 65_535);
+        const hasValidCounters =
+            ServerStatusFile.isIntegerWithin(record["requestsServed"], 0, Number.MAX_SAFE_INTEGER)
+            && ServerStatusFile.isIntegerWithin(record["activeRequests"], 0, Number.MAX_SAFE_INTEGER);
+        const hasValidShutdownBudget = ServerStatusFile.isIntegerWithin(
+            record["resolvedShutdownTimeoutMs"],
+            1,
+            MAXIMUM_SHUTDOWN_TIMEOUT_MS
+        );
 
         const stringFields = ["startedAt", "heartbeatAt", "hostname", "url", "appName", "environment", "entry"];
-        const numberFields = ["port", "requestsServed", "activeRequests", "resolvedShutdownTimeoutMs"];
-
         const hasValidStrings = stringFields.every(
             (fieldName) => typeof record[fieldName] === "string"
-        );
-        const hasValidNumbers = numberFields.every(
-            (fieldName) => typeof record[fieldName] === "number" && Number.isFinite(record[fieldName] as number)
         );
         const hasValidLogFiles = Array.isArray(record["logFiles"])
             && (record["logFiles"] as unknown[]).every((entry) => typeof entry === "string");
 
-        if (hasValidPid === false || hasValidStrings === false || hasValidNumbers === false || hasValidLogFiles === false)
+        if (
+            hasValidPid === false
+            || hasValidPort === false
+            || hasValidCounters === false
+            || hasValidShutdownBudget === false
+            || hasValidStrings === false
+            || hasValidLogFiles === false
+        )
         {
             return null;
         }
 
-        return record as unknown as ServerStatusSnapshot;
+        return {
+            pid: record["pid"] as number,
+            startedAt: record["startedAt"] as string,
+            heartbeatAt: record["heartbeatAt"] as string,
+            hostname: record["hostname"] as string,
+            port: record["port"] as number,
+            url: record["url"] as string,
+            appName: record["appName"] as string,
+            environment: record["environment"] as string,
+            requestsServed: record["requestsServed"] as number,
+            activeRequests: record["activeRequests"] as number,
+            resolvedShutdownTimeoutMs: record["resolvedShutdownTimeoutMs"] as number,
+            entry: record["entry"] as string,
+            logFiles: [...(record["logFiles"] as string[])],
+        };
+    }
+
+    /** True when the value is a safe integer inside [minimum, maximum] — the shared numeric-domain gate. */
+    private static isIntegerWithin(value: unknown, minimum: number, maximum: number): boolean
+    {
+        return typeof value === "number"
+            && Number.isSafeInteger(value)
+            && value >= minimum
+            && value <= maximum;
     }
 }

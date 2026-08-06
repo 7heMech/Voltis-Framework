@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join as joinPath } from "node:path";
 import type { ServerStatusSnapshot } from "@voltis/modules/Server/Instance/ServerStatusFile";
 import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFile";
+import { MAXIMUM_SHUTDOWN_TIMEOUT_MS } from "@voltis/modules/System/Config/ShutdownConfig";
 
 /**
  * `ServerStatusFile` is the heartbeat file at
@@ -11,7 +12,8 @@ import { ServerStatusFile } from "@voltis/modules/Server/Instance/ServerStatusFi
  * design: writes are atomic (temp file + rename) so a reader can never
  * observe a torn snapshot, and reads treat the file as untrusted state — a
  * snapshot only comes back when every field a reader renders exists with
- * the right primitive type, otherwise the read is `null`.
+ * the right primitive type AND, for the numeric fields, sits inside its
+ * honest domain (bounded safe integers), otherwise the read is `null`.
  *
  * The rejection cases each mutate exactly one field of a snapshot the
  * round-trip test proves valid, so the named structural check is the only
@@ -222,16 +224,123 @@ describe("ServerStatusFile.read — inputs that fail structural validation each 
         expect(readStagedRecord({ ...buildSnapshot(), port: "8080" })).toBeNull();
     });
 
-    test("a snapshot whose port overflows to Infinity (JSON 1e999) reads as null — only the finiteness bound can be what rejects it", () =>
+    test("a snapshot whose port overflows to Infinity (JSON 1e999) reads as null — non-finite numbers fail the safe-integer domain gate", () =>
     {
         // JSON.stringify cannot emit Infinity, but JSON.parse("1e999")
         // produces it — the one route by which a non-finite number reaches
-        // the validator from a file, pinning the Number.isFinite check.
+        // the validator from a file. Number.isSafeInteger(Infinity) is
+        // false, so the shared integer-domain gate is what rejects it.
         const bodyWithOverflowingPort = JSON.stringify({ ...buildSnapshot(), port: "PORT_PLACEHOLDER" })
             .replace("\"PORT_PLACEHOLDER\"", "1e999");
         writeRawStatusFileContents(bodyWithOverflowingPort);
 
         expect(statusFile.read()).toBeNull();
+    });
+});
+
+describe("ServerStatusFile.read — numeric fields are bounded to their honest domains, not just typed", () =>
+{
+    // Readers ACT on these numbers — server:stop derives its wait budget
+    // from resolvedShutdownTimeoutMs and corroborates SIGKILL against the
+    // snapshot — so a value that is a "number" but outside its domain
+    // must reject the whole snapshot. Each case mutates one field of a
+    // proven-valid snapshot, so the domain bound is the only thing that
+    // can be rejecting it.
+
+    test("port 0 reads as null — the snapshot records the BOUND port, and no listener is ever bound to 0", () =>
+    {
+        expect(readStagedRecord({ ...buildSnapshot(), port: 0 })).toBeNull();
+    });
+
+    test("port -1 reads as null — negative ports are not addressable", () =>
+    {
+        expect(readStagedRecord({ ...buildSnapshot(), port: -1 })).toBeNull();
+    });
+
+    test("port 65536 reads as null — one above the 16-bit TCP maximum", () =>
+    {
+        expect(readStagedRecord({ ...buildSnapshot(), port: 65_536 })).toBeNull();
+    });
+
+    test("port 8080.5 reads as null — a fractional port fails the integer gate, not the range", () =>
+    {
+        expect(readStagedRecord({ ...buildSnapshot(), port: 8080.5 })).toBeNull();
+    });
+
+    test("ports 1 and 65535 both read back — the inclusive edges of the bindable range are legal", () =>
+    {
+        expect(readStagedRecord({ ...buildSnapshot(), port: 1 })?.port).toBe(1);
+        expect(readStagedRecord({ ...buildSnapshot(), port: 65_535 })?.port).toBe(65_535);
+    });
+
+    test("requestsServed -1 reads as null — a count can never be negative", () =>
+    {
+        expect(readStagedRecord({ ...buildSnapshot(), requestsServed: -1 })).toBeNull();
+    });
+
+    test("requestsServed 3.7 reads as null — counts are whole", () =>
+    {
+        expect(readStagedRecord({ ...buildSnapshot(), requestsServed: 3.7 })).toBeNull();
+    });
+
+    test("activeRequests 1e21 reads as null — beyond safe-integer precision, only the safe-integer bound can be what rejects it", () =>
+    {
+        expect(readStagedRecord({ ...buildSnapshot(), activeRequests: 1e21 })).toBeNull();
+    });
+
+    test("counters of 0 read back, and a hand-written JSON -0 is accepted as value-equal to zero", () =>
+    {
+        expect(readStagedRecord({ ...buildSnapshot(), requestsServed: 0, activeRequests: 0 })?.requestsServed).toBe(0);
+
+        // JSON.parse("-0") produces negative zero (the write path never
+        // does — JSON.stringify(-0) emits "0" — so only a hand-edit can).
+        // -0 >= 0 holds, so the gate accepts it deliberately: every
+        // consumer treats it as plain zero, e.g. it renders as "0".
+        const bodyWithNegativeZero = JSON.stringify({ ...buildSnapshot(), activeRequests: "NEGATIVE_ZERO_PLACEHOLDER" })
+            .replace("\"NEGATIVE_ZERO_PLACEHOLDER\"", "-0");
+        writeRawStatusFileContents(bodyWithNegativeZero);
+        const snapshotWithNegativeZero = statusFile.read();
+
+        expect(snapshotWithNegativeZero).not.toBeNull();
+        expect(snapshotWithNegativeZero!.activeRequests === 0).toBe(true);
+        expect(String(snapshotWithNegativeZero!.activeRequests)).toBe("0");
+    });
+
+    test("resolvedShutdownTimeoutMs -60000 reads as null — a negative budget would make server:stop give up instantly and escalate on a cleanly-draining server", () =>
+    {
+        expect(readStagedRecord({ ...buildSnapshot(), resolvedShutdownTimeoutMs: -60_000 })).toBeNull();
+    });
+
+    test("resolvedShutdownTimeoutMs 1e21 reads as null — a beyond-safe-integer budget would make server:stop wait practically forever", () =>
+    {
+        expect(readStagedRecord({ ...buildSnapshot(), resolvedShutdownTimeoutMs: 1e21 })).toBeNull();
+    });
+
+    test("resolvedShutdownTimeoutMs 0 reads as null — the writer's own floor is 1, so 0 can only be corruption", () =>
+    {
+        expect(readStagedRecord({ ...buildSnapshot(), resolvedShutdownTimeoutMs: 0 })).toBeNull();
+    });
+
+    test("resolvedShutdownTimeoutMs accepts exactly the writer's domain — 1 and MAXIMUM_SHUTDOWN_TIMEOUT_MS pass, one above reads as null", () =>
+    {
+        expect(
+            readStagedRecord({ ...buildSnapshot(), resolvedShutdownTimeoutMs: 1 })?.resolvedShutdownTimeoutMs
+        ).toBe(1);
+        expect(
+            readStagedRecord({ ...buildSnapshot(), resolvedShutdownTimeoutMs: MAXIMUM_SHUTDOWN_TIMEOUT_MS })
+                ?.resolvedShutdownTimeoutMs
+        ).toBe(MAXIMUM_SHUTDOWN_TIMEOUT_MS);
+        expect(
+            readStagedRecord({ ...buildSnapshot(), resolvedShutdownTimeoutMs: MAXIMUM_SHUTDOWN_TIMEOUT_MS + 1 })
+        ).toBeNull();
+    });
+
+    test("keys outside the snapshot contract are dropped — the returned object is rebuilt field-by-field, never the parsed record itself", () =>
+    {
+        const snapshot = readStagedRecord({ ...buildSnapshot(), injectedKey: "not part of the contract" });
+
+        expect(snapshot).not.toBeNull();
+        expect(Object.keys(snapshot as object).includes("injectedKey")).toBe(false);
     });
 });
 
