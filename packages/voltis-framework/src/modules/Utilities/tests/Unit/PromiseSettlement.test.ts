@@ -1,4 +1,9 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
+
 import { describe, expect, test } from "bun:test";
+
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import { InvalidSettlementTimeoutError } from "@voltis/modules/Utilities/PromiseSettlement/Errors/InvalidSettlementTimeoutError";
 
@@ -39,45 +44,22 @@ async function captureRejection(pendingCall: Promise<unknown>): Promise<unknown>
 }
 
 /**
- * Records every unhandled-rejection report the runtime files while
- * installed. Installing the listener also keeps those reports out of the
- * runner's own output, so a test can assert on the noise without
- * producing any.
+ * Give the runtime the macrotask turns it needs to file any pending
+ * unhandled-rejection report before the test ends.
+ *
+ * There is deliberately NO in-process listener behind this: under
+ * `bun test` the runner intercepts unhandled rejections itself — a
+ * `process.on("unhandledRejection")` listener never fires — and fails
+ * the test that produced one. That interception IS this suite's
+ * quietness enforcement: a test that reaches its end green after this
+ * wait has proven no report was filed. The runner-as-canary contract
+ * itself is pinned by the positive control at the bottom of this file,
+ * which orphans a rejection in a child `bun test` run and demands the
+ * child fail on it.
  */
-class UnhandledRejectionWatcher
+async function allowUnhandledRejectionReportsToFire(): Promise<void>
 {
-    private readonly capturedReasons: unknown[] = [];
-
-    private readonly recordReason = (reason: unknown): void =>
-    {
-        this.capturedReasons.push(reason);
-    };
-
-    public install(): void
-    {
-        process.on("unhandledRejection", this.recordReason);
-    }
-
-    public uninstall(): void
-    {
-        process.off("unhandledRejection", this.recordReason);
-    }
-
-    public reasons(): readonly unknown[]
-    {
-        return this.capturedReasons;
-    }
-
-    /**
-     * Unhandled-rejection reports are filed only after the rejecting turn
-     * completes — give the event loop a couple of macrotask turns so any
-     * pending report lands before the assertions run (and before
-     * uninstall, which would let a late report escape into the runner).
-     */
-    public async waitForPendingReports(): Promise<void>
-    {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
 }
 
 /**
@@ -186,26 +168,17 @@ describe("PromiseSettlement", () => {
             // promise that fails while being timed never trips the
             // runtime's unhandled-rejection reporting. The caller keeps the
             // original promise for any handlers it wants to attach itself.
-            const rejectionWatcher = new UnhandledRejectionWatcher();
-            rejectionWatcher.install();
+            const settled = await PromiseSettlement.settledWithin(
+                Promise.reject(new Error("settledWithin must observe this rejection")),
+                1_000
+            );
 
-            try
-            {
-                const settled = await PromiseSettlement.settledWithin(
-                    Promise.reject(new Error("settledWithin must observe this rejection")),
-                    1_000
-                );
+            expect(settled).toBe(true);
 
-                expect(settled).toBe(true);
-
-                await rejectionWatcher.waitForPendingReports();
-
-                expect(rejectionWatcher.reasons()).toEqual([]);
-            }
-            finally
-            {
-                rejectionWatcher.uninstall();
-            }
+            // Runner-as-canary: if settledWithin failed to observe the
+            // rejection, the report filed during this wait would fail
+            // this file loudly ("Unhandled error between tests").
+            await allowUnhandledRejectionReportsToFire();
         });
 
         test("a promise rejecting with a non-Error string still counts as settled", async () => {
@@ -307,31 +280,22 @@ describe("PromiseSettlement", () => {
             // validating inside the race meant a guard throw orphaned the
             // freshly-derived chain, whose rejection was then filed as
             // unhandled — the very noise the class promises never to make.
-            const rejectionWatcher = new UnhandledRejectionWatcher();
-            rejectionWatcher.install();
+            //
+            // The test owns the caller-side rejection: this catch is the
+            // caller's, so the only orphan the runner could catch here is
+            // a chain the implementation derived and dropped.
+            const callerOwnedRejection = Promise.reject(new Error("caller-owned failure"));
+            callerOwnedRejection.catch(() => {});
 
-            try
-            {
-                // The test owns the caller-side rejection: this handler is
-                // the caller's, so any report the watcher captures can only
-                // come from a chain the implementation derived and dropped.
-                const callerOwnedRejection = Promise.reject(new Error("caller-owned failure"));
-                callerOwnedRejection.catch(() => {});
+            const caughtReason = await captureRejection(
+                PromiseSettlement.fulfilledWithin(callerOwnedRejection, Number.NaN)
+            );
 
-                const caughtReason = await captureRejection(
-                    PromiseSettlement.fulfilledWithin(callerOwnedRejection, Number.NaN)
-                );
+            expect(caughtReason).toBeInstanceOf(InvalidSettlementTimeoutError);
 
-                expect(caughtReason).toBeInstanceOf(InvalidSettlementTimeoutError);
-
-                await rejectionWatcher.waitForPendingReports();
-
-                expect(rejectionWatcher.reasons()).toEqual([]);
-            }
-            finally
-            {
-                rejectionWatcher.uninstall();
-            }
+            // Runner-as-canary: an orphaned derived chain would file its
+            // report during this wait and fail this file.
+            await allowUnhandledRejectionReportsToFire();
         });
 
         test("windows above the 32-bit timer ceiling are refused — MAX_WINDOW_MS is legal, one millisecond more is not", async () => {
@@ -362,33 +326,24 @@ describe("PromiseSettlement", () => {
 
     describe("a rejection arriving AFTER the window already reported false stays observed", () => {
         test("neither method files an unhandled-rejection report for a promise that rejects after its wait timed out — the race's own subscription absorbs the late failure", async () => {
-            const rejectionWatcher = new UnhandledRejectionWatcher();
-            rejectionWatcher.install();
-
-            try
+            let rejectLater: ((reason: Error) => void) | null = null;
+            const laterRejecting = new Promise<never>((_, reject) =>
             {
-                let rejectLater: ((reason: Error) => void) | null = null;
-                const laterRejecting = new Promise<never>((_, reject) =>
-                {
-                    rejectLater = reject;
-                });
+                rejectLater = reject;
+            });
 
-                const settled = await PromiseSettlement.settledWithin(laterRejecting, 20);
-                const fulfilled = await PromiseSettlement.fulfilledWithin(laterRejecting, 20);
+            const settled = await PromiseSettlement.settledWithin(laterRejecting, 20);
+            const fulfilled = await PromiseSettlement.fulfilledWithin(laterRejecting, 20);
 
-                expect(settled).toBe(false);
-                expect(fulfilled).toBe(false);
+            expect(settled).toBe(false);
+            expect(fulfilled).toBe(false);
 
-                rejectLater!(new Error("failure landing after both waits gave up"));
+            rejectLater!(new Error("failure landing after both waits gave up"));
 
-                await rejectionWatcher.waitForPendingReports();
-
-                expect(rejectionWatcher.reasons()).toEqual([]);
-            }
-            finally
-            {
-                rejectionWatcher.uninstall();
-            }
+            // Runner-as-canary: if the races' own subscriptions did not
+            // absorb this late rejection, its report would fire during
+            // this wait and fail this file.
+            await allowUnhandledRejectionReportsToFire();
         });
     });
 
@@ -444,6 +399,60 @@ describe("PromiseSettlement", () => {
             // race's finally, ahead of the awaited value reaching us.
             expect(timerRecorder.createdTimerCount()).toBe(2);
             expect(timerRecorder.everyCreatedTimerWasCleared()).toBe(true);
+        });
+    });
+
+    describe("the runner-as-canary contract — positive control", () => {
+        // The quietness tests above assert nothing in-process: their
+        // enforcement is bun test failing any file that produces an
+        // unhandled-rejection report. That only holds if the runner
+        // genuinely catches orphaned rejections — which this control
+        // proves by orphaning one in a CHILD bun test run and demanding
+        // the child fail on it. An in-process listener cannot prove
+        // this: the runner pre-empts `process.on("unhandledRejection")`,
+        // so a listener-based watcher never observes a report and its
+        // empty-list assertions are vacuous.
+        test("a bun test file that orphans a rejection fails and names the orphaned error — the enforcement every quietness test above relies on", async () => {
+            const canaryRootPath = await mkdtemp(joinPath(tmpdir(), "voltis-rejection-canary-"));
+
+            try
+            {
+                await writeFile(
+                    joinPath(canaryRootPath, "orphaned-rejection.test.ts"),
+                    [
+                        `import { test } from "bun:test";`,
+                        ``,
+                        `test("orphans a rejection the runner must catch", async () => {`,
+                        `    void Promise.reject(new Error("deliberately-orphaned canary rejection"));`,
+                        `    await new Promise((resolve) => setTimeout(resolve, 25));`,
+                        `});`,
+                        ``,
+                    ].join("\n"),
+                    "utf-8"
+                );
+
+                // cwd is the temp root, so the child discovers exactly the
+                // one canary file — nothing from the repo is in scope.
+                const childRun = Bun.spawn([process.execPath, "test"], {
+                    cwd: canaryRootPath,
+                    stdout: "pipe",
+                    stderr: "pipe",
+                });
+
+                const exitCode = await childRun.exited;
+                const childOutput =
+                    `${await new Response(childRun.stdout).text()}${await new Response(childRun.stderr).text()}`;
+
+                // Pin the failure path: the child failed BECAUSE of this
+                // orphan — the sentinel message must appear in its output,
+                // not merely any non-zero exit.
+                expect(exitCode).not.toBe(0);
+                expect(childOutput).toContain("deliberately-orphaned canary rejection");
+            }
+            finally
+            {
+                await rm(canaryRootPath, { recursive: true, force: true });
+            }
         });
     });
 });
