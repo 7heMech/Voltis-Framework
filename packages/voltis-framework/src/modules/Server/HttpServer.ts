@@ -94,7 +94,11 @@ export class HttpServer
     // incremented at each request's terminal state (its broker's
     // release), so in-flight requests are "active", never yet "served",
     // and drain-refused 503s are never counted at all. Surfaced to the
-    // instance status file.
+    // instance status file. Overflow is a non-concern: doubles are
+    // integer-exact to 2^53 - 1 (~285 years at a million requests per
+    // second), and increments past that FREEZE the value rather than
+    // wrap — no crash, no negatives, and the snapshot validator turns a
+    // frozen 2^53 into "stats unavailable" on the read side.
     private requestsServedCount: number = 0;
 
     // The server's bound scheme is fixed for its lifetime — captured once
