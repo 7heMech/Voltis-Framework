@@ -90,9 +90,11 @@ export class HttpServer
     private draining: boolean = false;
     private activeStop: Promise<void> | null = null;
 
-    // Requests admitted since this listener started — incremented the
-    // moment a request is tracked, so drain-refused 503s are never
-    // counted as served work. Surfaced to the instance status file.
+    // Requests served to completion since this listener started —
+    // incremented at each request's terminal state (its broker's
+    // release), so in-flight requests are "active", never yet "served",
+    // and drain-refused 503s are never counted at all. Surfaced to the
+    // instance status file.
     private requestsServedCount: number = 0;
 
     // The server's bound scheme is fixed for its lifetime — captured once
@@ -193,7 +195,17 @@ export class HttpServer
                 // terminal invariant — is what untracks it.
                 const abortBroker = RequestAbortBroker.fromNativeRequest(request);
                 this.activeRequestRegistry.track(abortBroker);
-                this.requestsServedCount += 1;
+
+                // Served means COMPLETED: the broker's release is every
+                // request's terminal invariant (buffered response handed
+                // over, stream reached its terminal state, or the
+                // transport's last-resort 500 answered), so counting there
+                // keeps "served" and "active" disjoint — a request is one
+                // or the other, never both.
+                abortBroker.onRelease(() =>
+                {
+                    this.requestsServedCount += 1;
+                });
 
                 try
                 {
@@ -342,9 +354,12 @@ export class HttpServer
     }
 
     /**
-     * Requests admitted since this listener started — buffered, streamed,
-     * and failed dispatches alike, but never the 503-refused arrivals
-     * during a drain. Feeds the instance status file's counters.
+     * Requests served to completion since this listener started —
+     * buffered responses once handed over, streams once they reach
+     * their terminal state, and failed dispatches once their 500 is
+     * answered. In-flight requests are `activeRequestCount`, not yet
+     * served, and the 503-refused arrivals during a drain are never
+     * counted at all. Feeds the instance status file's counters.
      */
     public get requestsServed(): number
     {

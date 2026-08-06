@@ -1117,12 +1117,14 @@ describe("HttpServer request tracking hygiene", () => {
 });
 
 /**
- * The requestsServed counter — the "requests admitted since this listener
- * started" figure the instance status file publishes. Incremented at
- * ADMISSION (the moment the request is tracked), so kernel-rendered
- * failures and pre-kernel dispatch failures count, while drain-refused
- * 503s never do; reset by start() so a restarted listener reports its own
- * traffic rather than its predecessor's.
+ * The requestsServed counter — the "requests served since this listener
+ * started" figure the instance status file publishes. Incremented at each
+ * request's TERMINAL state (the broker's release), so "served" means the
+ * client was answered: kernel-rendered failures and pre-kernel dispatch
+ * failures count once their response is out, an in-flight request is
+ * "active" and never yet "served", and drain-refused 503s never count at
+ * all; reset by start() so a restarted listener reports its own traffic
+ * rather than its predecessor's.
  */
 describe("HttpServer requestsServed counter", () => {
     const startedServers: HttpServer[] = [];
@@ -1187,25 +1189,57 @@ describe("HttpServer requestsServed counter", () => {
             expect(server.requestsServed).toBe(expectedCount);
         }
 
-        // Admission is what counts, not success: an unmatched path still
-        // enters the fetch closure and is tracked before the kernel
-        // renders its 404.
+        // Completion is what counts, not success: the kernel renders the
+        // 404 as a full response, so the client was served an answer.
         const unmatchedResponse = await fetch(`http://127.0.0.1:${server.boundPort}/missing`);
 
         expect(unmatchedResponse.status).toBe(404);
         expect(server.requestsServed).toBe(4);
     });
 
-    test("a dispatch that fails before the kernel's containment still counts — the request was admitted even though it answered a bare 500", async () => {
+    test("a request held in flight is active, not served — the counter moves only when its response completes", async () => {
+        // Regression: the counter used to increment at admission, so the
+        // status box's "N served, M active" overlapped — an in-flight
+        // request was already inside "served". Counting at the broker's
+        // release keeps the two figures disjoint.
+        const handlerEntered = createManualGate();
+        const releaseHandler = createManualGate();
+
+        const router = new Router();
+        router.get("/slow", async (context) => {
+            handlerEntered.open();
+            await releaseHandler.waitUntilOpened();
+
+            return context.response.text("done");
+        });
+
+        const server = startTrackedServer(router);
+
+        const pendingFetch = fetch(`http://127.0.0.1:${server.boundPort}/slow`);
+        await handlerEntered.waitUntilOpened();
+
+        // The request is genuinely in flight: tracked as active, not served.
+        expect(server.activeRequestCount).toBe(1);
+        expect(server.requestsServed).toBe(0);
+
+        releaseHandler.open();
+        const response = await pendingFetch;
+
+        expect(response.status).toBe(200);
+        expect(server.requestsServed).toBe(1);
+        expect(server.activeRequestCount).toBe(0);
+    });
+
+    test("a dispatch that fails before the kernel's containment still counts — the client was answered, and a bare 500 is a served response", async () => {
         const router = new Router();
         router.get("/ping", okHandler);
 
         const server = startTrackedServer(router);
 
         // PROPFIND is outside the framework's supported method set, so
-        // building the request throws inside the fetch closure — after the
-        // admission point, before the kernel runs. The status file's
-        // contract counts it: the listener genuinely accepted the work.
+        // building the request throws inside the fetch closure — the catch
+        // answers a bare 500 and releases the broker, which is the
+        // completion the counter keys on.
         const response = await fetch(`http://127.0.0.1:${server.boundPort}/ping`, { method: "PROPFIND" });
 
         expect(response.status).toBe(500);

@@ -21,7 +21,10 @@ export type ServerStatusSnapshot = {
     readonly url: string;
     readonly appName: string;
     readonly environment: string;
-    /** Requests admitted since the server started (drain-refused 503s excluded). */
+    /** 
+     * Requests served to completion since the server started — in-flight requests are `activeRequests`, and 
+     * drain-refused 503s are never counted.
+     */
     readonly requestsServed: number;
     readonly activeRequests: number;
     /** The server's own `app.shutdown.timeoutMs` after resolution. */
