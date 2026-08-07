@@ -1,15 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 import { FeatureApp } from "../Support/FeatureApp";
+import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 
 /**
  * Black-box coverage of the assembled bracket-key input-expansion engine, driven
- * over a real loopback socket. The `input-expansion` fixture boots the full
- * framework; its `Expand` module echoes the parsed input straight back as JSON —
- * `request.body.all()` for the form POST path, `request.query.all()` for the
- * query GET path — so whatever the expansion engine produced (nested objects
- * from `user[name]`, real arrays from `tags[]`) is directly visible in the
- * response and assertable end to end.
+ * over a real loopback socket. Each case boots a composed app — `minimal-app`
+ * plus an `Expand` module and a tiny-limits `config/http.ts` — whose routes echo
+ * the parsed input straight back as JSON: `request.body.all()` for the form POST
+ * path, `request.query.all()` for the query GET path. Whatever the expansion
+ * engine produced (nested objects from `user[name]`, real arrays from `tags[]`)
+ * is directly visible in the response and assertable end to end.
  *
  * The load-bearing facts this tier owns, which no unit test of
  * `BracketKeyExpander` can reach:
@@ -17,8 +19,8 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  *  1. Expansion is actually wired onto BOTH parse surfaces on a real boot — a
  *     form body and a query string each come back expanded, not flat.
  *  2. The `bracketExpansion.maxDepth` / `maxFields` limits declared in the
- *     fixture's `config/http.ts` reach the engine: a request that breaches THOSE
- *     specific numbers is rejected with `400 malformed_input`. The fixture sets
+ *     composed `config/http.ts` reach the engine: a request that breaches THOSE
+ *     specific numbers is rejected with `400 malformed_input`. The override sets
  *     deliberately small limits (maxDepth 4, maxFields 8) so the breach is cheap
  *     and proves the config → limit wiring rather than the framework defaults.
  *
@@ -28,6 +30,29 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  * deliberately NOT re-run over the wire here — the feature tier proves only the
  * assembled surface.
  */
+function expansionOverridePath(relativePath: string): string
+{
+    return fileURLToPath(new URL(`../fixtures/input-expansion/overrides/${relativePath}`, import.meta.url));
+}
+
+async function serveExpansionApp(): Promise<FeatureApp>
+{
+    const applicationRoot = await FeatureFixtureComposer.compose("minimal-app", {
+        "config/http.ts": { copyFrom: expansionOverridePath("http-tiny-bracket-limits.ts") },
+        "modules/Expand/ExpandModule.ts": {
+            copyFrom: expansionOverridePath("modules/Expand/ExpandModule.ts"),
+        },
+        "modules/Expand/Interface/Controllers/ExpandController.ts": {
+            copyFrom: expansionOverridePath("modules/Expand/Interface/Controllers/ExpandController.ts"),
+        },
+        "modules/Expand/Interface/Routes/expand.routes.ts": {
+            copyFrom: expansionOverridePath("modules/Expand/Interface/Routes/expand.routes.ts"),
+        },
+    });
+
+    return FeatureApp.serve(applicationRoot);
+}
+
 describe("Bracket-key input expansion over the wire (feature)", () =>
 {
     FeatureTestHarness.installIsolation();
@@ -40,7 +65,7 @@ describe("Bracket-key input expansion over the wire (feature)", () =>
 
     test("POST /expand (x-www-form-urlencoded) — nested keys and repeated [] keys expand into objects and arrays in the echoed body", async () =>
     {
-        const app = await FeatureApp.serve("input-expansion");
+        const app = await serveExpansionApp();
 
         // `user[name]` / `user[age]` must nest under one `user` object, and the
         // two `tags[]` entries must collapse to an ordered real array. Both
@@ -62,7 +87,7 @@ describe("Bracket-key input expansion over the wire (feature)", () =>
 
     test("GET /expand?filter[status]=active&sort[]=name&sort[]=date — query-string keys expand into a nested object and an array", async () =>
     {
-        const app = await FeatureApp.serve("input-expansion");
+        const app = await serveExpansionApp();
 
         // The query path is a SEPARATE surface (QueryInputs, not BodyInputs).
         // Driving a real query string proves the same expansion engine is wired
@@ -79,7 +104,7 @@ describe("Bracket-key input expansion over the wire (feature)", () =>
 
     test("POST /expand with a key nested deeper than the fixture's maxDepth(4) — rejected with 400 and code 'malformed_input' (config-driven depth limit, end to end)", async () =>
     {
-        const app = await FeatureApp.serve("input-expansion");
+        const app = await serveExpansionApp();
 
         // `a[b][c][d][e]` is 5 segments deep — one past the fixture's
         // bracketExpansion.maxDepth of 4. The default framework limit is 16, so a
@@ -103,7 +128,7 @@ describe("Bracket-key input expansion over the wire (feature)", () =>
 
     test("POST /expand with more fields than the fixture's maxFields(8) — rejected with 400 and code 'malformed_input' (config-driven field-count limit, end to end)", async () =>
     {
-        const app = await FeatureApp.serve("input-expansion");
+        const app = await serveExpansionApp();
 
         // Nine entries — one past the fixture's bracketExpansion.maxFields of 8.
         // None of these keys is deep or malformed, so the ONLY guard they can trip

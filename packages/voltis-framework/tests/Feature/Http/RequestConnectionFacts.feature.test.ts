@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { FeatureApp } from "../Support/FeatureApp";
+import { LifecycleAppFixture } from "../Support/LifecycleAppFixture";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 
 /**
@@ -19,7 +19,7 @@ describe("HTTP request connection facts (feature)", () => {
     const loopbackAddresses: ReadonlySet<string> = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
     test("GET /whoami over loopback resolves a loopback client IP and the http scheme", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         const response = await featureApp.fetch("/whoami");
 
