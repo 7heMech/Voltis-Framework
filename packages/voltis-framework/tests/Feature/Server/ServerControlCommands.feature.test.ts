@@ -16,6 +16,7 @@ import { DetachedServerReaper } from "../Support/DetachedServerReaper";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
+import { ShutdownSignalsAppFixture } from "../Support/ShutdownSignalsAppFixture";
 import { SubprocessApp } from "../Support/SubprocessApp";
 
 // The two full serve round-trips (start → ready → live traffic → stop)
@@ -51,7 +52,6 @@ const slowTest = test.skipIf(slowTestsEnabled() === false);
  */
 
 const DETACHED_SERVER_FIXTURE = "detached-server-app";
-const CROSS_PROCESS_FIXTURE = "shutdown-signals-app";
 
 // Every start-involving test pays a cold boot of a freshly composed fixture
 // — the detached child compiles its dependency map before it can bind — so
@@ -401,8 +401,8 @@ describe("Detached server control commands (feature)", () => {
         // booting and running twice inside one process passes WITHOUT the
         // guard doing anything. Only a foreign live pid exercises the
         // refusal, and only another OS process provides one honestly.
-        const subprocessApp = await SubprocessApp.start(CROSS_PROCESS_FIXTURE);
-        const subprocessRoot = FeatureTestHarness.fixturePath(CROSS_PROCESS_FIXTURE);
+        const subprocessRoot = await ShutdownSignalsAppFixture.compose();
+        const subprocessApp = await SubprocessApp.start(subprocessRoot);
         const pidFile = new ServerPidFile(subprocessRoot);
         const statusFile = new ServerStatusFile(subprocessRoot);
 
@@ -427,7 +427,7 @@ describe("Detached server control commands (feature)", () => {
         expect(String(statusSnapshot?.port)).toBe(new URL(subprocessApp.baseUrl).port);
 
         const inProcessApplication = new Application({ basePath: subprocessRoot });
-        FeatureApp.adopt(inProcessApplication, CROSS_PROCESS_FIXTURE);
+        FeatureApp.adopt(inProcessApplication, subprocessRoot);
 
         let runRefusal: unknown = null;
 
