@@ -8,8 +8,9 @@ import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
  * - **base** — `minimal-app` plus an env schema, an env-driven
  *   `config/app.ts` (identity `AppBootFixture`, env-driven `environment`),
  *   a distinctive CORS origin the config assertions read back, and a
- *   userland-style `Config` module so a boot demonstrably loads modules
- *   end-to-end.
+ *   `Calendar` module whose `config()` contribution the suite asserts after
+ *   boot — the observable signal that userland module loading ran
+ *   end-to-end, beyond the Hello module the base already carries.
  * - **runtime** — the same floor with its own identity
  *   (`AppBootRuntimeFixture`) and env schema, for the cases that prove env
  *   values flow through `config()` at boot time.
@@ -34,8 +35,8 @@ export class ConfigBootAppFixture
             "config/app.ts": { copyFrom: ConfigBootAppFixture.overridePath("app-boot-base.ts") },
             "config/cors.ts": { copyFrom: ConfigBootAppFixture.overridePath("cors-frontend-origin.ts") },
             "env.schema.ts": { copyFrom: ConfigBootAppFixture.overridePath("env-schema-base.ts") },
-            "modules/Config/ConfigModule.ts": {
-                copyFrom: ConfigBootAppFixture.overridePath("modules/Config/ConfigModule.ts"),
+            "modules/Calendar/CalendarModule.ts": {
+                copyFrom: ConfigBootAppFixture.overridePath("modules/Calendar/CalendarModule.ts"),
             },
         });
     }

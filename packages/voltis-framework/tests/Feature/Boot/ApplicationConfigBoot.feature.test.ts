@@ -79,6 +79,31 @@ describe("Application boot (config, feature)", () => {
             }
         });
 
+        test("a userland module's config() contribution is merged into the tree by boot — the observable modules-loaded signal", async () => {
+            const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
+
+            try
+            {
+                const applicationRoot = await ConfigBootAppFixture.composeBase();
+                const application = new Application({ basePath: applicationRoot });
+                await application.boot();
+
+                // The `calendar` namespace exists NOWHERE in config/ files —
+                // its only source is the Calendar module's config() hook. So
+                // these values being in the tree proves the whole chain ran:
+                // module discovery found the module, its config() hook was
+                // invoked, and the contribution was merged. Both keys are
+                // asserted so a partial merge (namespace present, object
+                // dropped) cannot pass.
+                expect(application.config<string>("calendar.defaultView")).toBe("week");
+                expect(application.config<number>("calendar.limit")).toBe(25);
+            }
+            finally
+            {
+                consoleLogSpy.mockRestore();
+            }
+        });
+
         test("the app() global helper returns the same Application instance that was constructed (NOT a copy)", async () => {
             const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
 
