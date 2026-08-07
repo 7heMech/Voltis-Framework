@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { FeatureApp } from "./FeatureApp";
 import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
 
@@ -19,35 +18,34 @@ export class LifecycleAppFixture
     {
         const applicationRoot = await FeatureFixtureComposer.compose("minimal-app", {
             "config/http.ts": {
-                copyFrom: LifecycleAppFixture.overridePath("http-one-kibibyte-body-cap.ts"),
+                copyFrom: FeatureFixtureComposer.overridePath("http-lifecycle", "http-one-kibibyte-body-cap.ts"),
             },
             "modules/Lifecycle/LifecycleModule.ts": {
-                copyFrom: LifecycleAppFixture.overridePath("modules/Lifecycle/LifecycleModule.ts"),
+                copyFrom: FeatureFixtureComposer.overridePath(
+                    "http-lifecycle",
+                    "modules/Lifecycle/LifecycleModule.ts"
+                ),
             },
             "modules/Lifecycle/Application/Services/RequestScopeToken.ts": {
-                copyFrom: LifecycleAppFixture.overridePath(
+                copyFrom: FeatureFixtureComposer.overridePath(
+                    "http-lifecycle",
                     "modules/Lifecycle/Application/Services/RequestScopeToken.ts"
                 ),
             },
             "modules/Lifecycle/Interface/Controllers/LifecycleController.ts": {
-                copyFrom: LifecycleAppFixture.overridePath(
+                copyFrom: FeatureFixtureComposer.overridePath(
+                    "http-lifecycle",
                     "modules/Lifecycle/Interface/Controllers/LifecycleController.ts"
                 ),
             },
             "modules/Lifecycle/Interface/Routes/lifecycle.routes.ts": {
-                copyFrom: LifecycleAppFixture.overridePath(
+                copyFrom: FeatureFixtureComposer.overridePath(
+                    "http-lifecycle",
                     "modules/Lifecycle/Interface/Routes/lifecycle.routes.ts"
                 ),
             },
         });
 
         return FeatureApp.serve(applicationRoot);
-    }
-
-    private static overridePath(relativePath: string): string
-    {
-        return fileURLToPath(
-            new URL(`../fixtures/http-lifecycle/overrides/${relativePath}`, import.meta.url)
-        );
     }
 }

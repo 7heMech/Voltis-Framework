@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
 
 /**
@@ -22,29 +21,34 @@ export class ShutdownSignalsAppFixture
     public static compose(): Promise<string>
     {
         return FeatureFixtureComposer.compose("minimal-app", {
-            "main.ts": { copyFrom: ShutdownSignalsAppFixture.overridePath("main.ts") },
-            "env.schema.ts": { copyFrom: ShutdownSignalsAppFixture.overridePath("env.schema.ts") },
+            "main.ts": { copyFrom: FeatureFixtureComposer.overridePath("shutdown-signals-app", "main.ts") },
+            "env.schema.ts": {
+                copyFrom: FeatureFixtureComposer.overridePath("shutdown-signals-app", "env.schema.ts"),
+            },
             "config/app.ts": {
-                copyFrom: ShutdownSignalsAppFixture.overridePath("app-signal-shutdown-knobs.ts"),
+                copyFrom: FeatureFixtureComposer.overridePath(
+                    "shutdown-signals-app",
+                    "app-signal-shutdown-knobs.ts"
+                ),
             },
             "config/logging.ts": {
-                copyFrom: ShutdownSignalsAppFixture.overridePath("logging-console-narrative.ts"),
+                copyFrom: FeatureFixtureComposer.overridePath(
+                    "shutdown-signals-app",
+                    "logging-console-narrative.ts"
+                ),
             },
             "modules/ShutdownProbe/ShutdownProbeModule.ts": {
-                copyFrom: ShutdownSignalsAppFixture.overridePath("modules/ShutdownProbe/ShutdownProbeModule.ts"),
+                copyFrom: FeatureFixtureComposer.overridePath(
+                    "shutdown-signals-app",
+                    "modules/ShutdownProbe/ShutdownProbeModule.ts"
+                ),
             },
             "modules/ShutdownProbe/Interface/Routes/shutdown-probe.routes.ts": {
-                copyFrom: ShutdownSignalsAppFixture.overridePath(
+                copyFrom: FeatureFixtureComposer.overridePath(
+                    "shutdown-signals-app",
                     "modules/ShutdownProbe/Interface/Routes/shutdown-probe.routes.ts"
                 ),
             },
         });
-    }
-
-    private static overridePath(relativePath: string): string
-    {
-        return fileURLToPath(
-            new URL(`../fixtures/shutdown-signals-app/overrides/${relativePath}`, import.meta.url)
-        );
     }
 }

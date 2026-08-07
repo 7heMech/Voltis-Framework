@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,6 +55,21 @@ describe("FeatureFixtureComposer", () => {
 
         expect(probeModule.overrideProbe.ok).toBe(true);
         expect(probeModule.overrideProbe.unwrap()).toBe("override-resolves");
+    });
+
+    test("overridePath resolves a committed override under fixtures/<scenario>/overrides/ — the one home of that template", () => {
+        const resolvedOverridePath = FeatureFixtureComposer.overridePath(
+            "console-boot-logging",
+            "logging-console-debug.ts"
+        );
+
+        // Compared against an independently-built path AND the real tree, so
+        // the pin fails if either the template or the committed layout moves
+        // — rather than silently pointing every consumer at nothing.
+        expect(resolvedOverridePath).toBe(
+            committedFixtureFilePath("console-boot-logging/overrides/logging-console-debug.ts")
+        );
+        expect(existsSync(resolvedOverridePath)).toBe(true);
     });
 
     test("committed fixture names resolve against tests/Feature/fixtures — a missing name fails naming that root", async () => {

@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
 
 /**
@@ -32,11 +31,17 @@ export class ConfigBootAppFixture
     public static composeBase(): Promise<string>
     {
         return FeatureFixtureComposer.compose("minimal-app", {
-            "config/app.ts": { copyFrom: ConfigBootAppFixture.overridePath("app-boot-base.ts") },
-            "config/cors.ts": { copyFrom: ConfigBootAppFixture.overridePath("cors-frontend-origin.ts") },
-            "env.schema.ts": { copyFrom: ConfigBootAppFixture.overridePath("env-schema-base.ts") },
+            "config/app.ts": {
+                copyFrom: FeatureFixtureComposer.overridePath("config-boot", "app-boot-base.ts"),
+            },
+            "config/cors.ts": {
+                copyFrom: FeatureFixtureComposer.overridePath("config-boot", "cors-frontend-origin.ts"),
+            },
+            "env.schema.ts": {
+                copyFrom: FeatureFixtureComposer.overridePath("config-boot", "env-schema-base.ts"),
+            },
             "modules/Calendar/CalendarModule.ts": {
-                copyFrom: ConfigBootAppFixture.overridePath("modules/Calendar/CalendarModule.ts"),
+                copyFrom: FeatureFixtureComposer.overridePath("config-boot", "modules/Calendar/CalendarModule.ts"),
             },
         });
     }
@@ -44,15 +49,12 @@ export class ConfigBootAppFixture
     public static composeRuntime(): Promise<string>
     {
         return FeatureFixtureComposer.compose("minimal-app", {
-            "config/app.ts": { copyFrom: ConfigBootAppFixture.overridePath("app-boot-runtime.ts") },
-            "env.schema.ts": { copyFrom: ConfigBootAppFixture.overridePath("env-schema-runtime.ts") },
+            "config/app.ts": {
+                copyFrom: FeatureFixtureComposer.overridePath("config-boot", "app-boot-runtime.ts"),
+            },
+            "env.schema.ts": {
+                copyFrom: FeatureFixtureComposer.overridePath("config-boot", "env-schema-runtime.ts"),
+            },
         });
-    }
-
-    private static overridePath(relativePath: string): string
-    {
-        return fileURLToPath(
-            new URL(`../fixtures/config-boot/overrides/${relativePath}`, import.meta.url)
-        );
     }
 }

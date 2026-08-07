@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { fileURLToPath } from "node:url";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
@@ -30,23 +29,26 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  * deliberately NOT re-run over the wire here — the feature tier proves only the
  * assembled surface.
  */
-function expansionOverridePath(relativePath: string): string
-{
-    return fileURLToPath(new URL(`../fixtures/input-expansion/overrides/${relativePath}`, import.meta.url));
-}
-
 async function serveExpansionApp(): Promise<FeatureApp>
 {
     const applicationRoot = await FeatureFixtureComposer.compose("minimal-app", {
-        "config/http.ts": { copyFrom: expansionOverridePath("http-tiny-bracket-limits.ts") },
+        "config/http.ts": {
+            copyFrom: FeatureFixtureComposer.overridePath("input-expansion", "http-tiny-bracket-limits.ts"),
+        },
         "modules/Expand/ExpandModule.ts": {
-            copyFrom: expansionOverridePath("modules/Expand/ExpandModule.ts"),
+            copyFrom: FeatureFixtureComposer.overridePath("input-expansion", "modules/Expand/ExpandModule.ts"),
         },
         "modules/Expand/Interface/Controllers/ExpandController.ts": {
-            copyFrom: expansionOverridePath("modules/Expand/Interface/Controllers/ExpandController.ts"),
+            copyFrom: FeatureFixtureComposer.overridePath(
+                "input-expansion",
+                "modules/Expand/Interface/Controllers/ExpandController.ts"
+            ),
         },
         "modules/Expand/Interface/Routes/expand.routes.ts": {
-            copyFrom: expansionOverridePath("modules/Expand/Interface/Routes/expand.routes.ts"),
+            copyFrom: FeatureFixtureComposer.overridePath(
+                "input-expansion",
+                "modules/Expand/Interface/Routes/expand.routes.ts"
+            ),
         },
     });
 

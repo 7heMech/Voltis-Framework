@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { fileURLToPath } from "node:url";
 
 import { Application } from "@voltis/modules/System/Application";
 import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
@@ -25,8 +24,9 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  * File transports are out of scope here — their independence from the
  * floor is pinned at the unit tier (LoggerConfigurator).
  */
-const CONSOLE_DEBUG_LOGGING_OVERRIDE_PATH = fileURLToPath(
-    new URL("../fixtures/console-boot-logging/overrides/logging-console-debug.ts", import.meta.url)
+const CONSOLE_DEBUG_LOGGING_OVERRIDE_PATH = FeatureFixtureComposer.overridePath(
+    "console-boot-logging",
+    "logging-console-debug.ts"
 );
 
 FeatureTestHarness.installIsolation({

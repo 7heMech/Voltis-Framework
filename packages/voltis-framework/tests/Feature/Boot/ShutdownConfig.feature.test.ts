@@ -116,21 +116,11 @@ async function captureBootError(applicationBasePath: string): Promise<unknown>
 }
 
 /**
- * Absolute path to a committed override file. Override files are real,
- * type-checked `.ts` modules — the composer copies one over the base app's
- * corresponding config file, so a scenario commits ONE file rather than a
- * whole duplicated app.
- */
-function overridePath(fileName: string): string
-{
-    return fileURLToPath(new URL(`../fixtures/shutdown-config/overrides/${fileName}`, import.meta.url));
-}
-
-/**
  * Compose a COMPLETE bootable app from the shared `minimal-app` base,
- * taking its `config/app.ts` from a committed override file. Used by the
- * cases that boot all the way through — as opposed to the env-driven temp
- * app above, which deliberately stops at whichever layer rejects it.
+ * taking its `config/app.ts` from a committed override file under
+ * `fixtures/shutdown-config/overrides/`. Used by the cases that boot all
+ * the way through — as opposed to the env-driven temp app above, which
+ * deliberately stops at whichever layer rejects it.
  */
 async function composeAppFromOverride(
     appConfigFileName: string,
@@ -138,7 +128,9 @@ async function composeAppFromOverride(
 ): Promise<string>
 {
     return FeatureFixtureComposer.compose("minimal-app", {
-        "config/app.ts": { copyFrom: overridePath(appConfigFileName) },
+        "config/app.ts": {
+            copyFrom: FeatureFixtureComposer.overridePath("shutdown-config", appConfigFileName),
+        },
         ...extraOverrides,
     });
 }
@@ -212,7 +204,9 @@ describe("Application boot — app.shutdown timings (feature)", () => {
             // pass just as well with the comparison deleted.
             const featureApp = await FeatureApp.boot(
                 await composeAppFromOverride("app-drain-exceeds-timeout.ts", {
-                    "config/logging.ts": { copyFrom: overridePath("logging-console.ts") },
+                    "config/logging.ts": {
+                        copyFrom: FeatureFixtureComposer.overridePath("shutdown-config", "logging-console.ts"),
+                    },
                 })
             );
 
