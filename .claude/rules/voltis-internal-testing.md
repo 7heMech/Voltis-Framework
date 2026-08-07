@@ -107,6 +107,7 @@ afterEach(async () => {
 });
 ```
 
+A module whose boot scenarios vary only by config values should reach for composition before committing sibling app copies. **Adding a new required `config/*.ts` file then touches the base fixtures only; composed scenarios inherit it.**
 
 ### When to use a static fixture
 
