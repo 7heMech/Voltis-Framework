@@ -1,22 +1,15 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { resolve as resolvePath } from "node:path";
-import { rm } from "node:fs/promises";
+import { describe, expect, spyOn, test } from "bun:test";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import { app } from "@voltis/modules/System/Helpers/app";
 import { Application } from "@voltis/modules/System/main";
+import { ConfigBootAppFixture } from "../Support/ConfigBootAppFixture";
 import { FeatureApp } from "../Support/FeatureApp";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 
-// Two committed fixtures with distinct hard-coded identities. They live at
-// different absolute paths, so Bun caches each independently and each carries
-// its own app.name default — the distinguishing value used to prove no state
+// Two composed apps with distinct identities. Every composition lands on its
+// own fresh temp path, so Bun caches each independently and each carries its
+// own app.name default — the distinguishing value used to prove no state
 // from one boot bleeds into the next.
-const appAFixtureName = "config-boot/application-boot";
-const appBFixtureName = "config-boot/application-boot-runtime";
-
-const appAFixturePath = FeatureTestHarness.fixturePath(appAFixtureName);
-const appBFixturePath = FeatureTestHarness.fixturePath(appBFixtureName);
-
 const APP_A_NAME = "AppBootFixture";
 const APP_B_NAME = "AppBootRuntimeFixture";
 
@@ -40,12 +33,9 @@ const SCOPED_ENV_VAR_NAMES = ["APP_NAME", "APP_ENV", "APP_HOSTNAME", "APP_PORT"]
 // separate globals) rather than two apps sharing one process — and is proven
 // there by cross-process tests, not added to this file.
 describe("Multi-boot isolation between successive Application boots (feature)", () => {
+    // Composed roots (storage included) are removed by installIsolation's
+    // afterEach, so this suite needs no cleanup of its own.
     FeatureTestHarness.installIsolation({ envVars: SCOPED_ENV_VAR_NAMES });
-
-    afterEach(async () => {
-        await rm(resolvePath(appAFixturePath, "storage"), { recursive: true, force: true });
-        await rm(resolvePath(appBFixturePath, "storage"), { recursive: true, force: true });
-    });
 
     test("after app A is booted and torn down within one test, the next assertion sees A's config tree and app() reset to a clean slate", async () => {
         // Drives the isolation lifecycle by hand inside a single test: boot A,
@@ -56,8 +46,9 @@ describe("Multi-boot isolation between successive Application boots (feature)", 
 
         try
         {
-            const applicationA = new Application({ basePath: appAFixturePath });
-            const featureAppA = FeatureApp.adopt(applicationA, appAFixtureName);
+            const appARoot = await ConfigBootAppFixture.composeBase();
+            const applicationA = new Application({ basePath: appARoot });
+            const featureAppA = FeatureApp.adopt(applicationA, appARoot);
 
             await applicationA.boot();
 
@@ -90,8 +81,9 @@ describe("Multi-boot isolation between successive Application boots (feature)", 
 
         try
         {
-            const applicationB = new Application({ basePath: appBFixturePath });
-            FeatureApp.adopt(applicationB, appBFixtureName);
+            const appBRoot = await ConfigBootAppFixture.composeRuntime();
+            const applicationB = new Application({ basePath: appBRoot });
+            FeatureApp.adopt(applicationB, appBRoot);
 
             await applicationB.boot();
 
@@ -119,8 +111,9 @@ describe("Multi-boot isolation between successive Application boots (feature)", 
 
         try
         {
-            const applicationA = new Application({ basePath: appAFixturePath });
-            const featureAppA = FeatureApp.adopt(applicationA, appAFixtureName);
+            const appARoot = await ConfigBootAppFixture.composeBase();
+            const applicationA = new Application({ basePath: appARoot });
+            const featureAppA = FeatureApp.adopt(applicationA, appARoot);
 
             await applicationA.boot();
 
@@ -130,8 +123,9 @@ describe("Multi-boot isolation between successive Application boots (feature)", 
             await featureAppA.shutdown();
             FeatureTestHarness.resetFrameworkGlobals();
 
-            const applicationB = new Application({ basePath: appBFixturePath });
-            FeatureApp.adopt(applicationB, appBFixtureName);
+            const appBRoot = await ConfigBootAppFixture.composeRuntime();
+            const applicationB = new Application({ basePath: appBRoot });
+            FeatureApp.adopt(applicationB, appBRoot);
 
             await applicationB.boot();
 

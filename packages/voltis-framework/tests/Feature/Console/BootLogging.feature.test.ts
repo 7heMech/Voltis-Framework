@@ -1,19 +1,21 @@
 import { describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 
 import { Application } from "@voltis/modules/System/Application";
 import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 import { FeatureApp } from "../Support/FeatureApp";
+import { FeatureFixtureComposer } from "../Support/FeatureFixtureComposer";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 
 /**
  * Black-box coverage of `Application.bootForCommand()`: what a real boot
  * writes to the process streams under the console boot-logging policy.
  *
- * The console-boot-logging fixture is the one feature fixture whose
- * logging config uses a REAL console transport (level debug) — these
- * tests capture process stdout/stderr around a genuine boot and assert
- * which parts of the boot narrative reach the terminal:
+ * Each case boots a composed app — `minimal-app` with its logging config
+ * swapped for a REAL console transport at level debug — then captures
+ * process stdout/stderr around a genuine boot and asserts which parts of
+ * the boot narrative reach the terminal:
  *
  * - a one-shot command boot suppresses the INFO/DEBUG narrative,
  * - `-v` restores INFO,
@@ -23,7 +25,9 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  * File transports are out of scope here — their independence from the
  * floor is pinned at the unit tier (LoggerConfigurator).
  */
-const fixtureName = "console-boot-logging";
+const CONSOLE_DEBUG_LOGGING_OVERRIDE_PATH = fileURLToPath(
+    new URL("../fixtures/console-boot-logging/overrides/logging-console-debug.ts", import.meta.url)
+);
 
 FeatureTestHarness.installIsolation({
     envVars: ["APP_NAME", "APP_HOSTNAME", "APP_PORT", "APP_KEY", "APP_PREVIOUS_KEYS"],
@@ -56,10 +60,12 @@ async function bootCapturingOutput(argumentVector: readonly string[]): Promise<C
 
     try
     {
-        const application = new Application({
-            basePath: FeatureTestHarness.fixturePath(fixtureName),
+        const applicationRoot = await FeatureFixtureComposer.compose("minimal-app", {
+            "config/logging.ts": { copyFrom: CONSOLE_DEBUG_LOGGING_OVERRIDE_PATH },
         });
-        FeatureApp.adopt(application, fixtureName);
+
+        const application = new Application({ basePath: applicationRoot });
+        FeatureApp.adopt(application, applicationRoot);
 
         await application.bootForCommand(argumentVector);
 

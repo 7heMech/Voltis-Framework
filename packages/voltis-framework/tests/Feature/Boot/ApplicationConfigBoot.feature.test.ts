@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { resolve as resolvePath } from "node:path";
-import { rename, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { config } from "@voltis/modules/Config/Helpers/config";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
@@ -18,20 +18,24 @@ import { ValidationConfigMissingError } from "@voltis/modules/Validation/Config/
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import { Application } from "@voltis/modules/System/main";
 import { app } from "@voltis/modules/System/Helpers/app";
+import { ConfigBootAppFixture } from "../Support/ConfigBootAppFixture";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 import { ConfigModule as RegisterVisibilityConfigModule } from "../fixtures/config-boot/application-boot-register-visibility/modules/Config/ConfigModule";
 
-const baseFixturePath = FeatureTestHarness.fixturePath("config-boot/application-boot");
-const runtimeFixturePath = FeatureTestHarness.fixturePath("config-boot/application-boot-runtime");
+// The two scenarios that stay committed: register-visibility because this
+// suite imports its ConfigModule class above (composing would fork the class
+// into a second module instance and sever the static-state identity the
+// assertions read through), and app-missing-port because its deliberately
+// incomplete tree IS the scenario.
 const registerVisibilityFixturePath = FeatureTestHarness.fixturePath("config-boot/application-boot-register-visibility");
 const appMissingPortFixturePath = FeatureTestHarness.fixturePath("config-boot/application-boot-app-missing-port");
 
 const SCOPED_ENV_VAR_NAMES = ["APP_NAME", "APP_ENV", "APP_HOSTNAME", "APP_PORT"] as const;
 
-// Each describe block uses its OWN fixture directory. Bun caches dynamic imports
-// per absolute path, so re-importing the same fixture across boots retains the
-// module-eval-time env() results from the first boot. Splitting fixtures per
-// scenario keeps each test's env values honest.
+// The base and runtime scenarios are composed per test. Bun caches dynamic
+// imports per absolute path, so re-importing one fixture directory across
+// boots would retain the module-eval-time env() results from the first boot —
+// a fresh composed root per boot keeps each test's env values honest.
 describe("Application boot (config, feature)", () => {
     // Snapshot/restore the scoped env vars and reset every framework global
     // around each test, so an env value or booted-app global never bleeds
@@ -40,9 +44,9 @@ describe("Application boot (config, feature)", () => {
 
     afterEach(async () => {
         // Clean up module-discovery artefacts (e.g. storage/) the raw
-        // Application boots in this suite create in the committed fixtures.
-        await rm(resolvePath(baseFixturePath, "storage"), { recursive: true, force: true });
-        await rm(resolvePath(runtimeFixturePath, "storage"), { recursive: true, force: true });
+        // Application boots in this suite create in the two COMMITTED
+        // fixtures. Composed roots need no sweep here — installIsolation
+        // removes each one whole.
         await rm(resolvePath(registerVisibilityFixturePath, "storage"), {
             recursive: true,
             force: true,
@@ -60,7 +64,8 @@ describe("Application boot (config, feature)", () => {
 
             try
             {
-                const application = new Application({ basePath: baseFixturePath });
+                const applicationRoot = await ConfigBootAppFixture.composeBase();
+                const application = new Application({ basePath: applicationRoot });
                 await application.boot();
 
                 expect(application.currentEnvironment()).toBe("test");
@@ -79,7 +84,8 @@ describe("Application boot (config, feature)", () => {
 
             try
             {
-                const application = new Application({ basePath: baseFixturePath });
+                const applicationRoot = await ConfigBootAppFixture.composeBase();
+                const application = new Application({ basePath: applicationRoot });
 
                 // Published to the global accessor at construction time, before boot() runs.
                 expect(app()).toBe(application);
@@ -99,7 +105,8 @@ describe("Application boot (config, feature)", () => {
 
             try
             {
-                const application = new Application({ basePath: baseFixturePath });
+                const applicationRoot = await ConfigBootAppFixture.composeBase();
+                const application = new Application({ basePath: applicationRoot });
 
                 // Access via app() immediately after construction — before boot().
                 // This is a regression test: setGlobalApplication() must run AFTER
@@ -110,7 +117,7 @@ describe("Application boot (config, feature)", () => {
                 // These getters must return valid values, not undefined.
                 // If setGlobalApplication runs too early, these would be undefined
                 // because the fields haven't been assigned yet.
-                expect(globalApp.applicationBasePath).toBe(baseFixturePath);
+                expect(globalApp.applicationBasePath).toBe(applicationRoot);
 
                 // container should throw pre-boot (it's gated by booted flag)
                 expect(() => globalApp.container).toThrow(/before the application has booted/);
@@ -129,7 +136,8 @@ describe("Application boot (config, feature)", () => {
 
             try
             {
-                const application = new Application({ basePath: baseFixturePath });
+                const applicationRoot = await ConfigBootAppFixture.composeBase();
+                const application = new Application({ basePath: applicationRoot });
                 await application.boot();
 
                 // The ServiceConstructor type requires a `(...args: unknown[])` constructor
@@ -154,7 +162,8 @@ describe("Application boot (config, feature)", () => {
 
             try
             {
-                const application = new Application({ basePath: baseFixturePath });
+                const applicationRoot = await ConfigBootAppFixture.composeBase();
+                const application = new Application({ basePath: applicationRoot });
                 await application.boot();
 
                 const resolvedRepository = await application.container.resolve(
@@ -175,7 +184,8 @@ describe("Application boot (config, feature)", () => {
 
             try
             {
-                const application = new Application({ basePath: baseFixturePath });
+                const applicationRoot = await ConfigBootAppFixture.composeBase();
+                const application = new Application({ basePath: applicationRoot });
                 await application.boot();
 
                 const resolvedCorsRequestProcessor = await application.container.resolve(CorsRequestProcessor);
@@ -214,14 +224,17 @@ describe("Application boot (config, feature)", () => {
             }
         });
 
+        // The pre-boot guard cases never boot, so the basePath is never read
+        // beyond construction — the committed minimal-app root keeps them
+        // synchronous with no compose step.
         test("throws when Application.container is accessed before boot() (pre-boot guard)", () => {
-            const application = new Application({ basePath: baseFixturePath });
+            const application = new Application({ basePath: FeatureTestHarness.fixturePath("minimal-app") });
 
             expect(() => application.container).toThrow(/before the application has booted/);
         });
 
         test("throws when Application.config-based methods are called BEFORE boot() (pre-boot guard)", () => {
-            const application = new Application({ basePath: baseFixturePath });
+            const application = new Application({ basePath: FeatureTestHarness.fixturePath("minimal-app") });
 
             expect(() => application.currentEnvironment()).toThrow(/config has not been loaded yet/);
             expect(() => application.config("app.port")).toThrow(/config has not been loaded yet/);
@@ -230,7 +243,7 @@ describe("Application boot (config, feature)", () => {
         test("throws when Application.serverUrl / serverPort are read before the server is bound (pre-run guard)", () => {
             // Both are only meaningful after run() binds the listener — the
             // OS-assigned port (app.port = 0) does not exist until then.
-            const application = new Application({ basePath: baseFixturePath });
+            const application = new Application({ basePath: FeatureTestHarness.fixturePath("minimal-app") });
 
             expect(() => application.serverUrl).toThrow(/before the application has booted and run/);
             expect(() => application.serverPort).toThrow(/before the application has booted and run/);
@@ -241,7 +254,8 @@ describe("Application boot (config, feature)", () => {
 
             try
             {
-                const application = new Application({ basePath: baseFixturePath });
+                const applicationRoot = await ConfigBootAppFixture.composeBase();
+                const application = new Application({ basePath: applicationRoot });
                 await application.boot();
 
                 // Booted but never run(): the listener is not bound. The guard
@@ -266,7 +280,8 @@ describe("Application boot (config, feature)", () => {
 
             try
             {
-                const application = new Application({ basePath: runtimeFixturePath });
+                const applicationRoot = await ConfigBootAppFixture.composeRuntime();
+                const application = new Application({ basePath: applicationRoot });
                 await application.boot();
 
                 expect(application.config<number>("app.port")).toBe(9000);
@@ -317,30 +332,29 @@ describe("Application boot (config, feature)", () => {
         // naming the missing file, rather than silently degrading (the old
         // behaviour for app/cors/logging/validation).
         //
-        // Each case temporarily moves one config file out of the base fixture,
+        // Each case composes a fresh base app and deletes one config file from it,
         // drives the real Application.boot() pipeline, and asserts the EXACT
         // error class for that file — not merely that "boot threw". That
         // instanceof assertion pins the failure path: removing config/app.ts
         // must throw AppConfigMissingError specifically, so a regression that
         // re-introduced a silent fallback for one file could not pass by
-        // tripping a different file's missing-config error. The file is always
-        // restored in `finally`, even when the boot does not throw.
+        // tripping a different file's missing-config error.
 
         const BOOT_DID_NOT_THROW = Symbol("boot-did-not-throw");
 
-        // Removes one config file from the base fixture, drives the real
-        // Application.boot() pipeline, and returns whatever the boot threw
-        // (or the BOOT_DID_NOT_THROW sentinel). `configureBeforeBoot` lets a
-        // case wire the Application up first — e.g. configure CORS in code —
-        // to prove the file is still required regardless. The file is always
-        // restored in `finally`, even when the boot does not throw.
+        // Composes a fresh base app, deletes one config file from the
+        // COMPOSED COPY — the committed tree is never touched — then drives
+        // the real Application.boot() pipeline and returns whatever the boot
+        // threw (or the BOOT_DID_NOT_THROW sentinel). `configureBeforeBoot`
+        // lets a case wire the Application up first — e.g. configure CORS in
+        // code — to prove the file is still required regardless.
         async function captureBootErrorWithoutConfigFile(
             configFileName: string,
             configureBeforeBoot?: (application: Application) => void
         ): Promise<unknown>
         {
-            const configFilePath = resolvePath(baseFixturePath, "config", configFileName);
-            const movedAsidePath = `${configFilePath}.removed-for-test`;
+            const applicationRoot = await ConfigBootAppFixture.composeBase();
+            await rm(resolvePath(applicationRoot, "config", configFileName));
 
             // Both the Phase 1 bootstrap logger (console.log) and the
             // FatalBootErrorReporter banner (console.error) are silenced so
@@ -348,13 +362,11 @@ describe("Application boot (config, feature)", () => {
             const consoleLogSpy = spyOn(console, "log").mockImplementation(() => undefined);
             const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => undefined);
 
-            await rename(configFilePath, movedAsidePath);
-
             let capturedError: unknown = BOOT_DID_NOT_THROW;
 
             try
             {
-                const application = new Application({ basePath: baseFixturePath });
+                const application = new Application({ basePath: applicationRoot });
                 configureBeforeBoot?.(application);
                 await application.boot();
             }
@@ -364,8 +376,6 @@ describe("Application boot (config, feature)", () => {
             }
             finally
             {
-                await rename(movedAsidePath, configFilePath);
-                await rm(resolvePath(baseFixturePath, "storage"), { recursive: true, force: true });
                 consoleErrorSpy.mockRestore();
                 consoleLogSpy.mockRestore();
             }
