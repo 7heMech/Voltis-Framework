@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname as dirnamePath, join as joinPath } from "node:path";
 import { FixtureComposer } from "@voltis/modules/Testing/Internal/Fixtures/FixtureComposer";
@@ -90,6 +90,27 @@ describe("FixtureComposer", () => {
 
             expect(composedContents).toBe(BASE_FILE_WITH_ALIAS_TOKENS);
         });
+
+        test("the composed root is a canonical path — paths derived from it compare by strict equality even when tmpdir() sits behind a symlink", async () => {
+            const composedRoot = await composer.compose("mini-base");
+
+            expect(composedRoot).toBe(await realpath(composedRoot));
+        });
+
+        test("a storage/ tree carried by the base is swept — a composed app starts from the clean slate a real app boots with", async () => {
+            // A committed base that other suites boot directly accumulates a
+            // storage/ tree (dependency-map cache, and after an interrupted
+            // run a stale server.pid, which the single-instance guard would
+            // read as a live foreign server).
+            await writeFixtureFile(
+                joinPath(temporaryFixturesRootPath, "mini-base", "storage", "framework", "server.pid"),
+                "12345\n"
+            );
+
+            const composedRoot = await composer.compose("mini-base");
+
+            expect(existsSync(joinPath(composedRoot, "storage"))).toBe(false);
+        });
     });
 
     describe("generated tsconfig", () => {
@@ -107,6 +128,13 @@ describe("FixtureComposer", () => {
             // app unresolvable.
             const mappedSourceRoot = (aliasTargets[0] as string).slice(0, -"/*".length);
             expect(existsSync(joinPath(mappedSourceRoot, "modules", "System", "main.ts"))).toBe(true);
+
+            // The mapping is a clean single-separator join. Comparing the
+            // whole string against a re-join pins this: a `src//*` artefact
+            // would survive the slice above (slicing "/*" off "src//*"
+            // leaves "src/", which joinPath normalises), but not this
+            // equality.
+            expect(aliasTargets[0]).toBe(joinPath(mappedSourceRoot, "*"));
         });
 
         test("a real @voltis import inside a composed root resolves through the generated tsconfig, while the file on disk keeps its alias specifier", async () => {
@@ -163,6 +191,49 @@ describe("FixtureComposer", () => {
             ).rejects.toThrow(`An override may not target "tsconfig.json"`);
         });
 
+        test("the reserved-tsconfig guard holds for what a key MEANS, not how it is spelled — './tsconfig.json' and 'config/../tsconfig.json' are both rejected", async () => {
+            await expect(
+                composer.compose("mini-base", {
+                    "./tsconfig.json": { inlineSource: "{}" },
+                })
+            ).rejects.toThrow(`An override may not target "tsconfig.json"`);
+
+            await expect(
+                composer.compose("mini-base", {
+                    "config/../tsconfig.json": { inlineSource: "{}" },
+                })
+            ).rejects.toThrow(`An override may not target "tsconfig.json"`);
+        });
+
+        test("an override key that resolves outside the composed root is rejected — a file written there would escape the cleanup registry forever", async () => {
+            await expect(
+                composer.compose("mini-base", {
+                    "../escaped.ts": { inlineSource: "export const escaped = true;\n" },
+                })
+            ).rejects.toThrow(`Override key "../escaped.ts" resolves outside the composed app root`);
+        });
+
+        test("a copyFrom pointing at a missing file fails naming the override key, not with a bare filesystem error", async () => {
+            await expect(
+                composer.compose("mini-base", {
+                    "config/app.ts": {
+                        copyFrom: joinPath(temporaryFixturesRootPath, "overrides", "no-such-override.ts"),
+                    },
+                })
+            ).rejects.toThrow(`Override "config/app.ts" has no readable source file at`);
+        });
+
+        test("a base fixture path that is a FILE is rejected naming the fixture — not left to fail inside the copy", async () => {
+            await writeFixtureFile(joinPath(temporaryFixturesRootPath, "file-base"), "not a directory\n");
+
+            await expect(composer.compose("file-base")).rejects.toThrow(
+                `Cannot compose from base fixture "file-base"`
+            );
+            await expect(composer.compose("file-base")).rejects.toThrow(
+                `is a file, not a fixture directory`
+            );
+        });
+
         test("a base fixture carrying its own tsconfig.json is rejected rather than silently overwritten", async () => {
             await writeFixtureFile(
                 joinPath(temporaryFixturesRootPath, "base-with-tsconfig", "tsconfig.json"),
@@ -176,7 +247,7 @@ describe("FixtureComposer", () => {
     });
 
     describe("cleanup", () => {
-        test("removeAll removes every composed root, and a second call is a safe no-op", async () => {
+        test("removeAll removes every composed root, empties the registry, and the registry keeps working after a clear", async () => {
             const firstComposedRoot = await composer.compose("mini-base");
             const secondComposedRoot = await composer.compose("mini-base");
 
@@ -185,7 +256,19 @@ describe("FixtureComposer", () => {
             expect(existsSync(firstComposedRoot)).toBe(false);
             expect(existsSync(secondComposedRoot)).toBe(false);
 
+            // Composing again after a clear and removing again pins BOTH
+            // halves of the contract: the first removeAll emptied the
+            // registry rather than leaving stale paths, and a cleared
+            // registry still tracks new roots. Dropping the registry reset
+            // (`composedRoots.length = 0`) would fail this — the stale
+            // first-two entries would be re-removed harmlessly, but only a
+            // correctly re-tracked third root can end up deleted here.
+            const thirdComposedRoot = await composer.compose("mini-base");
+            expect(existsSync(thirdComposedRoot)).toBe(true);
+
             await FixtureComposer.removeAll();
+
+            expect(existsSync(thirdComposedRoot)).toBe(false);
         });
     });
 });

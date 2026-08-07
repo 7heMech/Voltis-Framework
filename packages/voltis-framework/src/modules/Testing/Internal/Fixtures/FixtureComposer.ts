@@ -1,6 +1,6 @@
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname as dirnamePath, join as joinPath } from "node:path";
+import { dirname as dirnamePath, join as joinPath, resolve as resolvePath, sep as pathSeparator } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -30,6 +30,13 @@ export type FixtureComposerOptions = {
      * so a stray directory is traceable to the suite that composed it.
      */
     readonly temporaryDirectoryPrefix: string;
+};
+
+/** An override whose key has been validated and resolved inside the composed root. */
+type ResolvedOverride = {
+    readonly relativeKey: string;
+    readonly absolutePath: string;
+    readonly override: FixtureOverride;
 };
 
 /**
@@ -96,30 +103,47 @@ export class FixtureComposer
 
     /**
      * Copy `baseFixtureName` (resolved inside this instance's fixtures root)
-     * into a fresh temp directory, write the generated tsconfig, apply the
+     * into a fresh temp directory, sweep any `storage/` tree the base
+     * carried, write the generated tsconfig, validate and apply the
      * overrides, and return the absolute path of the composed app.
      */
     public async compose(baseFixtureName: string, overrides: FixtureOverrides = {}): Promise<string>
     {
         const baseFixturePath = await this.resolveBaseFixturePath(baseFixtureName);
-        FixtureComposer.assertOverridesLeaveGeneratedTsconfigAlone(overrides);
 
-        const composedRoot = await mkdtemp(joinPath(tmpdir(), this.temporaryDirectoryPrefix));
+        // Canonicalised via realpath so every path derived from the root
+        // compares by strict equality even when the OS temp directory sits
+        // behind a symlink (macOS's /var -> /private/var).
+        const composedRoot = await realpath(
+            await mkdtemp(joinPath(tmpdir(), this.temporaryDirectoryPrefix))
+        );
         FixtureComposer.composedRoots.push(composedRoot);
 
+        const resolvedOverrides = FixtureComposer.resolveOverridesInsideRoot(composedRoot, overrides);
+
         await cp(baseFixturePath, composedRoot, { recursive: true });
+
+        // A committed base that other suites boot directly can carry a stale
+        // storage/ tree (a dependency-map cache, a dead server.pid from an
+        // interrupted run). Inheriting it would hand the scenario state no
+        // real app starts with — a recycled pid in particular can make the
+        // single-instance guard refuse to boot the composed app.
+        await rm(joinPath(composedRoot, "storage"), { recursive: true, force: true });
+
         await FixtureComposer.assertBaseCarriesNoTsconfig(baseFixtureName, composedRoot);
         await FixtureComposer.writeGeneratedTsconfig(composedRoot);
 
-        for (const [relativePath, override] of Object.entries(overrides))
+        for (const resolvedOverride of resolvedOverrides)
         {
-            const absolutePath = joinPath(composedRoot, relativePath);
-            const contents = "copyFrom" in override
-                ? await readFile(override.copyFrom, "utf-8")
-                : override.inlineSource;
+            const contents = "copyFrom" in resolvedOverride.override
+                ? await FixtureComposer.readOverrideSource(
+                    resolvedOverride.relativeKey,
+                    resolvedOverride.override.copyFrom
+                )
+                : resolvedOverride.override.inlineSource;
 
-            await mkdir(dirnamePath(absolutePath), { recursive: true });
-            await writeFile(absolutePath, contents, "utf-8");
+            await mkdir(dirnamePath(resolvedOverride.absolutePath), { recursive: true });
+            await writeFile(resolvedOverride.absolutePath, contents, "utf-8");
         }
 
         return composedRoot;
@@ -145,9 +169,11 @@ export class FixtureComposer
     {
         const baseFixturePath = joinPath(this.fixturesRootPath, baseFixtureName);
 
+        let baseStats;
+        
         try
         {
-            await stat(baseFixturePath);
+            baseStats = await stat(baseFixturePath);
         }
         catch (statError)
         {
@@ -158,16 +184,67 @@ export class FixtureComposer
             );
         }
 
+        if (baseStats.isDirectory() === false)
+        {
+            throw new Error(
+                `Cannot compose from base fixture "${baseFixtureName}": ` +
+                `${baseFixturePath} is a file, not a fixture directory.`
+            );
+        }
+
         return baseFixturePath;
     }
 
-    private static assertOverridesLeaveGeneratedTsconfigAlone(overrides: FixtureOverrides): void
+    /**
+     * Validate every override key against its resolved destination, so the
+     * guards hold for what a key MEANS rather than how it is spelled: a key
+     * that normalises out of the composed root (`"../escaped.ts"`) would be
+     * written somewhere the cleanup registry never reclaims, and a key that
+     * normalises onto the generated tsconfig (`"./tsconfig.json"`,
+     * `"config/../tsconfig.json"`) would silently clobber the `@voltis/*`
+     * mapping and surface later as an unresolvable alias.
+     */
+    private static resolveOverridesInsideRoot(
+        composedRoot: string,
+        overrides: FixtureOverrides
+    ): readonly ResolvedOverride[]
     {
-        if (FixtureComposer.GENERATED_TSCONFIG_FILE_NAME in overrides)
+        return Object.entries(overrides).map(([relativeKey, override]) => {
+            const absolutePath = resolvePath(composedRoot, relativeKey);
+
+            const staysInsideComposedRoot = absolutePath.startsWith(`${composedRoot}${pathSeparator}`);
+            if (staysInsideComposedRoot === false)
+            {
+                throw new Error(
+                    `Override key "${relativeKey}" resolves outside the composed app root — ` +
+                    `override keys must be app-relative paths like "config/app.ts".`
+                );
+            }
+
+            const normalisedRelativePath = absolutePath.slice(composedRoot.length + 1);
+            if (normalisedRelativePath === FixtureComposer.GENERATED_TSCONFIG_FILE_NAME)
+            {
+                throw new Error(
+                    `An override may not target "${FixtureComposer.GENERATED_TSCONFIG_FILE_NAME}": ` +
+                    `the composer generates that file to resolve "@voltis/*" inside the composed root.`
+                );
+            }
+
+            return { relativeKey: relativeKey, absolutePath: absolutePath, override: override };
+        });
+    }
+
+    private static async readOverrideSource(relativeKey: string, copyFromPath: string): Promise<string>
+    {
+        try
+        {
+            return await readFile(copyFromPath, "utf-8");
+        }
+        catch (readError)
         {
             throw new Error(
-                `An override may not target "${FixtureComposer.GENERATED_TSCONFIG_FILE_NAME}": ` +
-                `the composer generates that file to resolve "@voltis/*" inside the composed root.`
+                `Override "${relativeKey}" has no readable source file at ${copyFromPath}.`,
+                { cause: readError }
             );
         }
     }
@@ -194,7 +271,7 @@ export class FixtureComposer
             compilerOptions: {
                 baseUrl: ".",
                 paths: {
-                    "@voltis/*": [`${FixtureComposer.frameworkSourceRootPath()}/*`],
+                    "@voltis/*": [joinPath(FixtureComposer.frameworkSourceRootPath(), "*")],
                 },
             },
         };
