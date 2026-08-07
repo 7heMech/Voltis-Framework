@@ -31,6 +31,9 @@ packages/voltis-framework/
       Support/                            ← the harness (beside the tests, not Testing/Internal)
         FeatureApp.ts
         FeatureTestHarness.ts
+        FeatureFixtureComposer.ts
+        SubprocessApp.ts
+        ConfigBootAppFixture.ts           ← one of the shared *AppFixture scenario compositions
       fixtures/
         minimal-app/                      ← the seed bootable app (required config floor + one module)
         config-boot/                      ← committed boot scenarios + overrides/ for composed ones
@@ -44,7 +47,7 @@ Drive the framework the way a consumer does — `Application.boot()`, real reque
 
 ## The harness (`tests/Feature/Support/`)
 
-The harness lives **beside the tests it serves** — not in `Testing/Internal/` — and may import low-level helpers from there. Three classes:
+The harness lives **beside the tests it serves** — not in `Testing/Internal/` — and may import low-level helpers from there. Its classes:
 
 - **`FeatureApp`** owns one app's lifecycle. `FeatureApp.boot(fixture, { kernels })` boots without a socket (use for boot/config assertions); `FeatureApp.serve(fixture)` also binds the HTTP server and exposes `baseUrl` + `fetch(path)`; `shutdown()` stops the server and removes the fixture's `storage/`. `FeatureApp.adopt(app, fixture)` registers an externally-constructed app for teardown — for tests that must construct and boot the app themselves (e.g. to assert state between construction and `boot()`).
 - **`FeatureTestHarness`** provides `installIsolation({ envVars })` and `fixturePath(name)`.

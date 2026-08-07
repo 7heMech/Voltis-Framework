@@ -40,6 +40,13 @@ type CapturedBoot = {
 
 async function bootCapturingOutput(argumentVector: readonly string[]): Promise<CapturedBoot>
 {
+    // Composed BEFORE the console patch, so the capture window covers only
+    // the boot itself — the thing these cases assert on — never the fixture
+    // construction.
+    const applicationRoot = await FeatureFixtureComposer.compose("minimal-app", {
+        "config/logging.ts": { copyFrom: CONSOLE_DEBUG_LOGGING_OVERRIDE_PATH },
+    });
+
     let capturedText = "";
 
     // ConsoleTransport writes through console.log / console.error (which
@@ -60,10 +67,6 @@ async function bootCapturingOutput(argumentVector: readonly string[]): Promise<C
 
     try
     {
-        const applicationRoot = await FeatureFixtureComposer.compose("minimal-app", {
-            "config/logging.ts": { copyFrom: CONSOLE_DEBUG_LOGGING_OVERRIDE_PATH },
-        });
-
         const application = new Application({ basePath: applicationRoot });
         FeatureApp.adopt(application, applicationRoot);
 

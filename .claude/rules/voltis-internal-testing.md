@@ -94,7 +94,7 @@ The fork that matters most: **a fixed input you read → static fixture; filesys
 
 `FixtureComposer` (`src/modules/Testing/Internal/Fixtures/`) copies a committed base fixture into a fresh temp root, writes a generated `tsconfig.json` so `@voltis/*` resolves there natively, and applies per-file overrides — so a boot-scenario variant commits only the files it changes instead of a whole duplicated app. It is the same mechanism the feature tier binds as `FeatureFixtureComposer`; the full compose-vs-commit decision, override conventions, and the **identity-coupling rule** (a fixture whose classes the test itself imports must STAY committed — composition would fork the class into a second module instance) live in [Feature testing](./voltis-feature-testing.md) and apply unchanged at this tier.
 
-A module-local suite that adopts it binds its own instance and owns its cleanup:
+A module-local suite that adopts it binds its own instance for composing and owns its cleanup through the static registry:
 
 ```ts
 const composer = new FixtureComposer({
@@ -104,6 +104,16 @@ const composer = new FixtureComposer({
 
 afterEach(async () => {
     await FixtureComposer.removeAll();
+});
+
+test("boots the scenario with one config value varied", async () => {
+    const applicationRoot = await composer.compose("boot-app", {
+        "config/app.ts": {
+            copyFrom: fileURLToPath(new URL("../fixtures/boot-app/overrides/app-custom-port.ts", import.meta.url)),
+        },
+    });
+
+    // …boot and assert against applicationRoot
 });
 ```
 

@@ -1,7 +1,6 @@
 import { afterEach } from "bun:test";
 import { rm } from "node:fs/promises";
 import { isAbsolute as isAbsolutePath, join as joinPath } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
 import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
@@ -74,17 +73,17 @@ export class SubprocessApp
     private static readonly SERVER_READY_PATTERN: RegExp = /HTTP server started on (\S+?):(\d+)\r?\n/;
 
     private readonly childProcess: Bun.Subprocess<"ignore", "pipe", "pipe">;
-    private readonly fixtureBasePath: string;
+    private readonly applicationRootPath: string;
     private readonly outputPumps: readonly Promise<void>[];
 
     private capturedStandardOutput: string = "";
     private capturedStandardError: string = "";
     private servedBaseUrl: string | null = null;
 
-    private constructor(childProcess: Bun.Subprocess<"ignore", "pipe", "pipe">, fixtureBasePath: string)
+    private constructor(childProcess: Bun.Subprocess<"ignore", "pipe", "pipe">, applicationRootPath: string)
     {
         this.childProcess = childProcess;
-        this.fixtureBasePath = fixtureBasePath;
+        this.applicationRootPath = applicationRootPath;
         // Start draining both pipes immediately: a child whose stdout pipe
         // fills would block on its next write, which would look exactly like
         // a hung shutdown.
@@ -95,18 +94,30 @@ export class SubprocessApp
     }
 
     /**
-     * Spawn a fixture app and resolve once it is genuinely serving — detected
-     * by the framework's own "HTTP server started on <host>:<port>" line,
-     * which also carries the OS-assigned port. A child that never reaches that
-     * line fails loud with everything it wrote, so a broken fixture surfaces
-     * as a readable error rather than a mystery timeout.
+     * Spawn the app at `applicationRoot` — the absolute path a
+     * `FeatureFixtureComposer.compose(...)` call returns — and resolve once
+     * it is genuinely serving, detected by the framework's own "HTTP server
+     * started on <host>:<port>" line, which also carries the OS-assigned
+     * port. A child that never reaches that line fails loud with everything
+     * it wrote, so a broken app surfaces as a readable error rather than a
+     * mystery timeout.
      */
-    public static async start(fixtureName: string, options: SubprocessAppOptions = {}): Promise<SubprocessApp>
+    public static async start(applicationRoot: string, options: SubprocessAppOptions = {}): Promise<SubprocessApp>
     {
-        const fixtureBasePath = SubprocessApp.fixturePath(fixtureName);
+        // A relative path would silently resolve against the runner's cwd —
+        // teardown would then rm a storage/ tree somewhere it never meant to
+        // touch. Compose a root and pass it through.
+        if (isAbsolutePath(applicationRoot) === false)
+        {
+            throw new Error(
+                `SubprocessApp.start() needs an absolute application root, got "${applicationRoot}". ` +
+                `Compose one with FeatureFixtureComposer.compose(...).`
+            );
+        }
+
         const childProcess = Bun.spawn({
             cmd: ["bun", "main.ts"],
-            cwd: fixtureBasePath,
+            cwd: applicationRoot,
             env: { ...SubprocessApp.minimalSpawnEnvironment(), ...(options.env ?? {}) },
             stdin: "ignore",
             stdout: "pipe",
@@ -115,7 +126,7 @@ export class SubprocessApp
             detached: true,
         });
 
-        const subprocessApp = new SubprocessApp(childProcess, fixtureBasePath);
+        const subprocessApp = new SubprocessApp(childProcess, applicationRoot);
 
         // Tracked before readiness is awaited: a fixture that fails to boot
         // must still be torn down by the afterEach rather than orphaned.
@@ -227,7 +238,7 @@ export class SubprocessApp
             this.killIfRunning();
 
             await this.awaitExitAndDrainedOutput(SubprocessApp.TERMINATE_WAIT_TIMEOUT_MS, "terminating the app");
-            await rm(joinPath(this.fixtureBasePath, "storage"), { recursive: true, force: true });
+            await rm(joinPath(this.applicationRootPath, "storage"), { recursive: true, force: true });
         }
         finally
         {
@@ -425,21 +436,6 @@ export class SubprocessApp
         }
 
         yield decoder.decode();
-    }
-
-    /**
-     * Resolve either a committed fixture's name (relative to `fixtures/`) or
-     * an absolute app root — the form `FeatureFixtureComposer.compose(...)`
-     * returns for a fixture built into a temp directory.
-     */
-    private static fixturePath(fixtureNameOrApplicationRoot: string): string
-    {
-        if (isAbsolutePath(fixtureNameOrApplicationRoot))
-        {
-            return fixtureNameOrApplicationRoot;
-        }
-
-        return fileURLToPath(new URL(`../fixtures/${fixtureNameOrApplicationRoot}`, import.meta.url));
     }
 
     /**
