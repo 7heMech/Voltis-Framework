@@ -1,0 +1,215 @@
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname as dirnamePath, join as joinPath } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/**
+ * One file to overwrite on top of the base fixture. Prefer `{ copyFrom }`:
+ * a real `.ts` file is type-checked, syntax-highlighted, refactorable, and
+ * greppable, where inline source is none of those. Inline source earns its
+ * place only when the file's contents are GENERATED — a validation matrix
+ * whose value under test differs per case, where committing a file per
+ * permutation would be worse than the duplication it replaced.
+ */
+export type FixtureOverride =
+    | { readonly copyFrom: string }
+    | { readonly inlineSource: string };
+
+/**
+ * The files to overwrite on top of the base fixture, keyed by their path
+ * relative to the app root (e.g. `"config/app.ts"`), so a scenario states
+ * only what makes it different.
+ */
+export type FixtureOverrides = Readonly<Record<string, FixtureOverride>>;
+
+export type FixtureComposerOptions = {
+    /** Absolute path of the directory holding this tier's committed fixtures. */
+    readonly fixturesRootPath: string;
+    /**
+     * Prefix for the temp directories composed roots land in — `voltis-<scope>-`
+     * so a stray directory is traceable to the suite that composed it.
+     */
+    readonly temporaryDirectoryPrefix: string;
+};
+
+/**
+ * Composes a bootable app fixture at runtime: copy a committed base fixture
+ * into a fresh temp directory, then overwrite only the files a scenario
+ * actually varies.
+ *
+ * Why this exists: a bootable app needs every required `config/*.ts` file
+ * present, so a committed folder per scenario duplicates a whole app to vary
+ * one value. Scenarios that differ by a single config block are the
+ * overwhelming majority, and the duplication buries the one line that
+ * matters. Composing also makes "a new required config file" a one-place
+ * change: the base fixture gains it once and every composed scenario
+ * inherits it.
+ *
+ * A composed fixture also fixes a subtler problem. Bun caches a dynamically
+ * imported module per ABSOLUTE PATH, so the first boot of a committed
+ * fixture directory freezes any `env()`-derived value in its config for the
+ * rest of the test process — which is why committed scenarios must hardcode
+ * literals and cannot be re-parameterised per test. Each composed fixture
+ * lands on a unique temp path, so its config is imported fresh every time
+ * and env-driven values behave as they would in a real app.
+ *
+ * Committed fixtures remain the right choice when the scenario IS the tree —
+ * a mock app whose modules, routes, and structure are the thing under test,
+ * where browsable version-controlled files are clearer than runtime writes.
+ * Reach for a composed fixture when a scenario is "the base app, but with
+ * this one value different".
+ *
+ * Alias resolution: a composed app lives outside the package, where the
+ * package tsconfig's `@voltis/*` paths mapping cannot reach, so `compose()`
+ * writes a generated `tsconfig.json` into the composed root mapping
+ * `@voltis/*` to the framework's absolute `src/` directory. Bun resolves
+ * `paths` from the imported file's nearest tsconfig, which makes the alias
+ * work natively for in-process dynamic imports AND for a subprocess booted
+ * inside the composed root — while every copied and overridden file keeps
+ * its contents byte-for-byte: the composer never edits what it copies.
+ *
+ * Each test tier binds its own instance to its fixtures root (the feature
+ * tier's binding is `tests/Feature/Support/FeatureFixtureComposer.ts`);
+ * cleanup is tier-agnostic — see {@link FixtureComposer.removeAll}.
+ */
+export class FixtureComposer
+{
+    public static readonly displayName: string = "FixtureComposer";
+
+    // One registry across every tier's instance, so whichever harness's
+    // afterEach runs, no composed root outlives the test that asked for it.
+    private static readonly composedRoots: string[] = [];
+
+    // The composer owns module resolution inside a composed root, so this
+    // file name is reserved: a base fixture carrying its own tsconfig, or an
+    // override targeting it, would silently fight the generated mapping.
+    private static readonly GENERATED_TSCONFIG_FILE_NAME: string = "tsconfig.json";
+
+    private readonly fixturesRootPath: string;
+    private readonly temporaryDirectoryPrefix: string;
+
+    public constructor(options: FixtureComposerOptions)
+    {
+        this.fixturesRootPath = options.fixturesRootPath;
+        this.temporaryDirectoryPrefix = options.temporaryDirectoryPrefix;
+    }
+
+    /**
+     * Copy `baseFixtureName` (resolved inside this instance's fixtures root)
+     * into a fresh temp directory, write the generated tsconfig, apply the
+     * overrides, and return the absolute path of the composed app.
+     */
+    public async compose(baseFixtureName: string, overrides: FixtureOverrides = {}): Promise<string>
+    {
+        const baseFixturePath = await this.resolveBaseFixturePath(baseFixtureName);
+        FixtureComposer.assertOverridesLeaveGeneratedTsconfigAlone(overrides);
+
+        const composedRoot = await mkdtemp(joinPath(tmpdir(), this.temporaryDirectoryPrefix));
+        FixtureComposer.composedRoots.push(composedRoot);
+
+        await cp(baseFixturePath, composedRoot, { recursive: true });
+        await FixtureComposer.assertBaseCarriesNoTsconfig(baseFixtureName, composedRoot);
+        await FixtureComposer.writeGeneratedTsconfig(composedRoot);
+
+        for (const [relativePath, override] of Object.entries(overrides))
+        {
+            const absolutePath = joinPath(composedRoot, relativePath);
+            const contents = "copyFrom" in override
+                ? await readFile(override.copyFrom, "utf-8")
+                : override.inlineSource;
+
+            await mkdir(dirnamePath(absolutePath), { recursive: true });
+            await writeFile(absolutePath, contents, "utf-8");
+        }
+
+        return composedRoot;
+    }
+
+    /**
+     * Remove every directory composed so far, by any instance. Called from
+     * each tier's per-test isolation (the feature harness's
+     * `installIsolation()`, a module suite's own `afterEach`); a composed
+     * fixture never outlives the test that asked for it.
+     */
+    public static async removeAll(): Promise<void>
+    {
+        const rootsToRemove = [...FixtureComposer.composedRoots];
+        FixtureComposer.composedRoots.length = 0;
+
+        await Promise.all(
+            rootsToRemove.map((composedRoot) => rm(composedRoot, { recursive: true, force: true }))
+        );
+    }
+
+    private async resolveBaseFixturePath(baseFixtureName: string): Promise<string>
+    {
+        const baseFixturePath = joinPath(this.fixturesRootPath, baseFixtureName);
+
+        try
+        {
+            await stat(baseFixturePath);
+        }
+        catch (statError)
+        {
+            throw new Error(
+                `Cannot compose from base fixture "${baseFixtureName}": ` +
+                `no committed fixture exists at ${baseFixturePath}.`,
+                { cause: statError }
+            );
+        }
+
+        return baseFixturePath;
+    }
+
+    private static assertOverridesLeaveGeneratedTsconfigAlone(overrides: FixtureOverrides): void
+    {
+        if (FixtureComposer.GENERATED_TSCONFIG_FILE_NAME in overrides)
+        {
+            throw new Error(
+                `An override may not target "${FixtureComposer.GENERATED_TSCONFIG_FILE_NAME}": ` +
+                `the composer generates that file to resolve "@voltis/*" inside the composed root.`
+            );
+        }
+    }
+
+    private static async assertBaseCarriesNoTsconfig(baseFixtureName: string, composedRoot: string): Promise<void>
+    {
+        const copiedTsconfigExists = await Bun.file(
+            joinPath(composedRoot, FixtureComposer.GENERATED_TSCONFIG_FILE_NAME)
+        ).exists();
+
+        if (copiedTsconfigExists)
+        {
+            throw new Error(
+                `Base fixture "${baseFixtureName}" carries its own ` +
+                `"${FixtureComposer.GENERATED_TSCONFIG_FILE_NAME}", which the composer would overwrite ` +
+                `with its generated one. Composition bases must leave module resolution to the composer.`
+            );
+        }
+    }
+
+    private static async writeGeneratedTsconfig(composedRoot: string): Promise<void>
+    {
+        const generatedTsconfig = {
+            compilerOptions: {
+                baseUrl: ".",
+                paths: {
+                    "@voltis/*": [`${FixtureComposer.frameworkSourceRootPath()}/*`],
+                },
+            },
+        };
+
+        await writeFile(
+            joinPath(composedRoot, FixtureComposer.GENERATED_TSCONFIG_FILE_NAME),
+            `${JSON.stringify(generatedTsconfig, null, 4)}\n`,
+            "utf-8"
+        );
+    }
+
+    private static frameworkSourceRootPath(): string
+    {
+        // The package tsconfig maps `@voltis/*` to `src/*`; this file sits at
+        // src/modules/Testing/Internal/Fixtures/, four levels below src/.
+        return fileURLToPath(new URL("../../../..", import.meta.url));
+    }
+}
