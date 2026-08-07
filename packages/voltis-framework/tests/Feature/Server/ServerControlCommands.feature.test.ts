@@ -208,11 +208,17 @@ function extractReportedPid(startStdout: string): number
 
 describe("Detached server control commands (feature)", () => {
     // Teardown order is load-bearing (Bun runs afterEach hooks in
-    // registration order): the reaper must SIGKILL any leaked detached
-    // child while its pid file still exists, i.e. before the isolation
-    // hook removes the composed roots; the subprocess teardown runs last
-    // and only matters for the cross-process guard test.
+    // registration order): every hook that needs a composed root ALIVE runs
+    // before anything that removes one. The reaper goes first — it must
+    // SIGKILL a leaked detached child while its pid file still exists. The
+    // subprocess teardown goes second — the cross-process guard test's
+    // child serves from inside a composed root, so it must be terminated
+    // before that root is swept (this hook kills its children and only then
+    // removes composed roots, which is safe for the detached roots too: the
+    // reaper has already swept them). Isolation goes last, once nothing is
+    // running anywhere.
     DetachedServerReaper.installTeardown();
+    SubprocessApp.installTeardown();
     FeatureTestHarness.installIsolation({
         envVars: [
             "APP_HOSTNAME",
@@ -221,7 +227,6 @@ describe("Detached server control commands (feature)", () => {
             "APP_SHUTDOWN_HTTP_DRAIN_TIMEOUT_MS",
         ],
     });
-    SubprocessApp.installTeardown();
 
     slowTest("the full lifecycle: server:start detaches a serving instance, server:status reports it running, server:stop stops it gracefully, and a final server:status finds a clean stop with no instance files left", async () => {
         const applicationRoot = await composeDetachedServerApp();

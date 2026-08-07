@@ -266,11 +266,17 @@ export class SubprocessApp
      * block. Call once at the top of the block — a leaked child process must
      * never survive its test.
      *
-     * Composed fixture roots are removed here too (after the children that
-     * ran inside them are gone): a subprocess-only suite deliberately skips
-     * `FeatureTestHarness.installIsolation()` — nothing boots in-process —
-     * so this teardown is its only cleanup hook. The removal is idempotent,
-     * so a suite that installs both harnesses never double-removes.
+     * Composed fixture roots are removed here too, strictly after this
+     * hook's own children are terminated: a subprocess-only suite
+     * deliberately skips `FeatureTestHarness.installIsolation()` — nothing
+     * boots in-process — so this teardown is its only cleanup hook.
+     *
+     * In a suite that ALSO installs `installIsolation()`, registration
+     * order is load-bearing: Bun runs afterEach hooks in registration
+     * order, and the isolation hook sweeps composed roots — so install
+     * THIS hook first, or a still-serving child has the root removed from
+     * under it before the SIGKILL arrives. Root removal is idempotent, so
+     * the isolation hook running afterwards never double-removes.
      */
     public static installTeardown(): void
     {
