@@ -1,3 +1,4 @@
+// Composed over `minimal-app` as `modules/Expand/Interface/Controllers/ExpandController.ts`.
 import { Context, Controller, HttpResponse, bindController } from "@voltis/modules/Http/main";
 
 /**
