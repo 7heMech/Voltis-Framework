@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { FeatureApp } from "../Support/FeatureApp";
+import { LifecycleAppFixture } from "../Support/LifecycleAppFixture";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 
 /**
@@ -17,7 +17,7 @@ describe("HTTP HEAD request body stripping (feature)", () => {
     FeatureTestHarness.installIsolation();
 
     test("GET /resource returns the full non-empty JSON body and a JSON Content-Type", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         const response = await featureApp.fetch("/resource");
 
@@ -27,7 +27,7 @@ describe("HTTP HEAD request body stripping (feature)", () => {
     });
 
     test("HEAD /resource returns 200 with the body stripped to empty while the Content-Type is preserved", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         const response = await featureApp.fetch("/resource", { method: "HEAD" });
 

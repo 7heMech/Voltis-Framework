@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { FeatureApp } from "../Support/FeatureApp";
+import { LifecycleAppFixture } from "../Support/LifecycleAppFixture";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 
 /**
  * Transport-level request-body size enforcement, over a real socket.
  *
- * The `http-lifecycle` fixture sets `http.maxBodySize` to 1024 bytes. At boot
+ * The composed lifecycle app sets `http.maxBodySize` to 1024 bytes. At boot
  * the framework forwards that ceiling to `Bun.serve`'s `maxRequestBodySize`,
  * so a body exceeding it is rejected by Bun at the transport layer with a
  * terse 413 — before the Voltis fetch handler (and therefore the framework's
@@ -17,7 +17,7 @@ describe("HTTP request body size limit (feature)", () => {
     FeatureTestHarness.installIsolation();
 
     test("a POST body comfortably under the 1024-byte cap reaches the handler and round-trips with 200", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         const payload = { note: "a".repeat(100) };
         const response = await featureApp.fetch("/echo", {
@@ -31,7 +31,7 @@ describe("HTTP request body size limit (feature)", () => {
     });
 
     test("a POST body over the 1024-byte cap is rejected at the transport with 413, before the framework handler runs", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         // ~1100 bytes of raw payload — comfortably over the fixture's 1024-byte
         // cap. Bun's `maxRequestBodySize` rejects it before the fetch handler.
@@ -53,7 +53,7 @@ describe("HTTP request body size limit (feature)", () => {
     });
 
     test("a far-oversized POST body is also rejected at the transport with 413", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         // 4 KiB of payload — four times the cap, to confirm the ceiling holds
         // well beyond the boundary, not just for a marginal overshoot.

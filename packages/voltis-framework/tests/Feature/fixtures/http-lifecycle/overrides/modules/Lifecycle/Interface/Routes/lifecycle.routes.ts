@@ -1,0 +1,27 @@
+// Composed over `minimal-app` as `modules/Lifecycle/Interface/Routes/lifecycle.routes.ts`.
+import type { Router } from "@voltis/modules/Http/main";
+import { LifecycleController } from "../Controllers/LifecycleController";
+
+// Routes exercised by the HTTP lifecycle feature suite. Each maps to a
+// LifecycleController action so the request flows through the real
+// controller-resolution and request-scoped DI path, not a plain closure.
+export function registerLifecycleRoutes(router: Router): void
+{
+    // POST /echo — reads the JSON body and returns it unchanged.
+    router.post("/echo", LifecycleController.echo);
+
+    // GET /resource — a fixed, non-empty JSON body. Also reachable via HEAD,
+    // where the kernel must strip the body but keep status and headers.
+    router.get("/resource", LifecycleController.resource);
+
+    // GET /whoami — the proxy-aware client IP and scheme threaded from the
+    // real socket into the request.
+    router.get("/whoami", LifecycleController.whoami);
+
+    // GET /scope-token — a token from a request-scoped service, so two
+    // requests yield two distinct tokens.
+    router.get("/scope-token", LifecycleController.scopeToken);
+
+    // GET /deliberate-status — a deliberate non-200 status over the wire.
+    router.get("/deliberate-status", LifecycleController.deliberateStatus);
+}

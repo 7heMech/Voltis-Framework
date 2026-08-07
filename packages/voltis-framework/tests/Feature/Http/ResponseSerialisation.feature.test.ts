@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { FeatureApp } from "../Support/FeatureApp";
+import { LifecycleAppFixture } from "../Support/LifecycleAppFixture";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 
 /**
@@ -16,7 +16,7 @@ describe("HTTP response serialisation (feature)", () => {
     FeatureTestHarness.installIsolation();
 
     test("POST /echo round-trips a JSON body and answers 200 with the same JSON over the wire", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         const payload = { message: "hello", count: 3, nested: { ok: true } };
         const response = await featureApp.fetch("/echo", {
@@ -31,7 +31,7 @@ describe("HTTP response serialisation (feature)", () => {
     });
 
     test("GET /deliberate-status serialises its explicit 202 status code over the wire, not the 200 default", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         const response = await featureApp.fetch("/deliberate-status");
 

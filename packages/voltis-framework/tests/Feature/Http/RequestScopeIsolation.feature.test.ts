@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { FeatureApp } from "../Support/FeatureApp";
+import { LifecycleAppFixture } from "../Support/LifecycleAppFixture";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 
 /**
@@ -33,7 +34,7 @@ describe("HTTP request-scoped DI isolation (feature)", () => {
     }
 
     test("two sequential GET /scope-token requests resolve distinct request-scoped instances and so return different tokens", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         const firstToken = await fetchToken(featureApp);
         const secondToken = await fetchToken(featureApp);

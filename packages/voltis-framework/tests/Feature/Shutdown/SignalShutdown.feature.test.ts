@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { ShutdownSignalsAppFixture } from "../Support/ShutdownSignalsAppFixture";
 import { SubprocessApp } from "../Support/SubprocessApp";
 
 /**
  * Process-level graceful shutdown, observed from outside the process.
  *
- * Every test here spawns the `shutdown-signals-app` fixture's own `main.ts`
+ * Every test here composes the signal-shutdown app and spawns its `main.ts`
  * as a real OS process, sends it real signals, and asserts on the two things
  * only a separate process can show: the exit code the application chose for
  * itself, and the narrative it wrote to stdout / stderr on the way out. The
- * fixture is spawned directly rather than through `voltis serve` so no
+ * app is spawned directly rather than through `voltis serve` so no
  * wrapper process stands between the signal and the application — a wrapper
  * dies of SIGINT's own default disposition on a second press and would mask
  * exactly the behaviour under test.
@@ -32,8 +33,6 @@ import { SubprocessApp } from "../Support/SubprocessApp";
  * spawned app outlives its test.
  */
 
-const SHUTDOWN_SIGNALS_FIXTURE = "shutdown-signals-app";
-
 // A signal sent within this many milliseconds of the first is treated by the
 // framework as the same operator action echoed through the process group and
 // wrapper forwarding. Mirrored from
@@ -44,16 +43,19 @@ const DUPLICATE_SIGNAL_DELIVERY_WINDOW_MS = 500;
 const PROCESS_TEST_TIMEOUT_MS = 30_000;
 
 /**
- * Spawn the fixture with only the overrides a test explicitly sets.
- * `SubprocessApp` spawns hermetically — an ambient env var in the runner's
- * shell never reaches the child — so every unset knob resolves to the
- * fixture's own `env.schema.ts` default, no per-test pinning needed.
+ * Compose the signal-shutdown app and spawn it with only the overrides a
+ * test explicitly sets. `SubprocessApp` spawns hermetically — an ambient env
+ * var in the runner's shell never reaches the child — so every unset knob
+ * resolves to the composed app's own `env.schema.ts` default, no per-test
+ * pinning needed.
  */
-function startShutdownSignalsApp(
+async function startShutdownSignalsApp(
     envOverrides: Readonly<Record<string, string>> = {}
 ): Promise<SubprocessApp>
 {
-    return SubprocessApp.start(SHUTDOWN_SIGNALS_FIXTURE, {
+    const applicationRoot = await ShutdownSignalsAppFixture.compose();
+
+    return SubprocessApp.start(applicationRoot, {
         env: envOverrides,
     });
 }

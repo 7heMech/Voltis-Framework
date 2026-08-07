@@ -3,10 +3,12 @@ import type { ConfigModuleContribution } from "@voltis/modules/Config/Types/Conf
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
 
-// Duplicated from the application-boot fixture so the module's static state is
-// exercised by exactly one test. Bun caches module files per path, and using a
-// dedicated fixture keeps test env-var reads predictable even when the suite
-// runs more than one boot in the same process.
+// Records what register() observes so the suite can assert the config tree is
+// fully merged (app-level values AND this module's own config() contribution)
+// by the time modules register. The test reads the recording statics through
+// its own import of this class, so this fixture must stay committed: the test
+// and the booted app must load this file from the SAME path for the class to
+// be one module instance.
 export class ConfigModule extends Module
 {
     // Declared without an initializer so TypeScript keeps the type as

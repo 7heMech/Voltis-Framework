@@ -31,9 +31,12 @@ packages/voltis-framework/
       Support/                            ← the harness (beside the tests, not Testing/Internal)
         FeatureApp.ts
         FeatureTestHarness.ts
+        FeatureFixtureComposer.ts
+        SubprocessApp.ts
+        ConfigBootAppFixture.ts           ← one of the shared *AppFixture scenario compositions
       fixtures/
-        minimal-app/                      ← the seed bootable app (8 config files + one module)
-        config-boot/                      ← per-scenario boot fixtures
+        minimal-app/                      ← the seed bootable app (required config floor + one module)
+        config-boot/                      ← committed boot scenarios + overrides/ for composed ones
 ```
 
 The `Http/` suite drives request → response through the booted server; it starts with the serve round-trip smoke above and grows as more of the HTTP surface is covered.
@@ -44,10 +47,11 @@ Drive the framework the way a consumer does — `Application.boot()`, real reque
 
 ## The harness (`tests/Feature/Support/`)
 
-The harness lives **beside the tests it serves** — not in `Testing/Internal/` — and may import low-level helpers from there. Three classes:
+The harness lives **beside the tests it serves** — not in `Testing/Internal/` — and may import low-level helpers from there. Its classes:
 
 - **`FeatureApp`** owns one app's lifecycle. `FeatureApp.boot(fixture, { kernels })` boots without a socket (use for boot/config assertions); `FeatureApp.serve(fixture)` also binds the HTTP server and exposes `baseUrl` + `fetch(path)`; `shutdown()` stops the server and removes the fixture's `storage/`. `FeatureApp.adopt(app, fixture)` registers an externally-constructed app for teardown — for tests that must construct and boot the app themselves (e.g. to assert state between construction and `boot()`).
 - **`FeatureTestHarness`** provides `installIsolation({ envVars })` and `fixturePath(name)`.
+- **`FeatureFixtureComposer`** is the feature-tier binding of the shared `FixtureComposer` (`Testing/Internal/Fixtures/`): `compose(base, overrides)` returns the absolute root of a freshly composed app — see *Composed fixtures* below. Scenario compositions shared by several suites live beside it as `*AppFixture` classes (`LifecycleAppFixture`, `ShutdownSignalsAppFixture`, `ConfigBootAppFixture`).
 - **`SubprocessApp`** spawns a fixture's own `main.ts` as a real OS process, for the tests only a separate process can prove (signal delivery, exit codes, the stderr narrative). Two contracts to know: `installTeardown()` guarantees no child outlives its test, with every exit wait **bounded** (a survivor fails loud naming its pid, never hangs the file); and the spawn is **hermetic** — the child gets only `PATH`/`HOME`/`TMPDIR` plus the explicit `options.env` overrides, so an ambient shell or CI variable never changes what a fixture boots. Corollaries: never hand-pin fixture env defaults per test (the fixture's `env.schema.ts` defaults already decide unset knobs), and never set `Bun.env` expecting the child to see it — anything the child needs must go through `options.env`.
 
 **Isolation is mandatory.** Booting mutates process-wide state (config tree, logger, hash / encryption managers, clock, validation registries, the global Application) and — once `run()` binds a listener — installs process-level `SIGTERM` / `SIGINT` handlers (a settled `shutdown()` detaches them, which the per-test `FeatureApp.shutdownAll()` teardown guarantees). `installIsolation()` resets every global and snapshots/restores the named env vars around every test — call it once per `describe` block. This is what keeps each feature test independent, and what keeps the suite correct once the framework moves to a multi-worker request model after v1. If you ever find yourself adding cleanup for a new kind of process-level leak inside a single suite, put it in `installIsolation()` instead: every serve-based feature test has the same exposure.
@@ -74,11 +78,40 @@ The escape hatch is for when boot becomes genuinely expensive — e.g. once a re
 
 ## Fixtures
 
-- Keep fixture apps **minimal** — the required-config floor plus only what the test exercises, never a full app install. `minimal-app` (the 8 required config files + one module with one route) is the seed; the example-app's full structure is the wrong shape for a feature fixture.
+- Keep fixture apps **minimal** — the required-config floor plus only what the test exercises, never a full app install. `minimal-app` (every required `config/*.ts` file + one module with one route) is the seed; the example-app's full structure is the wrong shape for a feature fixture.
 - Boot fixtures through the **`Support/` harness** (`FeatureApp.boot` / `FeatureApp.serve`), not by hand — it owns boot, port-0 serve, and teardown.
 - Feature tests own their bootable-app fixtures **locally** in `tests/Feature/fixtures/` — a coherent, complete mock app (the shape of `System/tests/fixtures/app/`).
 - **Do not cross-import another module's `tests/fixtures/`.** Those are private fragments tuned for that module's own tests — they are not bootable apps, and coupling to them gives one fixture two masters and breaks both suites on change.
 - Share genuinely reusable material through `src/modules/Testing/Internal/` — the sanctioned shared location — never by importing across module test directories.
+
+## Composed fixtures — state the delta, inherit the floor
+
+`FeatureFixtureComposer.compose(base, overrides)` builds a bootable app at runtime: it copies a committed base fixture (almost always `minimal-app`) into a fresh temp directory, writes a generated `tsconfig.json` (below), then overwrites only the files the scenario varies. `FeatureApp.boot/serve/adopt` and `SubprocessApp.start` all accept the returned absolute root.
+
+### When to compose vs when to commit
+
+- **Compose** when a scenario is "the base app, but with this delta" — a config value, an env schema, an extra module. The committed footprint is then just the override files, and the scenario states only what makes it different.
+- **Commit** when the **tree IS the scenario** — a deliberately broken app (`application-boot-app-missing-port`), or structure that the test exists to observe.
+- **Commit — mandatory — when the test itself imports a class from the fixture tree** (to hand it to a kernel, resolve it from the container, or read its static state). Composition copies files to a new absolute path, and Bun treats each absolute path as a separate module instance: the class the test imported and the class the composed app loads would no longer be the same reference, severing the constructor identity that DI resolution and static-state assertions depend on. `input-transforms`, `shutdown-app`, and the `config-boot` lifecycle-order / register-visibility scenarios stay committed for exactly this reason.
+- Composing is the **sanctioned option, never a mandate**: a genuinely distinct app whose files mostly differ from the base earns nothing from composition — keep it committed and browsable.
+- **The decision is two-way.** A composed scenario converts back to a committed fixture the moment it crosses a commit line above — most commonly when a test newly needs to import one of its classes (identity coupling), or when accumulated overrides mean it is no longer "the base plus a delta". Materialise the composed shape as a committed tree (a copy of the base with each override file landing at its app-relative path), point the suite at the committed fixture name, and delete the override files — the unchanged suite is the proof the move was behaviour-neutral.
+
+### Conventions
+
+- **Override files are real committed `.ts` files** in an `overrides/` directory beside the fixtures, under the scenario's directory (`fixtures/<scenario>/overrides/`). Prefer `{ copyFrom }`; `{ inlineSource }` is reserved for genuinely generated content (a per-case matrix) and needs a reason. Resolve committed override files with `FeatureFixtureComposer.overridePath(fixture, relativePath)` — that template lives there once; never hand-roll the `fixtures/<scenario>/overrides/` URL in a suite.
+- **Name variants of a base file descriptively** (`http-tiny-bracket-limits.ts`, `logging-console-debug.ts`, `app-drain-exceeds-timeout.ts`); **files the base does not have keep their app-relative path** under `overrides/` (`overrides/modules/Expand/…`, `overrides/main.ts`) so an added module stays browsable as a tree. Tiebreaker when scenarios sharing one `overrides/` directory need **different variants of the same added file**: the app-relative path can only serve one, so give the variants descriptive names instead (`env-schema-base.ts` / `env-schema-runtime.ts` in `config-boot`, beside single-variant `shutdown-signals-app/overrides/env.schema.ts` keeping the path form).
+- **Every override file — path-form files included — starts with a `// Composed over \`minimal-app\` as \`<app-relative-path>\`.` header line.** The path names a file's destination, but only the header names the base the scenario composes over, so no file is exempt. Files that arrive by move rather than edit are the ones this most often catches — a move preserves bytes and silently skips content conventions — and `Support/OverrideHeaderConvention.test.ts` enforces the header over every `overrides/` tree, so a miss fails the suite instead of surviving review.
+- **A composition used by one suite lives as a helper in that test file; one shared by several suites becomes a class in `Support/`** (`LifecycleAppFixture`, `ShutdownSignalsAppFixture`, `ConfigBootAppFixture`).
+- **Cleanup is automatic** — `installIsolation()` and `SubprocessApp.installTeardown()` both remove every composed root after each test; never hand-roll removal. **When a suite installs more than one hook, registration order decides teardown order** (Bun runs afterEach hooks in registration order): install every process-teardown hook BEFORE `installIsolation()`, in need-the-root-alive order — `DetachedServerReaper.installTeardown()` (reads pid files inside composed roots), then `SubprocessApp.installTeardown()` (SIGKILLs children serving from composed roots), then `installIsolation()` last as the final sweep. A hook that removes a root before the processes inside it are dead inverts the whole contract.
+- **A fresh composed root per boot also defeats Bun's per-absolute-path module cache**: committed fixture directories freeze their module-eval-time `env()` results on first import, composed roots never do — which is what lets a test drive one scenario with different env values per case, and lets destructive cases (delete a config file, then boot) mutate their copy without ever touching the committed tree.
+
+### Alias resolution in composed roots
+
+A composed app lives outside the package, where the package tsconfig's `@voltis/*` mapping cannot reach. The composer therefore writes a generated `tsconfig.json` into each composed root mapping `@voltis/*` to the framework's absolute `src/` path — Bun resolves `paths` from the imported file's nearest tsconfig, so the alias works natively for in-process boots and spawned subprocesses alike, and file contents are **never edited** (`@voltis/` inside a comment or string literal survives byte-for-byte; the harness unit tests pin this). Corollaries: composition bases must not carry their own `tsconfig.json`, and no override may target it.
+
+### Adding a new required config file
+
+Add it to `minimal-app` (and the other committed bases) once — every composed scenario inherits it. Only genuinely-committed fixture apps need touching individually, which is the main reason the composed form is preferred where it fits.
 
 ## Integration vs Feature
 

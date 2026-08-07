@@ -83,11 +83,41 @@ Voltis has three sanctioned patterns for testing filesystem-driven code, plus th
 | The code under test… | Use | Where it lives |
 |---|---|---|
 | reads a **fixed input tree** and you assert how it is interpreted (config load, AST scan, full boot) | **static committed fixture** | `tests/fixtures/<scenario>/` |
+| boots a **full app that differs from an existing base fixture only by a small delta** (a config value, an env schema, one extra module) | **composed fixture** — `FixtureComposer` from `Testing/Internal/Fixtures/` | committed override files beside the fixtures; the composed app in a temp root |
 | **writes** to disk, does a **read/write round-trip**, or needs filesystem state that **cannot be committed** (a path that fails `mkdir`, a read-only dir, an occupied target, many cheap permutations) | **dynamic temp dir** | created at runtime under `tmpdir()`, nothing committed |
 | asserts a **convention over the real framework source** (no banned import, every parser follows a shape) | **real-source scan** | reads the actual module tree, no fixture |
 | operates only on **in-memory values** | **no fixture** — inline literals | the test file |
 
 The fork that matters most: **a fixed input you read → static fixture; filesystem state you must create, write to, or break → temp dir.** You cannot commit "a path the process can't write to," so write-path and failure-mode tests are always dynamic.
+
+### Composed fixtures (module tier)
+
+`FixtureComposer` (`src/modules/Testing/Internal/Fixtures/`) copies a committed base fixture into a fresh temp root, writes a generated `tsconfig.json` so `@voltis/*` resolves there natively, and applies per-file overrides — so a boot-scenario variant commits only the files it changes instead of a whole duplicated app. It is the same mechanism the feature tier binds as `FeatureFixtureComposer`; the full compose-vs-commit decision, override conventions, and the **identity-coupling rule** (a fixture whose classes the test itself imports must STAY committed — composition would fork the class into a second module instance) live in [Feature testing](./voltis-feature-testing.md) and apply unchanged at this tier.
+
+A module-local suite that adopts it binds its own instance for composing and owns its cleanup through the static registry:
+
+```ts
+const composer = new FixtureComposer({
+    fixturesRootPath: fileURLToPath(new URL("../fixtures", import.meta.url)),
+    temporaryDirectoryPrefix: "voltis-<module>-fixture-",
+});
+
+afterEach(async () => {
+    await FixtureComposer.removeAll();
+});
+
+test("boots the scenario with one config value varied", async () => {
+    const applicationRoot = await composer.compose("boot-app", {
+        "config/app.ts": {
+            copyFrom: fileURLToPath(new URL("../fixtures/boot-app/overrides/app-custom-port.ts", import.meta.url)),
+        },
+    });
+
+    // …boot and assert against applicationRoot
+});
+```
+
+A module whose boot scenarios vary only by config values should reach for composition before committing sibling app copies. **Adding a new required `config/*.ts` file then touches the base fixtures only; composed scenarios inherit it.**
 
 ### When to use a static fixture
 

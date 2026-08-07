@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { FeatureApp } from "../Support/FeatureApp";
+import { LifecycleAppFixture } from "../Support/LifecycleAppFixture";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 
 /**
@@ -28,7 +28,7 @@ describe("HTTP character encoding (feature)", () => {
     };
 
     test("POST /echo round-trips multibyte UTF-8 (accents, CJK, astral + ZWJ emoji) byte-for-byte", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         const response = await featureApp.fetch("/echo", {
             method: "POST",
@@ -41,7 +41,7 @@ describe("HTTP character encoding (feature)", () => {
     });
 
     test("POST /echo emits well-formed UTF-8 bytes on the wire under a charset=utf-8 Content-Type", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         const response = await featureApp.fetch("/echo", {
             method: "POST",
@@ -68,7 +68,7 @@ describe("HTTP character encoding (feature)", () => {
     });
 
     test("POST /echo preserves a decomposed combining sequence exactly — the framework does not silently normalise wire data", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         // "e" + U+0301 COMBINING ACUTE ACCENT renders as "é" but is two code
         // points, distinct from the precomposed "é" (U+00E9). Written as escapes,
@@ -92,7 +92,7 @@ describe("HTTP character encoding (feature)", () => {
     });
 
     test("POST /echo rejects a body that is not well-formed UTF-8 with a 400 over the wire, not silent U+FFFD repair", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         // Valid-looking JSON carrying one invalid UTF-8 byte (0xFF) inside the
         // string value. Lenient decoding would repair it to U+FFFD and echo
@@ -123,7 +123,7 @@ describe("HTTP character encoding (feature)", () => {
     });
 
     test("GET /resource declares charset=utf-8 on a response that never read a request body", async () => {
-        const featureApp = await FeatureApp.serve("http-lifecycle");
+        const featureApp = await LifecycleAppFixture.serve();
 
         const response = await featureApp.fetch("/resource");
 
