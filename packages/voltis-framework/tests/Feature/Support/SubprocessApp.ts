@@ -1,9 +1,10 @@
 import { afterEach } from "bun:test";
 import { rm } from "node:fs/promises";
-import { join as joinPath } from "node:path";
+import { isAbsolute as isAbsolutePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { PromiseSettlement } from "@voltis/modules/Utilities/PromiseSettlement/PromiseSettlement";
+import { FeatureFixtureComposer } from "./FeatureFixtureComposer";
 
 /** The signals the shutdown feature tests deliver to a spawned app. */
 export type SubprocessSignal = "SIGTERM" | "SIGINT" | "SIGKILL";
@@ -264,11 +265,24 @@ export class SubprocessApp
      * Install the guaranteed-teardown afterEach for the enclosing `describe`
      * block. Call once at the top of the block — a leaked child process must
      * never survive its test.
+     *
+     * Composed fixture roots are removed here too (after the children that
+     * ran inside them are gone): a subprocess-only suite deliberately skips
+     * `FeatureTestHarness.installIsolation()` — nothing boots in-process —
+     * so this teardown is its only cleanup hook. The removal is idempotent,
+     * so a suite that installs both harnesses never double-removes.
      */
     public static installTeardown(): void
     {
         afterEach(async () => {
-            await SubprocessApp.terminateAll();
+            try
+            {
+                await SubprocessApp.terminateAll();
+            }
+            finally
+            {
+                await FeatureFixtureComposer.removeAll();
+            }
         });
     }
 
@@ -407,9 +421,19 @@ export class SubprocessApp
         yield decoder.decode();
     }
 
-    private static fixturePath(fixtureName: string): string
+    /**
+     * Resolve either a committed fixture's name (relative to `fixtures/`) or
+     * an absolute app root — the form `FeatureFixtureComposer.compose(...)`
+     * returns for a fixture built into a temp directory.
+     */
+    private static fixturePath(fixtureNameOrApplicationRoot: string): string
     {
-        return fileURLToPath(new URL(`../fixtures/${fixtureName}`, import.meta.url));
+        if (isAbsolutePath(fixtureNameOrApplicationRoot))
+        {
+            return fixtureNameOrApplicationRoot;
+        }
+
+        return fileURLToPath(new URL(`../fixtures/${fixtureNameOrApplicationRoot}`, import.meta.url));
     }
 
     /**
