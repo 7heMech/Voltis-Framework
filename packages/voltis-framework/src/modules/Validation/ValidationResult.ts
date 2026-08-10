@@ -10,7 +10,8 @@ import { ErrorBag } from "@voltis/modules/Validation/ErrorBag";
  * const result = schema.validateWithoutThrow(data);
  * if (result.success)
  * {
- *     result.data; // typed as InferSchema<typeof schema>
+ *     result.data; // the schema's inferred payload type (plus null /
+ *                  // undefined when the schema itself is nullable / optional)
  * }
  * else
  * {

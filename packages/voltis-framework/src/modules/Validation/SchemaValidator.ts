@@ -11,7 +11,7 @@ import { formatMessage } from "@voltis/modules/Validation/Helpers/messageFormatt
 import { findCustomMessage } from "@voltis/modules/Validation/Helpers/wildcardMatcher";
 import { RuleRunner } from "@voltis/modules/Validation/RuleRunner";
 import type { SchemaRefinement } from "@voltis/modules/Validation/Refinement/SchemaRefinement";
-import type { InferSchema } from "@voltis/modules/Validation/Types/InferSchema";
+import type { InferSchema, InferSchemaOutput } from "@voltis/modules/Validation/Types/InferSchema";
 import { failure, success, type ValidationResult } from "@voltis/modules/Validation/ValidationResult";
 
 /**
@@ -155,12 +155,15 @@ export class SchemaValidator<
      * Run the schema. Throws `ValidationException` on failure (with the
      * flat-per-field error shape that `DefaultExceptionHandler` already
      * renders as a 422). Returns the typed validated payload on
-     * success.
+     * success — `null` when a `.nullable()` schema receives `null`, and
+     * `undefined` when an `.optional()` schema receives no payload, with
+     * the return type carrying those members only when the corresponding
+     * modifier is set.
      *
      * Use `validateWithoutThrow(data)` when you want the failure
      * surfaced via the return type instead of thrown.
      */
-    public async validate(data: unknown): Promise<InferSchema<Shape>>
+    public async validate(data: unknown): Promise<InferSchemaOutput<Shape, IsOptional, IsNullable>>
     {
         const result = await this.validateWithoutThrow(data);
 
@@ -185,7 +188,7 @@ export class SchemaValidator<
      * `ValidationResult.data` you get on success is identical to what
      * `validate(data)` would return.
      */
-    public async validateWithoutThrow(data: unknown): Promise<ValidationResult<InferSchema<Shape>>>
+    public async validateWithoutThrow(data: unknown): Promise<ValidationResult<InferSchemaOutput<Shape, IsOptional, IsNullable>>>
     {
         return await this.runWithMessages(data, this.schemaCustomMessages, this.schemaAttributeOverrides, null);
     }
@@ -202,7 +205,7 @@ export class SchemaValidator<
         customMessages: Readonly<Record<string, string>>,
         attributeOverrides: Readonly<Record<string, string>>,
         resolveNamedRule: NamedRuleResolver | null
-    ): Promise<ValidationResult<InferSchema<Shape>>>
+    ): Promise<ValidationResult<InferSchemaOutput<Shape, IsOptional, IsNullable>>>
     {
         // Top-level "null body equals no body" coercion: when an
         // optional-but-not-nullable schema is used as the root of a
@@ -247,7 +250,10 @@ export class SchemaValidator<
 
         if (outcome.kind === "null")
         {
-            return success(null as unknown as InferSchema<Shape>);
+            // The unknown-hop is only because IsNullable is unresolved inside the
+            // generic body — this branch runs precisely when the schema is nullable,
+            // so `null` genuinely inhabits the output union.
+            return success(null as unknown as InferSchemaOutput<Shape, IsOptional, IsNullable>);
         }
 
         // An `absent` outcome at the top level means the schema was
@@ -262,7 +268,7 @@ export class SchemaValidator<
         // code path.
         if (outcome.kind === "absent")
         {
-            return success(undefined as unknown as InferSchema<Shape>);
+            return success(undefined as unknown as InferSchemaOutput<Shape, IsOptional, IsNullable>);
         }
 
         return failure(errors);

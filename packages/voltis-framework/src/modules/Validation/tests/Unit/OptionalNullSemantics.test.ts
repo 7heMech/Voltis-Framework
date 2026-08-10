@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 
 import { v } from "@voltis/modules/Validation/Helpers/v";
 
@@ -51,6 +51,12 @@ describe("`.optional()` and `.nullable()` are orthogonal — null semantics", ()
             if (result.success)
             {
                 expect(result.data.note).toBe(null);
+
+                // Type-level pin (checked by `bun run typecheck`, a no-op at
+                // runtime): a schema with no top-level modifiers keeps a narrow
+                // data type — no `| null` / `| undefined` leaks in from the
+                // schema-level widening that `.nullable()` / `.optional()` add.
+                expectTypeOf(result.data).toEqualTypeOf<{ note: string | null }>();
             }
         });
 
@@ -242,6 +248,11 @@ describe("`.optional()` and `.nullable()` are orthogonal — null semantics", ()
             if (result.success)
             {
                 expect(result.data).toBeUndefined();
+
+                // Type-level pin (checked by `bun run typecheck`, a no-op at
+                // runtime): the schema-level `.optional()` flag threads into
+                // the result — `data` honestly carries `| undefined`.
+                expectTypeOf(result.data).toEqualTypeOf<{ title: string } | undefined>();
             }
         });
 
@@ -257,6 +268,11 @@ describe("`.optional()` and `.nullable()` are orthogonal — null semantics", ()
             if (result.success)
             {
                 expect(result.data).toBeNull();
+
+                // Type-level pin (checked by `bun run typecheck`, a no-op at
+                // runtime): the schema-level `.nullable()` flag threads into
+                // the result — `data` honestly carries `| null`.
+                expectTypeOf(result.data).toEqualTypeOf<{ title: string } | null>();
             }
         });
 

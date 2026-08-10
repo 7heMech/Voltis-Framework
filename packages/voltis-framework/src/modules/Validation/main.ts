@@ -59,6 +59,7 @@ export type {
 // HTTP-named alias.
 export type {
     InferSchema,
+    InferSchemaOutput,
     InferRequest,
     InferValidation,
     InferFieldOutput,
