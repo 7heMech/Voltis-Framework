@@ -1,0 +1,100 @@
+name: TypeScript Check
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  typecheck:
+    name: Run TypeScript Check
+    runs-on: ubuntu-latest
+    if: |
+      github.event.issue.pull_request &&
+      contains(github.event.comment.body, '/run-tsc-check') &&
+      contains(fromJSON('["OWNER", "MEMBER"]'), github.event.comment.author_association)
+
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.issue.number }}/head
+          persist-credentials: false
+
+      - name: Resolve PR head commit
+        id: pr-head
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Mark TypeScript check as pending
+        uses: actions/github-script@v7
+        env:
+          COMMIT_SHA: ${{ steps.pr-head.outputs.sha }}
+        with:
+          script: |
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: process.env.COMMIT_SHA,
+              state: 'pending',
+              context: 'Run TypeScript Check',
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              description: 'TypeScript check is running',
+            });
+
+      - name: Read Bun version
+        id: bun-version
+        run: echo "version=$(cat .bun-version | tr -d '[:space:]')" >> $GITHUB_OUTPUT
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.bun-version.outputs.version }}
+
+      # bun install runs against the PR branch's own lockfile.
+      # postinstall hooks from modified dependencies will execute.
+      # The OWNER/MEMBER guard above is the primary defence against untrusted trigger sources.
+      - name: Install dependencies
+        run: bun install
+
+      # Whole-project check by design: tsc --noEmit validates the framework package's
+      # entire source and test tree, so type drift in untouched files still fails here.
+      - name: Run TypeScript check
+        run: bun run typecheck
+
+      - name: Mark TypeScript check result
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          JOB_STATUS: ${{ job.status }}
+          COMMIT_SHA: ${{ steps.pr-head.outputs.sha }}
+        with:
+          script: |
+            const stateByStatus = {
+              success: 'success',
+              failure: 'failure',
+              cancelled: 'error',
+            };
+
+            const descriptionByStatus = {
+              success: 'TypeScript check passed',
+              failure: 'TypeScript check failed',
+              cancelled: 'TypeScript check was cancelled',
+            };
+
+            const state = stateByStatus[process.env.JOB_STATUS] ?? 'error';
+            const description =
+              descriptionByStatus[process.env.JOB_STATUS] ??
+              'TypeScript check completed with an unknown result';
+
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: process.env.COMMIT_SHA,
+              state,
+              context: 'Run TypeScript Check',
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              description,
+            });

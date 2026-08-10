@@ -7,6 +7,7 @@
     ],
     "scripts": {
         "lint": "eslint .",
+        "typecheck": "cd packages/voltis-framework && bun run typecheck",
         "build:voltis": "cd packages/voltis-framework && bun run build",
         "test:all": "cd packages/voltis-framework && bun test ./src/modules",
         "test:all:slow": "cd packages/voltis-framework && VOLTIS_TEST_SLOW=true bun test ./src/modules",

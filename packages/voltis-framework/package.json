@@ -49,6 +49,7 @@
   },
   "scripts": {
     "build": "bun build ./src/main.ts --outdir=dist",
+    "typecheck": "tsc --noEmit",
     "test": "bun test src/",
     "test:all": "bun test src/",
     "test:all:slow": "VOLTIS_TEST_SLOW=true bun test src/",
