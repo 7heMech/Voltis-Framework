@@ -64,9 +64,10 @@ export class MiddlewareResolver
         if (this.serviceContainer !== null)
         {
             // Resolve through the DIC so constructor-injected dependencies are satisfied.
-            // The cast is intentional — MiddlewareClass is typed as new () => M for the
-            // type-safe registration API, but the container can construct any class
-            // regardless of declared constructor arity.
+            // The two-step cast is intentional: MiddlewareClass narrows constructor
+            // arguments to `never[]` (nothing may be passed through it), while
+            // ServiceConstructor keeps `any[]` (the container dispatches metadata-resolved
+            // arguments at runtime) — parameter shapes too far apart for a direct assertion.
             return this.serviceContainer.resolve(
                 middlewareClass as unknown as ServiceConstructor<MiddlewareContract>
             );

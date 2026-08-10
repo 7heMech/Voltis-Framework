@@ -56,7 +56,7 @@ describe("Framework factory registration and resolution", () => {
             );
 
             const byConstructor = await container.resolve(FrameworkQueryBuilder);
-            const byString = await container.resolve("FrameworkQueryBuilder");
+            const byString = await container.resolve<FrameworkQueryBuilder>("FrameworkQueryBuilder");
 
             expect(byConstructor).toBe(byString);
         });

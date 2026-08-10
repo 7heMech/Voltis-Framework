@@ -1,8 +1,13 @@
 import type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
 
-// A middleware class reference is any class that can be constructed with no arguments
-// and produces an object implementing the middleware contract.
-export type MiddlewareClass<MiddlewareType extends MiddlewareContract = MiddlewareContract> = new () => MiddlewareType;
+// A middleware class reference is any class whose instances implement the middleware
+// contract — including middleware with typed constructor dependencies, which the
+// service container satisfies at resolution time. The `never[]` rest parameter accepts
+// every constructor shape by contravariance while still permitting only a zero-argument
+// `new` through this type: exactly the call the container-less resolver fallback makes,
+// so dependency-requiring middleware must be resolved through the container.
+export type MiddlewareClass<MiddlewareType extends MiddlewareContract = MiddlewareContract> =
+    new (...args: never[]) => MiddlewareType;
 
 // A bound middleware reference pairs a class constructor with a frozen set of
 // per-call params. Created by Middleware.with(...params) and resolved at dispatch

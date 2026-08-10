@@ -91,7 +91,7 @@ describe("MiddlewareResolver", () => {
 
             class CapturingMiddleware extends Middleware
             {
-                public async handle(context: Context, next: MiddlewareNext, limit: number, window: string): Promise<HttpResponse>
+                public async handle(_context: Context, next: MiddlewareNext, limit: number, window: string): Promise<HttpResponse>
                 {
                     capturedParams.push(limit, window);
                     return next();
@@ -194,8 +194,8 @@ describe("MiddlewareResolver", () => {
 
             await wrapper.handle(context, async () => context.response.empty());
 
-            expect(context.get("resolvedLimit")).toBe(99);
-            expect(context.get("resolvedWindow")).toBe('5m');
+            expect(context.get<number>("resolvedLimit")).toBe(99);
+            expect(context.get<string>("resolvedWindow")).toBe('5m');
         });
 
         test("falls back to new() for an unbound class when the container has no entry for it", async () => {
@@ -254,7 +254,7 @@ describe("MiddlewareResolver", () => {
 
             await resolved.handle(context, async () => context.response.empty());
 
-            expect(context.get("dbName")).toBe("test-db");
+            expect(context.get<string>("dbName")).toBe("test-db");
         });
     });
 });

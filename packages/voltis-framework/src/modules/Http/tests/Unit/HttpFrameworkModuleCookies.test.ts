@@ -3,7 +3,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { HttpFrameworkModule } from "@voltis/modules/Http/HttpFrameworkModule";
-import { Context } from "@voltis/modules/Http/Context";
 import { Cookie } from "@voltis/modules/Http/Cookies/Cookie";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";

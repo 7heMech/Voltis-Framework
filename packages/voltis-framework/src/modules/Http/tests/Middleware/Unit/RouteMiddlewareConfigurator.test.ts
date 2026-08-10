@@ -11,19 +11,11 @@ import { RouteCorsMode, createInheritedRouteCorsDefinition } from "@voltis/modul
 import { createInheritedRouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import { createEmptyRouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
-import { defineMiddlewareGroups } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
-import { defineMiddlewareAliases } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
+import { defineMiddlewareGroups, type MiddlewareGroupKey } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
+import { defineMiddlewareAliases, type MiddlewareAliasKey } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 
 class ExampleMiddleware extends Middleware
-{
-    public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
-    {
-        return next();
-    }
-}
-
-class AnotherMiddleware extends Middleware
 {
     public handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
@@ -85,7 +77,7 @@ describe("RouteMiddlewareConfigurator", () => {
 
             // The group key is stored as-is (a branded string) — expansion happens later at compile.
             expect(configurator.middlewareDefinition.before).toEqual([TestGroup.Web, ExampleMiddleware]);
-            expect(configurator.middlewareDefinition.before[0]).toBe("Web");
+            expect(configurator.middlewareDefinition.before[0]).toBe("Web" as MiddlewareGroupKey);
         });
 
         test("middleware() accepts and stores a MiddlewareAliasKey", () => {
@@ -94,7 +86,7 @@ describe("RouteMiddlewareConfigurator", () => {
             configurator.middleware(TestAlias.Auth);
 
             expect(configurator.middlewareDefinition.before).toEqual([TestAlias.Auth]);
-            expect(configurator.middlewareDefinition.before[0]).toBe("Auth");
+            expect(configurator.middlewareDefinition.before[0]).toBe("Auth" as MiddlewareAliasKey);
         });
 
         test("afterMiddleware() adds references to the after stack and calls the mutation guard", () => {
@@ -136,7 +128,7 @@ describe("RouteMiddlewareConfigurator", () => {
             configurator.withoutMiddleware(TestGroup.Web);
 
             expect(configurator.middlewareDefinition.excluded).toEqual([TestGroup.Web]);
-            expect(configurator.middlewareDefinition.excluded[0]).toBe("Web");
+            expect(configurator.middlewareDefinition.excluded[0]).toBe("Web" as MiddlewareGroupKey);
         });
 
         test("withoutMiddleware() stores a MiddlewareAliasKey as-is without resolving identity", () => {
@@ -145,7 +137,7 @@ describe("RouteMiddlewareConfigurator", () => {
             configurator.withoutMiddleware(TestAlias.Auth);
 
             expect(configurator.middlewareDefinition.excluded).toEqual([TestAlias.Auth]);
-            expect(configurator.middlewareDefinition.excluded[0]).toBe("Auth");
+            expect(configurator.middlewareDefinition.excluded[0]).toBe("Auth" as MiddlewareAliasKey);
         });
 
         test("withoutMiddleware() handles a mix of class references and group/alias keys in one call", () => {
@@ -156,8 +148,8 @@ describe("RouteMiddlewareConfigurator", () => {
             // Direct class reference is identity-resolved; keys are stored as strings.
             expect(configurator.middlewareDefinition.excluded).toHaveLength(3);
             expect(configurator.middlewareDefinition.excluded[0]).toBe(ExampleMiddleware);
-            expect(configurator.middlewareDefinition.excluded[1]).toBe("Web");
-            expect(configurator.middlewareDefinition.excluded[2]).toBe("Auth");
+            expect(configurator.middlewareDefinition.excluded[1]).toBe("Web" as MiddlewareGroupKey);
+            expect(configurator.middlewareDefinition.excluded[2]).toBe("Auth" as MiddlewareAliasKey);
         });
 
         test("stops mutation when the route mutation guard throws", () => {

@@ -1,6 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { DependencyResolver } from "@voltis/modules/Container/DependencyResolver";
-import { InvocationParameterResolver } from "@voltis/modules/Container/InvocationParameterResolver";
 import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ParameterMetadata } from "@voltis/modules/Container/Types/ParameterMetadata";
 import {

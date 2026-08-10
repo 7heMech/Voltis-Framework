@@ -1,12 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { Duration, Instant, LocalDate, LocalDateTime, LocalTime, ZonedDateTime } from "voltis/datetime";
+import { Duration, type IanaTimeZone, Instant, LocalDate, LocalDateTime, LocalTime, ZonedDateTime } from "voltis/datetime";
 import { InvalidFormatError } from "@voltis/modules/DateTime/Errors/InvalidFormatError";
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
 } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { v } from "@voltis/modules/Validation/Helpers/v";
+
+const UTC: IanaTimeZone = "UTC" as IanaTimeZone;
+const LONDON: IanaTimeZone = "Europe/London" as IanaTimeZone;
+const NEW_YORK: IanaTimeZone = "America/New_York" as IanaTimeZone;
 
 describe("DateTime field validators", () =>
 {
@@ -2154,7 +2158,7 @@ describe("DateTime field validators", () =>
                 expect(result.success).toBe(true);
                 if (result.success)
                 {
-                    expect(result.data.when.zone).toBe("Europe/London");
+                    expect(result.data.when.zone).toBe(LONDON);
                 }
             });
 
@@ -2185,7 +2189,7 @@ describe("DateTime field validators", () =>
                     expect(zoned.day).toBe(15);
                     expect(zoned.hour).toBe(10);
                     expect(zoned.minute).toBe(0);
-                    expect(zoned.zone).toBe("Europe/London");
+                    expect(zoned.zone).toBe(LONDON);
                 }
             });
 
@@ -2210,7 +2214,7 @@ describe("DateTime field validators", () =>
                 expect(result.success).toBe(true);
                 if (result.success)
                 {
-                    expect(result.data.when.zone).toBe("America/New_York");
+                    expect(result.data.when.zone).toBe(NEW_YORK);
                 }
             });
 
@@ -2233,7 +2237,7 @@ describe("DateTime field validators", () =>
                 expect(result.success).toBe(true);
                 if (result.success)
                 {
-                    expect(result.data.when.zone).toBe("UTC");
+                    expect(result.data.when.zone).toBe(UTC);
                 }
             });
 
@@ -2428,7 +2432,7 @@ describe("DateTime field validators", () =>
                 expect(result.success).toBe(true);
                 if (result.success)
                 {
-                    expect(result.data.when.zone).toBe("Europe/London");
+                    expect(result.data.when.zone).toBe(LONDON);
                 }
             });
 

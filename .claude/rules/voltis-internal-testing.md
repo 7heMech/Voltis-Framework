@@ -251,6 +251,8 @@ The framework should support:
 
 Do not build a custom test runner or console abstraction.
 
+**The Bun test runner never type-checks the files it runs** — a fully green suite can still hide type errors in test files. Finishing any change that touches TypeScript therefore includes a clean `bun run typecheck` (`tsc --noEmit`), not just a passing suite — see *Type checking* in the code-quality rules for the command and the type-clean test conventions.
+
 ## Slow tests — the `VOLTIS_TEST_SLOW` gate
 
 Any test case whose **own runtime exceeds ~500ms** must sit behind the slow-test gate, so the default suites stay fast enough to run on every save. Gating is about wall-clock cost, never importance — critical-path coverage may live behind the gate, because automation always opens it (below).

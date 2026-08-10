@@ -73,15 +73,6 @@ class AuditMiddleware extends Middleware
     }
 }
 
-class PremiumMiddleware extends Middleware
-{
-    public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
-    {
-        appendTrail(context, "premium");
-        return next();
-    }
-}
-
 // Typed keys used to wire up groups and aliases in each test.
 const HttpGroup = defineMiddlewareGroups("Web", "Api", "Auth");
 const CalendarGroup = defineMiddlewareGroups("CalendarAdmin", "CalendarPremium");

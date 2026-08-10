@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { Instant, InvalidZoneError, ZonedDateTime } from "voltis/datetime";
+import { type IanaTimeZone, Instant, InvalidZoneError, ZonedDateTime } from "voltis/datetime";
 import { InvalidIsoStringError } from "@voltis/modules/DateTime/Errors/InvalidIsoStringError";
+
+const UTC: IanaTimeZone = "UTC" as IanaTimeZone;
+const LONDON: IanaTimeZone = "Europe/London" as IanaTimeZone;
+const LORD_HOWE: IanaTimeZone = "Australia/Lord_Howe" as IanaTimeZone;
 
 describe("ZonedDateTime.tryFromIso — Result contract integrity", () =>
 {
@@ -94,7 +98,7 @@ describe("ZonedDateTime.tryFromIso — Result contract integrity", () =>
         expect(result.isOk()).toBe(true);
         if (result.isOk())
         {
-            expect(result.value.zone).toBe("Europe/London");
+            expect(result.value.zone).toBe(LONDON);
         }
     });
 
@@ -105,7 +109,7 @@ describe("ZonedDateTime.tryFromIso — Result contract integrity", () =>
         expect(result.isOk()).toBe(true);
         if (result.isOk())
         {
-            expect(result.value.zone).toBe("UTC");
+            expect(result.value.zone).toBe(UTC);
         }
     });
 });
@@ -124,7 +128,7 @@ describe("ZonedDateTime.fromIso — throwing variant", () =>
         expect(zoned.year).toBe(2024);
         expect(zoned.month).toBe(5);
         expect(zoned.day).toBe(9);
-        expect(zoned.zone).toBe("Europe/London");
+        expect(zoned.zone).toBe(LONDON);
     });
 });
 
@@ -147,7 +151,7 @@ describe("ZonedDateTime.of — DST disambiguation across non-standard DST sizes"
         //   - First instance at +11:00 offset (pre-rollback)
         //   - Second instance at +10:30 offset (post-rollback)
         const fields = [2024, 4, 7, 1, 45, 0, 0] as const;
-        const zone = "Australia/Lord_Howe";
+        const zone = LORD_HOWE;
 
         test("'earlier' returns the first instance (+11:00 offset)", () =>
         {
@@ -194,7 +198,7 @@ describe("ZonedDateTime.of — DST disambiguation across non-standard DST sizes"
         // On 6 October 2024 at 02:00 LH, clocks jump forward to
         // 02:30 LH. Wall-clock 02:15 doesn't exist.
         const fields = [2024, 10, 6, 2, 15, 0, 0] as const;
-        const zone = "Australia/Lord_Howe";
+        const zone = LORD_HOWE;
 
         test("'compatible' promotes forward by 30 minutes → 02:45", () =>
         {
@@ -232,7 +236,7 @@ describe("ZonedDateTime.of — DST disambiguation across non-standard DST sizes"
         // On 31 March 2024 at 01:00 GMT, clocks jump forward to
         // 02:00 BST. Wall-clock 01:30 doesn't exist.
         const gapFields = [2024, 3, 31, 1, 30, 0, 0] as const;
-        const zone = "Europe/London";
+        const zone = LONDON;
 
         test("overlap 'earlier' → +01:00 BST (first instance)", () =>
         {
@@ -272,7 +276,7 @@ describe("ZonedDateTime.of — DST disambiguation across non-standard DST sizes"
     {
         test("midday in summer (London BST, no DST nearby)", () =>
         {
-            const result = ZonedDateTime.of(2024, 6, 15, 12, 0, 0, 0, "Europe/London", { disambiguation: "reject" });
+            const result = ZonedDateTime.of(2024, 6, 15, 12, 0, 0, 0, LONDON, { disambiguation: "reject" });
 
             // If overlap detection were incorrectly triggered on
             // unambiguous inputs, this would throw — guard against
@@ -283,7 +287,7 @@ describe("ZonedDateTime.of — DST disambiguation across non-standard DST sizes"
 
         test("midnight in winter (London GMT, no DST nearby)", () =>
         {
-            const result = ZonedDateTime.of(2024, 1, 15, 0, 0, 0, 0, "Europe/London", { disambiguation: "reject" });
+            const result = ZonedDateTime.of(2024, 1, 15, 0, 0, 0, 0, LONDON, { disambiguation: "reject" });
 
             expect(result.hour).toBe(0);
             expect(result.offset.total("minutes")).toBe(0);

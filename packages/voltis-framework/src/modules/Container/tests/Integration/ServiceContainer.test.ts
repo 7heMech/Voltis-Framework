@@ -73,7 +73,7 @@ describe("ServiceContainer integration", () => {
             container.registerFrameworkSingleton(FrameworkSingletonExample, instance);
 
             expect(await container.resolve(FrameworkSingletonExample)).toBe(instance);
-            expect(await container.resolve("FrameworkSingletonExample")).toBe(instance);
+            expect(await container.resolve<FrameworkSingletonExample>("FrameworkSingletonExample")).toBe(instance);
         });
     });
 
@@ -1053,13 +1053,10 @@ describe("ServiceContainer integration", () => {
             const invocationParameterResolver = container.getInvocationParameterResolver();
 
             const args = await invocationParameterResolver.resolveMethodParameters({
-                owningClassMetadata: {
+                owningClassMetadata: createTestClassMetadata({
                     className: "NoOp",
-                    classKey: "modules/NoOp.ts#NoOp",
                     filePath: "modules/NoOp.ts",
-                    constructorParameters: [],
-                    methodParameters: new Map(),
-                },
+                }),
                 methodName: "missing",
                 frameworkParameterProvider: () => undefined,
             });

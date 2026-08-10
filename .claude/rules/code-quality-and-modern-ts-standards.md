@@ -54,6 +54,13 @@ A numeric input's domain is what the value *means* and what its consumers can ca
 - **Add the domain's own bounds on top** — sign (`>= 0` for quantities), finiteness, and any range an external spec mandates. The litmus: if a value can pass validation yet be meaningless to — or silently dropped by — the thing it feeds, the validation is lying.
 - **Do not over-police with taste caps.** Bound at the *mechanical* domain edge (safe integer, non-negative, spec-mandated range) — never at arbitrary "reasonable" limits (e.g. capping an SSE retry at one hour). What is reasonable is the application's call; what is representable and carriable is the framework's.
 
+## Type checking — Bun never checks types, so run tsc
+
+Bun strips types without validating them: `bun test` and `bun run` execute code whose types may be broken, so type errors accumulate silently behind green suites. A passing test run says **nothing** about the types.
+
+- **`bun run typecheck`** (repo root or `packages/voltis-framework`) runs `tsc --noEmit` over the framework's entire source **and test** tree. A clean typecheck is part of "done" for any change touching TypeScript — test files included — swept alongside the code-standards checklist before reporting work complete.
+- Keep tests type-clean with the established conventions: branded-type expectations use `as Brand` casts (file-top consts like `const LONDON: IanaTimeZone = "Europe/London" as IanaTimeZone;`), typed accessors get explicit type arguments (`context.get<string>("key")`, `container.resolve<Service>("Token")`), and `@ts-expect-error` — always with a reason comment — is reserved for deliberately adversarial inputs the type system correctly rejects.
+
 ## API and framework design guidance
 - Design APIs to be clean, intuitive, and pleasant to use
 - Prefer expressive method and property names

@@ -256,7 +256,7 @@ describe("`.optional()` and `.nullable()` are orthogonal — null semantics", ()
             expect(result.success).toBe(true);
             if (result.success)
             {
-                expect(result.data).toBe(null);
+                expect(result.data).toBeNull();
             }
         });
 

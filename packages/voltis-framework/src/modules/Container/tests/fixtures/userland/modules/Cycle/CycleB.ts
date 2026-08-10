@@ -2,7 +2,8 @@ import { CycleA } from "./CycleA";
 
 export class CycleB
 {
-    public constructor(private readonly cycleA: CycleA)
+    public constructor(cycleA: CycleA)
     {
+        void cycleA;
     }
 }

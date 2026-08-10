@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { Clock, FrozenClock, Instant, SystemClock } from "voltis/datetime";
+import { Clock, Duration, FrozenClock, Instant, SystemClock } from "voltis/datetime";
 import { DateTimeFrameworkModule } from "@voltis/modules/DateTime/DateTimeFrameworkModule";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
@@ -80,7 +80,7 @@ describe("DateTimeFrameworkModule — Clock DI registration is transient", () =>
 
         expect(Clock.now().toEpochMilliseconds()).toBe(frozenAt.toEpochMilliseconds());
 
-        Clock.travel({ years: 0, months: 0, days: 1, hours: 0, minutes: 0, seconds: 0 });
+        Clock.travel(Duration.ofDays(1));
 
         const expectedAfterTravel = frozenAt.toEpochMilliseconds() + 24 * 60 * 60 * 1000;
         expect(Clock.now().toEpochMilliseconds()).toBe(expectedAfterTravel);

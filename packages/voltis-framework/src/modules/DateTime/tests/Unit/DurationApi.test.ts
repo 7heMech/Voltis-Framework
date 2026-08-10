@@ -182,6 +182,9 @@ describe("Duration — accessors and toFields", () =>
         const duration = Duration.of({ days: 5 });
         const snapshot = duration.toFields();
 
+        // @ts-expect-error — `toFields()` types every field readonly; this write
+        // deliberately defeats that to prove the returned object is an independent
+        // snapshot, not a live view over the Duration's internal state.
         snapshot.days = 99;
 
         // The original is unchanged.

@@ -658,7 +658,7 @@ describe("Context state map (set / get / has / delete and the state getter)", ()
 
             context.set("tenantId", "acme-corp");
 
-            expect(context.get("tenantId")).toBe("acme-corp");
+            expect(context.get<string>("tenantId")).toBe("acme-corp");
         });
 
         test("an object value is returned by reference identity, not a copy", () =>
@@ -671,7 +671,7 @@ describe("Context state map (set / get / has / delete and the state getter)", ()
 
             context.set("user", authenticatedUser);
 
-            expect(context.get("user")).toBe(authenticatedUser);
+            expect(context.get<typeof authenticatedUser>("user")).toBe(authenticatedUser);
         });
 
         test("setting the same key twice overwrites with the most recent value", () =>
@@ -681,7 +681,7 @@ describe("Context state map (set / get / has / delete and the state getter)", ()
             context.set("stage", "first");
             context.set("stage", "second");
 
-            expect(context.get("stage")).toBe("second");
+            expect(context.get<string>("stage")).toBe("second");
         });
     });
 
@@ -815,7 +815,7 @@ describe("Context state map (set / get / has / delete and the state getter)", ()
 
             context.state.set("viaGetter", "written");
 
-            expect(context.get("viaGetter")).toBe("written");
+            expect(context.get<string>("viaGetter")).toBe("written");
         });
 
         test("a delete through the state getter is reflected by has()", () =>
