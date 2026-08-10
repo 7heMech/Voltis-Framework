@@ -88,17 +88,24 @@ The response carries a standard WHATWG `Headers` object, with chainable mutators
 | Method | Behaviour |
 | --- | --- |
 | `setHeader(name, value)` | Set (replace) a header |
+| `setHeaders(record)` | Set (replace) several headers from a `Record<string, string>` |
 | `appendHeader(name, value)` | Append a value (for repeatable headers) |
+| `appendHeaders(record)` | Append several headers from a `Record<string, string>` |
 | `removeHeader(name)` | Remove a header |
+| `removeHeaders(...names)` | Remove several headers |
 | `setContentType(value)` | Shorthand for setting `Content-Type` |
 | `headers` *(getter)* | The raw `Headers` object |
 
 ```typescript
 return context.response
-    .setHeader("X-Request-Id", requestId)
-    .setHeader("Cache-Control", "no-store")
+    .setHeaders({
+        "X-Request-Id": requestId,
+        "Cache-Control": "no-store",
+    })
     .json(payload);
 ```
+
+The bulk mutators are atomic: the whole batch is validated first, so one invalid header name or value throws a `TypeError` naming the offending header (the platform's original error rides on `cause`) and leaves the response's headers exactly as they were — nothing is applied partially. The rejected *value* is never echoed in the message, so an injection payload cannot ride an error into your logs. Each record entry follows the same semantics as its single-header counterpart, and a record carries at most one value per name, so appending several values to the *same* header remains repeated `appendHeader` calls.
 
 Because every mutator returns `this`, header configuration and the body helper read as one fluent statement. Framework middleware (CORS, response timing, the auto-stamped `Date` header) also writes to this same instance on the way out — which is exactly why handlers must return `context.response` rather than a fresh object.
 

@@ -138,11 +138,55 @@ export class HttpResponse
     }
 
     /**
+     * Set several response headers in one call — replace semantics per key,
+     * identical to calling {@link setHeader} for each entry. The whole batch
+     * is validated before any header is written: one invalid name or value
+     * throws a `TypeError` naming the offending header (the platform's
+     * original error rides on `cause`) and leaves the response's headers
+     * untouched. Entries apply in the record's own iteration order, so keys
+     * differing only by case target the same header and the last one wins.
+     */
+    public setHeaders(headers: Readonly<Record<string, string>>): this
+    {
+        const headerEntries = Object.entries(headers);
+
+        this.assertValidHeaderEntries(headerEntries);
+
+        for (const [headerName, headerValue] of headerEntries)
+        {
+            this.responseHeaders.set(headerName, headerValue);
+        }
+
+        return this;
+    }
+
+    /**
      * Append a response header value
      */
     public appendHeader(name: string, value: string): this
     {
         this.responseHeaders.append(name, value);
+        return this;
+    }
+
+    /**
+     * Append several response headers in one call — append semantics per key,
+     * identical to calling {@link appendHeader} for each entry, with the same
+     * validate-the-whole-batch-first contract as {@link setHeaders}. A record
+     * carries at most one value per name, so appending several values to the
+     * SAME header remains repeated {@link appendHeader} calls.
+     */
+    public appendHeaders(headers: Readonly<Record<string, string>>): this
+    {
+        const headerEntries = Object.entries(headers);
+
+        this.assertValidHeaderEntries(headerEntries);
+
+        for (const [headerName, headerValue] of headerEntries)
+        {
+            this.responseHeaders.append(headerName, headerValue);
+        }
+
         return this;
     }
 
@@ -153,6 +197,87 @@ export class HttpResponse
     {
         this.responseHeaders.delete(name);
         return this;
+    }
+
+    /**
+     * Remove several response headers in one call — identical to calling
+     * {@link removeHeader} for each name, with the same
+     * validate-the-whole-batch-first contract as {@link setHeaders}. Names
+     * that were never set are ignored, as with {@link removeHeader}.
+     */
+    public removeHeaders(...headerNames: string[]): this
+    {
+        this.assertValidHeaderNames(headerNames);
+
+        for (const headerName of headerNames)
+        {
+            this.responseHeaders.delete(headerName);
+        }
+
+        return this;
+    }
+
+    /**
+     * Guard for the bulk header mutators: replaying the batch against a
+     * scratch `Headers` object applies the exact validation the real write
+     * would, so an invalid entry throws before any header on the response has
+     * been touched — the platform is the validator, never a hand-rolled
+     * approximation that could drift from it.
+     */
+    private assertValidHeaderEntries(headerEntries: ReadonlyArray<readonly [string, string]>): void
+    {
+        const validationProbe = new Headers();
+
+        for (const [headerName, headerValue] of headerEntries)
+        {
+            try
+            {
+                validationProbe.set(headerName, headerValue);
+            }
+            catch (validationError)
+            {
+                HttpResponse.failBatchValidation(headerName, validationError);
+            }
+        }
+    }
+
+    /**
+     * Name-only twin of {@link assertValidHeaderEntries} for the removal
+     * path — `Headers.delete` validates names exactly like the write paths.
+     */
+    private assertValidHeaderNames(headerNames: readonly string[]): void
+    {
+        const validationProbe = new Headers();
+
+        for (const headerName of headerNames)
+        {
+            try
+            {
+                validationProbe.delete(headerName);
+            }
+            catch (validationError)
+            {
+                HttpResponse.failBatchValidation(headerName, validationError);
+            }
+        }
+    }
+
+    /**
+     * Shared failure path for the batch-validation probes: rethrows as a
+     * `TypeError` naming the offending header — the one thing a caller of a
+     * bulk call needs to act on — with the platform's original error as
+     * `cause`. The name is JSON-stringified because a rejected name can
+     * itself carry control characters and this message lands in logs; the
+     * header's VALUE is deliberately never echoed, since a rejected value is
+     * exactly the kind of payload (CRLF injection) that must not be copied
+     * into log output.
+     */
+    private static failBatchValidation(headerName: string, validationError: unknown): never
+    {
+        throw new TypeError(
+            `Header ${JSON.stringify(headerName)} was rejected by the batch validation.`,
+            { cause: validationError }
+        );
     }
 
     /**
