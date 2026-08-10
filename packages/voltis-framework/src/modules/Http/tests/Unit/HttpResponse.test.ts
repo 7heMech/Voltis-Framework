@@ -775,6 +775,201 @@ describe("HttpResponse", () => {
             });
         });
 
+        describe("setHeaders", () => {
+            test("sets every header in the record in one call", () => {
+                const response = new HttpResponse();
+
+                response.setHeaders({
+                    "X-Request-Id": "abc-123",
+                    "Cache-Control": "no-store",
+                    "X-Frame-Options": "DENY",
+                });
+
+                expect(response.headers.get("X-Request-Id")).toBe("abc-123");
+                expect(response.headers.get("Cache-Control")).toBe("no-store");
+                expect(response.headers.get("X-Frame-Options")).toBe("DENY");
+            });
+
+            test("replaces an existing value rather than accumulating — bulk set is the setHeader chain, not append", () => {
+                const response = new HttpResponse();
+                response.setHeader("X-Role", "guest");
+
+                response.setHeaders({ "X-Role": "admin" });
+
+                expect(response.headers.get("X-Role")).toBe("admin");
+            });
+
+            test("keys differing only by case target the same header — the record's later entry wins", () => {
+                // Header names are case-insensitive in the Headers API, so two
+                // record keys that differ only by case are one header on the
+                // wire. The record's iteration order decides the survivor,
+                // mirroring the equivalent setHeader chain.
+                const response = new HttpResponse();
+
+                response.setHeaders({ "x-collide": "first", "X-Collide": "second" });
+
+                expect(response.headers.get("X-COLLIDE")).toBe("second");
+            });
+
+            test("an empty record is a no-op that still returns `this`", () => {
+                const response = new HttpResponse();
+                response.setHeader("X-Untouched", "kept");
+
+                expect(response.setHeaders({})).toBe(response);
+                expect(response.headers.get("X-Untouched")).toBe("kept");
+            });
+
+            test("returns `this` for fluent chaining", () => {
+                const response = new HttpResponse();
+
+                expect(response.setHeaders({ "X-A": "1" })).toBe(response);
+            });
+
+            test("an invalid header name anywhere in the batch throws before any entry is applied — and the rejection is the name check", () => {
+                // The bulk form is atomic: the whole record is validated
+                // against the platform's own rules first, so a bad entry can
+                // never leave the response half-mutated the way an equivalent
+                // setHeader chain would (entries before the bad one applied,
+                // entries after it lost).
+                const response = new HttpResponse();
+
+                expect(() => response.setHeaders({
+                    "X-Applied-First": "1",
+                    "bad name": "2",
+                    "X-Applied-Last": "3",
+                })).toThrow(TypeError);
+                expect(() => response.setHeaders({
+                    "X-Applied-First": "1",
+                    "bad name": "2",
+                    "X-Applied-Last": "3",
+                })).toThrow("Invalid header name");
+
+                expect(response.headers.get("X-Applied-First")).toBeNull();
+                expect(response.headers.get("X-Applied-Last")).toBeNull();
+            });
+
+            test("a CRLF-bearing value anywhere in the batch throws before any entry is applied — and the rejection is the value check", () => {
+                // Header-splitting payloads must never land partially: the
+                // invalid value fails the batch validation, so the valid
+                // sibling entry is not applied either.
+                const response = new HttpResponse();
+
+                expect(() => response.setHeaders({
+                    "X-Valid": "ok",
+                    "X-Evil": "value\r\nInjected-Header: attack",
+                })).toThrow("invalid value");
+
+                expect(response.headers.get("X-Valid")).toBeNull();
+                expect(response.headers.get("X-Evil")).toBeNull();
+            });
+
+            test("a `__proto__` key is applied as a literal header, never a prototype write", () => {
+                // Underscores are legal token characters, so `__proto__` is a
+                // valid — if odd — header name. Object.entries walks own
+                // enumerable keys only, so the entry lands in the Headers map
+                // of this response and leaks to no other instance.
+                const response = new HttpResponse();
+
+                response.setHeaders({ ["__proto__"]: "proto-value" });
+
+                expect(response.headers.get("__proto__")).toBe("proto-value");
+                expect(new HttpResponse().headers.get("__proto__")).toBeNull();
+            });
+        });
+
+        describe("appendHeaders", () => {
+            test("appends every entry, joining with an existing value instead of replacing it", () => {
+                const response = new HttpResponse();
+                response.appendHeader("X-Token", "first");
+
+                response.appendHeaders({ "X-Token": "second", "X-Other": "solo" });
+
+                expect(response.headers.get("X-Token")).toBe("first, second");
+                expect(response.headers.get("X-Other")).toBe("solo");
+            });
+
+            test("behaves as a plain set for headers that are not present yet", () => {
+                const response = new HttpResponse();
+
+                response.appendHeaders({ "X-Fresh": "value" });
+
+                expect(response.headers.get("X-Fresh")).toBe("value");
+            });
+
+            test("returns `this` for fluent chaining", () => {
+                const response = new HttpResponse();
+
+                expect(response.appendHeaders({ "X-B": "1" })).toBe(response);
+            });
+
+            test("an invalid entry anywhere in the batch throws before anything is appended", () => {
+                // Atomicity matters even more for append than for set: a
+                // partial apply would not merely leave a header missing — it
+                // would leave an existing header holding an appended value the
+                // caller cannot distinguish from a completed call.
+                const response = new HttpResponse();
+                response.appendHeader("X-Keep", "original");
+
+                expect(() => response.appendHeaders({
+                    "X-Keep": "more",
+                    "bad name": "x",
+                })).toThrow("Invalid header name");
+
+                expect(response.headers.get("X-Keep")).toBe("original");
+            });
+
+            test("an empty record is a no-op that still returns `this`", () => {
+                const response = new HttpResponse();
+
+                expect(response.appendHeaders({})).toBe(response);
+            });
+        });
+
+        describe("removeHeaders", () => {
+            test("removes every named header in one call, leaving unnamed headers in place", () => {
+                const response = new HttpResponse();
+                response.setHeader("X-One", "1").setHeader("X-Two", "2").setHeader("X-Three", "3");
+
+                response.removeHeaders("X-One", "X-Three");
+
+                expect(response.headers.get("X-One")).toBeNull();
+                expect(response.headers.get("X-Two")).toBe("2");
+                expect(response.headers.get("X-Three")).toBeNull();
+            });
+
+            test("is safe and a no-op for names that were never set", () => {
+                const response = new HttpResponse();
+
+                expect(() => response.removeHeaders("X-Never", "X-Also-Never")).not.toThrow();
+            });
+
+            test("calling with no names is a no-op that still returns `this`", () => {
+                const response = new HttpResponse();
+                response.setHeader("X-Kept", "value");
+
+                expect(response.removeHeaders()).toBe(response);
+                expect(response.headers.get("X-Kept")).toBe("value");
+            });
+
+            test("returns `this` for fluent chaining", () => {
+                const response = new HttpResponse();
+
+                expect(response.removeHeaders("X-D")).toBe(response);
+            });
+
+            test("an invalid name anywhere in the batch throws before any header is removed", () => {
+                // Removal validates names exactly like the write paths — the
+                // platform Headers API rejects malformed names on delete too —
+                // so a bad name leaves the batch's valid targets in place.
+                const response = new HttpResponse();
+                response.setHeader("X-Target", "still-here");
+
+                expect(() => response.removeHeaders("X-Target", "bad name")).toThrow("Invalid header name");
+
+                expect(response.headers.get("X-Target")).toBe("still-here");
+            });
+        });
+
         describe("setStatus / setBody / setContentType return `this`", () => {
             test("setStatus applies the status and returns `this`", () => {
                 const response = new HttpResponse();
