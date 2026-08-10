@@ -896,6 +896,18 @@ describe("HttpResponse", () => {
                 expect(response.headers.get("X-Fresh")).toBe("value");
             });
 
+            test("keys differing only by case append to the same header — both values land joined", () => {
+                // The append twin of the setHeaders case-collision contract:
+                // two record keys that differ only by case target one header
+                // on the wire, and append semantics keep both values in
+                // iteration order instead of last-wins.
+                const response = new HttpResponse();
+
+                response.appendHeaders({ "x-collide": "first", "X-Collide": "second" });
+
+                expect(response.headers.get("X-COLLIDE")).toBe("first, second");
+            });
+
             test("returns `this` for fluent chaining", () => {
                 const response = new HttpResponse();
 
@@ -941,6 +953,18 @@ describe("HttpResponse", () => {
                 const response = new HttpResponse();
 
                 expect(() => response.removeHeaders("X-Never", "X-Also-Never")).not.toThrow();
+            });
+
+            test("removal is case-insensitive — a lowercase name removes a header set with different casing", () => {
+                // Header names are case-insensitive throughout the Headers
+                // API; removal must target the header regardless of the
+                // casing used when it was set.
+                const response = new HttpResponse();
+                response.setHeader("X-Mixed-Case", "value");
+
+                response.removeHeaders("x-mixed-case");
+
+                expect(response.headers.get("X-Mixed-Case")).toBeNull();
             });
 
             test("calling with no names is a no-op that still returns `this`", () => {
