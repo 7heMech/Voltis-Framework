@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
+import type { ArrayField } from "@voltis/modules/Validation/Fields/ArrayField";
 import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 import { v } from "@voltis/modules/Validation/Helpers/v";
 
@@ -245,7 +246,7 @@ describe("RequestValidation", () => {
             class CustomRequest extends RequestValidation
             {
                 public override schema(): SchemaValidator<{
-                    tags: ReturnType<typeof v.array>;
+                    tags: ArrayField<ReturnType<typeof v.string>>;
                 }>
                 {
                     return v.schema({
@@ -400,7 +401,7 @@ describe("RequestValidation", () => {
             class NestedRequest extends RequestValidation
             {
                 public override schema(): SchemaValidator<{
-                    user: ReturnType<typeof v.schema>;
+                    user: SchemaValidator<{ email: ReturnType<typeof v.string> }>;
                 }>
                 {
                     return v.schema({
@@ -432,7 +433,7 @@ describe("RequestValidation", () => {
             class NestedRequest extends RequestValidation
             {
                 public override schema(): SchemaValidator<{
-                    user: ReturnType<typeof v.schema>;
+                    user: SchemaValidator<{ email: ReturnType<typeof v.string> }>;
                 }>
                 {
                     return v.schema({
