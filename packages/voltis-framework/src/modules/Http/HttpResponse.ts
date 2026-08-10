@@ -141,7 +141,8 @@ export class HttpResponse
      * Set several response headers in one call — replace semantics per key,
      * identical to calling {@link setHeader} for each entry. The whole batch
      * is validated before any header is written: one invalid name or value
-     * throws the platform's `TypeError` and leaves the response's headers
+     * throws a `TypeError` naming the offending header (the platform's
+     * original error rides on `cause`) and leaves the response's headers
      * untouched. Entries apply in the record's own iteration order, so keys
      * differing only by case target the same header and the last one wins.
      */
@@ -229,7 +230,14 @@ export class HttpResponse
 
         for (const [headerName, headerValue] of headerEntries)
         {
-            validationProbe.set(headerName, headerValue);
+            try
+            {
+                validationProbe.set(headerName, headerValue);
+            }
+            catch (validationError)
+            {
+                HttpResponse.failBatchValidation(headerName, validationError);
+            }
         }
     }
 
@@ -243,8 +251,33 @@ export class HttpResponse
 
         for (const headerName of headerNames)
         {
-            validationProbe.delete(headerName);
+            try
+            {
+                validationProbe.delete(headerName);
+            }
+            catch (validationError)
+            {
+                HttpResponse.failBatchValidation(headerName, validationError);
+            }
         }
+    }
+
+    /**
+     * Shared failure path for the batch-validation probes: rethrows as a
+     * `TypeError` naming the offending header — the one thing a caller of a
+     * bulk call needs to act on — with the platform's original error as
+     * `cause`. The name is JSON-stringified because a rejected name can
+     * itself carry control characters and this message lands in logs; the
+     * header's VALUE is deliberately never echoed, since a rejected value is
+     * exactly the kind of payload (CRLF injection) that must not be copied
+     * into log output.
+     */
+    private static failBatchValidation(headerName: string, validationError: unknown): never
+    {
+        throw new TypeError(
+            `Header ${JSON.stringify(headerName)} was rejected by the batch validation.`,
+            { cause: validationError }
+        );
     }
 
     /**

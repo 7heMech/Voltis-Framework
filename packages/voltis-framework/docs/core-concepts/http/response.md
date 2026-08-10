@@ -105,7 +105,7 @@ return context.response
     .json(payload);
 ```
 
-The bulk mutators are atomic: the whole batch is validated first, so one invalid header name or value throws a `TypeError` and leaves the response's headers exactly as they were — nothing is applied partially. Each record entry follows the same semantics as its single-header counterpart, and a record carries at most one value per name, so appending several values to the *same* header remains repeated `appendHeader` calls.
+The bulk mutators are atomic: the whole batch is validated first, so one invalid header name or value throws a `TypeError` naming the offending header (the platform's original error rides on `cause`) and leaves the response's headers exactly as they were — nothing is applied partially. The rejected *value* is never echoed in the message, so an injection payload cannot ride an error into your logs. Each record entry follows the same semantics as its single-header counterpart, and a record carries at most one value per name, so appending several values to the *same* header remains repeated `appendHeader` calls.
 
 Because every mutator returns `this`, header configuration and the body helper read as one fluent statement. Framework middleware (CORS, response timing, the auto-stamped `Date` header) also writes to this same instance on the way out — which is exactly why handlers must return `context.response` rather than a fresh object.
 

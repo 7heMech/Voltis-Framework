@@ -825,39 +825,65 @@ describe("HttpResponse", () => {
                 expect(response.setHeaders({ "X-A": "1" })).toBe(response);
             });
 
-            test("an invalid header name anywhere in the batch throws before any entry is applied — and the rejection is the name check", () => {
+            test("an invalid header name anywhere in the batch throws before any entry is applied — naming the offending header", () => {
                 // The bulk form is atomic: the whole record is validated
                 // against the platform's own rules first, so a bad entry can
                 // never leave the response half-mutated the way an equivalent
                 // setHeader chain would (entries before the bad one applied,
-                // entries after it lost).
+                // entries after it lost). The framework-owned message names
+                // the rejected header — the one thing a caller of a bulk call
+                // needs — and the platform's original error rides on `cause`.
                 const response = new HttpResponse();
 
-                expect(() => response.setHeaders({
-                    "X-Applied-First": "1",
-                    "bad name": "2",
-                    "X-Applied-Last": "3",
-                })).toThrow(TypeError);
-                expect(() => response.setHeaders({
-                    "X-Applied-First": "1",
-                    "bad name": "2",
-                    "X-Applied-Last": "3",
-                })).toThrow("Invalid header name");
+                let caughtError: unknown;
+                try
+                {
+                    response.setHeaders({
+                        "X-Applied-First": "1",
+                        "bad name": "2",
+                        "X-Applied-Last": "3",
+                    });
+                }
+                catch (error)
+                {
+                    caughtError = error;
+                }
+
+                expect(caughtError).toBeInstanceOf(TypeError);
+                expect((caughtError as TypeError).message).toBe('Header "bad name" was rejected by the batch validation.');
+                expect((caughtError as TypeError).cause).toBeInstanceOf(TypeError);
 
                 expect(response.headers.get("X-Applied-First")).toBeNull();
                 expect(response.headers.get("X-Applied-Last")).toBeNull();
             });
 
-            test("a CRLF-bearing value anywhere in the batch throws before any entry is applied — and the rejection is the value check", () => {
+            test("a CRLF-bearing value anywhere in the batch throws before any entry is applied — without echoing the payload value", () => {
                 // Header-splitting payloads must never land partially: the
                 // invalid value fails the batch validation, so the valid
-                // sibling entry is not applied either.
+                // sibling entry is not applied either. The error names the
+                // header — `X-Evil` is a VALID name, so only its value can
+                // have been rejected — but deliberately never echoes the
+                // value itself: the value IS the injection payload, and the
+                // message lands in logs.
                 const response = new HttpResponse();
 
-                expect(() => response.setHeaders({
-                    "X-Valid": "ok",
-                    "X-Evil": "value\r\nInjected-Header: attack",
-                })).toThrow("invalid value");
+                let caughtError: unknown;
+                try
+                {
+                    response.setHeaders({
+                        "X-Valid": "ok",
+                        "X-Evil": "value\r\nInjected-Header: attack",
+                    });
+                }
+                catch (error)
+                {
+                    caughtError = error;
+                }
+
+                expect(caughtError).toBeInstanceOf(TypeError);
+                expect((caughtError as TypeError).message).toBe('Header "X-Evil" was rejected by the batch validation.');
+                expect((caughtError as TypeError).message).not.toContain("Injected-Header");
+                expect((caughtError as TypeError).cause).toBeInstanceOf(TypeError);
 
                 expect(response.headers.get("X-Valid")).toBeNull();
                 expect(response.headers.get("X-Evil")).toBeNull();
@@ -925,7 +951,7 @@ describe("HttpResponse", () => {
                 expect(() => response.appendHeaders({
                     "X-Keep": "more",
                     "bad name": "x",
-                })).toThrow("Invalid header name");
+                })).toThrow('Header "bad name" was rejected by the batch validation.');
 
                 expect(response.headers.get("X-Keep")).toBe("original");
             });
@@ -988,7 +1014,7 @@ describe("HttpResponse", () => {
                 const response = new HttpResponse();
                 response.setHeader("X-Target", "still-here");
 
-                expect(() => response.removeHeaders("X-Target", "bad name")).toThrow("Invalid header name");
+                expect(() => response.removeHeaders("X-Target", "bad name")).toThrow('Header "bad name" was rejected by the batch validation.');
 
                 expect(response.headers.get("X-Target")).toBe("still-here");
             });
