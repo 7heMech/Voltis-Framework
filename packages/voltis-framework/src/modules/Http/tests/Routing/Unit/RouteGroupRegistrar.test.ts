@@ -5,6 +5,7 @@ import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
+import { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
@@ -482,6 +483,218 @@ describe("RouteGroupRegistrar", () => {
 
             expect(metadata.produces).toEqual([MediaType.Json, MediaType.Xml]);
             expect(Object.isFrozen(metadata.produces)).toBe(true);
+        });
+    });
+
+    describe("securityHeaders inheritance and isolation", () => {
+        test("seeds routes registered directly on the root with the INHERIT mode, so undeclared routes stamp the configured defaults", () => {
+            // The root group seeds a fresh INHERIT holder (createRoot), so a
+            // route that never opts out carries the stamp-the-defaults stance.
+            const { registrar, registrations } = createTrackingRegistrar();
+
+            RouteGroupRegistrar.createRoot(registrar).get("/users", noopHandler);
+
+            expect(registrations[0]?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.INHERIT);
+        });
+
+        test("records a route builder's own .withoutSecurityHeaders() as the DISABLED mode on that route's metadata", () => {
+            const { registrar, registrations } = createTrackingRegistrar();
+
+            RouteGroupRegistrar.createRoot(registrar)
+                .get("/embed", noopHandler)
+                .withoutSecurityHeaders();
+
+            expect(registrations[0]?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
+        });
+
+        test("Regression: a single route's .withoutSecurityHeaders() is isolated to that route and never leaks into its siblings", () => {
+            // The key sibling-isolation guarantee. registerGroupedRoute clones
+            // the group's holder per route (cloneRouteSecurityHeadersDefinition),
+            // so flipping one route's mode via its builder must not contaminate
+            // a sibling registered from the same group. Without the per-route
+            // clone, both routes would share one holder and the sibling would
+            // wrongly stop stamping defaults too.
+            const { registrar, registrations } = createTrackingRegistrar();
+            const rootGroup = RouteGroupRegistrar.createRoot(registrar);
+
+            rootGroup.get("/embed", noopHandler).withoutSecurityHeaders();
+            rootGroup.get("/sibling", noopHandler);
+
+            expect(registrations[0]?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
+            // The sibling, declared on the same root group, must still inherit.
+            expect(registrations[1]?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.INHERIT);
+        });
+
+        test("Regression: two routes' securityHeaders holders are distinct instances, not a shared reference", () => {
+            // Stronger form of the sibling-isolation contract: even before any
+            // opt-out, each route must own a fresh holder. A shared reference
+            // would make the per-route clone pointless — flipping one route's
+            // mode would be observable on the other.
+            const { registrar, registrations } = createTrackingRegistrar();
+            const rootGroup = RouteGroupRegistrar.createRoot(registrar);
+
+            rootGroup.get("/first", noopHandler);
+            rootGroup.get("/second", noopHandler);
+
+            expect(registrations[0]?.metadata.securityHeaders).not.toBe(
+                registrations[1]?.metadata.securityHeaders
+            );
+        });
+
+        test("a group-level .withoutSecurityHeaders() is inherited by every route registered inside the group", () => {
+            const { registrar, registrations } = createTrackingRegistrar();
+
+            RouteGroupRegistrar.createRoot(registrar).group("/embeds", (embedGroup) => {
+                // The opt-out precedes the registrations: each route clones the
+                // group's holder at registration time, so the DISABLED state is
+                // in place when the routes are declared.
+                embedGroup.withoutSecurityHeaders();
+                embedGroup.get("/frame", noopHandler);
+                embedGroup.post("/frame", noopHandler);
+            });
+
+            expect(registrations).toHaveLength(2);
+            expect(registrations[0]?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
+            expect(registrations[1]?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
+        });
+
+        test("a child group inherits its parent group's opt-out — a parent-level .withoutSecurityHeaders() covers everything nested inside", () => {
+            const { registrar, registrations } = createTrackingRegistrar();
+
+            RouteGroupRegistrar.createRoot(registrar).group("/embeds", (embedGroup) => {
+                embedGroup.withoutSecurityHeaders();
+                embedGroup.group("/v2", (versionedGroup) => {
+                    versionedGroup.get("/frame", noopHandler);
+                });
+            });
+
+            expect(registrations[0]?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
+        });
+
+        test("a sibling group of an opted-out group keeps the INHERIT mode — one group's opt-out never crosses to its peers", () => {
+            const { registrar, registrations } = createTrackingRegistrar();
+            const rootGroup = RouteGroupRegistrar.createRoot(registrar);
+
+            rootGroup.group("/embeds", (embedGroup) => {
+                embedGroup.withoutSecurityHeaders();
+                embedGroup.get("/frame", noopHandler);
+            });
+            rootGroup.group("/api", (apiGroup) => {
+                apiGroup.get("/users", noopHandler);
+            });
+
+            const embedRoute = registrations.find((registration) => registration.path === "/embeds/frame");
+            const apiRoute = registrations.find((registration) => registration.path === "/api/users");
+
+            expect(embedRoute?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
+            expect(apiRoute?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.INHERIT);
+        });
+
+        test("does not leak a child group's opt-out back up to a sibling route on the parent group", () => {
+            // Inheritance flows strictly downward. The child group clones the
+            // parent's holder, so its own opt-out mutates the clone, never the
+            // parent's state — the produces back-flow case is the parallel.
+            const { registrar, registrations } = createTrackingRegistrar();
+
+            RouteGroupRegistrar.createRoot(registrar).group("/api", (apiGroup) => {
+                apiGroup.group("/embeds", (embedGroup) => {
+                    embedGroup.withoutSecurityHeaders();
+                    embedGroup.get("/frame", noopHandler);
+                });
+
+                // Declared on the parent /api group, after the child group
+                // opted out: it must still inherit the defaults.
+                apiGroup.get("/health", noopHandler);
+            });
+
+            const embedRoute = registrations.find((registration) => registration.path === "/api/embeds/frame");
+            const parentRoute = registrations.find((registration) => registration.path === "/api/health");
+
+            expect(embedRoute?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
+            expect(parentRoute?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.INHERIT);
+        });
+    });
+
+    describe("securityHeaders metadata after Router compilation", () => {
+        test("freezes the securityHeaders holder with the INHERIT default locked in on routes built via the Router root path", () => {
+            // freezeRouteDefinitions() must freeze metadata.securityHeaders so
+            // a compiled route's stance cannot be flipped at request time.
+            // Exercised via the real Router root path (router.get), not only
+            // via groups, since the root path constructs its own metadata.
+            const router = new Router();
+
+            router.get("/users", noopRouteHandler);
+            router.compile(createTestServiceContainer());
+
+            const metadata = resolveCompiledRouteMetadata(router, "/users");
+
+            expect(metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.INHERIT);
+            expect(Object.isFrozen(metadata.securityHeaders)).toBe(true);
+        });
+
+        test("freezes the DISABLED mode on an opted-out route built via the Router group path", () => {
+            // The group path constructs metadata.securityHeaders separately
+            // from the root path; both must arrive frozen post-compile, and
+            // the opt-out declared before compile survives into the frozen
+            // holder.
+            const router = new Router();
+
+            router.group("/embeds", (embedGroup) => {
+                embedGroup.get("/frame", noopRouteHandler).withoutSecurityHeaders();
+            });
+            router.compile(createTestServiceContainer());
+
+            const metadata = resolveCompiledRouteMetadata(router, "/embeds/frame");
+
+            expect(metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
+            expect(Object.isFrozen(metadata.securityHeaders)).toBe(true);
+        });
+
+        test("calling .withoutSecurityHeaders() on a held builder after compile() throws the routes-compiled guard, and the compiled route still stamps defaults", () => {
+            // Pin the failure path: the mutation guard fires BEFORE the method
+            // touches the now-frozen holder, so the router's own guard message
+            // is what surfaces — never the frozen holder's readonly-property
+            // TypeError. A bare toThrow() could not tell the two gates apart.
+            const router = new Router();
+            const heldBuilder = router.get("/users", noopRouteHandler);
+            router.compile(createTestServiceContainer());
+
+            expect(() => heldBuilder.withoutSecurityHeaders()).toThrow(
+                "Cannot modify routes after the router has been compiled."
+            );
+
+            // The refused opt-out changed nothing: the compiled route keeps
+            // the INHERIT stance it was frozen with.
+            const metadata = resolveCompiledRouteMetadata(router, "/users");
+
+            expect(metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.INHERIT);
+        });
+
+        test("Regression: a direct write to a compiled route's frozen securityHeaders holder throws a readonly-property TypeError instead of silently flipping the mode", () => {
+            // The holder's `mode` stays type-level mutable (the builder flips
+            // it pre-compile), so the runtime freeze is the only thing standing
+            // between a stray post-compile write and a route silently dropping
+            // its hardening. ESM modules are strict mode, so the write throws.
+            //
+            // Pin the failure path: first confirm the holder exists, carries
+            // the expected mode, and is frozen — then assert the *frozen-
+            // property* message ("readonly property"), which only the frozen-
+            // holder rejection path emits.
+            const router = new Router();
+
+            router.get("/users", noopRouteHandler);
+            router.compile(createTestServiceContainer());
+
+            const metadata = resolveCompiledRouteMetadata(router, "/users");
+
+            expect(metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.INHERIT);
+            expect(Object.isFrozen(metadata.securityHeaders)).toBe(true);
+
+            expect(() => {
+                metadata.securityHeaders.mode = RouteSecurityHeadersMode.DISABLED;
+            }).toThrow(/readonly property/i);
+
+            expect(metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.INHERIT);
         });
     });
 });

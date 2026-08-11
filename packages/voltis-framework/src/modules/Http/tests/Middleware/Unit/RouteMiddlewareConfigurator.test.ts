@@ -9,6 +9,7 @@ import {
 } from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
 import { RouteCorsMode, createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
+import { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
 import { createInheritedRouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import { createEmptyRouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
@@ -50,6 +51,11 @@ class TestRouteMiddlewareConfigurator extends RouteMiddlewareConfigurator
     public get corsDefinition()
     {
         return this.routeCorsDefinition;
+    }
+
+    public get securityHeadersDefinition()
+    {
+        return this.routeSecurityHeadersDefinition;
     }
 
     public get producesDefinition()
@@ -323,6 +329,65 @@ describe("RouteMiddlewareConfigurator", () => {
             configurator.produces(MediaType.Json);
 
             expect(configurator.producesDefinition).toEqual([MediaType.Json, MediaType.Json]);
+        });
+    });
+
+    describe(".withoutSecurityHeaders() security-header opt-out", () => {
+        test("a fresh configurator starts in the INHERIT mode — stamping the configured defaults is the default stance", () => {
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            expect(configurator.securityHeadersDefinition.mode).toBe(RouteSecurityHeadersMode.INHERIT);
+        });
+
+        test("flips the definition's mode from INHERIT to DISABLED and calls the mutation guard exactly once", () => {
+            let mutationGuardCallCount = 0;
+            const configurator = new TestRouteMiddlewareConfigurator(() => {
+                mutationGuardCallCount++;
+            });
+
+            configurator.withoutSecurityHeaders();
+
+            expect(mutationGuardCallCount).toBe(1);
+            expect(configurator.securityHeadersDefinition.mode).toBe(RouteSecurityHeadersMode.DISABLED);
+        });
+
+        test("returns the same configurator for chaining, like the other fluent configurators", () => {
+            const configurator = new TestRouteMiddlewareConfigurator(() => {});
+
+            const returned = configurator.withoutSecurityHeaders();
+
+            expect(returned).toBe(configurator);
+        });
+
+        test("a repeated call keeps the mode DISABLED and still consults the mutation guard per invocation", () => {
+            // The opt-out is a scalar flip, not an accumulator — a second call
+            // is a harmless no-op for the mode, but every call is still a
+            // mutation attempt and must pass the frozen-route gate.
+            let mutationGuardCallCount = 0;
+            const configurator = new TestRouteMiddlewareConfigurator(() => {
+                mutationGuardCallCount++;
+            });
+
+            configurator.withoutSecurityHeaders();
+            configurator.withoutSecurityHeaders();
+
+            expect(mutationGuardCallCount).toBe(2);
+            expect(configurator.securityHeadersDefinition.mode).toBe(RouteSecurityHeadersMode.DISABLED);
+        });
+
+        test("Regression: a throwing mutation guard prevents the opt-out — the mode stays INHERIT", () => {
+            // The guard fires before the mode flip, so when the router is
+            // frozen (guard throws) the definition must still stamp defaults —
+            // the same guard-before-mutation ordering pinned for middleware()
+            // and produces().
+            const configurator = new TestRouteMiddlewareConfigurator(() => {
+                throw new Error("Routes are frozen.");
+            });
+
+            expect(() => {
+                configurator.withoutSecurityHeaders();
+            }).toThrow("Routes are frozen.");
+            expect(configurator.securityHeadersDefinition.mode).toBe(RouteSecurityHeadersMode.INHERIT);
         });
     });
 });

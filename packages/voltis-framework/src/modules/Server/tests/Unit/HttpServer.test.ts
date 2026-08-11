@@ -516,6 +516,52 @@ describe("HttpServer shutdown drain", () => {
 
             await drain;
         });
+
+        test("the drain-refusal 503 carries the four default security headers alongside Connection: close and Retry-After: 1, with no HSTS over plain http", async () => {
+            // The refusal is built at the transport, before any framework
+            // dispatch — it never reaches the kernel's finalisation stamp, so
+            // the server applies the security defaults itself. Over the plain
+            // http loopback bind the bound-scheme gate must hold
+            // Strict-Transport-Security back: browsers ignore HSTS on http,
+            // and no request context exists here for request.secure() to
+            // decide instead.
+            const router = new Router();
+            router.get("/ping", okHandler);
+
+            const server = startTrackedServer(router);
+            const connection = await openTrackedConnection(server.boundPort);
+
+            // The first request proves the connection is healthy and the
+            // route is live, so the 503 below can only come from the drain.
+            connection.sendGetRequest("/ping");
+            const servedResponse = await connection.readNextResponse();
+
+            expect(servedResponse.statusLine).toContain("200");
+
+            const drain = server.stop({ httpDrainTimeoutMs: 500 });
+            connection.sendGetRequest("/ping");
+            const refusedResponse = await connection.readNextResponse();
+
+            expect(refusedResponse.statusLine).toContain("503");
+
+            // The refusal's own transport headers survive the stamp untouched
+            // — the security stamp is additive, never a rewrite.
+            expect(refusedResponse.headerBlock).toContain("Connection: close");
+            expect(refusedResponse.headerBlock).toContain("Retry-After: 1");
+
+            // The four unconditional defaults, name and value exactly as the
+            // default policy spells them.
+            expect(refusedResponse.headerBlock).toContain("X-Content-Type-Options: nosniff");
+            expect(refusedResponse.headerBlock).toContain("X-Frame-Options: SAMEORIGIN");
+            expect(refusedResponse.headerBlock).toContain("Referrer-Policy: strict-origin-when-cross-origin");
+            expect(refusedResponse.headerBlock).toContain("X-XSS-Protection: 0");
+
+            // Field names are case-insensitive on the wire (RFC 9110), so the
+            // absence check must not be defeated by a casing change.
+            expect(refusedResponse.headerBlock.toLowerCase()).not.toContain("strict-transport-security");
+
+            await drain;
+        });
     });
 
     describe("budget edge cases", () => {
@@ -1415,5 +1461,65 @@ describe("HttpServer bind failures", () => {
         expect(caughtError).not.toBeInstanceOf(PortInUseError);
         expect(caughtError).toBe(nativeBindRefusal);
         expect((caughtError as NodeJS.ErrnoException).code).toBe("EACCES");
+    });
+});
+
+/**
+ * The transport's last-resort 500 — the catch in the fetch closure for a
+ * throw the kernel's exception containment never saw (an unsupported HTTP
+ * method rejected while the request context is still being built). Like
+ * the drain-guard 503, it is answered at the transport and bypasses the
+ * kernel's finalisation stamp, so the server must apply the default
+ * security headers itself, with HSTS gated on the bound scheme.
+ */
+describe("HttpServer last-resort 500 security headers", () => {
+    const startedServers: HttpServer[] = [];
+
+    function startTrackedServer(router: Router): HttpServer
+    {
+        const server = startServerWithRoutes(router);
+        startedServers.push(server);
+
+        return server;
+    }
+
+    beforeAll(() => {
+        ensureTestLoggerBootstrapped();
+    });
+
+    afterEach(async () => {
+        for (const server of startedServers)
+        {
+            await server.stop({ httpDrainTimeoutMs: 0 });
+        }
+
+        startedServers.length = 0;
+    });
+
+    test("the pre-kernel 500 carries the four default security headers, with no HSTS over plain http", async () => {
+        const router = new Router();
+        router.get("/ping", okHandler);
+
+        const server = startTrackedServer(router);
+
+        // PROPFIND is outside the framework's supported method set, so
+        // building the request throws inside the fetch closure — after the
+        // draining guard, before the kernel's own exception containment
+        // (and its finalisation stamp) is reachable. The 500 answered here
+        // is the transport's own, so the headers below can only have been
+        // stamped by the transport exit.
+        const response = await fetch(`http://127.0.0.1:${server.boundPort}/ping`, { method: "PROPFIND" });
+
+        expect(response.status).toBe(500);
+
+        expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+        expect(response.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
+        expect(response.headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
+        expect(response.headers.get("X-XSS-Protection")).toBe("0");
+
+        // The loopback bind is plain http, so the bound-scheme HSTS gate
+        // holds Strict-Transport-Security back — browsers ignore HSTS over
+        // http, and emitting it would misstate the policy.
+        expect(response.headers.has("Strict-Transport-Security")).toBe(false);
     });
 });

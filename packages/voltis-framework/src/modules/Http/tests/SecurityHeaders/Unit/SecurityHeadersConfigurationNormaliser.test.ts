@@ -1,0 +1,563 @@
+import { describe, expect, test } from "bun:test";
+import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
+import { InvalidSecurityHeadersConfigError } from "@voltis/modules/Http/Config/InvalidSecurityHeadersConfigError";
+import { XFrameOption } from "@voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
+import { ReferrerPolicy } from "@voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
+import type {
+    HttpSecurityHeadersConfigShape,
+    NormalisedSecurityHeadersPolicy,
+} from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
+
+const normaliser = new SecurityHeadersConfigurationNormaliser();
+
+/**
+ * The four secure-default pairs in their fixed emission order — the exact
+ * artefact a zero-config boot produces.
+ */
+const expectedDefaultHeaderTuples: [string, string][] = [
+    ["X-Content-Type-Options", "nosniff"],
+    ["X-Frame-Options", "SAMEORIGIN"],
+    ["Referrer-Policy", "strict-origin-when-cross-origin"],
+    ["X-XSS-Protection", "0"],
+];
+
+/** Flattens the frozen pair list into plain tuples so order AND count pin in one `toEqual`. */
+function headerTuplesOf(policy: NormalisedSecurityHeadersPolicy): [string, string][]
+{
+    return policy.headers.map((headerPair) => [headerPair.name, headerPair.value]);
+}
+
+/**
+ * Runs a deliberately out-of-domain configuration through the normaliser and
+ * pins the failure path: the typed error class plus every distinctive message
+ * fragment (the `The 'http.securityHeaders.<key>' config value` source, the
+ * requirement phrase, and — where it disambiguates — the rendered offender).
+ * The raw `unknown` parameter is the sanctioned escape hatch for adversarial
+ * values the config shape's types would otherwise refuse to express.
+ */
+function expectRejection(configuration: unknown, ...expectedMessageFragments: string[]): void
+{
+    const attemptNormalisation = (): void =>
+    {
+        normaliser.normalise(configuration as HttpSecurityHeadersConfigShape | undefined);
+    };
+
+    expect(attemptNormalisation).toThrow(InvalidSecurityHeadersConfigError);
+
+    for (const expectedFragment of expectedMessageFragments)
+    {
+        expect(attemptNormalisation).toThrow(expectedFragment);
+    }
+}
+
+describe("SecurityHeadersConfigurationNormaliser", () => {
+    describe("default output shape", () => {
+        test("normalise(undefined) yields exactly the four default pairs in the fixed order plus the one-year HSTS policy", () => {
+            const policy = normaliser.normalise(undefined);
+
+            expect(headerTuplesOf(policy)).toEqual(expectedDefaultHeaderTuples);
+            expect(policy.hsts).toEqual({
+                value: "max-age=31536000; includeSubDomains",
+                maxAgeSeconds: 31_536_000,
+                includeSubDomains: true,
+                preload: false,
+            });
+        });
+
+        test("normalise({}) produces a policy deep-equal to normalise(undefined) — an empty block means every secure default", () => {
+            expect(normaliser.normalise({})).toEqual(normaliser.normalise(undefined));
+        });
+
+        test("the normalised artefact is frozen at every level — the policy, the headers list, each pair, and the hsts object", () => {
+            const policy = normaliser.normalise(undefined);
+
+            expect(Object.isFrozen(policy)).toBe(true);
+            expect(Object.isFrozen(policy.headers)).toBe(true);
+            expect(Object.isFrozen(policy.hsts)).toBe(true);
+
+            for (const headerPair of policy.headers)
+            {
+                expect(Object.isFrozen(headerPair)).toBe(true);
+            }
+        });
+    });
+
+    describe("disabling individual headers with false", () => {
+        test("contentTypeOptions: false removes only the X-Content-Type-Options pair — the siblings remain in order", () => {
+            expect(headerTuplesOf(normaliser.normalise({ contentTypeOptions: false }))).toEqual([
+                ["X-Frame-Options", "SAMEORIGIN"],
+                ["Referrer-Policy", "strict-origin-when-cross-origin"],
+                ["X-XSS-Protection", "0"],
+            ]);
+        });
+
+        test("frameOptions: false removes only the X-Frame-Options pair — the siblings remain in order", () => {
+            expect(headerTuplesOf(normaliser.normalise({ frameOptions: false }))).toEqual([
+                ["X-Content-Type-Options", "nosniff"],
+                ["Referrer-Policy", "strict-origin-when-cross-origin"],
+                ["X-XSS-Protection", "0"],
+            ]);
+        });
+
+        test("referrerPolicy: false removes only the Referrer-Policy pair — the siblings remain in order", () => {
+            expect(headerTuplesOf(normaliser.normalise({ referrerPolicy: false }))).toEqual([
+                ["X-Content-Type-Options", "nosniff"],
+                ["X-Frame-Options", "SAMEORIGIN"],
+                ["X-XSS-Protection", "0"],
+            ]);
+        });
+
+        test("xssProtection: false removes only the X-XSS-Protection pair — the siblings remain in order", () => {
+            expect(headerTuplesOf(normaliser.normalise({ xssProtection: false }))).toEqual([
+                ["X-Content-Type-Options", "nosniff"],
+                ["X-Frame-Options", "SAMEORIGIN"],
+                ["Referrer-Policy", "strict-origin-when-cross-origin"],
+            ]);
+        });
+
+        test("hsts: false collapses the hsts policy to null while the four default pairs remain untouched", () => {
+            const policy = normaliser.normalise({ hsts: false });
+
+            expect(policy.hsts).toBeNull();
+            expect(headerTuplesOf(policy)).toEqual(expectedDefaultHeaderTuples);
+        });
+    });
+
+    describe("HSTS value construction", () => {
+        test("preload: true appends '; preload' after includeSubDomains", () => {
+            const policy = normaliser.normalise({ hsts: { preload: true } });
+
+            expect(policy.hsts).toEqual({
+                value: "max-age=31536000; includeSubDomains; preload",
+                maxAgeSeconds: 31_536_000,
+                includeSubDomains: true,
+                preload: true,
+            });
+        });
+
+        test("includeSubDomains: false omits the includeSubDomains directive from the built value", () => {
+            const policy = normaliser.normalise({ hsts: { includeSubDomains: false } });
+
+            expect(policy.hsts).toEqual({
+                value: "max-age=31536000",
+                maxAgeSeconds: 31_536_000,
+                includeSubDomains: false,
+                preload: false,
+            });
+        });
+
+        test("maxAgeSeconds: 0 is valid — max-age=0 tells browsers to forget a previously-set policy", () => {
+            const policy = normaliser.normalise({ hsts: { maxAgeSeconds: 0 } });
+
+            expect(policy.hsts).toEqual({
+                value: "max-age=0; includeSubDomains",
+                maxAgeSeconds: 0,
+                includeSubDomains: true,
+                preload: false,
+            });
+        });
+
+        test("maxAgeSeconds at exactly Number.MAX_SAFE_INTEGER is accepted and stringifies in full digits, never exponent notation", () => {
+            const policy = normaliser.normalise({ hsts: { maxAgeSeconds: Number.MAX_SAFE_INTEGER } });
+
+            expect(policy.hsts?.maxAgeSeconds).toBe(9_007_199_254_740_991);
+            expect(policy.hsts?.value).toBe("max-age=9007199254740991; includeSubDomains");
+            expect(policy.hsts?.value.includes("e+")).toBe(false);
+        });
+    });
+
+    describe("Content-Security-Policy and Permissions-Policy", () => {
+        test("a configured policy string emits the enforcing Content-Security-Policy pair verbatim", () => {
+            const policy = normaliser.normalise({ contentSecurityPolicy: { policy: "default-src 'self'" } });
+
+            expect(headerTuplesOf(policy)).toContainEqual(["Content-Security-Policy", "default-src 'self'"]);
+        });
+
+        test("reportOnly: true emits Content-Security-Policy-Report-Only and NOT the enforcing header name", () => {
+            const policy = normaliser.normalise({
+                contentSecurityPolicy: { policy: "default-src 'self'", reportOnly: true },
+            });
+            const headerNames = policy.headers.map((headerPair) => headerPair.name);
+
+            expect(headerNames).toContain("Content-Security-Policy-Report-Only");
+            expect(headerNames).not.toContain("Content-Security-Policy");
+        });
+
+        test("a configured permissionsPolicy string emits its pair verbatim", () => {
+            const policy = normaliser.normalise({ permissionsPolicy: "camera=(), microphone=()" });
+
+            expect(headerTuplesOf(policy)).toContainEqual(["Permissions-Policy", "camera=(), microphone=()"]);
+        });
+
+        test("configured CSP and Permissions-Policy pairs appear after the four defaults, in that order", () => {
+            const policy = normaliser.normalise({
+                contentSecurityPolicy: { policy: "default-src 'self'" },
+                permissionsPolicy: "camera=()",
+            });
+
+            expect(headerTuplesOf(policy)).toEqual([
+                ...expectedDefaultHeaderTuples,
+                ["Content-Security-Policy", "default-src 'self'"],
+                ["Permissions-Policy", "camera=()"],
+            ]);
+        });
+    });
+
+    describe("enum references", () => {
+        test("XFrameOption.Deny and ReferrerPolicy.NoReferrer references are accepted and emitted as their spec spellings", () => {
+            const policy = normaliser.normalise({
+                frameOptions: XFrameOption.Deny,
+                referrerPolicy: ReferrerPolicy.NoReferrer,
+            });
+
+            expect(headerTuplesOf(policy)).toEqual([
+                ["X-Content-Type-Options", "nosniff"],
+                ["X-Frame-Options", "DENY"],
+                ["Referrer-Policy", "no-referrer"],
+                ["X-XSS-Protection", "0"],
+            ]);
+        });
+    });
+
+    describe("rejection: contentTypeOptions", () => {
+        test("rejects 'sniff' — only the literal 'nosniff' is a defined header value", () => {
+            expectRejection(
+                { contentTypeOptions: "sniff" },
+                "The 'http.securityHeaders.contentTypeOptions' config value",
+                "must be false or the literal 'nosniff'",
+                "but got 'sniff'."
+            );
+        });
+
+        test("rejects 'NOSNIFF' — value matching is case-sensitive, the spec spelling is lowercase", () => {
+            expectRejection(
+                { contentTypeOptions: "NOSNIFF" },
+                "The 'http.securityHeaders.contentTypeOptions' config value",
+                "must be false or the literal 'nosniff'",
+                "but got 'NOSNIFF'."
+            );
+        });
+
+        test("rejects true — the on-switch is absence, not a boolean", () => {
+            expectRejection(
+                { contentTypeOptions: true },
+                "The 'http.securityHeaders.contentTypeOptions' config value",
+                "must be false or the literal 'nosniff'",
+                "but got true."
+            );
+        });
+    });
+
+    describe("rejection: frameOptions", () => {
+        test("rejects 'sameorigin' — enum matching is case-sensitive, the spec spelling is uppercase", () => {
+            expectRejection(
+                { frameOptions: "sameorigin" },
+                "The 'http.securityHeaders.frameOptions' config value",
+                "must be false, 'DENY', or 'SAMEORIGIN'",
+                "but got 'sameorigin'."
+            );
+        });
+
+        test("rejects the obsolete 'ALLOW-FROM' directive — CSP frame-ancestors replaced it", () => {
+            expectRejection(
+                { frameOptions: "ALLOW-FROM https://x" },
+                "The 'http.securityHeaders.frameOptions' config value",
+                "must be false, 'DENY', or 'SAMEORIGIN'",
+                "but got 'ALLOW-FROM https://x'."
+            );
+        });
+
+        test("rejects the number 42 — rendered unquoted so the type mistake is visible", () => {
+            expectRejection(
+                { frameOptions: 42 },
+                "The 'http.securityHeaders.frameOptions' config value",
+                "must be false, 'DENY', or 'SAMEORIGIN'",
+                "but got 42."
+            );
+        });
+    });
+
+    describe("rejection: referrerPolicy", () => {
+        test("rejects the misspelling 'no-referer' — the header name's famous typo is not a valid token", () => {
+            expectRejection(
+                { referrerPolicy: "no-referer" },
+                "The 'http.securityHeaders.referrerPolicy' config value",
+                "must be false or a valid Referrer-Policy token",
+                "but got 'no-referer'."
+            );
+        });
+
+        test("rejects 'unsafe_url' — tokens use hyphens, never underscores", () => {
+            expectRejection(
+                { referrerPolicy: "unsafe_url" },
+                "The 'http.securityHeaders.referrerPolicy' config value",
+                "must be false or a valid Referrer-Policy token",
+                "but got 'unsafe_url'."
+            );
+        });
+    });
+
+    describe("rejection: xssProtection", () => {
+        test("rejects '1; mode=block' — the legacy auditor's filtering modes cannot be re-enabled", () => {
+            expectRejection(
+                { xssProtection: "1; mode=block" },
+                "The 'http.securityHeaders.xssProtection' config value",
+                "the legacy auditor can only be kept disabled",
+                "but got '1; mode=block'."
+            );
+        });
+
+        test("rejects '1' — only the disabling literal '0' is accepted", () => {
+            expectRejection(
+                { xssProtection: "1" },
+                "The 'http.securityHeaders.xssProtection' config value",
+                "must be false or the literal '0'",
+                "but got '1'."
+            );
+        });
+
+        test("rejects the NUMBER 0 — the valid value is the string '0'; the unquoted rendering pins the type mistake", () => {
+            expectRejection(
+                { xssProtection: 0 },
+                "The 'http.securityHeaders.xssProtection' config value",
+                "must be false or the literal '0'",
+                "but got 0."
+            );
+        });
+    });
+
+    describe("rejection: hsts (the block itself)", () => {
+        test("rejects the number 42 — hsts must be false or an options object", () => {
+            expectRejection(
+                { hsts: 42 },
+                "The 'http.securityHeaders.hsts' config value",
+                "must be false or an options object",
+                "but got 42."
+            );
+        });
+
+        test("rejects the string 'on' — hsts has no string form", () => {
+            expectRejection(
+                { hsts: "on" },
+                "The 'http.securityHeaders.hsts' config value",
+                "must be false or an options object",
+                "but got 'on'."
+            );
+        });
+
+        test("rejects an array — typeof [] is 'object' but an array is not an options object", () => {
+            expectRejection(
+                { hsts: [] },
+                "The 'http.securityHeaders.hsts' config value",
+                "must be false or an options object"
+            );
+        });
+    });
+
+    describe("rejection: hsts.maxAgeSeconds", () => {
+        test("rejects 1e21 — Number.isInteger-true yet beyond safe-integer precision, the value would stringify as exponent noise", () => {
+            // The safe-integer canary: bare Number.isInteger would wave this
+            // through, and `max-age=1e+21` on the wire is a no-op browsers
+            // silently ignore.
+            expect(Number.isInteger(1e21)).toBe(true);
+            expect(String(1e21)).toBe("1e+21");
+
+            expectRejection(
+                { hsts: { maxAgeSeconds: 1e21 } },
+                "The 'http.securityHeaders.hsts.maxAgeSeconds' config value",
+                "must be a non-negative safe integer number of seconds",
+                "but got 1e+21."
+            );
+        });
+
+        test("rejects -1 — a negative max-age has no meaning", () => {
+            expectRejection(
+                { hsts: { maxAgeSeconds: -1 } },
+                "The 'http.securityHeaders.hsts.maxAgeSeconds' config value",
+                "must be a non-negative safe integer number of seconds",
+                "but got -1."
+            );
+        });
+
+        test("rejects NaN", () => {
+            expectRejection(
+                { hsts: { maxAgeSeconds: Number.NaN } },
+                "The 'http.securityHeaders.hsts.maxAgeSeconds' config value",
+                "must be a non-negative safe integer number of seconds",
+                "but got NaN."
+            );
+        });
+
+        test("rejects Infinity", () => {
+            expectRejection(
+                { hsts: { maxAgeSeconds: Number.POSITIVE_INFINITY } },
+                "The 'http.securityHeaders.hsts.maxAgeSeconds' config value",
+                "must be a non-negative safe integer number of seconds",
+                "but got Infinity."
+            );
+        });
+
+        test("rejects the non-integer 1.5 — seconds are whole numbers", () => {
+            expectRejection(
+                { hsts: { maxAgeSeconds: 1.5 } },
+                "The 'http.securityHeaders.hsts.maxAgeSeconds' config value",
+                "must be a non-negative safe integer number of seconds",
+                "but got 1.5."
+            );
+        });
+
+        test("rejects the string '31536000' — the quoted rendering pins the type mistake against the valid number form", () => {
+            expectRejection(
+                { hsts: { maxAgeSeconds: "31536000" } },
+                "The 'http.securityHeaders.hsts.maxAgeSeconds' config value",
+                "must be a non-negative safe integer number of seconds",
+                "but got '31536000'."
+            );
+        });
+    });
+
+    describe("rejection: hsts boolean options", () => {
+        test("rejects includeSubDomains: 'yes' — truthy strings are not booleans", () => {
+            expectRejection(
+                { hsts: { includeSubDomains: "yes" } },
+                "The 'http.securityHeaders.hsts.includeSubDomains' config value",
+                "must be a boolean",
+                "but got 'yes'."
+            );
+        });
+
+        test("rejects preload: 1 — truthy numbers are not booleans", () => {
+            expectRejection(
+                { hsts: { preload: 1 } },
+                "The 'http.securityHeaders.hsts.preload' config value",
+                "must be a boolean",
+                "but got 1."
+            );
+        });
+    });
+
+    describe("rejection: contentSecurityPolicy (the block itself)", () => {
+        test("rejects the number 42 — only false or an options object with a 'policy' string", () => {
+            expectRejection(
+                { contentSecurityPolicy: 42 },
+                "The 'http.securityHeaders.contentSecurityPolicy' config value",
+                "must be false or an options object with a 'policy' string",
+                "but got 42."
+            );
+        });
+
+        test("rejects true — the key has no on-switch; enabling means supplying a policy object", () => {
+            expectRejection(
+                { contentSecurityPolicy: true },
+                "The 'http.securityHeaders.contentSecurityPolicy' config value",
+                "must be false or an options object with a 'policy' string",
+                "but got true."
+            );
+        });
+    });
+
+    describe("rejection: contentSecurityPolicy.policy (the header-injection guard)", () => {
+        test("rejects an empty policy string", () => {
+            expectRejection(
+                { contentSecurityPolicy: { policy: "" } },
+                "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
+                "must be a non-empty header-safe string",
+                "but got ''."
+            );
+        });
+
+        test("rejects a CRLF-carrying policy — the canonical response-header smuggle", () => {
+            const carriageReturnLineFeed = "\r\n";
+            expect(carriageReturnLineFeed.charCodeAt(0)).toBe(13);
+            expect(carriageReturnLineFeed.charCodeAt(1)).toBe(10);
+
+            expectRejection(
+                { contentSecurityPolicy: { policy: `default-src 'self'${carriageReturnLineFeed}Set-Cookie: pwn=1` } },
+                "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
+                "must be a non-empty header-safe string"
+            );
+        });
+
+        test("rejects an embedded NUL — C0 controls never reach the wire", () => {
+            const policyWithNul = "a\u0000b";
+            expect(policyWithNul.charCodeAt(1)).toBe(0);
+
+            expectRejection(
+                { contentSecurityPolicy: { policy: policyWithNul } },
+                "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
+                "must be a non-empty header-safe string"
+            );
+        });
+
+        test("rejects an embedded DEL — 0x7F sits just past the visible-ASCII ceiling", () => {
+            const policyWithDel = "a\x7Fb";
+            expect(policyWithDel.charCodeAt(1)).toBe(127);
+
+            expectRejection(
+                { contentSecurityPolicy: { policy: policyWithDel } },
+                "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
+                "must be a non-empty header-safe string"
+            );
+        });
+
+        test("rejects obs-text bytes (0x80 and above) — the CSP grammar is ASCII-only", () => {
+            const policyWithObsText = "pålicyé";
+            expect(policyWithObsText.charCodeAt(1)).toBe(0xe5);
+            expect(policyWithObsText.charCodeAt(6)).toBe(0xe9);
+
+            expectRejection(
+                { contentSecurityPolicy: { policy: policyWithObsText } },
+                "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
+                "must be a non-empty header-safe string"
+            );
+        });
+    });
+
+    describe("rejection: contentSecurityPolicy.reportOnly", () => {
+        test("rejects 'yes' — truthy strings are not booleans", () => {
+            expectRejection(
+                { contentSecurityPolicy: { policy: "default-src 'self'", reportOnly: "yes" } },
+                "The 'http.securityHeaders.contentSecurityPolicy.reportOnly' config value",
+                "must be a boolean",
+                "but got 'yes'."
+            );
+        });
+    });
+
+    describe("rejection: permissionsPolicy", () => {
+        test("rejects an empty string", () => {
+            expectRejection(
+                { permissionsPolicy: "" },
+                "The 'http.securityHeaders.permissionsPolicy' config value",
+                "must be false or a non-empty header-safe string",
+                "but got ''."
+            );
+        });
+
+        test("rejects a CRLF-carrying value — the header-injection guard covers Permissions-Policy too", () => {
+            const carriageReturnLineFeed = "\r\n";
+            expect(carriageReturnLineFeed.charCodeAt(0)).toBe(13);
+            expect(carriageReturnLineFeed.charCodeAt(1)).toBe(10);
+
+            expectRejection(
+                { permissionsPolicy: `camera=()${carriageReturnLineFeed}X-Evil: 1` },
+                "The 'http.securityHeaders.permissionsPolicy' config value",
+                "must be false or a non-empty header-safe string"
+            );
+        });
+
+        test("rejects an emoji directive — non-ASCII (surrogate-pair) content fails the ASCII-only grammar", () => {
+            const emojiPolicy = "🎥=()";
+            // U+1F3A5 encodes as a surrogate pair in UTF-16, so both halves
+            // sit far outside the header-safe range.
+            expect(emojiPolicy.charCodeAt(0)).toBe(0xd83c);
+            expect(emojiPolicy.charCodeAt(1)).toBe(0xdfa5);
+
+            expectRejection(
+                { permissionsPolicy: emojiPolicy },
+                "The 'http.securityHeaders.permissionsPolicy' config value",
+                "must be false or a non-empty header-safe string"
+            );
+        });
+    });
+});
