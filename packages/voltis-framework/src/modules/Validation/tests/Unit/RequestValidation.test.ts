@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { RequestValidation } from "@voltis/modules/Validation/Request/RequestValidation";
@@ -528,6 +528,88 @@ describe("RequestValidation", () => {
             await new CountingSchemaRequest().validateAgainst({ title: "Two" });
 
             expect(CountingSchemaRequest.consumeBuildCount()).toBe(2);
+        });
+    });
+
+    describe("root-level `.optional()` / `.nullable()` on a request schema", () => {
+        // The base declares `schema(): SchemaValidator<any, any, any>`. The two
+        // flag slots are what let a subclass return a root-modified schema at
+        // all: `FieldValidator` materialises the presence flags as real declared
+        // members, so against a `false` default a `.optional()` chain's literal
+        // `true` is rejected as an incompatible override (TS2416) and the class
+        // does not compile. `any` also keeps the base's own
+        // `validateAgainst(): Promise<InferValidation<this>>` wide enough that a
+        // root-modified subclass still satisfies `ValidationDefinition`.
+        //
+        // These cases pin both halves: the runtime payload, and — via
+        // `expectTypeOf`, which `bun run typecheck` enforces and the runner
+        // treats as a no-op — the inferred type that reaches userland.
+
+        class OptionalRootRequest extends RequestValidation
+        {
+            public override schema()
+            {
+                return v.schema({ title: v.string().required() }).optional();
+            }
+        }
+
+        class NullableRootRequest extends RequestValidation
+        {
+            public override schema()
+            {
+                return v.schema({ title: v.string().required() }).nullable();
+            }
+        }
+
+        class PlainRootRequest extends RequestValidation
+        {
+            public override schema()
+            {
+                return v.schema({ title: v.string().required() });
+            }
+        }
+
+        test("a root `.optional()` request resolves undefined for an absent payload, and `InferRequest` says so", async () => {
+            const payload = await new OptionalRootRequest().validateAgainst(undefined);
+
+            expect(payload).toBeUndefined();
+            expectTypeOf(payload).toEqualTypeOf<{ title: string } | undefined>();
+        });
+
+        test("a root `.optional()` request still validates a present payload normally", async () => {
+            const payload = await new OptionalRootRequest().validateAgainst({ title: "Standup" });
+
+            expect(payload).toEqual({ title: "Standup" });
+        });
+
+        test("a root `.nullable()` request resolves null for a null payload, and `InferRequest` says so", async () => {
+            const payload = await new NullableRootRequest().validateAgainst(null);
+
+            expect(payload).toBeNull();
+            expectTypeOf(payload).toEqualTypeOf<{ title: string } | null>();
+        });
+
+        test("an unmodified request payload stays narrow — the base's `any` flags widen nothing on their own", async () => {
+            // The counterpart guard to the two cases above: widening the base
+            // must not leak `| null | undefined` into every request's payload.
+            // A subclass with an inferred `schema()` return type resolves the
+            // flags to literal `false`, so its payload is exactly the object.
+            const payload = await new PlainRootRequest().validateAgainst({ title: "Retro" });
+
+            expect(payload).toEqual({ title: "Retro" });
+            expectTypeOf(payload).toEqualTypeOf<{ title: string }>();
+        });
+
+        test("a root `.optional()` request does not cascade optionality into its fields — a present payload missing `title` still fails", async () => {
+            // `.optional()` frees the PAYLOAD from having to be present; it
+            // does not weaken the field rules once one arrives. `{}` is the
+            // case that separates the two: the payload is present, so the
+            // root-optional short-circuit never fires and `title` is still
+            // required. Pin the message so this is the required-field branch
+            // rather than a type failure on some other path.
+            const errors = await captureValidationErrors(new OptionalRootRequest(), {});
+
+            expect(errors["title"]).toEqual(["The title field is required."]);
         });
     });
 });

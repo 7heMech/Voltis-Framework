@@ -533,7 +533,7 @@ public override schema(): SchemaValidator<any>
 // InferRequest<this> resolves to any
 ```
 
-The base abstract method intentionally uses `SchemaValidator<any>` precisely so subclasses can return narrower types without TypeScript variance complaints — leave the inference alone.
+The base abstract method intentionally uses `SchemaValidator<any, any, any>` precisely so subclasses can return narrower types without TypeScript variance complaints — leave the inference alone. The two flag parameters are what allow a root-modified schema (`v.schema({ ... }).optional()`) to be returned at all; their payload types are covered above.
 
 ### Inferring the error shape
 

@@ -24,18 +24,34 @@ import { getGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/
  */
 export abstract class ValidationDefinition
 {
-    private builtSchema: SchemaValidator<any> | null = null;
+    private builtSchema: SchemaValidator<any, any, any> | null = null;
 
     /**
      * Declare the schema this class validates against.
      *
      * Subclasses override with a concrete `v.schema({...})` return —
      * the inferred narrower return type drives `InferValidation<this>`,
-     * which is what the channel entry points resolve to. The base
-     * signature uses `SchemaValidator<any>` so subclass return types
-     * are free to narrow without invariance complaints.
+     * which is what the channel entry points resolve to. All three
+     * parameters are `any` so subclass return types are free to narrow
+     * without invariance complaints: `any` frees the shape, and the two
+     * flag slots free the presence state a root-level `.optional()` /
+     * `.nullable()` chain sets. A `false` default would reject such a
+     * subclass outright (a literal `true` is not assignable to `false`),
+     * because `FieldValidator` materialises the flags as real declared
+     * members rather than free-floating phantom types.
+     *
+     * `any` rather than `boolean` in the flag slots is load-bearing, not
+     * cosmetic. `validateAgainst` returns `InferValidation<this>`, so a
+     * subclass only satisfies this base structurally when its payload is
+     * assignable to the base's. `[any] extends [true]` holds, so the
+     * base's own payload widens to include `null` / `undefined` and
+     * therefore accommodates a root-modified subclass; `boolean` fails
+     * that check and the subclass stops satisfying `ValidationDefinition`.
+     * The widening stays confined to unresolved flags — a subclass whose
+     * `schema()` return type is inferred (the documented pattern) resolves
+     * them to literals, so its payload is exactly as narrow as its chain.
      */
-    public abstract schema(): SchemaValidator<any>;
+    public abstract schema(): SchemaValidator<any, any, any>;
 
     /**
      * The schema instance for this class, built once per instance and
@@ -48,7 +64,7 @@ export abstract class ValidationDefinition
      * instances are reusable across runs (an `ArrayField` already runs
      * one item validator against every element).
      */
-    public resolveSchema(): SchemaValidator<any>
+    public resolveSchema(): SchemaValidator<any, any, any>
     {
         this.builtSchema ??= this.schema();
         return this.builtSchema;
