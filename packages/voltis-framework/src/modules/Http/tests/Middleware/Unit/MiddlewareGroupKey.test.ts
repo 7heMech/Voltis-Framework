@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
     defineMiddlewareGroups,
     HttpGroup,
-    type MiddlewareGroupKey,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
 
 describe("MiddlewareGroupKey", () => {
@@ -10,8 +9,8 @@ describe("MiddlewareGroupKey", () => {
         test("maps each key to its own string value at runtime", () => {
             const groups = defineMiddlewareGroups("Admin", "Premium");
 
-            expect(groups.Admin).toBe("Admin" as MiddlewareGroupKey);
-            expect(groups.Premium).toBe("Premium" as MiddlewareGroupKey);
+            expect(groups.Admin as string).toBe("Admin");
+            expect(groups.Premium as string).toBe("Premium");
         });
 
         test("returns an object whose keys exactly match the provided names", () => {
@@ -24,7 +23,7 @@ describe("MiddlewareGroupKey", () => {
             const groups = defineMiddlewareGroups("OnlyKey");
 
             expect(Object.keys(groups)).toHaveLength(1);
-            expect(groups.OnlyKey).toBe("OnlyKey" as MiddlewareGroupKey);
+            expect(groups.OnlyKey as string).toBe("OnlyKey");
         });
 
         test("each call returns a new independent object", () => {
@@ -44,9 +43,9 @@ describe("MiddlewareGroupKey", () => {
 
     describe("HttpGroup", () => {
         test("provides Web, Api, and Auth as pre-defined typed keys", () => {
-            expect(HttpGroup.Web).toBe("Web" as MiddlewareGroupKey);
-            expect(HttpGroup.Api).toBe("Api" as MiddlewareGroupKey);
-            expect(HttpGroup.Auth).toBe("Auth" as MiddlewareGroupKey);
+            expect(HttpGroup.Web as string).toBe("Web");
+            expect(HttpGroup.Api as string).toBe("Api");
+            expect(HttpGroup.Auth as string).toBe("Auth");
         });
 
         test("all HttpGroup values are strings at runtime", () => {
