@@ -71,7 +71,18 @@
  *      within a bounded window, and (the signal that the serve command's
  *      DI-attached ShutdownConsoleReporter ran to completion) the captured
  *      output must carry the reporter's shutdown-complete line.
- *  14. The detached server lifecycle survives minification — the bundle's
+ *  14. The default security response headers survive minification — the
+ *      SecurityHeaderStamper is a typeName-registered framework singleton
+ *      threaded SystemKernel -> ServerManager -> HttpServer -> HttpKernel,
+ *      and a broken registration or threading has NO error path: the
+ *      finalisation stamp would just silently vanish. A direct-mode response
+ *      must carry the zero-config defaults (nosniff / SAMEORIGIN /
+ *      strict-origin-when-cross-origin / X-XSS-Protection 0) with HSTS
+ *      correctly absent over plain HTTP, and the trusted-proxy phase must
+ *      emit the default HSTS policy once a trusted `X-Forwarded-Proto:
+ *      https` makes `request.secure()` true — the MVP deployment shape
+ *      (TLS terminated at nginx, the app on plain HTTP behind it).
+ *  15. The detached server lifecycle survives minification — the bundle's
  *      bootless `server:*` commands are driven end-to-end on their own port:
  *      `server:start --dist` detaches a child running the SAME bundle,
  *      writes the instance lock + status heartbeat, and the child answers a
@@ -99,6 +110,9 @@
  *   - The trusted-proxy resolver failing to register or thread through the
  *     minified bundle (forwarded headers silently ignored, or the host-firewall
  *     / conflicting-headers exceptions not rendering once class names mangle).
+ *   - The security-header stamper failing to register or thread through the
+ *     bundle (default headers silently absent from every response, or the
+ *     HSTS gate never firing behind a trusted proxy).
  *   - A SIGTERM that kills the bundle without the graceful sequence (signal
  *     handlers not installed, a shutdown step crashing or hanging post-mangle,
  *     or the process exiting non-zero after a clean teardown).
@@ -1354,6 +1368,39 @@ const directSmokeTests: readonly SmokeTest[] = [
         },
     },
 
+    // Proves the default security response headers survive minification,
+    // end-to-end through the bundled kernel. The SecurityHeaderStamper is a
+    // framework singleton registered under an explicit typeName and threaded
+    // SystemKernel -> ServerManager -> HttpServer -> HttpKernel; a broken
+    // registration or threading has NO error path — the finalisation stamp
+    // would just silently vanish — so asserting the headers on the wire is
+    // the only way to catch it. The example-app ships no `securityHeaders`
+    // block, so these are the zero-config defaults; HSTS must stay ABSENT in
+    // direct mode over plain HTTP (`request.secure()` is false, and browsers
+    // ignore HSTS over HTTP anyway).
+    {
+        description: "GET /api/calendar/ carries the zero-config security-header defaults through the compiled bundle (no HSTS over plain HTTP)",
+        method: "GET",
+        path: "/api/calendar/",
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            return (body as Record<string, unknown>)["route"] === "calendar.index";
+        },
+        headerCheck: (headers) =>
+        {
+            return headers.get("X-Content-Type-Options") === "nosniff"
+                && headers.get("X-Frame-Options") === "SAMEORIGIN"
+                && headers.get("Referrer-Policy") === "strict-origin-when-cross-origin"
+                && headers.get("X-XSS-Protection") === "0"
+                && headers.get("Strict-Transport-Security") === null;
+        },
+    },
+
     // Proves URL generation survives minification (the `Links` showcase module).
     // The base is this process's APP_URL (set by bootBundle to the direct port),
     // so the absolute URLs are pinned exactly: named-route generation
@@ -1499,6 +1546,39 @@ const proxyXForwardedTests: readonly SmokeTest[] = [
                 && record["host"] === "shop.example.com"
                 && typeof record["full"] === "string"
                 && (record["full"] as string).startsWith("https://shop.example.com");
+        },
+    },
+
+    // Proves the HSTS emission gate end-to-end through the minified bundle in
+    // the deployment shape Voltis targets: TLS terminated at a reverse proxy,
+    // the app on plain HTTP behind it. With the peer trusted, the forwarded
+    // `https` makes `request.secure()` true and the finalisation stamp emits
+    // the default HSTS policy — a header that only reaches the wire if the
+    // whole config -> normaliser -> stamper -> kernel chain survived
+    // mangling. The direct-mode batch pins the counterpart (no HSTS without
+    // a trusted proxy), so together they prove the gate, not just the value.
+    {
+        description: "GET /_diagnostics/request behind a trusted proxy with X-Forwarded-Proto https emits the default HSTS header",
+        method: "GET",
+        path: "/_diagnostics/request",
+        headers: {
+            Accept: "application/json",
+            "X-Forwarded-For": "203.0.113.9",
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-Host": "shop.example.com",
+        },
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            return (body as Record<string, unknown>)["secure"] === true;
+        },
+        headerCheck: (headers) =>
+        {
+            return headers.get("Strict-Transport-Security") === "max-age=31536000; includeSubDomains";
         },
     },
     {
