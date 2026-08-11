@@ -176,18 +176,18 @@ describe("Duration — accessors and toFields", () =>
         expect(mixed.milliseconds).toBe(8);
     });
 
-    test("toFields() returns a fresh copy — mutating it does not affect the duration", () =>
+    test("toFields() returns a fresh mutable copy — mutating it does not affect the duration", () =>
     {
-        // Documented contract: `toFields` is a snapshot, not a view.
+        // Documented contract: `toFields` is a caller-owned snapshot, not a
+        // view — the return type (`DurationFieldsSnapshot`) makes the write
+        // below an ordinary, sanctioned edit rather than a type violation.
         const duration = Duration.of({ days: 5 });
         const snapshot = duration.toFields();
 
-        // @ts-expect-error — `toFields()` types every field readonly; this write
-        // deliberately defeats that to prove the returned object is an independent
-        // snapshot, not a live view over the Duration's internal state.
         snapshot.days = 99;
 
-        // The original is unchanged.
+        // The write lands on the snapshot; the original is unchanged.
+        expect(snapshot.days).toBe(99);
         expect(duration.days).toBe(5);
     });
 });

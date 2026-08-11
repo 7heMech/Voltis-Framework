@@ -666,12 +666,13 @@ describe("Context state map (set / get / has / delete and the state getter)", ()
             // Middleware stashes live objects (a resolved User aggregate, a DB
             // handle) and downstream middleware mutates them in place — so the
             // map must hand back the SAME reference, never a structural clone.
+            type AuthenticatedUser = { id: number; roles: string[] };
             const context = emptyContext();
-            const authenticatedUser = { id: 7, roles: ["admin"] };
+            const authenticatedUser: AuthenticatedUser = { id: 7, roles: ["admin"] };
 
             context.set("user", authenticatedUser);
 
-            expect(context.get<typeof authenticatedUser>("user")).toBe(authenticatedUser);
+            expect(context.get<AuthenticatedUser>("user")).toBe(authenticatedUser);
         });
 
         test("setting the same key twice overwrites with the most recent value", () =>

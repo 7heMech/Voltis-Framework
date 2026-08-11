@@ -55,6 +55,6 @@ export { HumanRelativeStyle, HumanRelativeUnit } from "@voltis/modules/DateTime/
 export type { HumanRelativeOptions, LocalDateHumanRelativeOptions } from "@voltis/modules/DateTime/Types/HumanRelativeOptions";
 export { IsoPrecision } from "@voltis/modules/DateTime/Types/IsoPrecision";
 export type { IanaTimeZone } from "@voltis/modules/DateTime/Types/IanaTimeZone";
-export type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";
+export type { DurationFields, DurationFieldsSnapshot } from "@voltis/modules/DateTime/Types/DurationFields";
 export { Weekday } from "@voltis/modules/DateTime/Types/Weekday";
 export type { ZonedDateTimeOptions } from "@voltis/modules/DateTime/Types/ZonedDateTimeOptions";
