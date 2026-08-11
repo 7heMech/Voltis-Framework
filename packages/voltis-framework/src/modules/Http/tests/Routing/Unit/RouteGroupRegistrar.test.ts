@@ -558,6 +558,38 @@ describe("RouteGroupRegistrar", () => {
             expect(registrations[1]?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
         });
 
+        test("a group-level .withoutSecurityHeaders() applies only to routes registered AFTER it — group state is read at registration time, never retroactively", () => {
+            // The ordering contract, and the sharp edge it creates. Each route
+            // CLONES the group's holder as it is registered, so the group's
+            // mode at that instant is the whole of what the route inherits: a
+            // route declared above the opt-out keeps INHERIT and goes on
+            // stamping, silently and with no error, while its sibling below
+            // is covered.
+            //
+            // Position therefore carries meaning here, exactly as it does for
+            // the group's `produces` and CORS state. The failure mode is
+            // quiet — an author who ends a group with `.withoutSecurityHeaders()`
+            // covers none of its routes — so the contract is pinned rather
+            // than left to the reading of any single example.
+            const { registrar, registrations } = createTrackingRegistrar();
+
+            RouteGroupRegistrar.createRoot(registrar).group("/embeds", (embedGroup) => {
+                embedGroup.get("/declared-before", noopHandler);
+                embedGroup.withoutSecurityHeaders();
+                embedGroup.get("/declared-after", noopHandler);
+            });
+
+            const routeDeclaredBefore = registrations.find(
+                (registration) => registration.path === "/embeds/declared-before"
+            );
+            const routeDeclaredAfter = registrations.find(
+                (registration) => registration.path === "/embeds/declared-after"
+            );
+
+            expect(routeDeclaredBefore?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.INHERIT);
+            expect(routeDeclaredAfter?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
+        });
+
         test("a child group inherits its parent group's opt-out — a parent-level .withoutSecurityHeaders() covers everything nested inside", () => {
             const { registrar, registrations } = createTrackingRegistrar();
 

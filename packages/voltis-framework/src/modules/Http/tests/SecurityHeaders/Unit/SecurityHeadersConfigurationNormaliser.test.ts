@@ -219,6 +219,83 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
         });
     });
 
+    describe("rejection: the securityHeaders block itself", () => {
+        // The block's own shape is validated before its keys. Property reads
+        // on a non-object all yield undefined — indistinguishable from an
+        // absent block — so without this validator a mis-typed block would
+        // silently apply every secure default instead of the author's intent.
+        // Each case below pins the BLOCK's source key, which is what
+        // distinguishes this validator from its per-key siblings.
+
+        test("rejects false — the intuitive 'disable everything' spelling is not the API, and silently applying every default instead would be the opposite of the author's intent", () => {
+            // The highest-value case of the family: every key inside the block
+            // accepts `false`, which makes `securityHeaders: false` the natural
+            // guess for switching the whole feature off. It must fail the boot
+            // loudly and say where `false` does belong, never no-op into a
+            // fully-hardened policy the author believed they had disabled.
+            expectRejection(
+                false,
+                "The 'http.securityHeaders' config value",
+                "must be an options object",
+                "disable individual headers with false on their own keys",
+                "but got false."
+            );
+        });
+
+        test("rejects true — the block has no on-switch; enabling is absence, configuring is an object", () => {
+            expectRejection(
+                true,
+                "The 'http.securityHeaders' config value",
+                "must be an options object",
+                "but got true."
+            );
+        });
+
+        test("rejects the number 42", () => {
+            expectRejection(
+                42,
+                "The 'http.securityHeaders' config value",
+                "must be an options object",
+                "but got 42."
+            );
+        });
+
+        test("rejects the string 'nosniff' — a single header's value pasted where the block belongs", () => {
+            expectRejection(
+                "nosniff",
+                "The 'http.securityHeaders' config value",
+                "must be an options object",
+                "but got 'nosniff'."
+            );
+        });
+
+        test("rejects an array — typeof [] is 'object', so only the array check separates it from a valid block", () => {
+            expectRejection(
+                [],
+                "The 'http.securityHeaders' config value",
+                "must be an options object"
+            );
+        });
+
+        test("rejects null — typeof null is 'object' too, and a null block is not an absent one", () => {
+            expectRejection(
+                null,
+                "The 'http.securityHeaders' config value",
+                "must be an options object",
+                "but got null."
+            );
+        });
+
+        test("accepts an object carrying only unknown keys — unrecognised keys are ignored, and every known key keeps its default", () => {
+            // The boundary of the validator above: the block must be an
+            // object, but it is not a closed shape. A typo'd key is inert
+            // rather than fatal, so the four defaults must still arrive.
+            const policy = normaliser.normalise({ notAHeader: "x" } as unknown as HttpSecurityHeadersConfigShape);
+
+            expect(headerTuplesOf(policy)).toEqual(expectedDefaultHeaderTuples);
+        });
+    });
+
     describe("rejection: contentTypeOptions", () => {
         test("rejects 'sniff' — only the literal 'nosniff' is a defined header value", () => {
             expectRejection(
@@ -457,6 +534,31 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
     });
 
     describe("rejection: contentSecurityPolicy.policy (the header-injection guard)", () => {
+        test("rejects an options object with no policy key at all — an enabled CSP with nothing to enforce is a misconfiguration, not an empty policy", () => {
+            // The rejection must come from the POLICY validator (which names
+            // the nested `.policy` source key), not from the block's own
+            // options-object check — `{}` passes that shape check, so only
+            // the policy-string validator can be what fires here.
+            expectRejection(
+                { contentSecurityPolicy: {} },
+                "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
+                "must be a non-empty header-safe string",
+                "but got undefined."
+            );
+        });
+
+        test("rejects a misspelled policy key ('policyy') — an unrecognised key leaves policy undefined rather than silently emitting the intended CSP", () => {
+            // The realistic authoring slip: the value is present and valid,
+            // but under a key nothing reads. The boot must fail rather than
+            // ship responses with no CSP the author believed they configured.
+            expectRejection(
+                { contentSecurityPolicy: { policyy: "default-src 'self'" } },
+                "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
+                "must be a non-empty header-safe string",
+                "but got undefined."
+            );
+        });
+
         test("rejects an empty policy string", () => {
             expectRejection(
                 { contentSecurityPolicy: { policy: "" } },

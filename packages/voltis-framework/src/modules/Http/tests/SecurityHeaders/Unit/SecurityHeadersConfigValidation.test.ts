@@ -69,6 +69,28 @@ afterEach(() => {
 
 describe("HttpFrameworkModule.register() — http.securityHeaders validation fails the boot", () => {
     describe("representative rejections — one per validator family", () => {
+        test("a non-object securityHeaders block (false) fails the boot — the block's own shape check, pinned by the bare securityHeaders source key rather than any per-key one", () => {
+            // `securityHeaders: false` is the natural guess for switching the
+            // whole feature off, because every key INSIDE the block accepts
+            // `false`. Reaching register() with it must abort the boot: every
+            // property read on a non-object yields undefined, so a tolerated
+            // block would boot a fully-hardened policy the author believed
+            // they had disabled — the silent opposite of their intent.
+            const build = (): void =>
+            {
+                registerWithSecurityHeaders(false);
+            };
+
+            expect(build).toThrow(InvalidSecurityHeadersConfigError);
+            // The BLOCK's source key, with no `.<key>` suffix — proof the
+            // block-shape validator fired rather than a per-key sibling.
+            expect(build).toThrow("The 'http.securityHeaders' config value");
+            expect(build).toThrow("must be an options object");
+            // The message must point at where `false` genuinely belongs.
+            expect(build).toThrow("disable individual headers with false on their own keys");
+            expect(build).toThrow("but got false.");
+        });
+
         test("a case-mangled enum spelling ('sameorigin') for frameOptions fails the boot — the X-Frame-Options domain is the exact spec spellings, pinned by the frameOptions source key", () => {
             const build = (): void =>
             {

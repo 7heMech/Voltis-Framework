@@ -2,6 +2,8 @@ import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
+import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
+import { XFrameOption } from "@voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { Router } from "@voltis/modules/Http/Routing/Router";
@@ -29,7 +31,11 @@ import { KeepAliveConnection } from "@voltis/modules/Testing/Internal/Http/KeepA
  */
 const okHandler: RoutePlainHandler = (context) => context.response.text("ok");
 
-function buildServer(router: Router, globalMaxBodySize: number | null): HttpServer
+function buildServer(
+    router: Router,
+    globalMaxBodySize: number | null,
+    securityHeaderStamper: SecurityHeaderStamper = SecurityHeaderStamper.withDefaultPolicy()
+): HttpServer
 {
     return new HttpServer({
         router: router,
@@ -38,10 +44,27 @@ function buildServer(router: Router, globalMaxBodySize: number | null): HttpServ
         serviceContainer: createTestServiceContainer(),
         trustedProxyResolver: ForwardedHeaderResolver.disabled(),
         cookieManager: CookieManager.plaintext(),
-        securityHeaderStamper: SecurityHeaderStamper.withDefaultPolicy(),
+        securityHeaderStamper: securityHeaderStamper,
         globalMaxBodySize: globalMaxBodySize,
         inputExpander: defaultTestExpander,
     });
+}
+
+/**
+ * A stamper carrying a policy no default boot could produce: `DENY` REPLACES
+ * the `SAMEORIGIN` default, and the CSP is a header the default policy never
+ * emits at all. Both signals are therefore attributable to this instance
+ * alone — a transport exit that stamped hardcoded defaults instead of the
+ * injected stamper would fail on both counts.
+ */
+function createConfiguredStamper(): SecurityHeaderStamper
+{
+    return new SecurityHeaderStamper(
+        new SecurityHeadersConfigurationNormaliser().normalise({
+            frameOptions: XFrameOption.Deny,
+            contentSecurityPolicy: { policy: "default-src 'none'" },
+        })
+    );
 }
 
 /**
@@ -49,9 +72,12 @@ function buildServer(router: Router, globalMaxBodySize: number | null): HttpServ
  * port. Only a COMPILED router dispatches requests, so every test below that
  * issues a real request goes through here rather than `buildServer` directly.
  */
-function startServerWithRoutes(router: Router): HttpServer
+function startServerWithRoutes(
+    router: Router,
+    securityHeaderStamper: SecurityHeaderStamper = SecurityHeaderStamper.withDefaultPolicy()
+): HttpServer
 {
-    const server = buildServer(router.compile(createTestServiceContainer()), null);
+    const server = buildServer(router.compile(createTestServiceContainer()), null, securityHeaderStamper);
     server.start("127.0.0.1", 0);
 
     return server;
@@ -256,9 +282,9 @@ describe("HttpServer shutdown drain", () => {
     const gatesToOpenOnTeardown: ManualGate[] = [];
     const openedConnections: KeepAliveConnection[] = [];
 
-    function startTrackedServer(router: Router): HttpServer
+    function startTrackedServer(router: Router, securityHeaderStamper?: SecurityHeaderStamper): HttpServer
     {
-        const server = startServerWithRoutes(router);
+        const server = startServerWithRoutes(router, securityHeaderStamper);
         startedServers.push(server);
 
         return server;
@@ -559,6 +585,43 @@ describe("HttpServer shutdown drain", () => {
             // Field names are case-insensitive on the wire (RFC 9110), so the
             // absence check must not be defeated by a casing change.
             expect(refusedResponse.headerBlock.toLowerCase()).not.toContain("strict-transport-security");
+
+            await drain;
+        });
+
+        test("the drain-refusal 503 stamps the SERVER'S CONFIGURED policy, not the framework defaults — the injected stamper reaches the transport exit", async () => {
+            // The sibling case above cannot tell a threaded stamper from a
+            // hardcoded default policy: its expected values ARE the defaults.
+            // This one configures a policy no default boot produces — DENY in
+            // place of SAMEORIGIN, plus a CSP the defaults never emit — so a
+            // transport exit that ignored the injected stamper and stamped
+            // defaults would fail on both.
+            const router = new Router();
+            router.get("/ping", okHandler);
+
+            const server = startTrackedServer(router, createConfiguredStamper());
+            const connection = await openTrackedConnection(server.boundPort);
+
+            connection.sendGetRequest("/ping");
+            const servedResponse = await connection.readNextResponse();
+
+            expect(servedResponse.statusLine).toContain("200");
+
+            const drain = server.stop({ httpDrainTimeoutMs: 500 });
+            connection.sendGetRequest("/ping");
+            const refusedResponse = await connection.readNextResponse();
+
+            expect(refusedResponse.statusLine).toContain("503");
+
+            // The configured value REPLACES the default the sibling case pins.
+            expect(refusedResponse.headerBlock).toContain("X-Frame-Options: DENY");
+            expect(refusedResponse.headerBlock).not.toContain("X-Frame-Options: SAMEORIGIN");
+
+            // A header the default policy never emits at all.
+            expect(refusedResponse.headerBlock).toContain("Content-Security-Policy: default-src 'none'");
+
+            // Families the configured policy leaves alone still stamp.
+            expect(refusedResponse.headerBlock).toContain("X-Content-Type-Options: nosniff");
 
             await drain;
         });
@@ -1475,9 +1538,9 @@ describe("HttpServer bind failures", () => {
 describe("HttpServer last-resort 500 security headers", () => {
     const startedServers: HttpServer[] = [];
 
-    function startTrackedServer(router: Router): HttpServer
+    function startTrackedServer(router: Router, securityHeaderStamper?: SecurityHeaderStamper): HttpServer
     {
-        const server = startServerWithRoutes(router);
+        const server = startServerWithRoutes(router, securityHeaderStamper);
         startedServers.push(server);
 
         return server;
@@ -1521,5 +1584,25 @@ describe("HttpServer last-resort 500 security headers", () => {
         // holds Strict-Transport-Security back — browsers ignore HSTS over
         // http, and emitting it would misstate the policy.
         expect(response.headers.has("Strict-Transport-Security")).toBe(false);
+    });
+
+    test("the pre-kernel 500 stamps the SERVER'S CONFIGURED policy, not the framework defaults — the injected stamper reaches this exit too", async () => {
+        // The case above pins default VALUES, which a hardcoded default
+        // policy at the exit would satisfy just as well as a threaded
+        // stamper. Configuring a policy no default boot produces separates
+        // the two: this exit builds its own Headers, so it is a second,
+        // independent call site that must consult the injected stamper.
+        const router = new Router();
+        router.get("/ping", okHandler);
+
+        const server = startTrackedServer(router, createConfiguredStamper());
+
+        const response = await fetch(`http://127.0.0.1:${server.boundPort}/ping`, { method: "PROPFIND" });
+
+        expect(response.status).toBe(500);
+
+        expect(response.headers.get("X-Frame-Options")).toBe("DENY");
+        expect(response.headers.get("Content-Security-Policy")).toBe("default-src 'none'");
+        expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     });
 });
