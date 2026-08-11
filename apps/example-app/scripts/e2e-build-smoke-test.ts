@@ -82,6 +82,13 @@
  *      emit the default HSTS policy once a trusted `X-Forwarded-Proto:
  *      https` makes `request.secure()` true — the MVP deployment shape
  *      (TLS terminated at nginx, the app on plain HTTP behind it).
+ *      Default values alone cannot expose one failure mode: SystemKernel
+ *      falls back to the DEFAULT policy when the container resolve comes up
+ *      empty, producing byte-identical default headers with the DI leg
+ *      severed. The app's configured Permissions-Policy — a header the
+ *      fallback can never emit — is therefore asserted verbatim on the
+ *      wire, proving the CONFIGURED policy crossed config -> registration
+ *      -> resolve -> stamp intact.
  *  15. The detached server lifecycle survives minification — the bundle's
  *      bootless `server:*` commands are driven end-to-end on their own port:
  *      `server:start --dist` detaches a child running the SAME bundle,
@@ -111,8 +118,9 @@
  *     minified bundle (forwarded headers silently ignored, or the host-firewall
  *     / conflicting-headers exceptions not rendering once class names mangle).
  *   - The security-header stamper failing to register or thread through the
- *     bundle (default headers silently absent from every response, or the
- *     HSTS gate never firing behind a trusted proxy).
+ *     bundle (default headers silently absent from every response, the
+ *     HSTS gate never firing behind a trusted proxy, or a severed DI leg
+ *     silently downgrading the configured policy to the built-in defaults).
  *   - A SIGTERM that kills the bundle without the graceful sequence (signal
  *     handlers not installed, a shutdown step crashing or hanging post-mangle,
  *     or the process exiting non-zero after a clean teardown).
@@ -1374,10 +1382,11 @@ const directSmokeTests: readonly SmokeTest[] = [
     // SystemKernel -> ServerManager -> HttpServer -> HttpKernel; a broken
     // registration or threading has NO error path — the finalisation stamp
     // would just silently vanish — so asserting the headers on the wire is
-    // the only way to catch it. The example-app ships no `securityHeaders`
-    // block, so these are the zero-config defaults; HSTS must stay ABSENT in
-    // direct mode over plain HTTP (`request.secure()` is false, and browsers
-    // ignore HSTS over HTTP anyway).
+    // the only way to catch it. The example-app's `securityHeaders` block
+    // configures only Permissions-Policy (owned by the next case), so the
+    // four families asserted here are the zero-config defaults; HSTS must
+    // stay ABSENT in direct mode over plain HTTP (`request.secure()` is
+    // false, and browsers ignore HSTS over HTTP anyway).
     {
         description: "GET /api/calendar/ carries the zero-config security-header defaults through the compiled bundle (no HSTS over plain HTTP)",
         method: "GET",
@@ -1398,6 +1407,35 @@ const directSmokeTests: readonly SmokeTest[] = [
                 && headers.get("Referrer-Policy") === "strict-origin-when-cross-origin"
                 && headers.get("X-XSS-Protection") === "0"
                 && headers.get("Strict-Transport-Security") === null;
+        },
+    },
+
+    // Proves the CONFIGURED security-header policy — not merely the built-in
+    // defaults — crossed config -> DI registration -> SystemKernel resolve ->
+    // kernel stamp through the minified bundle. The previous case cannot see
+    // that leg: SystemKernel silently falls back to the DEFAULT policy when
+    // the container resolve comes up empty, and the fallback's output is
+    // byte-identical to a healthy zero-config boot. Permissions-Policy is the
+    // discriminator because it is OFF by default — the fallback can never
+    // emit it, so its exact configured value on the wire proves the resolve
+    // leg held. The expected string is pinned verbatim against
+    // config/http.ts's `securityHeaders.permissionsPolicy`.
+    {
+        description: "GET /api/calendar/ carries the app's configured Permissions-Policy — a header the silent default-policy fallback can never emit",
+        method: "GET",
+        path: "/api/calendar/",
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            return (body as Record<string, unknown>)["route"] === "calendar.index";
+        },
+        headerCheck: (headers) =>
+        {
+            return headers.get("Permissions-Policy") === "camera=(), microphone=(), geolocation=()";
         },
     },
 
