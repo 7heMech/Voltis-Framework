@@ -85,4 +85,19 @@ describe("DateTimeFrameworkModule — Clock DI registration is transient", () =>
         const expectedAfterTravel = frozenAt.toEpochMilliseconds() + 24 * 60 * 60 * 1000;
         expect(Clock.now().toEpochMilliseconds()).toBe(expectedAfterTravel);
     });
+
+    test("`Clock.travel` accepts a plain DurationFields bag, the same shapes as the point-in-time plus/minus", () =>
+    {
+        // `travel(durationOrFields)` shares the `Duration | DurationFields`
+        // parameter every point-in-time `plus` / `minus` declares, so the
+        // ergonomic bag form advances the frozen clock identically to a
+        // prebuilt Duration.
+        const frozenAt = Instant.fromIso("2024-12-25T00:00:00Z");
+        Clock.freeze(frozenAt);
+
+        Clock.travel({ hours: 6, minutes: 30 });
+
+        const expectedAfterTravel = frozenAt.toEpochMilliseconds() + ((6 * 60) + 30) * 60 * 1000;
+        expect(Clock.now().toEpochMilliseconds()).toBe(expectedAfterTravel);
+    });
 });

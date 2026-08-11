@@ -393,6 +393,6 @@ For UI-style phrasing like `"5 minutes ago"`, use `event.at.toHumanRelative()` d
 ## See also
 
 - [The type model](./type-model.md) — for the broader picture of `Duration` vs the point-in-time types
-- [Clock and testing](./clock-and-testing.md) — `Clock.travel(duration)` advances a frozen clock; unlike `plus`/`minus` it takes a `Duration` instance only (build one with `Duration.of({ ... })` or a unit factory), not a plain fields bag
+- [Clock and testing](./clock-and-testing.md) — `Clock.travel(durationOrFields)` advances a frozen clock and accepts the same `Duration | DurationFields` shapes as `plus` / `minus`
 - [Timezones and DST](./timezones.md) — for the DST-aware behaviour of `ZonedDateTime.plus(duration)`
 - [Formatting](./formatting.md) — for `toHumanRelative()` on the point-in-time types
