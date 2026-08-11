@@ -7,6 +7,7 @@ import { Context } from "@voltis/modules/Http/Context";
 import { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { ActiveRequestRegistry } from "@voltis/modules/Server/ActiveRequestRegistry";
 import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
@@ -30,6 +31,11 @@ export type HttpServerOptions = {
     readonly serviceContainer: ServiceContainer;
     readonly trustedProxyResolver: ForwardedHeaderResolver;
     readonly cookieManager: CookieManager;
+    // Stamps the default security response headers — threaded into the
+    // kernel for finalisation, and applied by this server to the two
+    // transport-level responses that never reach the kernel (the
+    // drain-guard 503 and the last-resort 500).
+    readonly securityHeaderStamper: SecurityHeaderStamper;
     // Resolved once at boot and threaded so each per-request Context can build
     // its Redirector synchronously. Absent on a headless boot with no
     // HttpFrameworkModule — `context.redirect` then throws if used.
@@ -81,6 +87,7 @@ export class HttpServer
     private readonly router: Router;
     private readonly trustedProxyResolver: ForwardedHeaderResolver;
     private readonly cookieManager: CookieManager;
+    private readonly securityHeaderStamper: SecurityHeaderStamper;
     private readonly urlGenerator: UrlGenerator | undefined;
     private readonly globalMaxBodySize: number | null;
     private readonly inputExpander: BracketKeyExpander;
@@ -111,6 +118,7 @@ export class HttpServer
         this.router = options.router;
         this.trustedProxyResolver = options.trustedProxyResolver;
         this.cookieManager = options.cookieManager;
+        this.securityHeaderStamper = options.securityHeaderStamper;
         this.urlGenerator = options.urlGenerator;
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.inputExpander = options.inputExpander;
@@ -124,6 +132,7 @@ export class HttpServer
             serviceContainer: options.serviceContainer,
             trustedProxyResolver: options.trustedProxyResolver,
             cookieManager: options.cookieManager,
+            securityHeaderStamper: options.securityHeaderStamper,
             exceptionHandlers: options.exceptionHandlers ?? [],
             globalMaxBodySize: this.globalMaxBodySize,
         });
@@ -185,9 +194,18 @@ export class HttpServer
                 // response.
                 if (this.draining === true)
                 {
+                    // This response never reaches the kernel's finalisation,
+                    // so the security headers are applied here — gated on the
+                    // bound scheme for HSTS, since no request context exists.
+                    const drainResponseHeaders = new Headers({ "Connection": "close", "Retry-After": "1" });
+                    this.securityHeaderStamper.applyToHeaders(
+                        drainResponseHeaders,
+                        this.boundScheme === HttpScheme.Https
+                    );
+
                     return new Response(null, {
                         status: 503,
-                        headers: { "Connection": "close", "Retry-After": "1" },
+                        headers: drainResponseHeaders,
                     });
                 }
 
@@ -288,7 +306,16 @@ export class HttpServer
                         }
                     );
 
-                    return new Response(null, { status: 500 });
+                    // Like the drain-guard 503, this bypasses the kernel's
+                    // finalisation — stamp the security headers here, HSTS
+                    // gated on the bound scheme.
+                    const lastResortResponseHeaders = new Headers();
+                    this.securityHeaderStamper.applyToHeaders(
+                        lastResortResponseHeaders,
+                        this.boundScheme === HttpScheme.Https
+                    );
+
+                    return new Response(null, { status: 500, headers: lastResortResponseHeaders });
                 }
             },
         });

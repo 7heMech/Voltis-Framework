@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { Router } from "@voltis/modules/Http/Routing/Router";
@@ -37,6 +38,7 @@ function buildServer(router: Router, globalMaxBodySize: number | null): HttpServ
         serviceContainer: createTestServiceContainer(),
         trustedProxyResolver: ForwardedHeaderResolver.disabled(),
         cookieManager: CookieManager.plaintext(),
+        securityHeaderStamper: SecurityHeaderStamper.withDefaultPolicy(),
         globalMaxBodySize: globalMaxBodySize,
         inputExpander: defaultTestExpander,
     });

@@ -10,6 +10,8 @@ import {
     cloneRouteCorsDefinition,
     createInheritedRouteCorsDefinition,
 } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import { cloneRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/cloneRouteSecurityHeadersDefinition";
+import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import {
@@ -65,6 +67,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             metadata.middleware,
             metadata.inputTransforms,
             metadata.cors,
+            metadata.securityHeaders,
             metadata.produces,
             metadata.bodyLimit,
             routeMutationGuard
@@ -87,6 +90,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             middleware: createEmptyRouteMiddlewareDefinition(),
             inputTransforms: createEmptyRouteInputTransformsDefinition(),
             cors: createInheritedRouteCorsDefinition(),
+            securityHeaders: createInheritedRouteSecurityHeadersDefinition(),
             produces: [],
             bodyLimit: createInheritedRouteBodyLimit(),
             allowEncodedSlashes: false,
@@ -198,6 +202,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             routeDefinitionMetadata.middleware,
             routeDefinitionMetadata.inputTransforms,
             routeDefinitionMetadata.cors,
+            routeDefinitionMetadata.securityHeaders,
             produces,
             routeDefinitionMetadata.bodyLimit,
             this.routeMutationGuard,
@@ -222,6 +227,10 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             // into its siblings — mirrors the middleware clone above.
             inputTransforms: cloneRouteInputTransformsDefinition(this.metadata.inputTransforms),
             cors: cloneRouteCorsDefinition(this.metadata.cors),
+            // Cloned so a route's own `.withoutSecurityHeaders()` cannot
+            // leak into its siblings, while a group-level opt-out is
+            // inherited — the cors clone above is the parallel.
+            securityHeaders: cloneRouteSecurityHeadersDefinition(this.metadata.securityHeaders),
             produces: produces,
             // Cloned so a route's own `.maxBodySize(...)` cannot leak into
             // its siblings — the produces/cors isolation rule.
@@ -270,6 +279,10 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             middleware: childGroupMiddlewareDefinition,
             inputTransforms: cloneRouteInputTransformsDefinition(this.metadata.inputTransforms),
             cors: cloneRouteCorsDefinition(this.metadata.cors),
+            // A child group inherits the parent's opt-out (a parent
+            // `.withoutSecurityHeaders()` covers everything nested inside);
+            // cloned so the child's own opt-out never mutates the parent.
+            securityHeaders: cloneRouteSecurityHeadersDefinition(this.metadata.securityHeaders),
             // Child groups accumulate produced types from the parent, mirroring
             // middleware inheritance.
             produces: [...this.metadata.produces, ...(groupOptions.produces ?? [])],

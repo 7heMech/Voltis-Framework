@@ -83,6 +83,15 @@ export { HttpScheme } from "@voltis/modules/Http/Enums/HttpScheme";
 export { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 export { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 
+// Security headers — the value sets for the `http.securityHeaders` config
+// block, so userland can pass references (`XFrameOption.Deny`) instead of
+// string literals. The normaliser and stamper are framework internals and
+// are deliberately NOT exported; the config shape reaches userland as
+// `HttpConfigShape['securityHeaders']`, and per-route opt-out is
+// `.withoutSecurityHeaders()` on the route builder.
+export { XFrameOption } from "@voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
+export { ReferrerPolicy } from "@voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
+
 // Cookies — the immutable Cookie builder plus its attribute enums. The
 // CookieManager, jar, parser, and serializer are framework internals and are
 // deliberately NOT exported; userland queues cookies via `response.cookie(...)`

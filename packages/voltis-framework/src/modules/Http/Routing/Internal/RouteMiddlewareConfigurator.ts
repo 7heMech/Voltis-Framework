@@ -4,6 +4,8 @@ import {
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 import { CorsConfigurationNormaliser } from "@voltis/modules/Http/Cors/CorsConfigurationNormaliser";
 import { RouteCorsMode, type RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
+import type { RouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Types/RouteSecurityHeaders";
 import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
@@ -24,6 +26,7 @@ export abstract class RouteMiddlewareConfigurator
     protected readonly routeMiddlewareDefinition: RouteMiddlewareDefinition;
     protected readonly routeInputTransformsDefinition: RouteInputTransformsDefinition;
     protected readonly routeCorsDefinition: RouteCorsDefinition;
+    protected readonly routeSecurityHeadersDefinition: RouteSecurityHeadersDefinition;
     protected readonly routeProduces: string[];
     protected readonly routeBodyLimit: RouteBodyLimit;
     protected readonly routeMutationGuard: RouteMutationGuard;
@@ -32,6 +35,7 @@ export abstract class RouteMiddlewareConfigurator
         routeMiddlewareDefinition: RouteMiddlewareDefinition,
         routeInputTransformsDefinition: RouteInputTransformsDefinition,
         routeCorsDefinition: RouteCorsDefinition,
+        routeSecurityHeadersDefinition: RouteSecurityHeadersDefinition,
         routeProduces: string[],
         routeBodyLimit: RouteBodyLimit,
         routeMutationGuard: RouteMutationGuard
@@ -40,6 +44,7 @@ export abstract class RouteMiddlewareConfigurator
         this.routeMiddlewareDefinition = routeMiddlewareDefinition;
         this.routeInputTransformsDefinition = routeInputTransformsDefinition;
         this.routeCorsDefinition = routeCorsDefinition;
+        this.routeSecurityHeadersDefinition = routeSecurityHeadersDefinition;
         this.routeProduces = routeProduces;
         this.routeBodyLimit = routeBodyLimit;
         this.routeMutationGuard = routeMutationGuard;
@@ -156,6 +161,24 @@ export abstract class RouteMiddlewareConfigurator
         this.routeMutationGuard();
         this.routeCorsDefinition.mode = RouteCorsMode.DISABLED;
         this.routeCorsDefinition.config = null;
+        return this;
+    }
+
+    /**
+     * Opt this route (or group) out of the framework's default security
+     * response headers (`X-Content-Type-Options`, `X-Frame-Options`,
+     * `Referrer-Policy`, `X-XSS-Protection`, HSTS, and any configured CSP /
+     * Permissions-Policy). The opt-out covers every response the route
+     * produces — error renders included. To change a single header's VALUE
+     * instead, set it on the response: the framework stamps set-if-absent,
+     * so a handler-written header always wins.
+     *
+     *     router.get("/embed", EmbedController.show).withoutSecurityHeaders();
+     */
+    public withoutSecurityHeaders(): this
+    {
+        this.routeMutationGuard();
+        this.routeSecurityHeadersDefinition.mode = RouteSecurityHeadersMode.DISABLED;
         return this;
     }
 }

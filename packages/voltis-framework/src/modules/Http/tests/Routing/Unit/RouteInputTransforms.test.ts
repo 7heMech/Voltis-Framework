@@ -14,6 +14,7 @@ import {
 } from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
 import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import { createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
 import { createInheritedRouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import { TrimStrings } from "@voltis/modules/Http/Inputs/Transforms/TrimStrings";
 import { ConvertEmptyStringsToNull } from "@voltis/modules/Http/Inputs/Transforms/ConvertEmptyStringsToNull";
@@ -62,6 +63,7 @@ class TestRouteMiddlewareConfigurator extends RouteMiddlewareConfigurator
             createEmptyRouteMiddlewareDefinition(),
             createEmptyRouteInputTransformsDefinition(),
             createInheritedRouteCorsDefinition(),
+            createInheritedRouteSecurityHeadersDefinition(),
             [],
             createInheritedRouteBodyLimit(),
             routeMutationGuard

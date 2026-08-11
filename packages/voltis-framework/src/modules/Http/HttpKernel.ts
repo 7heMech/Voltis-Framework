@@ -38,6 +38,7 @@ import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerIn
 import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import { RequestBodyLimitGuard } from "@voltis/modules/Http/RequestBodyLimitGuard";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 
 export type HttpKernelOptions = {
     readonly router: Router;
@@ -58,6 +59,11 @@ export type HttpKernelOptions = {
     // finalisation. Omitted by headless/test kernels, which fall back to the
     // no-crypto plaintext manager; the real server supplies the configured one.
     readonly cookieManager?: CookieManager;
+    // Stamps the default security response headers at finalisation. Omitted
+    // by headless/test kernels, which fall back to the default policy —
+    // secure defaults stamp everywhere, mirroring a zero-config production
+    // boot; the real server supplies the configured one.
+    readonly securityHeaderStamper?: SecurityHeaderStamper;
 };
 
 /**
@@ -107,6 +113,7 @@ export class HttpKernel
     private readonly requestBodyLimitGuard: RequestBodyLimitGuard;
     private readonly globalMaxBodySize: number | null;
     private readonly cookieManager: CookieManager;
+    private readonly securityHeaderStamper: SecurityHeaderStamper;
 
     public constructor(options: HttpKernelOptions)
     {
@@ -130,6 +137,7 @@ export class HttpKernel
         this.requestBodyLimitGuard = new RequestBodyLimitGuard();
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.cookieManager = options.cookieManager ?? CookieManager.plaintext();
+        this.securityHeaderStamper = options.securityHeaderStamper ?? SecurityHeaderStamper.withDefaultPolicy();
     }
 
     public async handle(context: Context): Promise<Response>
@@ -170,6 +178,15 @@ export class HttpKernel
                 this.enforceBodySizeLimit(
                     context,
                     routeResolveResult.handle.definition.metadata.bodyLimit.maxBytes
+                );
+
+                // Stash the route's security-headers metadata on the context
+                // now — the resolve result is local to this method, and the
+                // finalisation stamp needs the `.withoutSecurityHeaders()`
+                // opt-out on every exit path, error renders included.
+                this.securityHeaderStamper.prepareRequestState(
+                    context,
+                    routeResolveResult.handle.definition.metadata.securityHeaders
                 );
             }
 
@@ -630,6 +647,11 @@ export class HttpKernel
         await this.flushCookies(context, finalResponse);
 
         this.stampDateHeader(finalResponse);
+
+        // After the cookie flush (whose failure branch replaces the response's
+        // Headers instance via `reset()`) and before the HEAD branch, so HEAD
+        // responses carry the headers too. Set-if-absent, like the Date stamp.
+        this.securityHeaderStamper.stampResponse(context, finalResponse);
 
         if (context.request.isMethod(HttpMethod.HEAD))
         {

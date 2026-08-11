@@ -11,6 +11,7 @@
 
 import type { HttpCookieConfigShape } from "@voltis/modules/Http/Cookies/Config/CookieConfig";
 import type { HttpStreamingConfigShape } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
+import type { HttpSecurityHeadersConfigShape } from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
 
 /**
  * The canonical list of `X-Forwarded-*` header names the framework can be
@@ -190,6 +191,25 @@ export type HttpConfigShape = {
      * `proxy_read_timeout`). See {@link HttpStreamingConfigShape}.
      */
     readonly streaming?: HttpStreamingConfigShape;
+
+    /**
+     * Default security response headers, stamped set-if-absent on EVERY
+     * response at finalisation (success, error renders, 404/405, HEAD,
+     * streamed and SSE responses alike). OPTIONAL: when the block (or a
+     * key) is absent, secure defaults apply — `X-Content-Type-Options:
+     * nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy:
+     * strict-origin-when-cross-origin`, `X-XSS-Protection: 0`, and HSTS
+     * (`max-age=31536000; includeSubDomains`, emitted only on secure
+     * requests — behind a TLS-terminating proxy this needs
+     * `trustedProxies` configured). CSP and Permissions-Policy are off
+     * until configured. Each key accepts `false` to disable exactly that
+     * header; routes opt out entirely with `.withoutSecurityHeaders()`,
+     * and a handler-set header always wins over the stamp. A
+     * present-but-malformed value fails the boot with
+     * `InvalidSecurityHeadersConfigError`. See
+     * {@link HttpSecurityHeadersConfigShape}.
+     */
+    readonly securityHeaders?: HttpSecurityHeadersConfigShape;
 };
 
 /**

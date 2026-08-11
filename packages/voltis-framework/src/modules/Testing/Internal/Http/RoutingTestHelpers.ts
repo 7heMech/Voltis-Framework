@@ -16,6 +16,8 @@ import {
     cloneRouteCorsDefinition,
     createInheritedRouteCorsDefinition,
 } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import { cloneRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/cloneRouteSecurityHeadersDefinition";
+import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
 import {
     cloneRouteBodyLimit,
     createInheritedRouteBodyLimit,
@@ -35,6 +37,7 @@ export const defaultRouteDefinitionMetadata: RouteDefinitionMetadata = Object.fr
     middleware: createEmptyRouteMiddlewareDefinition(),
     inputTransforms: createEmptyRouteInputTransformsDefinition(),
     cors: createInheritedRouteCorsDefinition(),
+    securityHeaders: createInheritedRouteSecurityHeadersDefinition(),
     produces: [],
     bodyLimit: createInheritedRouteBodyLimit(),
     allowEncodedSlashes: false,
@@ -60,6 +63,9 @@ export function createRouteDefinition(
         ),
         cors: cloneRouteCorsDefinition(
             metadata.cors ?? defaultRouteDefinitionMetadata.cors
+        ),
+        securityHeaders: cloneRouteSecurityHeadersDefinition(
+            metadata.securityHeaders ?? defaultRouteDefinitionMetadata.securityHeaders
         ),
         bodyLimit: cloneRouteBodyLimit(
             metadata.bodyLimit ?? defaultRouteDefinitionMetadata.bodyLimit

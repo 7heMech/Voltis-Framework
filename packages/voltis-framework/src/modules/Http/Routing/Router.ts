@@ -9,6 +9,7 @@ import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/Middlew
 import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
 import { DynamicRouteMatcher } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteMatcher";
 import type { CompiledRouteMatch } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
 import { materialiseMatchedRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
@@ -142,6 +143,7 @@ function createRootRouteDefinitionMetadata(produces: string[]): RouteDefinitionM
         middleware: createEmptyRouteMiddlewareDefinition(),
         inputTransforms: createEmptyRouteInputTransformsDefinition(),
         cors: createInheritedRouteCorsDefinition(),
+        securityHeaders: createInheritedRouteSecurityHeadersDefinition(),
         produces: produces,
         bodyLimit: createInheritedRouteBodyLimit(),
         allowEncodedSlashes: false,
@@ -506,6 +508,7 @@ export class Router
             routeDefinitionMetadata.middleware,
             routeDefinitionMetadata.inputTransforms,
             routeDefinitionMetadata.cors,
+            routeDefinitionMetadata.securityHeaders,
             produces,
             routeDefinitionMetadata.bodyLimit,
             this.ensureRoutesAreMutable.bind(this),
@@ -722,6 +725,7 @@ export class Router
             Object.freeze(routeDefinition.metadata.inputTransforms.excluded);
             Object.freeze(routeDefinition.metadata.inputTransforms);
             Object.freeze(routeDefinition.metadata.cors);
+            Object.freeze(routeDefinition.metadata.securityHeaders);
             Object.freeze(routeDefinition.metadata.produces);
             Object.freeze(routeDefinition.metadata.bodyLimit);
             Object.freeze(routeDefinition.metadata);

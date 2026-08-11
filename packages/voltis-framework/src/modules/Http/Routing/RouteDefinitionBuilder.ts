@@ -5,6 +5,7 @@ import {
 import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
 import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import type { RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import type { RouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Types/RouteSecurityHeaders";
 import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import type { RouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
 
@@ -24,6 +25,7 @@ export class RouteDefinitionBuilder extends RouteMiddlewareConfigurator
         routeMiddlewareDefinition: RouteMiddlewareDefinition,
         routeInputTransformsDefinition: RouteInputTransformsDefinition,
         routeCorsDefinition: RouteCorsDefinition,
+        routeSecurityHeadersDefinition: RouteSecurityHeadersDefinition,
         routeProduces: string[],
         routeBodyLimit: RouteBodyLimit,
         routeMutationGuard: RouteMutationGuard,
@@ -35,6 +37,7 @@ export class RouteDefinitionBuilder extends RouteMiddlewareConfigurator
             routeMiddlewareDefinition,
             routeInputTransformsDefinition,
             routeCorsDefinition,
+            routeSecurityHeadersDefinition,
             routeProduces,
             routeBodyLimit,
             routeMutationGuard

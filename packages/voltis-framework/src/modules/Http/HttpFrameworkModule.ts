@@ -21,6 +21,9 @@ import { InvalidHeartbeatIntervalError } from "@voltis/modules/Http/Streaming/Er
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { TrustedProxyConfiguration } from "@voltis/modules/Http/TrustedProxy/TrustedProxyConfiguration";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
+import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
+import type { NormalisedSecurityHeadersPolicy } from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
 
@@ -45,9 +48,17 @@ import { FrameworkModule } from "@voltis/modules/System/FrameworkModule";
  *                   makes it injectable for userland trust checks via its
  *                   `isTrustedProxy(ip)` convenience.
  *
+ *                   Also collapses the optional `http.securityHeaders`
+ *                   block into a frozen policy (fail-loud on malformed
+ *                   values) and registers the {@link SecurityHeaderStamper}
+ *                   the server threads into the kernel.
+ *
  *   - `boot()`      emits a warning when trust-all (`trustedProxies: '*'`)
  *                   is active, since it is only safe behind a
- *                   network-isolated load balancer.
+ *                   network-isolated load balancer; plus the two HSTS
+ *                   diagnostics (an https app with no honoured
+ *                   forwarded-proto path, and unmet preload-list
+ *                   preconditions).
  *
  * This module depends on no other framework module, so its position in
  * `FrameworkModules.ts` is incidental, not load-bearing. Every framework
@@ -63,6 +74,7 @@ export class HttpFrameworkModule extends FrameworkModule
     public static readonly displayName: string = "HttpFrameworkModule";
 
     private configuration: TrustedProxyConfiguration | null = null;
+    private securityHeadersPolicy: NormalisedSecurityHeadersPolicy | null = null;
 
     public override register(container: ServiceContainer): void
     {
@@ -212,11 +224,28 @@ export class HttpFrameworkModule extends FrameworkModule
         // from the config tree by SystemKernel and threaded into the server;
         // absence falls back to the framework default at the response layer.
         HttpFrameworkModule.validateHeartbeatInterval(httpConfig.streaming?.heartbeatIntervalMs);
+
+        // The optional `http.securityHeaders` block collapses into a frozen
+        // policy in one validate-and-normalise pass — a malformed value fails
+        // the boot here rather than silently weakening every response. The
+        // stamper is registered as a framework singleton the server threads
+        // into the kernel (and applies to its own transport-level responses),
+        // mirroring the cookie manager — no global accessor. The policy is
+        // kept on the module for boot()'s HSTS diagnostics.
+        this.securityHeadersPolicy = new SecurityHeadersConfigurationNormaliser()
+            .normalise(httpConfig.securityHeaders);
+
+        container.registerFrameworkSingleton(
+            SecurityHeaderStamper as unknown as ServiceConstructor<SecurityHeaderStamper>,
+            new SecurityHeaderStamper(this.securityHeadersPolicy),
+            "SecurityHeaderStamper"
+        );
     }
 
     public override boot(_container: ServiceContainer): void
     {
         this.validateApplicationUrl();
+        this.warnWhenHstsPreloadPreconditionsUnmet();
 
         if (this.configuration === null)
         {
@@ -242,12 +271,74 @@ export class HttpFrameworkModule extends FrameworkModule
                 "public hosts (e.g. 'shop.example.com')."
             );
         }
+
+        this.warnWhenHstsCanNeverFire();
     }
 
     public override shutdown(_container: ServiceContainer): void
     {
         // No teardown required — the HTTP listener itself is drained and
         // stopped by the shutdown sequence before module hooks run.
+    }
+
+    // HSTS is only emitted on responses to secure requests. Behind a
+    // TLS-terminating proxy the request only counts as secure when the proxy
+    // is trusted AND its forwarded proto header is honoured — otherwise the
+    // header silently never fires. Warn on the configuration that makes that
+    // certain: an https public URL with no honoured forwarded-proto path.
+    private warnWhenHstsCanNeverFire(): void
+    {
+        if (this.securityHeadersPolicy === null || this.securityHeadersPolicy.hsts === null || this.configuration === null)
+        {
+            return;
+        }
+
+        if (config.getOrFail<string>("app.url").startsWith("https:") === false)
+        {
+            return;
+        }
+
+        if (this.configuration.hasTrustedProxies && this.configuration.trustsForwardedProto())
+        {
+            return;
+        }
+
+        log().channel("Server").warn(
+            "HSTS is enabled and 'app.url' is https, but no trusted proxy can assert the request scheme — " +
+            "'http.trustedProxies' is empty or 'proto' is not in 'http.trustedHeaders'. Behind a TLS-terminating " +
+            "proxy (e.g. nginx) request.secure() stays false, so Strict-Transport-Security will never be emitted. " +
+            "Configure 'http.trustedProxies' and have the proxy send X-Forwarded-Proto. If the app terminates TLS " +
+            "itself, this warning does not apply."
+        );
+    }
+
+    // The browsers' HSTS preload list requires includeSubDomains and a
+    // max-age of at least one year — a `preload` token below those
+    // thresholds produces a header the list will reject. A warning, not an
+    // error: preload is a submission gate, not a protocol rule.
+    private warnWhenHstsPreloadPreconditionsUnmet(): void
+    {
+        const hstsPolicy = this.securityHeadersPolicy?.hsts ?? null;
+
+        if (hstsPolicy === null || hstsPolicy.preload === false)
+        {
+            return;
+        }
+
+        const meetsPreloadPreconditions = hstsPolicy.includeSubDomains
+            && hstsPolicy.maxAgeSeconds >= SecurityHeadersConfigurationNormaliser.DEFAULT_HSTS_MAX_AGE_SECONDS;
+
+        if (meetsPreloadPreconditions)
+        {
+            return;
+        }
+
+        log().channel("Server").warn(
+            "HSTS 'preload' is enabled but the policy does not meet the preload list's requirements " +
+            "(includeSubDomains plus a max-age of at least 31536000 seconds / one year), so browser preload " +
+            "submission will reject it. Raise 'http.securityHeaders.hsts.maxAgeSeconds', enable " +
+            "'includeSubDomains', or drop 'preload'."
+        );
     }
 
     // Validate the optional `http.streaming.heartbeatIntervalMs` value: a present value must be a
