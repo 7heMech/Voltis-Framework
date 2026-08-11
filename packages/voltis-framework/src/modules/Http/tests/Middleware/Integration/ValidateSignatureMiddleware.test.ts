@@ -142,12 +142,20 @@ describe("ValidateSignatureMiddleware", () => {
 
     describe("constructor guard", () => {
         test("throws a clear Error when constructed without a UrlGenerator — the wiring contract must fail loud", () => {
-            // The UrlGenerator parameter is optional because a container-less
-            // resolver falls back to a bare zero-argument `new`; a direct `new`
-            // without the dependency is a wiring bug and must surface immediately,
-            // never produce a middleware that silently can't verify anything. Pin
-            // the message so this is the missing-dependency branch, not some other throw.
-            expect(() => new ValidateSignatureMiddleware()).toThrow(
+            // The parameter is required, so a zero-argument `new` is a compile
+            // error at typed construction sites — the @ts-expect-error below IS
+            // the pin for that half of the contract. The runtime guard behind it
+            // is defence in depth: the container-less resolver constructs
+            // middleware through the erased `MiddlewareClass` shape, which the
+            // type system cannot police, so a missing dependency must still
+            // surface immediately rather than produce a middleware that silently
+            // can't verify anything. Pin the message so this is the
+            // missing-dependency branch, not some other throw.
+            expect(() =>
+            {
+                // @ts-expect-error — deliberately omitting the required UrlGenerator to prove the runtime guard.
+                new ValidateSignatureMiddleware();
+            }).toThrow(
                 "ValidateSignatureMiddleware requires a UrlGenerator"
             );
         });
@@ -158,6 +166,7 @@ describe("ValidateSignatureMiddleware", () => {
             // rejection. This keeps the two failure paths distinguishable.
             try
             {
+                // @ts-expect-error — deliberately omitting the required UrlGenerator to reach the guard's throw.
                 new ValidateSignatureMiddleware();
                 throw new Error("unreachable — constructor should have thrown for a missing UrlGenerator");
             }
