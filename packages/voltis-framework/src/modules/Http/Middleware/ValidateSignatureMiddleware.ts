@@ -18,11 +18,11 @@ import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
  * registered as a framework service so the container threads the dependency in,
  * rather than the middleware reaching for a global, and a zero-argument `new`
  * is a compile error at every direct construction site. The runtime guard is
- * defence in depth, not a substitute for the type: a container-less resolver
- * constructs middleware through the erased `MiddlewareClass` shape
- * (`new (...args: any[])`), which the type system cannot police, so a missing
- * dependency on that path still fails loud with a clear wiring error instead of
- * deferring a broken signed-URL guard to its first request.
+ * defence in depth, not a substitute for the type: erased construction paths —
+ * plain JavaScript callers, or a mis-wired factory handing over `undefined` —
+ * sit outside what the type system can police, so a missing dependency still
+ * fails loud with a clear wiring error instead of deferring a broken
+ * signed-URL guard to its first request.
  */
 export class ValidateSignatureMiddleware extends Middleware
 {

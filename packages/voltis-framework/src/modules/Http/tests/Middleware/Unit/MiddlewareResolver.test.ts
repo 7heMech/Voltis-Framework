@@ -34,7 +34,7 @@ describe("MiddlewareResolver", () => {
         test("returns the same plain object middleware instance when one is provided", async () => {
             const middlewareResolver = new MiddlewareResolver();
             const plainObjectMiddleware = {
-                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     return next();
                 },
@@ -64,6 +64,34 @@ describe("MiddlewareResolver", () => {
 
             expect(middlewareResolver.resolve({} as unknown as MiddlewareReference)).rejects.toThrow(
                 "Middleware must be a class constructor or an object instance with a handle() method."
+            );
+        });
+
+        test("a container-less resolver rejects a dependency-declaring class instead of constructing it with undefined dependencies", async () => {
+            // The silent-bypass canary for the no-container path: without this
+            // guard, a class whose constructor declares dependencies would be
+            // built with every dependency `undefined` — no error at
+            // construction, just a TypeError (or a guard quietly evaluating
+            // against undefined) on the first request. Pin the wiring message
+            // so this is the arity guard, not the class's own defences.
+            class NeedsDatabaseMiddleware extends Middleware
+            {
+                public constructor(private readonly database: { name: string })
+                {
+                    super();
+                    void this.database;
+                }
+
+                public async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                {
+                    return next();
+                }
+            }
+
+            const middlewareResolver = new MiddlewareResolver();
+
+            expect(middlewareResolver.resolve(NeedsDatabaseMiddleware)).rejects.toThrow(
+                "declares constructor parameters, but this resolver has no service container"
             );
         });
     });
@@ -210,7 +238,7 @@ describe("MiddlewareResolver", () => {
         test("plain object instances are returned as-is regardless of whether a container is provided", async () => {
             const container = createTestServiceContainer();
             const plainInstance = {
-                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse> { return next(); },
+                handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse> { return next(); },
             } satisfies MiddlewareContract;
 
             const resolver = new MiddlewareResolver(container);

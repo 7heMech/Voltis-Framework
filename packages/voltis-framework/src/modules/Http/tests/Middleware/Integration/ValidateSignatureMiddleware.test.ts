@@ -145,12 +145,12 @@ describe("ValidateSignatureMiddleware", () => {
             // The parameter is required, so a zero-argument `new` is a compile
             // error at typed construction sites — the @ts-expect-error below IS
             // the pin for that half of the contract. The runtime guard behind it
-            // is defence in depth: the container-less resolver constructs
-            // middleware through the erased `MiddlewareClass` shape, which the
-            // type system cannot police, so a missing dependency must still
-            // surface immediately rather than produce a middleware that silently
-            // can't verify anything. Pin the message so this is the
-            // missing-dependency branch, not some other throw.
+            // is defence in depth: erased construction paths (plain JavaScript
+            // callers, a mis-wired factory) sit outside what the type system can
+            // police, so a missing dependency must still surface immediately
+            // rather than produce a middleware that silently can't verify
+            // anything. Pin the message so this is the missing-dependency
+            // branch, not some other throw.
             expect(() =>
             {
                 // @ts-expect-error — deliberately omitting the required UrlGenerator to prove the runtime guard.
