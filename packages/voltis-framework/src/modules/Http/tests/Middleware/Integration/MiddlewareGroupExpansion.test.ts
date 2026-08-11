@@ -74,6 +74,15 @@ class AuditMiddleware extends Middleware
     }
 }
 
+class PremiumMiddleware extends Middleware
+{
+    public handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        appendTrail(context, "premium");
+        return next();
+    }
+}
+
 // Typed keys used to wire up groups and aliases in each test.
 const HttpGroup = defineMiddlewareGroups("Web", "Api", "Auth");
 const CalendarGroup = defineMiddlewareGroups("CalendarAdmin", "CalendarPremium");
@@ -208,6 +217,44 @@ describe("Middleware group expansion (Router.compile)", () => {
             await router.dispatch(context);
 
             expect(readTrail(context)).toEqual(["session", "csrf", "admin", "handler"]);
+        });
+
+        test("CalendarPremium expands a definition mixing a nested group, an alias, and a concrete class", async () => {
+            // CalendarPremium = [CalendarGroup.CalendarAdmin, Alias.throttle, PremiumMiddleware]
+            // CalendarAdmin   = [HttpGroup.Web, AdminMiddleware]
+            // HttpGroup.Web   = [SessionMiddleware, CsrfMiddleware]
+            // Alias.throttle  → ThrottleMiddleware
+            // Expected flat expansion: session → csrf → admin → throttle → premium
+            //
+            // The definition deliberately contains every reference kind the
+            // registry accepts (`MiddlewareRouteReference`): a nested group key,
+            // an alias key, and a concrete class — pinning that alias keys
+            // expand inside group DEFINITIONS, not only at route level.
+            const router = new Router();
+            const groupRegistry = new MiddlewareGroupRegistry();
+            const aliasRegistry = new MiddlewareAliasRegistry();
+
+            groupRegistry.register(HttpGroup.Web,               [SessionMiddleware, CsrfMiddleware], "shared/SharedModule.ts");
+            groupRegistry.register(CalendarGroup.CalendarAdmin, [HttpGroup.Web, AdminMiddleware],    "modules/Calendar/CalendarModule.ts");
+            groupRegistry.register(
+                CalendarGroup.CalendarPremium,
+                [CalendarGroup.CalendarAdmin, Alias.throttle, PremiumMiddleware],
+                "modules/Calendar/CalendarModule.ts"
+            );
+            aliasRegistry.register(Alias.throttle, ThrottleMiddleware, "modules/Calendar/CalendarModule.ts");
+
+            router.get("/premium/calendar", (context) =>
+            {
+                appendTrail(context, "handler");
+                return context.response.empty();
+            }).middleware(CalendarGroup.CalendarPremium);
+
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
+
+            const context = createRequestContext("/premium/calendar");
+            await router.dispatch(context);
+
+            expect(readTrail(context)).toEqual(["session", "csrf", "admin", "throttle", "premium", "handler"]);
         });
 
         test("three-level deep composition expands the full chain in order", async () => {
