@@ -35,6 +35,22 @@ export class SecurityHeadersConfigurationNormaliser
 
     public normalise(configuration: HttpSecurityHeadersConfigShape | undefined): NormalisedSecurityHeadersPolicy
     {
+        // The block's own shape is checked before any of its keys. Every
+        // property read on a non-object (`false`, a number, a string, an
+        // array) yields undefined, which is indistinguishable from an absent
+        // block — so this gate is what stops a mis-typed block quietly
+        // applying every secure default in place of the author's intent.
+        // `securityHeaders: false` is the common mis-spelling: disabling is
+        // per-header, `false` on each key, never on the block.
+        if (configuration !== undefined && this.isOptionsObject(configuration) === false)
+        {
+            throw new InvalidSecurityHeadersConfigError(
+                "The 'http.securityHeaders' config value",
+                "must be an options object; disable individual headers with false on their own keys (e.g. { hsts: false })",
+                configuration
+            );
+        }
+
         const securityHeadersConfig = configuration ?? {};
         const headerPairs: SecurityHeaderPair[] = [];
 
