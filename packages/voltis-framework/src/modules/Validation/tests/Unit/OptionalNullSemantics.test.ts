@@ -276,6 +276,38 @@ describe("`.optional()` and `.nullable()` are orthogonal — null semantics", ()
             }
         });
 
+        test("v.schema().optional().nullable() with undefined input returns success(undefined)", async () => {
+            // The combined shape is the only one whose payload type carries
+            // BOTH extra union members — pin the full union so neither flag's
+            // contribution can silently drop out of the threading.
+            const schema = v.schema({ title: v.string().required() }).optional().nullable();
+            const result = await schema.validateWithoutThrow(undefined);
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data).toBeUndefined();
+                expectTypeOf(result.data).toEqualTypeOf<{ title: string } | null | undefined>();
+            }
+        });
+
+        test("v.schema().optional().nullable() with null input returns success(null) — nullable outranks the conflation", async () => {
+            // The top-level null→undefined conflation is gated on
+            // "optional AND NOT nullable". With both flags set, null is a
+            // legitimate value in its own right, so it must survive as
+            // `success(null)` — never be silently downgraded to
+            // `success(undefined)`.
+            const schema = v.schema({ title: v.string().required() }).optional().nullable();
+            const result = await schema.validateWithoutThrow(null);
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data).toBeNull();
+                expectTypeOf(result.data).toEqualTypeOf<{ title: string } | null | undefined>();
+            }
+        });
+
         test("v.schema() (required, default) with null input fails — pre-existing contract", async () => {
             // The default-required top-level schema treats null as
             // an invalid payload. Pinned alongside the optional and
