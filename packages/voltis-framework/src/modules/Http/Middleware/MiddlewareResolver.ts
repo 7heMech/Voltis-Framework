@@ -10,7 +10,6 @@ import {
     type MiddlewareReference,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 
 export class MiddlewareResolver
 {
@@ -64,13 +63,9 @@ export class MiddlewareResolver
         if (this.serviceContainer !== null)
         {
             // Resolve through the DIC so constructor-injected dependencies are satisfied.
-            // The two-step cast is intentional: MiddlewareClass narrows constructor
-            // arguments to `never[]` (nothing may be passed through it), while
-            // ServiceConstructor keeps `any[]` (the container dispatches metadata-resolved
-            // arguments at runtime) — parameter shapes too far apart for a direct assertion.
-            return this.serviceContainer.resolve(
-                middlewareClass as unknown as ServiceConstructor<MiddlewareContract>
-            );
+            // MiddlewareClass shares ServiceConstructor's container-constructible shape,
+            // so the reference is a valid resolution token as-is.
+            return this.serviceContainer.resolve(middlewareClass);
         }
 
         return new middlewareClass();
