@@ -189,6 +189,20 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expect(headerTuplesOf(policy)).toContainEqual(["Permissions-Policy", "camera=(), microphone=()"]);
         });
 
+        test("interior spaces and tabs are accepted and emitted verbatim — only the value's edges are restricted to visible characters", () => {
+            // The boundary of the edge rule: RFC 9110 field-content allows
+            // HTAB and SP between visible characters, and Headers.set()
+            // leaves interior whitespace untouched — so the validator must
+            // not reject it. Escape in source; the charCodeAt pin proves the
+            // interior byte is a genuine HTAB.
+            const policyWithInteriorTab = "camera=(),\tmicrophone=()";
+            expect(policyWithInteriorTab.charCodeAt(10)).toBe(9);
+
+            const policy = normaliser.normalise({ permissionsPolicy: policyWithInteriorTab });
+
+            expect(headerTuplesOf(policy)).toContainEqual(["Permissions-Policy", policyWithInteriorTab]);
+        });
+
         test("configured CSP and Permissions-Policy pairs appear after the four defaults, in that order", () => {
             const policy = normaliser.normalise({
                 contentSecurityPolicy: { policy: "default-src 'self'" },
@@ -580,6 +594,38 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             );
         });
 
+        test("rejects a whitespace-only policy — OWS alone is not RFC 9110 field content, and the Headers layer would strip it to an empty value", () => {
+            // Escape in source keeps the file plain-text; the charCodeAt pin
+            // proves the fixture genuinely carries the HTAB byte.
+            const whitespaceOnlyPolicy = " \t ";
+            expect(whitespaceOnlyPolicy.charCodeAt(1)).toBe(9);
+
+            expectRejection(
+                { contentSecurityPolicy: { policy: whitespaceOnlyPolicy } },
+                "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
+                "must be a non-empty header-safe string"
+            );
+        });
+
+        test("rejects a policy with leading or trailing whitespace — Headers.set() strips edge OWS, so a padded value could never be emitted verbatim", () => {
+            // Both edges, same validator: the config shape documents the
+            // policy as "emitted verbatim", and a padded string cannot be —
+            // the Fetch Headers layer trims it on set(). Failing the boot
+            // beats silently emitting something other than what was written.
+            expectRejection(
+                { contentSecurityPolicy: { policy: "default-src 'self' " } },
+                "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
+                "must be a non-empty header-safe string",
+                "but got 'default-src 'self' '."
+            );
+
+            expectRejection(
+                { contentSecurityPolicy: { policy: " default-src 'self'" } },
+                "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
+                "must be a non-empty header-safe string"
+            );
+        });
+
         test("rejects an embedded NUL — C0 controls never reach the wire", () => {
             const policyWithNul = "a\u0000b";
             expect(policyWithNul.charCodeAt(1)).toBe(0);
@@ -633,6 +679,23 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
                 "The 'http.securityHeaders.permissionsPolicy' config value",
                 "must be false or a non-empty header-safe string",
                 "but got ''."
+            );
+        });
+
+        test("rejects a whitespace-only value — the Headers layer would strip it to an EMPTY Permissions-Policy on every response", () => {
+            // The platform behaviour this guard defends against, pinned so
+            // the rationale survives in the suite: the Fetch Headers class
+            // strips leading/trailing OWS on set(), so a single space that
+            // passed validation would reach the wire as an empty value.
+            const headers = new Headers();
+            headers.set("Permissions-Policy", " ");
+            expect(headers.get("Permissions-Policy")).toBe("");
+
+            expectRejection(
+                { permissionsPolicy: " " },
+                "The 'http.securityHeaders.permissionsPolicy' config value",
+                "must be false or a non-empty header-safe string",
+                "but got ' '."
             );
         });
 

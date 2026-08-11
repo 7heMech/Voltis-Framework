@@ -11,14 +11,19 @@ import type {
 } from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
 
 /*
- * The characters a configured policy string may contain: HTAB, SP, and
- * visible ASCII — the conservative core of an RFC 9110 field value. This is
- * the header-injection guard: CR, LF, other C0 controls, and DEL can smuggle
+ * The shape a configured policy string must take: RFC 9110 field-content —
+ * it begins and ends with a visible ASCII character, with HTAB and SP
+ * permitted only between them. Two guards in one. The character set is the
+ * header-injection guard: CR, LF, other C0 controls, and DEL can smuggle
  * extra headers or truncate the block, so they fail the boot instead of
- * reaching the wire. obs-text (0x80–0xFF) is also excluded — CSP and
- * Permissions-Policy grammars are ASCII-only.
+ * reaching the wire (obs-text 0x80–0xFF is also excluded — CSP and
+ * Permissions-Policy grammars are ASCII-only). The edge rule keeps the
+ * emitted-verbatim contract honest: the Fetch Headers layer strips leading
+ * and trailing OWS on set(), so a padded value could never reach the wire
+ * as configured, and a whitespace-only value would collapse to an empty
+ * header — both fail loud here instead.
  */
-const headerSafeValuePattern = /^[\t\x20-\x7E]+$/;
+const headerSafeValuePattern = /^[\x21-\x7E](?:[\t\x20-\x7E]*[\x21-\x7E])?$/;
 
 /**
  * Validates the optional `http.securityHeaders` config block and collapses
@@ -273,7 +278,7 @@ export class SecurityHeadersConfigurationNormaliser
         {
             throw new InvalidSecurityHeadersConfigError(
                 "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
-                "must be a non-empty header-safe string (visible ASCII, spaces, and tabs only)",
+                "must be a non-empty header-safe string (visible ASCII, with spaces and tabs only between visible characters)",
                 configuredValue.policy
             );
         }
@@ -306,7 +311,7 @@ export class SecurityHeadersConfigurationNormaliser
         {
             throw new InvalidSecurityHeadersConfigError(
                 "The 'http.securityHeaders.permissionsPolicy' config value",
-                "must be false or a non-empty header-safe string (visible ASCII, spaces, and tabs only)",
+                "must be false or a non-empty header-safe string (visible ASCII, with spaces and tabs only between visible characters)",
                 configuredValue
             );
         }

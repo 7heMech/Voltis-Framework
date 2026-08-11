@@ -122,7 +122,7 @@ describe("HttpFrameworkModule.register() — http.securityHeaders validation fai
             // The policy-string validator, not the sibling options-object
             // shape check (which names the parent contentSecurityPolicy key).
             expect(build).toThrow("The 'http.securityHeaders.contentSecurityPolicy.policy' config value");
-            expect(build).toThrow("must be a non-empty header-safe string (visible ASCII, spaces, and tabs only)");
+            expect(build).toThrow("must be a non-empty header-safe string (visible ASCII, with spaces and tabs only between visible characters)");
         });
 
         test("an hsts maxAgeSeconds of 1e21 fails the boot — integer-looking but beyond safe-integer precision, pinned by the hsts.maxAgeSeconds source key and the safe-integer requirement", () => {
