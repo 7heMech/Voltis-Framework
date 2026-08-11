@@ -132,7 +132,7 @@ describe("Middleware params — Middleware.with()", () => {
     describe("params reach handle() through MiddlewareResolver", () => {
         test("params are passed to handle() in registration order", async () => {
             const context = createRequestContext("/");
-            const resolver = new MiddlewareResolver();
+            const resolver = new MiddlewareResolver(createTestServiceContainer());
             const wrapper = await resolver.resolve(ThrottleMiddleware.with(30, '30s'));
 
             await wrapper.handle(context, async () => context.response.empty());
@@ -144,7 +144,7 @@ describe("Middleware params — Middleware.with()", () => {
         test("multiple different params values produce independent wrappers", async () => {
             const contextA = createRequestContext("/a");
             const contextB = createRequestContext("/b");
-            const resolver = new MiddlewareResolver();
+            const resolver = new MiddlewareResolver(createTestServiceContainer());
 
             const wrapperA = await resolver.resolve(ThrottleMiddleware.with(10, '1s'));
             const wrapperB = await resolver.resolve(ThrottleMiddleware.with(1000, '1d'));
@@ -160,7 +160,7 @@ describe("Middleware params — Middleware.with()", () => {
     describe("default params", () => {
         test("bare class ref activates default param values", async () => {
             const context = createRequestContext("/");
-            const resolver = new MiddlewareResolver();
+            const resolver = new MiddlewareResolver(createTestServiceContainer());
             const resolved = await resolver.resolve(DefaultParamMiddleware);
 
             await resolved.handle(context, async () => context.response.empty());
@@ -171,7 +171,7 @@ describe("Middleware params — Middleware.with()", () => {
 
         test("with() overrides all defaults when all params are supplied", async () => {
             const context = createRequestContext("/");
-            const resolver = new MiddlewareResolver();
+            const resolver = new MiddlewareResolver(createTestServiceContainer());
             const resolved = await resolver.resolve(DefaultParamMiddleware.with(5, '10s'));
 
             await resolved.handle(context, async () => context.response.empty());
@@ -182,7 +182,7 @@ describe("Middleware params — Middleware.with()", () => {
 
         test("with() overrides only the first param — second default still applies", async () => {
             const context = createRequestContext("/");
-            const resolver = new MiddlewareResolver();
+            const resolver = new MiddlewareResolver(createTestServiceContainer());
             const resolved = await resolver.resolve(DefaultParamMiddleware.with(20));
 
             await resolved.handle(context, async () => context.response.empty());
@@ -194,7 +194,7 @@ describe("Middleware params — Middleware.with()", () => {
 
     describe("full pipeline — params through MiddlewareRunner", () => {
         test("params arrive in handle() when run through the middleware pipeline", async () => {
-            const runner = new MiddlewareRunner(new MiddlewareResolver());
+            const runner = new MiddlewareRunner(new MiddlewareResolver(createTestServiceContainer()));
             const context = createRequestContext("/");
 
             await runner.run(context, [ThrottleMiddleware.with(15, '15s')], async () => {
@@ -206,7 +206,7 @@ describe("Middleware params — Middleware.with()", () => {
         });
 
         test("mix of bare class and bound ref in the same stack both execute correctly", async () => {
-            const runner = new MiddlewareRunner(new MiddlewareResolver());
+            const runner = new MiddlewareRunner(new MiddlewareResolver(createTestServiceContainer()));
             const context = createRequestContext("/");
 
             await runner.run(
@@ -220,7 +220,7 @@ describe("Middleware params — Middleware.with()", () => {
         });
 
         test("bound ref middleware still runs in correct onion order with other middleware", async () => {
-            const runner = new MiddlewareRunner(new MiddlewareResolver());
+            const runner = new MiddlewareRunner(new MiddlewareResolver(createTestServiceContainer()));
             const context = createRequestContext("/");
             const executionOrder: string[] = [];
 
@@ -254,7 +254,7 @@ describe("Middleware params — Middleware.with()", () => {
         });
 
         test("bound ref header middleware mutates the response correctly", async () => {
-            const runner = new MiddlewareRunner(new MiddlewareResolver());
+            const runner = new MiddlewareRunner(new MiddlewareResolver(createTestServiceContainer()));
             const context = createRequestContext("/");
 
             await runner.run(
@@ -267,7 +267,7 @@ describe("Middleware params — Middleware.with()", () => {
         });
 
         test("multiple bound refs each apply their own params independently", async () => {
-            const runner = new MiddlewareRunner(new MiddlewareResolver());
+            const runner = new MiddlewareRunner(new MiddlewareResolver(createTestServiceContainer()));
             const context = createRequestContext("/");
 
             await runner.run(

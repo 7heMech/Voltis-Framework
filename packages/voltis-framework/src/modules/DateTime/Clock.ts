@@ -1,4 +1,5 @@
 import { Duration } from "@voltis/modules/DateTime/Duration";
+import type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";
 import {
     getBoundClock,
     requireDefaultClockFactory,
@@ -113,16 +114,18 @@ export abstract class Clock
 
     /**
      * Advances the currently bound clock by the supplied duration.
-     * Equivalent to `Clock.freeze(Clock.now().plus(duration))`.
+     * Equivalent to `Clock.freeze(Clock.now().plus(durationOrFields))`,
+     * accepting the same `Duration | DurationFields` shapes as every
+     * point-in-time `plus` / `minus`.
      *
      * Time-only durations only — calendar units would require zone
      * context that an `Instant` doesn't carry; if you need them,
      * freeze to an explicit instant computed against a
      * `ZonedDateTime` first.
      */
-    public static travel(duration: Duration): void
+    public static travel(durationOrFields: Duration | DurationFields): void
     {
-        Clock.freeze(Clock.now().plus(duration));
+        Clock.freeze(Clock.now().plus(durationOrFields));
     }
 
     /**

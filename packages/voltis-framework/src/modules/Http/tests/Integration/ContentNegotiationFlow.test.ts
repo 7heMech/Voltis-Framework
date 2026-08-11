@@ -15,6 +15,7 @@ import {
     appendTrail,
     readTrail,
 } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * End-to-end content-negotiation integration through the real {@link HttpKernel}.
@@ -105,7 +106,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                 handlerRan = true;
                 return context.response.json({ users: [] });
             }).produces(MediaType.Json);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/users", MediaType.Html)
@@ -139,7 +140,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                 handlerRan = true;
                 return context.response.json({ exports: [] });
             }).produces(MediaType.Json);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/exports", "*/*;q=0")
@@ -166,7 +167,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             router.get("/reports", (context) => {
                 return context.response.json({ reports: [] });
             }).produces(MediaType.Json);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/reports", MediaType.Html)
@@ -210,7 +211,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                 appendTrail(context, "handler");
                 return context.response.json({ items: [] });
             }).produces(MediaType.Json);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createContextWithAccept("/inventory", MediaType.Html);
             const response = await httpKernel.handle(context);
@@ -241,7 +242,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                 handlerRan = true;
                 return context.response.json({ ok: true });
             }).produces(MediaType.Json);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             // Accept: text/html would trip the gate's 406 if the gate ran — but
             // the short-circuit fires first, so we get the 401 instead.
@@ -269,7 +270,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                 handlerRan = true;
                 return context.response.json({ users: ["ada"] });
             }).produces(MediaType.Json);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/users", MediaType.Json)
@@ -296,7 +297,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                 handlerRan = true;
                 return context.response.json({ users: [] });
             }).produces(MediaType.Json);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/users", MediaType.Any)
@@ -323,7 +324,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                 handlerRan = true;
                 return context.response.json({ users: [] });
             }).produces(MediaType.Json);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createContextWithAccept("/users", null);
             expect(context.request.hasHeader("Accept")).toBe(false);
@@ -353,7 +354,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                 handlerInvocationCount += 1;
                 return context.response.text("open");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const acceptValuesThatMatchNothingProduced = [
                 MediaType.Html,
@@ -392,7 +393,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                 handlerRan = true;
                 return context.response.xmlRaw("<feed/>");
             }).produces(MediaType.Json, MediaType.Xml);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/feed", MediaType.Xml)
@@ -424,7 +425,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                 handlerRan = true;
                 return context.response.json({ users: [] });
             }).produces(MediaType.Json);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/users", "application/json;q=0")
@@ -462,7 +463,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                 handlerRan = true;
                 return context.response.xmlRaw("<feed/>");
             }).produces(MediaType.Xml);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const textXmlResponse = await httpKernel.handle(
                 createContextWithAccept("/feed", MediaType.XmlText)
@@ -497,7 +498,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                 handlerRan = true;
                 return context.response.xmlRaw("<feed/>");
             }).produces(MediaType.Xml, MediaType.XmlText);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/feed", MediaType.XmlText)
@@ -522,7 +523,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             router.get("/feed", (context) => {
                 return context.response.xmlRaw("<feed/>");
             }).produces(MediaType.Xml);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/feed", MediaType.Json)
@@ -560,7 +561,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             registerNegotiatingRoute(router);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/article", MediaType.Json)
@@ -578,7 +579,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             registerNegotiatingRoute(router);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/article", MediaType.Html)
@@ -598,7 +599,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             registerNegotiatingRoute(router);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/article", MediaType.Any)
@@ -622,7 +623,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             registerNegotiatingRoute(router);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/article", "text/html;q=0.8, application/json;q=0.9")
@@ -646,7 +647,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             registerNegotiatingRoute(router);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/article", "application/json;q=0.8, text/html;q=0.9")
@@ -671,7 +672,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             registerNegotiatingRoute(router);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             // Accept: application/xml — wantsJson() is false here, so the
             // negotiated 406 renders as HTML and carries the message in-body.
@@ -712,7 +713,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                     },
                 });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/lazy", MediaType.Json)
@@ -744,7 +745,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                     article: { "@_id": 7, title: "Tom & Jerry" },
                 });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/article", MediaType.Xml)
@@ -778,7 +779,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             registerThrowingRoute(router);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/missing", MediaType.Json)
@@ -802,7 +803,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
             registerThrowingRoute(router);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/missing", MediaType.Html)
@@ -831,7 +832,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             router.get("/xss", () => {
                 throw new NotFoundException("<script>alert(1)</script>");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/xss", MediaType.Html)
@@ -857,7 +858,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             router.get("/xss", () => {
                 throw new NotFoundException("<script>alert(1)</script>");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/xss", MediaType.Json)
@@ -887,7 +888,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             router.post("/users", () => {
                 throw new ValidationException(fieldErrors);
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createContextWithAccept("/users", MediaType.Json, "POST")
@@ -916,7 +917,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                     html: () => context.response.html("<h1>Hi</h1>"),
                 });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createContextWithAccept("/article", MediaType.Json));
 
@@ -935,7 +936,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                     html: () => context.response.html("<h1>Hi</h1>"),
                 });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createContextWithAccept("/article", MediaType.Html));
 
@@ -951,7 +952,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             router.get("/users", (context) => {
                 return context.response.json({ users: [] });
             }).produces(MediaType.Json);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createContextWithAccept("/users", MediaType.Json));
 
@@ -967,7 +968,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             router.get("/users", (context) => {
                 return context.response.json({ users: [] });
             }).produces(MediaType.Json);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createContextWithAccept("/users", MediaType.Html));
 
@@ -986,7 +987,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
                     json: () => context.response.json({ title: "Hi" }),
                 });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createContextWithAccept("/article", MediaType.Xml));
 
@@ -1000,7 +1001,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
 
             router.get("/exists", (context) => context.response.json({ ok: true }));
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createContextWithAccept("/missing", MediaType.Json));
 
@@ -1017,7 +1018,7 @@ describe("Content negotiation through the HttpKernel (integration)", () =>
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
 
             router.get("/static", (context) => context.response.json({ ok: true }));
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createContextWithAccept("/static", MediaType.Json));
 

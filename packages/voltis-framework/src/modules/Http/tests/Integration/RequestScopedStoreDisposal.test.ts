@@ -73,7 +73,7 @@ describe("Request-scoped instance store disposal through HttpKernel", () => {
         const router = new Router();
 
         router.get("/ok", (context) => context.response.json({ ok: true }));
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
             serviceContainer: probe.container,
@@ -101,7 +101,7 @@ describe("Request-scoped instance store disposal through HttpKernel", () => {
         router.get("/boom", () => {
             throw new Error("handler blew up");
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
             serviceContainer: probe.container,
@@ -134,7 +134,7 @@ describe("Request-scoped instance store disposal through HttpKernel", () => {
         router.get("/boom", () => {
             throw new Error("handler blew up");
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
             serviceContainer: probe.container,

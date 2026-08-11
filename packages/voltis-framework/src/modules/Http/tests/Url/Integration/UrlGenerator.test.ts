@@ -14,6 +14,7 @@ import { AmbiguousRouteActionError } from "@voltis/modules/Http/Routing/Errors/A
 import { RouteUrlGenerationError } from "@voltis/modules/Http/Routing/Errors/RouteUrlGenerationError";
 import { MissingRouteParameterError } from "@voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Integration tests for {@link UrlGenerator}'s NON-SIGNING surface — `to`,
@@ -99,7 +100,7 @@ function buildCompiledRouter(): Router
     router.put("/controller/users/:id", UrlGeneratorTestController.update);
     router.post("/controller/users/:id/sync", UrlGeneratorTestController.update);
 
-    return router.compile();
+    return router.compile(createTestServiceContainer());
 }
 
 /**

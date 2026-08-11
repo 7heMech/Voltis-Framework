@@ -1,10 +1,10 @@
 import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFactory";
 import { describe, expect, test } from "bun:test";
-import { Context } from "@voltis/modules/Http/Context";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { MalformedRouteParameterException } from "@voltis/modules/Http/Exceptions/MalformedRouteParameterException";
 import { UnsafeRouteParameterException } from "@voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Integration coverage for path-parameter URL-DECODING. The router exposes route
@@ -25,7 +25,7 @@ import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandl
  * suites). This file is purely about how a MATCHED param is exposed.
  */
 
-const noopHandler = ((): any => undefined) as RouteHandler;
+const noopHandler = (() => undefined) as unknown as RouteHandler;
 
 function buildCompiledRouter(): Router
 {
@@ -43,7 +43,7 @@ function buildCompiledRouter(): Router
         group.get("/:target", noopHandler).name("proxy.show");
     });
 
-    return router.compile();
+    return router.compile(createTestServiceContainer());
 }
 
 function resolveExpectingThrow(path: string): unknown

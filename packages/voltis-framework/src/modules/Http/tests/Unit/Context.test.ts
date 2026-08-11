@@ -658,7 +658,7 @@ describe("Context state map (set / get / has / delete and the state getter)", ()
 
             context.set("tenantId", "acme-corp");
 
-            expect(context.get("tenantId")).toBe("acme-corp");
+            expect(context.get<string>("tenantId")).toBe("acme-corp");
         });
 
         test("an object value is returned by reference identity, not a copy", () =>
@@ -666,12 +666,13 @@ describe("Context state map (set / get / has / delete and the state getter)", ()
             // Middleware stashes live objects (a resolved User aggregate, a DB
             // handle) and downstream middleware mutates them in place — so the
             // map must hand back the SAME reference, never a structural clone.
+            type AuthenticatedUser = { id: number; roles: string[] };
             const context = emptyContext();
-            const authenticatedUser = { id: 7, roles: ["admin"] };
+            const authenticatedUser: AuthenticatedUser = { id: 7, roles: ["admin"] };
 
             context.set("user", authenticatedUser);
 
-            expect(context.get("user")).toBe(authenticatedUser);
+            expect(context.get<AuthenticatedUser>("user")).toBe(authenticatedUser);
         });
 
         test("setting the same key twice overwrites with the most recent value", () =>
@@ -681,7 +682,7 @@ describe("Context state map (set / get / has / delete and the state getter)", ()
             context.set("stage", "first");
             context.set("stage", "second");
 
-            expect(context.get("stage")).toBe("second");
+            expect(context.get<string>("stage")).toBe("second");
         });
     });
 
@@ -815,7 +816,7 @@ describe("Context state map (set / get / has / delete and the state getter)", ()
 
             context.state.set("viaGetter", "written");
 
-            expect(context.get("viaGetter")).toBe("written");
+            expect(context.get<string>("viaGetter")).toBe("written");
         });
 
         test("a delete through the state getter is reflected by has()", () =>

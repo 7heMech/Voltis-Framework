@@ -164,6 +164,19 @@ Duration.ofYears(1).total('days');     // → 365.2425  (approximate)
 - Want to know what was put in? Use the accessors.
 - Want to know how much time has elapsed in some unit? Use `.total(unit)`.
 
+### `toFields()` — the whole bag as a mutable snapshot
+
+`toFields()` returns every structural field at once as a **`DurationFieldsSnapshot`** (exported from `voltis/datetime`): all eight fields present, and mutable — the object is a fresh, caller-owned copy, so editing it never affects the `Duration` it came from. The canonical use is tweak-and-rebuild:
+
+```typescript
+const base = Duration.of({ hours: 1, minutes: 30 });
+
+const fields = base.toFields();
+fields.minutes += 15;
+
+const extended = Duration.of(fields);   // → PT1H45M; `base` is untouched
+```
+
 ---
 
 ## Arithmetic
@@ -393,6 +406,6 @@ For UI-style phrasing like `"5 minutes ago"`, use `event.at.toHumanRelative()` d
 ## See also
 
 - [The type model](./type-model.md) — for the broader picture of `Duration` vs the point-in-time types
-- [Clock and testing](./clock-and-testing.md) — `Clock.travel(duration)` accepts the same duration shapes
+- [Clock and testing](./clock-and-testing.md) — `Clock.travel(durationOrFields)` advances a frozen clock and accepts the same `Duration | DurationFields` shapes as `plus` / `minus`
 - [Timezones and DST](./timezones.md) — for the DST-aware behaviour of `ZonedDateTime.plus(duration)`
 - [Formatting](./formatting.md) — for `toHumanRelative()` on the point-in-time types

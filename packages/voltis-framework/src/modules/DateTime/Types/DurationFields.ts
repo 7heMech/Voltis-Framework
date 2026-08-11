@@ -26,3 +26,15 @@ export type DurationFields = {
     readonly seconds?: number;
     readonly milliseconds?: number;
 };
+
+/**
+ * The fully-populated, caller-owned form of `DurationFields` that
+ * `Duration.toFields()` returns: every field present and mutable,
+ * because the returned object is a fresh snapshot the caller may
+ * freely edit — for example, tweak one field and feed the result back
+ * into `Duration.of(...)`. Mutating a snapshot never affects the
+ * `Duration` it came from.
+ */
+export type DurationFieldsSnapshot = {
+    -readonly [Field in keyof Required<DurationFields>]: Required<DurationFields>[Field];
+};

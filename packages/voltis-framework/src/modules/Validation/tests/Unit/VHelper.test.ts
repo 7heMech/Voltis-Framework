@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 
 import { ValidationException } from "@voltis/modules/Validation/Exceptions/ValidationException";
 import { FieldReference, isFieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
@@ -46,6 +46,25 @@ describe("v namespace", () => {
             expect(dataA).toEqual({ name: "Luke" });
             expect(dataB).toEqual({ name: "Luke" });
         });
+
+        test("accepts a root `.optional()` schema and resolves undefined for an absent payload, typed honestly", async () => {
+            // The helper's schema parameter carries the same presence-flag
+            // generics as `SchemaValidator.validate` itself, so the ad-hoc
+            // entry point and the schema method agree about one contract:
+            // a root-modified schema routes through both, and the payload
+            // type carries the widening.
+            const payload = await v.validate(undefined, v.schema({ name: v.string().required() }).optional());
+
+            expect(payload).toBeUndefined();
+            expectTypeOf(payload).toEqualTypeOf<{ name: string } | undefined>();
+        });
+
+        test("a bare shape keeps the narrow payload type — the flag generics default to false", async () => {
+            const payload = await v.validate({ name: "Luke" }, { name: v.string().required() });
+
+            expect(payload).toEqual({ name: "Luke" });
+            expectTypeOf(payload).toEqualTypeOf<{ name: string }>();
+        });
     });
 
     describe("v.validateWithoutThrow(data, shape) — non-throwing entry point", () => {
@@ -88,6 +107,17 @@ describe("v namespace", () => {
             {
                 // result.errors exists here
                 throw new Error("Expected success");
+            }
+        });
+
+        test("accepts a root `.nullable()` schema and surfaces success(null), typed honestly", async () => {
+            const result = await v.validateWithoutThrow(null, v.schema({ name: v.string().required() }).nullable());
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data).toBeNull();
+                expectTypeOf(result.data).toEqualTypeOf<{ name: string } | null>();
             }
         });
     });

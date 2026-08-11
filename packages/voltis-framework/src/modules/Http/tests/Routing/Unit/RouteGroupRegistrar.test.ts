@@ -7,6 +7,7 @@ import { Router } from "@voltis/modules/Http/Routing/Router";
 import { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 type CapturedRegistration = {
     method: HttpMethod;
@@ -413,7 +414,7 @@ describe("RouteGroupRegistrar", () => {
             const router = new Router();
 
             router.get("/users", noopRouteHandler).produces(MediaType.Json);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const metadata = resolveCompiledRouteMetadata(router, "/users");
 
@@ -435,7 +436,7 @@ describe("RouteGroupRegistrar", () => {
             const router = new Router();
 
             router.get("/users", noopRouteHandler).produces(MediaType.Json);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const metadata = resolveCompiledRouteMetadata(router, "/users");
 
@@ -459,7 +460,7 @@ describe("RouteGroupRegistrar", () => {
             const router = new Router();
 
             router.get("/open", noopRouteHandler);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const metadata = resolveCompiledRouteMetadata(router, "/open");
 
@@ -475,7 +476,7 @@ describe("RouteGroupRegistrar", () => {
             router.group({ prefix: "/api", produces: [MediaType.Json] }, (apiGroup) => {
                 apiGroup.get("/users", noopRouteHandler).produces(MediaType.Xml);
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const metadata = resolveCompiledRouteMetadata(router, "/api/users");
 

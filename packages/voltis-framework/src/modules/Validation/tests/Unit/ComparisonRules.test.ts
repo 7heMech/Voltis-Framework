@@ -518,6 +518,8 @@ describe("Universal deep-equality rules (.deepEquals / .notDeepEquals)", () => {
             // to surface that explicitly rather than silently regress.
             const rule = new DeepEqualToRule(Buffer.from([1, 2, 3]));
 
+            // @ts-expect-error — validate() takes the reference value's own type (Buffer);
+            // handing it a Uint8Array deliberately probes the cross-type runtime comparison.
             const result = await rule.validate(new Uint8Array([1, 2, 3]), buildContext());
 
             expect(result).toBe(true);
@@ -538,6 +540,9 @@ describe("Universal deep-equality rules (.deepEquals / .notDeepEquals)", () => {
             // values, wrong typed-array type".
             const rule = new DeepEqualToRule(new Uint8Array([1, 2, 3]));
 
+            // @ts-expect-error — validate() takes the reference value's own type (Uint8Array);
+            // the Int8Array probe pins that identical bytes under a different typed-array
+            // constructor still compare unequal.
             const result = await rule.validate(new Int8Array([1, 2, 3]), buildContext());
 
             expect(result).not.toBe(true);
@@ -595,8 +600,9 @@ describe("Universal deep-equality rules (.deepEquals / .notDeepEquals)", () => {
     describe("strict mode option ({ strict: true })", () => {
         test("non-strict mode treats `{a:1}` and `{a:1, b:undefined}` as equal", async () => {
             const nonStrict = new DeepEqualToRule({ a: 1 });
+            const valueWithExplicitUndefined = { a: 1, b: undefined };
 
-            const result = await nonStrict.validate({ a: 1, b: undefined }, buildContext());
+            const result = await nonStrict.validate(valueWithExplicitUndefined, buildContext());
 
             expect(result).toBe(true);
         });
@@ -607,8 +613,9 @@ describe("Universal deep-equality rules (.deepEquals / .notDeepEquals)", () => {
             // one that omitted `b` entirely — strict mode preserves
             // that distinction.
             const strict = new DeepEqualToRule({ a: 1 }, { strict: true });
+            const valueWithExplicitUndefined = { a: 1, b: undefined };
 
-            const result = await strict.validate({ a: 1, b: undefined }, buildContext());
+            const result = await strict.validate(valueWithExplicitUndefined, buildContext());
 
             expect(result).not.toBe(true);
         });
@@ -646,11 +653,12 @@ describe("Universal deep-equality rules (.deepEquals / .notDeepEquals)", () => {
             // independent of strict mode; here we just verify the
             // strict flag is honoured on the inverse rule too.
             const strict = new NotDeepEqualToRule({ a: 1 }, { strict: true });
+            const valueWithExplicitUndefined = { a: 1, b: undefined };
 
             // `{ a: 1, b: undefined }` is structurally different from
             // `{ a: 1 }` under strict mode, so `.notDeepEquals`
             // (passes-on-different) must succeed.
-            const result = await strict.validate({ a: 1, b: undefined }, buildContext());
+            const result = await strict.validate(valueWithExplicitUndefined, buildContext());
 
             expect(result).toBe(true);
         });

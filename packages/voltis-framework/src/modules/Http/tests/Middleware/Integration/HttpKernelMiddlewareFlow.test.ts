@@ -16,6 +16,7 @@ import {
 import { installCapturingLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 class GlobalBeforeMiddleware extends Middleware
 {
@@ -121,7 +122,7 @@ describe("HttpKernel middleware integration", () => {
                 appendTrail(context, "handler");
                 return context.response.empty();
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/dashboard");
             const response = await httpKernel.handle(context);
@@ -146,7 +147,7 @@ describe("HttpKernel middleware integration", () => {
                 appendTrail(context, "handler");
                 return context.response.empty();
             }).withoutMiddleware(ExcludedGlobalMiddleware);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const matchedContext = createRequestContext("/public");
             const matchedResponse = await httpKernel.handle(matchedContext);
@@ -181,7 +182,7 @@ describe("HttpKernel middleware integration", () => {
                 appendTrail(context, "handler");
                 return context.response.empty();
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const scenarios = [
                 {
@@ -226,7 +227,7 @@ describe("HttpKernel middleware integration", () => {
                 appendTrail(context, "handler");
                 return context.response.empty();
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/private");
             const response = await httpKernel.handle(context);
@@ -248,7 +249,7 @@ describe("HttpKernel middleware integration", () => {
                 appendTrail(context, "handler");
                 return context.response.empty();
             }).middleware(ThrowingRouteMiddleware);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createJsonRequestContext("/explode");
 
@@ -287,7 +288,7 @@ describe("HttpKernel middleware integration", () => {
             router.get("/leak", (context) => {
                 return context.response.empty();
             }).middleware(LeakingRouteNextMiddleware);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/leak");
             const response = await httpKernel.handle(context);
@@ -332,7 +333,7 @@ describe("HttpKernel middleware integration", () => {
                 handlerCalled = true;
                 return context.response.text("should not reach handler");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createRequestContext("/protected"));
 
@@ -361,7 +362,7 @@ describe("HttpKernel middleware integration", () => {
             router.get("/hello", (context) => {
                 return context.response.text("hello-body", HttpStatus.OK);
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createRequestContext("/hello"));
 
@@ -390,7 +391,7 @@ describe("HttpKernel middleware integration", () => {
             router.get("/decorated", (context) => {
                 return context.response.text("decorated-body");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createRequestContext("/decorated"));
 
@@ -456,7 +457,7 @@ describe("HttpKernel middleware integration", () => {
                 appendTrail(context, "handler");
                 return context.response.text("handler-body");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const requestContext = createRequestContext("/onion");
             const response = await httpKernel.handle(requestContext);
@@ -528,7 +529,7 @@ describe("HttpKernel middleware integration", () => {
                 handlerCalled = true;
                 return context.response.text("unreachable");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const requestContext = createRequestContext("/gated");
             const response = await httpKernel.handle(requestContext);
@@ -583,7 +584,7 @@ describe("HttpKernel middleware integration", () => {
                 appendTrail(context, "handler");
                 return context.response.text("nested-body");
             }).middleware(RouteMiddleware);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const requestContext = createRequestContext("/nested");
             const response = await httpKernel.handle(requestContext);
@@ -628,7 +629,7 @@ describe("HttpKernel middleware integration", () => {
             router.get("/fresh", (context) => {
                 return context.response.text("should be reached but replaced by error");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             try
             {
@@ -676,7 +677,7 @@ describe("HttpKernel middleware integration", () => {
             }) as unknown as (context: unknown) => HttpResponse;
 
             router.get("/forgot-return", forgotReturnHandler);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             try
             {
@@ -716,7 +717,7 @@ describe("HttpKernel middleware integration", () => {
             router.delete("/users/:id", (context) => {
                 return context.response.empty();
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createRequestContext("/users/42", { method: "DELETE" })

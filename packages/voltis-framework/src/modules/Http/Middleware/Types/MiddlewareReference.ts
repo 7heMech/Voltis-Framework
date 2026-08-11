@@ -1,8 +1,12 @@
 import type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 
-// A middleware class reference is any class that can be constructed with no arguments
-// and produces an object implementing the middleware contract.
-export type MiddlewareClass<MiddlewareType extends MiddlewareContract = MiddlewareContract> = new () => MiddlewareType;
+// A middleware class reference: any class the service container can construct into a
+// middleware. It is the framework's canonical DI token shape (`ServiceConstructor`,
+// whose docblock explains the `any[]` parameters), mirroring `InputTransformReference`
+// — middleware may declare injected constructor dependencies, and the container
+// supplies them when it resolves the reference.
+export type MiddlewareClass<MiddlewareType extends MiddlewareContract = MiddlewareContract> = ServiceConstructor<MiddlewareType>;
 
 // A bound middleware reference pairs a class constructor with a frozen set of
 // per-call params. Created by Middleware.with(...params) and resolved at dispatch

@@ -13,6 +13,7 @@ import {
     createRequestContext,
     readTrail,
 } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 // ---------------------------------------------------------------------------
 // Middleware classes used throughout these tests — each appends a label to
@@ -122,7 +123,7 @@ describe("Middleware group expansion (Router.compile)", () => {
                 return context.response.empty();
             }).middleware(HttpGroup.Web);
 
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/page");
             await router.dispatch(context);
@@ -141,7 +142,7 @@ describe("Middleware group expansion (Router.compile)", () => {
                 return context.response.empty();
             }).middleware(Alias.auth);
 
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/secure");
             await router.dispatch(context);
@@ -164,7 +165,7 @@ describe("Middleware group expansion (Router.compile)", () => {
                 });
             });
 
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/api/users");
             await router.dispatch(context);
@@ -183,7 +184,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             }).middleware(HttpGroup.Web, Alias.throttle);
 
             // HttpGroup.Web → [session, csrf]; Alias.throttle → throttle
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/mixed");
             await router.dispatch(context);
@@ -210,12 +211,50 @@ describe("Middleware group expansion (Router.compile)", () => {
                 return context.response.empty();
             }).middleware(CalendarGroup.CalendarAdmin);
 
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/admin/dashboard");
             await router.dispatch(context);
 
             expect(readTrail(context)).toEqual(["session", "csrf", "admin", "handler"]);
+        });
+
+        test("CalendarPremium expands a definition mixing a nested group, an alias, and a concrete class", async () => {
+            // CalendarPremium = [CalendarGroup.CalendarAdmin, Alias.throttle, PremiumMiddleware]
+            // CalendarAdmin   = [HttpGroup.Web, AdminMiddleware]
+            // HttpGroup.Web   = [SessionMiddleware, CsrfMiddleware]
+            // Alias.throttle  → ThrottleMiddleware
+            // Expected flat expansion: session → csrf → admin → throttle → premium
+            //
+            // The definition deliberately contains every reference kind the
+            // registry accepts (`MiddlewareRouteReference`): a nested group key,
+            // an alias key, and a concrete class — pinning that alias keys
+            // expand inside group DEFINITIONS, not only at route level.
+            const router = new Router();
+            const groupRegistry = new MiddlewareGroupRegistry();
+            const aliasRegistry = new MiddlewareAliasRegistry();
+
+            groupRegistry.register(HttpGroup.Web,               [SessionMiddleware, CsrfMiddleware], "shared/SharedModule.ts");
+            groupRegistry.register(CalendarGroup.CalendarAdmin, [HttpGroup.Web, AdminMiddleware],    "modules/Calendar/CalendarModule.ts");
+            groupRegistry.register(
+                CalendarGroup.CalendarPremium,
+                [CalendarGroup.CalendarAdmin, Alias.throttle, PremiumMiddleware],
+                "modules/Calendar/CalendarModule.ts"
+            );
+            aliasRegistry.register(Alias.throttle, ThrottleMiddleware, "modules/Calendar/CalendarModule.ts");
+
+            router.get("/premium/calendar", (context) =>
+            {
+                appendTrail(context, "handler");
+                return context.response.empty();
+            }).middleware(CalendarGroup.CalendarPremium);
+
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
+
+            const context = createRequestContext("/premium/calendar");
+            await router.dispatch(context);
+
+            expect(readTrail(context)).toEqual(["session", "csrf", "admin", "throttle", "premium", "handler"]);
         });
 
         test("three-level deep composition expands the full chain in order", async () => {
@@ -241,7 +280,7 @@ describe("Middleware group expansion (Router.compile)", () => {
                 return context.response.empty();
             }).middleware(GroupC.GroupC);
 
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/deep");
             await router.dispatch(context);
@@ -270,7 +309,7 @@ describe("Middleware group expansion (Router.compile)", () => {
                 return context.response.empty();
             }).middleware(GroupAlpha.GroupAlpha, HttpGroup.Web);
 
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/alpha");
             await router.dispatch(context);
@@ -293,7 +332,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             router.get("/loop", (context) => context.response.empty()).middleware(SelfRef.SelfRef);
 
             expect(() => {
-                router.compile(groupRegistry, aliasRegistry);
+                router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
             }).toThrow("Circular middleware group reference detected");
         });
 
@@ -311,7 +350,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             router.get("/cycle", (context) => context.response.empty()).middleware(CycleGroup.GroupA);
 
             expect(() => {
-                router.compile(groupRegistry, aliasRegistry);
+                router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
             }).toThrow("Circular middleware group reference detected");
         });
     });
@@ -327,7 +366,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             router.get("/bad", (context) => context.response.empty()).middleware(Unknown.UnknownGroup);
 
             expect(() => {
-                router.compile(groupRegistry, aliasRegistry);
+                router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
             }).toThrow(`Unknown middleware group or alias "UnknownGroup"`);
         });
 
@@ -341,7 +380,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             router.get("/bad-alias", (context) => context.response.empty()).middleware(Unknown.UnknownAlias);
 
             expect(() => {
-                router.compile(groupRegistry, aliasRegistry);
+                router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
             }).toThrow(`Unknown middleware group or alias "UnknownAlias"`);
         });
 
@@ -355,7 +394,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             router.post("/api/events", (context) => context.response.empty()).middleware(Unknown.Mystery);
 
             expect(() => {
-                router.compile(groupRegistry, aliasRegistry);
+                router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
             }).toThrow("POST /api/events");
         });
     });
@@ -375,7 +414,7 @@ describe("Middleware group expansion (Router.compile)", () => {
                 .middleware(HttpGroup.Web, AdminMiddleware)
                 .withoutMiddleware(HttpGroup.Web);
 
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/open");
             await router.dispatch(context);
@@ -397,7 +436,7 @@ describe("Middleware group expansion (Router.compile)", () => {
                 .middleware(Alias.auth, AdminMiddleware)
                 .withoutMiddleware(Alias.auth);
 
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/anon");
             await router.dispatch(context);
@@ -425,7 +464,7 @@ describe("Middleware group expansion (Router.compile)", () => {
                 }).withoutMiddleware(HttpGroup.Web);
             });
 
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const dashboardContext = createRequestContext("/admin/dashboard");
             await router.dispatch(dashboardContext);
@@ -446,7 +485,7 @@ describe("Middleware group expansion (Router.compile)", () => {
             router.get("/ghost", (context) => context.response.empty()).withoutMiddleware(Unknown.Phantom);
 
             expect(() => {
-                router.compile(groupRegistry, aliasRegistry);
+                router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
             }).toThrow(`Unknown middleware group or alias "Phantom" in withoutMiddleware()`);
         });
     });
@@ -494,7 +533,7 @@ describe("Middleware group expansion (Router.compile)", () => {
                 return context.response.empty();
             }).afterMiddleware(AfterGroup.Web);
 
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/after-group");
             await router.dispatch(context);
@@ -522,7 +561,7 @@ describe("Middleware group expansion (Router.compile)", () => {
                 });
             });
 
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/order/check");
             await router.dispatch(context);
@@ -550,7 +589,7 @@ describe("Middleware group expansion (Router.compile)", () => {
                 });
             });
 
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/outer/inner/page");
             await router.dispatch(context);
@@ -582,7 +621,7 @@ describe("Middleware group expansion (Router.compile)", () => {
                 return context.response.empty();
             }).middleware(HttpGroup.Web, Alias.auth);
 
-            router.compile(groupRegistry, aliasRegistry);
+            router.compile(createTestServiceContainer(), groupRegistry, aliasRegistry);
 
             const context = createRequestContext("/calendar");
             await router.dispatch(context);

@@ -11,6 +11,9 @@ import type { ValidationDefinition } from "@voltis/modules/Validation/Validation
  *  - `InferSchema<Shape>` walks a `{ key: FieldValidator }` shape and
  *    produces the validated payload type, splitting into required keys
  *    and optional keys based on each field's IsOptional flag.
+ *  - `InferSchemaOutput<Shape, IsOptional, IsNullable>` is the data type
+ *    of a top-level schema run: `InferSchema` widened by the schema's
+ *    OWN `.optional()` / `.nullable()` modifiers.
  *  - `InferValidation<DefinitionType>` extracts the validated payload
  *    type from any `ValidationDefinition` subclass; `InferRequest` is
  *    its HTTP-named alias — what `request.validate(...)` returns.
@@ -56,14 +59,41 @@ export type InferSchema<Shape> = Pretty<
 >;
 
 /**
+ * The data type a top-level schema run resolves with — `InferSchema`
+ * widened by the schema's own modifiers. A `.nullable()` schema run
+ * against `null` succeeds with `null` as the validated payload, and an
+ * `.optional()` schema run against `undefined` (or against `null` when
+ * nullable is off — the documented top-level conflation) succeeds with
+ * `undefined` — so the data type carries `| null` / `| undefined`
+ * exactly when the corresponding schema-level flag is set.
+ *
+ * The tuple wrapping makes the conditionals non-distributive: a flag
+ * that is merely *unresolved* (`boolean`, from a loosely-annotated
+ * `SchemaValidator`) must not widen the data type — only a literal
+ * `true` proves the modifier was actually applied.
+ */
+export type InferSchemaOutput<
+    Shape,
+    IsOptional extends boolean,
+    IsNullable extends boolean
+> =
+    | InferSchema<Shape>
+    | ([IsOptional] extends [true] ? undefined : never)
+    | ([IsNullable] extends [true] ? null : never);
+
+/**
  * Extract the validated payload type from any `ValidationDefinition`
  * subclass — fully inferred from the schema declared inside the class.
  * Both channel entry points resolve to this: `request.validate(...)`
  * on HTTP and `input.validate(...)` on the console.
  */
 export type InferValidation<DefinitionType extends ValidationDefinition> =
-    ReturnType<DefinitionType["schema"]> extends SchemaValidator<infer Shape>
-        ? InferSchema<Shape>
+    ReturnType<DefinitionType["schema"]> extends SchemaValidator<
+        infer Shape,
+        infer IsOptional extends boolean,
+        infer IsNullable extends boolean
+    >
+        ? InferSchemaOutput<Shape, IsOptional, IsNullable>
         : never;
 
 /**

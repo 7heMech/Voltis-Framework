@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
     Clock,
     clock,
+    Duration,
     FrozenClock,
     type IanaTimeZone,
     Instant,
@@ -166,7 +167,7 @@ describe("DateTime helpers — Clock-static facade integration", () =>
         Clock.freeze(start);
 
         const elapsedHours = 3;
-        Clock.travel({ hours: elapsedHours });
+        Clock.travel(Duration.ofHours(elapsedHours));
 
         expect(now().toEpochMilliseconds()).toBe(start.toEpochMilliseconds() + elapsedHours * 60 * 60 * 1_000);
     });

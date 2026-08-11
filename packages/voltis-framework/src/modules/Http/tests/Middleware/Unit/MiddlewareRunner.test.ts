@@ -11,6 +11,7 @@ import {
     readTrail,
 } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 class TrackingMiddlewareResolver extends MiddlewareResolver
 {
@@ -26,7 +27,7 @@ class TrackingMiddlewareResolver extends MiddlewareResolver
 describe("MiddlewareRunner", () => {
     describe("run", () => {
         test("short-circuits directly to the destination when the stack is empty", async () => {
-            const middlewareResolver = new TrackingMiddlewareResolver();
+            const middlewareResolver = new TrackingMiddlewareResolver(createTestServiceContainer());
             const middlewareRunner = new MiddlewareRunner(middlewareResolver);
             const context = createRequestContext("/");
             let destinationCallCount = 0;
@@ -41,11 +42,11 @@ describe("MiddlewareRunner", () => {
         });
 
         test("executes middleware in onion order around the destination", async () => {
-            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
+            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver(createTestServiceContainer()));
             const context = createRequestContext("/");
 
             const firstMiddleware = {
-                async handle(middlewareContext: Context, next: MiddlewareNext): Promise<HttpResponse>
+                handle: async function(middlewareContext: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     appendTrail(middlewareContext, "first-before");
                     const response = await next();
@@ -55,7 +56,7 @@ describe("MiddlewareRunner", () => {
             } satisfies MiddlewareContract;
 
             const secondMiddleware = {
-                async handle(middlewareContext: Context, next: MiddlewareNext): Promise<HttpResponse>
+                handle: async function(middlewareContext: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     appendTrail(middlewareContext, "second-before");
                     const response = await next();
@@ -79,11 +80,11 @@ describe("MiddlewareRunner", () => {
         });
 
         test("supports middleware that chains off the next() promise without async/await", async () => {
-            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
+            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver(createTestServiceContainer()));
             const context = createRequestContext("/");
 
             const middleware = {
-                handle(middlewareContext: Context, next: MiddlewareNext): Promise<HttpResponse>
+                handle: function(middlewareContext: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     appendTrail(middlewareContext, "before");
 
@@ -107,12 +108,12 @@ describe("MiddlewareRunner", () => {
         });
 
         test("allows middleware to short-circuit by returning an HttpResponse without calling next()", async () => {
-            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
+            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver(createTestServiceContainer()));
             const context = createRequestContext("/");
             let destinationCalled = false;
 
             const blockingMiddleware = {
-                handle(middlewareContext: Context): HttpResponse
+                handle: function(middlewareContext: Context): HttpResponse
                 {
                     appendTrail(middlewareContext, "blocked");
                     return middlewareContext.response.empty();
@@ -129,14 +130,14 @@ describe("MiddlewareRunner", () => {
         });
 
         test("throws at runtime when a middleware bypasses the type system and returns something other than an HttpResponse", async () => {
-            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
+            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver(createTestServiceContainer()));
             const context = createRequestContext("/");
 
             // Force the compiler to accept the invalid return shape by casting through unknown.
             // This models what happens when a userland middleware class uses `any` types or
             // structurally-compatible third-party types that drop the return guarantee.
             const misbehavingMiddleware = {
-                handle(): unknown
+                handle: function(): unknown
                 {
                     return { not: "a response" };
                 },
@@ -148,11 +149,11 @@ describe("MiddlewareRunner", () => {
         });
 
         test("throws when middleware calls next() multiple times", async () => {
-            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
+            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver(createTestServiceContainer()));
             const context = createRequestContext("/");
 
             const invalidMiddleware = {
-                async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                handle: async function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     await next();
                     return next();
@@ -165,12 +166,12 @@ describe("MiddlewareRunner", () => {
         });
 
         test("throws when a leaked next() callback is called after the pipeline completes", async () => {
-            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
+            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver(createTestServiceContainer()));
             const context = createRequestContext("/");
             let leakedNext: MiddlewareNext | null = null;
 
             const leakingMiddleware = {
-                async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                handle: async function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     leakedNext = next;
                     return next();
@@ -194,11 +195,11 @@ describe("MiddlewareRunner", () => {
             // constructing a fresh HttpResponse and returning it would otherwise silently
             // bypass any framework decorator that writes to context.response (CORS
             // headers, response timing, tracing). The runner rejects this loudly.
-            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
+            const middlewareRunner = new MiddlewareRunner(new MiddlewareResolver(createTestServiceContainer()));
             const context = createRequestContext("/");
 
             const freshInstanceMiddleware = {
-                handle(): HttpResponse
+                handle: function(): HttpResponse
                 {
                     return new HttpResponse().text("fresh-instance");
                 },

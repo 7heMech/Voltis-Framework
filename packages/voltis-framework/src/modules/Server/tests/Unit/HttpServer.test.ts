@@ -49,7 +49,7 @@ function buildServer(router: Router, globalMaxBodySize: number | null): HttpServ
  */
 function startServerWithRoutes(router: Router): HttpServer
 {
-    const server = buildServer(router.compile(), null);
+    const server = buildServer(router.compile(createTestServiceContainer()), null);
     server.start("127.0.0.1", 0);
 
     return server;

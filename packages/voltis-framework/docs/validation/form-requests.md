@@ -513,6 +513,8 @@ Both `code` values are stable; API clients can branch on them to distinguish "fi
 
 `request.validate(MyRequest)` returns `Promise<InferRequest<MyRequest>>`. The `InferRequest` type extracts the schema's output type from the subclass's `schema()` return type.
 
+If the request's `schema()` chain ends in `.optional()` or `.nullable()`, `InferRequest` reflects that too: the payload type gains `| undefined` / `| null` (via [`InferSchemaOutput`](./schemas-and-fields.md#inferschemaoutput--the-payload-of-a-root-modified-schema)), matching what the run can actually resolve with — so callers of a root-modified request schema narrow before property access.
+
 For this to produce a useful narrow type, the subclass's `schema()` method should rely on inferred return types — not be annotated as `SchemaValidator<any>`:
 
 ```typescript
@@ -531,7 +533,7 @@ public override schema(): SchemaValidator<any>
 // InferRequest<this> resolves to any
 ```
 
-The base abstract method intentionally uses `SchemaValidator<any>` precisely so subclasses can return narrower types without TypeScript variance complaints — leave the inference alone.
+The base abstract method intentionally uses `SchemaValidator<any, any, any>` precisely so subclasses can return narrower types without TypeScript variance complaints — leave the inference alone. The two flag parameters are what allow a root-modified schema (`v.schema({ ... }).optional()`) to be returned at all; their payload types are covered above.
 
 ### Inferring the error shape
 
@@ -541,10 +543,10 @@ The same inference pipeline produces the *error envelope* type — useful when t
 import type { InferRequest, InferRequestErrors } from 'voltis/validation';
 import { CreateEventRequest } from '@modules/Calendar/Interface/Requests/CreateEventRequest';
 
-type Payload = InferRequest<typeof CreateEventRequest>;
+type Payload = InferRequest<CreateEventRequest>;
 // { title: string; location?: string; ... }
 
-type Errors  = InferRequestErrors<typeof CreateEventRequest>;
+type Errors  = InferRequestErrors<CreateEventRequest>;
 // {
 //   ''?: string[];                              // schema-root refinements
 //   title?: string[];

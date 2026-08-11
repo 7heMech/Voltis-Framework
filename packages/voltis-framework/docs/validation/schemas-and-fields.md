@@ -139,6 +139,16 @@ A top-level optional schema treats absent input as a clean pass — the caller g
 const schema = v.schema({ title: v.string().required() }).optional();
 const result = await schema.validateWithoutThrow(undefined);
 // result.success === true, result.data === undefined
+// result.data is typed `{ title: string } | undefined`
+```
+
+The result **type** mirrors this table. A schema chain ending in `.optional()` types the success `data` as `InferSchema<Shape> | undefined`, and `.nullable()` adds `| null` — the [`InferSchemaOutput`](#type-inference) type. Callers of a root-modified schema therefore narrow before property access, exactly as the runtime demands:
+
+```typescript
+if (result.success && result.data !== undefined)
+{
+    result.data.title; // safe — narrowed back to the object shape
+}
 ```
 
 > **Note** — the `(or null)` row for `v.schema().optional()` is a **request-boundary special case**: when a top-level schema receives `null`, the framework treats it the same as an absent body (an HTTP client sending `null` as the JSON body is conventionally "no payload"). This conflation only applies to the top-level schema and does not extend to nested fields or nested schemas — those follow the strict matrix in the previous section. If you want a top-level schema to surface `null` as a distinct value, use `.nullable()` instead of (or alongside) `.optional()`.
@@ -196,6 +206,25 @@ export async function processEvent(data: InferSchema<typeof eventShape>): Promis
     // `data` is { title: string; capacity: number }
 }
 ```
+
+### `InferSchemaOutput` — the payload of a root-modified schema
+
+`InferSchema<Shape>` is the object shape alone. When the schema chain itself ends in `.optional()` or `.nullable()`, the run's payload is wider: `validate()` resolves with `undefined` for an absent input and `null` for a null input (see [Top-level schema presence](#top-level-schema-presence)). **`InferSchemaOutput`** names that exact type — `InferSchema` plus `| undefined` when the schema-level optional flag is set and `| null` when the nullable flag is set:
+
+```typescript
+import type { InferSchemaOutput } from 'voltis/validation';
+
+const draftShape = {
+    title: v.string().required(),
+} as const;
+
+// The payload of `v.schema(draftShape).nullable()` — the two boolean
+// parameters are the schema-level optional / nullable flags.
+type DraftPayload = InferSchemaOutput<typeof draftShape, false, true>;
+// { title: string } | null
+```
+
+You rarely write it by hand — `validate()`, `validateWithoutThrow()`, and `InferRequest` already carry it — but it is the type to reach for when a function consumes the result of a root-modified schema run.
 
 ### Inferring the error shape too
 

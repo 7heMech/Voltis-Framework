@@ -12,6 +12,7 @@ import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMater
 import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Integration tests for {@link ValidateSignatureMiddleware} — the route guard
@@ -63,7 +64,7 @@ function buildCompiledRouter(): Router
 
     router.get("/unsubscribe/:user", inertHandler).name(SIGNED_ROUTE_NAME);
 
-    return router.compile();
+    return router.compile(createTestServiceContainer());
 }
 
 function buildUrlGenerator(router: Router): UrlGenerator
@@ -142,12 +143,20 @@ describe("ValidateSignatureMiddleware", () => {
 
     describe("constructor guard", () => {
         test("throws a clear Error when constructed without a UrlGenerator — the wiring contract must fail loud", () => {
-            // The UrlGenerator parameter is optional ONLY to satisfy the zero-arg
-            // MiddlewareClass reference type at the call site; a direct `new`
-            // without it is a wiring bug and must surface immediately, never
-            // produce a middleware that silently can't verify anything. Pin the
-            // message so this is the missing-dependency branch, not some other throw.
-            expect(() => new ValidateSignatureMiddleware()).toThrow(
+            // The parameter is required, so a zero-argument `new` is a compile
+            // error at typed construction sites — the @ts-expect-error below IS
+            // the pin for that half of the contract. The runtime guard behind it
+            // is defence in depth: erased construction paths (plain JavaScript
+            // callers, a mis-wired factory) sit outside what the type system can
+            // police, so a missing dependency must still surface immediately
+            // rather than produce a middleware that silently can't verify
+            // anything. Pin the message so this is the missing-dependency
+            // branch, not some other throw.
+            expect(() =>
+            {
+                // @ts-expect-error — deliberately omitting the required UrlGenerator to prove the runtime guard.
+                new ValidateSignatureMiddleware();
+            }).toThrow(
                 "ValidateSignatureMiddleware requires a UrlGenerator"
             );
         });
@@ -158,6 +167,7 @@ describe("ValidateSignatureMiddleware", () => {
             // rejection. This keeps the two failure paths distinguishable.
             try
             {
+                // @ts-expect-error — deliberately omitting the required UrlGenerator to reach the guard's throw.
                 new ValidateSignatureMiddleware();
                 throw new Error("unreachable — constructor should have thrown for a missing UrlGenerator");
             }

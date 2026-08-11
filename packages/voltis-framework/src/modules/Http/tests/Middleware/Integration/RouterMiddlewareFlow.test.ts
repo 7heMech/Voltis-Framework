@@ -10,6 +10,7 @@ import {
     createRequestContext,
     readTrail,
 } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 class RouteBeforeMiddleware extends Middleware
 {
@@ -118,7 +119,7 @@ describe("Router middleware integration", () => {
                 .middleware(RouteBeforeMiddleware)
                 .afterMiddleware(FirstRouteAfterMiddleware, SecondRouteAfterMiddleware);
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/dashboard");
             const result = await router.dispatch(context);
@@ -149,7 +150,7 @@ describe("Router middleware integration", () => {
                 });
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/admin/reports/daily");
             const result = await router.dispatch(context);
@@ -177,7 +178,7 @@ describe("Router middleware integration", () => {
                 }).withoutMiddleware(ExcludedGroupBeforeMiddleware, ExcludedGroupAfterMiddleware);
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/admin/public");
             const result = await router.dispatch(context);
@@ -196,7 +197,7 @@ describe("Router middleware integration", () => {
                 return context.response.empty();
             }).middleware(BlockingRouteMiddleware);
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/private");
             const result = await router.dispatch(context);
@@ -214,7 +215,7 @@ describe("Router middleware integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(() => {
                 routeDefinitionBuilder.afterMiddleware(FirstRouteAfterMiddleware);

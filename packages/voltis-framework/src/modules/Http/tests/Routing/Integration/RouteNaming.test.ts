@@ -8,6 +8,7 @@ import type { Context } from "@voltis/modules/Http/Context";
 import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Integration coverage for the `.name(...)` builder → `router.compile()` →
@@ -32,7 +33,7 @@ import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandl
 // A handler that satisfies the RouteHandler signature without producing a real
 // response — these tests never dispatch, they only inspect the compiled named
 // route registry, so the body is irrelevant.
-const noopHandler = ((): any => undefined) as RouteHandler;
+const noopHandler = (() => undefined) as unknown as RouteHandler;
 
 // A real (no-op) middleware used solely to prove `.name()` is order-independent
 // with `.middleware()`. A class reference is a valid MiddlewareRouteReference —
@@ -51,7 +52,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
             const router = new Router();
 
             router.get("/users/:id", noopHandler).name("users.show");
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const entry = router.namedRouteRegistry().requireByName("users.show");
 
@@ -64,7 +65,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
             const router = new Router();
 
             router.post("/login", noopHandler).name("login");
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             // A root-level route has no group namePrefix, so its addressable
             // name must be precisely "login" — not ".login" or "login." or any
@@ -77,7 +78,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
             const router = new Router();
 
             router.delete("/sessions/:id", noopHandler).name("sessions.destroy");
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(router.namedRouteRegistry().requireByName("sessions.destroy").method).toBe(HttpMethod.DELETE);
         });
@@ -90,7 +91,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
             router.group({ prefix: "/admin", name: "admin" }, (adminGroup) => {
                 adminGroup.get("/", noopHandler).name("index");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             // The route's own name ("index") and the group prefix ("admin") are
             // joined with a single dot — the route is NOT addressable by its bare
@@ -106,7 +107,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
             router.group({ prefix: "/admin", name: "admin" }, (adminGroup) => {
                 adminGroup.get("/reports/:year", noopHandler).name("reports.show");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const entry = router.namedRouteRegistry().requireByName("admin.reports.show");
 
@@ -124,7 +125,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
                     usersGroup.get("/", noopHandler).name("index");
                 });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const registry = router.namedRouteRegistry();
 
@@ -147,7 +148,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
                     versionGroup.get("/items", noopHandler).name("list");
                 });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const registry = router.namedRouteRegistry();
 
@@ -170,14 +171,14 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
                 .get("/a", noopHandler)
                 .middleware(OrderingProbeMiddleware)
                 .name("ordering.a");
-            middlewareThenName.compile();
+            middlewareThenName.compile(createTestServiceContainer());
 
             const nameThenMiddleware = new Router();
             nameThenMiddleware
                 .get("/a", noopHandler)
                 .name("ordering.a")
                 .middleware(OrderingProbeMiddleware);
-            nameThenMiddleware.compile();
+            nameThenMiddleware.compile(createTestServiceContainer());
 
             // Both orderings resolve to exactly the same addressable name.
             expect(middlewareThenName.namedRouteRegistry().requireByName("ordering.a").name)
@@ -192,14 +193,14 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
                 .get("/feed", noopHandler)
                 .produces("application/json")
                 .name("feed.index");
-            producesFirst.compile();
+            producesFirst.compile(createTestServiceContainer());
 
             const nameFirst = new Router();
             nameFirst
                 .get("/feed", noopHandler)
                 .name("feed.index")
                 .produces("application/json");
-            nameFirst.compile();
+            nameFirst.compile(createTestServiceContainer());
 
             expect(producesFirst.namedRouteRegistry().requireByName("feed.index").name).toBe("feed.index");
             expect(nameFirst.namedRouteRegistry().requireByName("feed.index").name).toBe("feed.index");
@@ -215,7 +216,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
                     .name("audit.index")
                     .produces("text/csv");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(router.namedRouteRegistry().requireByName("admin.audit.index").name).toBe("admin.audit.index");
         });
@@ -226,7 +227,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
             const router = new Router();
 
             const builder = router.get("/late", noopHandler);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             // The builder is still in scope, but compile() has frozen the route
             // definitions; .name() must run the mutation guard and reject the
@@ -238,7 +239,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
             const router = new Router();
 
             const builder = router.get("/late", noopHandler);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             try
             {
@@ -267,7 +268,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
                 // addressable. A group name is a prefix, not a name.
                 adminGroup.get("/dashboard", noopHandler);
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const registry = router.namedRouteRegistry();
 
@@ -282,7 +283,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
             router.group({ prefix: "/admin", name: "admin" }, (adminGroup) => {
                 adminGroup.get("/dashboard", noopHandler);
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             // Pin the failure path: the lookup must fail because the name was
             // never registered (UnknownRouteNameError), carrying the exact key
@@ -307,7 +308,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
                 adminGroup.get("/dashboard", noopHandler);          // unnamed
                 adminGroup.get("/settings", noopHandler).name("settings"); // named
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const registry = router.namedRouteRegistry();
 
@@ -327,7 +328,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
             // registry keys by the raw string, so the lookup must match exactly.
             const name = "api-v2.Users_42.show-all";
             router.get("/api/users", noopHandler).name(name);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(router.namedRouteRegistry().requireByName(name).name).toBe(name);
         });
@@ -418,7 +419,7 @@ describe("Named routes: builder → compile → namedRouteRegistry()", () => {
 
             const longName = "segment.".repeat(500) + "tail"; // ~4 KB key
             router.get("/long", noopHandler).name(longName);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(router.namedRouteRegistry().requireByName(longName).name).toBe(longName);
             expect(router.namedRouteRegistry().requireByName(longName).name.length).toBe(longName.length);

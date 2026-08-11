@@ -39,10 +39,10 @@ export abstract class Middleware implements MiddlewareContract
     //   ThrottleMiddleware.with(60)         — second param uses its default
     //   SessionMiddleware                   — no params, with() is never needed
     public static with<MiddlewareType extends Middleware>(
-        this: new () => MiddlewareType,
+        this: MiddlewareClass<MiddlewareType>,
         ...params: MiddlewareParams<MiddlewareType>
     ): BoundMiddlewareReference<MiddlewareType>
     {
-        return { middlewareClass: this as MiddlewareClass<MiddlewareType>, params };
+        return { middlewareClass: this, params };
     }
 }

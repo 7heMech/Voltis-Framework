@@ -60,7 +60,7 @@ If you find yourself reaching for `.name`, a hardcoded file path, an unexported 
 
 The following rule files are automatically loaded and apply to all work in this project.
 
-**Code quality & modern TypeScript standards** — TypeScript patterns, API design principles, and decision rules for modern idiomatic code.
+**Code quality & modern TypeScript standards** — TypeScript patterns, API design principles, the type-checking workflow (`bun run typecheck`), and decision rules for modern idiomatic code.
 @.claude/rules/code-quality-and-modern-ts-standards.md
 
 **Architecture** — Module structure, boundaries, responsibility rules, and Config module usage.

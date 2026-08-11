@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 
 import { v } from "@voltis/modules/Validation/Helpers/v";
 
@@ -51,6 +51,12 @@ describe("`.optional()` and `.nullable()` are orthogonal — null semantics", ()
             if (result.success)
             {
                 expect(result.data.note).toBe(null);
+
+                // Type-level pin (checked by `bun run typecheck`, a no-op at
+                // runtime): a schema with no top-level modifiers keeps a narrow
+                // data type — no `| null` / `| undefined` leaks in from the
+                // schema-level widening that `.nullable()` / `.optional()` add.
+                expectTypeOf(result.data).toEqualTypeOf<{ note: string | null }>();
             }
         });
 
@@ -242,6 +248,11 @@ describe("`.optional()` and `.nullable()` are orthogonal — null semantics", ()
             if (result.success)
             {
                 expect(result.data).toBeUndefined();
+
+                // Type-level pin (checked by `bun run typecheck`, a no-op at
+                // runtime): the schema-level `.optional()` flag threads into
+                // the result — `data` honestly carries `| undefined`.
+                expectTypeOf(result.data).toEqualTypeOf<{ title: string } | undefined>();
             }
         });
 
@@ -256,7 +267,44 @@ describe("`.optional()` and `.nullable()` are orthogonal — null semantics", ()
             expect(result.success).toBe(true);
             if (result.success)
             {
-                expect(result.data).toBe(null);
+                expect(result.data).toBeNull();
+
+                // Type-level pin (checked by `bun run typecheck`, a no-op at
+                // runtime): the schema-level `.nullable()` flag threads into
+                // the result — `data` honestly carries `| null`.
+                expectTypeOf(result.data).toEqualTypeOf<{ title: string } | null>();
+            }
+        });
+
+        test("v.schema().optional().nullable() with undefined input returns success(undefined)", async () => {
+            // The combined shape is the only one whose payload type carries
+            // BOTH extra union members — pin the full union so neither flag's
+            // contribution can silently drop out of the threading.
+            const schema = v.schema({ title: v.string().required() }).optional().nullable();
+            const result = await schema.validateWithoutThrow(undefined);
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data).toBeUndefined();
+                expectTypeOf(result.data).toEqualTypeOf<{ title: string } | null | undefined>();
+            }
+        });
+
+        test("v.schema().optional().nullable() with null input returns success(null) — nullable outranks the conflation", async () => {
+            // The top-level null→undefined conflation is gated on
+            // "optional AND NOT nullable". With both flags set, null is a
+            // legitimate value in its own right, so it must survive as
+            // `success(null)` — never be silently downgraded to
+            // `success(undefined)`.
+            const schema = v.schema({ title: v.string().required() }).optional().nullable();
+            const result = await schema.validateWithoutThrow(null);
+
+            expect(result.success).toBe(true);
+            if (result.success)
+            {
+                expect(result.data).toBeNull();
+                expectTypeOf(result.data).toEqualTypeOf<{ title: string } | null | undefined>();
             }
         });
 

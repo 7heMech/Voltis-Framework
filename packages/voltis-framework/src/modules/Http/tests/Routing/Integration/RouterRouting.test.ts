@@ -6,6 +6,7 @@ import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RouteParamValues } from "@voltis/modules/Http/Routing/Types/RoutePathParams";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 function createRequestContext(path: string, init: RequestInit = {}): Context
 {
@@ -23,7 +24,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const rootResult = await router.dispatch(createRequestContext("/users"));
             const singleSegmentResult = await router.dispatch(createRequestContext("/users/123"));
@@ -57,7 +58,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const endOfPathResult = await router.dispatch(createRequestContext("/files/123"));
             const nestedPathResult = await router.dispatch(createRequestContext("/files/123/archive/report.txt"));
@@ -94,7 +95,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const getResult = await router.dispatch(createRequestContext("/assets/123/456"));
             const postResult = await router.dispatch(createRequestContext("/assets/123/456", {
@@ -122,7 +123,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const redirectResult = await router.dispatch(createRequestContext("/posts/123/?draft=1"));
 
@@ -142,7 +143,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const headContext = createRequestContext("/health", {
                 method: "HEAD",
@@ -166,7 +167,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const postResult = await router.dispatch(createRequestContext("/health", {
                 method: "POST",
@@ -192,7 +193,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const headResult = await router.dispatch(createRequestContext("/widgets", {
                 method: "HEAD",
@@ -226,7 +227,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const optionsResult = await router.dispatch(createRequestContext("/health", {
                 method: "OPTIONS",
@@ -251,7 +252,7 @@ describe("Router routing integration", () => {
                 });
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const routeResult = await router.dispatch(createRequestContext("/api/v1/users/42"));
 
@@ -274,7 +275,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const result = await router.dispatch(createRequestContext("/ping", {
                 method: "HEAD",
@@ -293,7 +294,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const result = await router.dispatch(createRequestContext("/users/42", {
                 method: "PUT",
@@ -312,7 +313,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const result = await router.dispatch(createRequestContext("/users/42", {
                 method: "PATCH",
@@ -331,7 +332,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const result = await router.dispatch(createRequestContext("/users/42", {
                 method: "DELETE",
@@ -350,7 +351,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const result = await router.dispatch(createRequestContext("/users", {
                 method: "OPTIONS",
@@ -379,7 +380,7 @@ describe("Router routing integration", () => {
             router.get("/users/:id?", (context) => context.response.empty());
             router.post("/users", (context) => context.response.empty());
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(router.count()).toBe(3);
         });
@@ -405,7 +406,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(() => {
                 router.get("/posts", (context) => {
@@ -427,7 +428,7 @@ describe("Router routing integration", () => {
             });
 
             expect(() => {
-                router.compile();
+                router.compile(createTestServiceContainer());
             }).toThrow("Domain and subdomain routing are planned but not yet implemented for /admin/users.");
         });
 
@@ -440,7 +441,7 @@ describe("Router routing integration", () => {
             };
 
             router.get("/admin", fakeControllerActionReference as unknown as Parameters<typeof router.get>[1]);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             await expect(router.dispatch(createRequestContext("/admin"))).rejects.toThrow(
                 "Router.dispatch() cannot dispatch a controller action reference without an explicit RouteHandlerInvoker."
@@ -463,7 +464,7 @@ describe("Router routing integration", () => {
                 return context.response.empty();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/health");
             const resolveResult = router.resolve(context);
@@ -490,7 +491,7 @@ describe("Router routing integration", () => {
                 "/admin",
                 fakeControllerActionReference as unknown as Parameters<typeof router.get>[1]
             );
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/admin");
             const resolveResult = router.resolve(context);
@@ -516,7 +517,7 @@ describe("Router routing integration", () => {
             router.get("/explicit", (context) => {
                 return context.response.text("explicit-return");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/explicit");
             const resolveResult = router.resolve(context);
@@ -540,7 +541,7 @@ describe("Router routing integration", () => {
             router.get("/empty", (context) => {
                 return context.response.empty();
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/empty");
             const resolveResult = router.resolve(context);
@@ -563,7 +564,7 @@ describe("Router routing integration", () => {
             router.get("/no-content", (context) => {
                 return context.response.noContent();
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/no-content");
             const resolveResult = router.resolve(context);
@@ -594,7 +595,7 @@ describe("Router routing integration", () => {
             }) as unknown as (context: unknown) => HttpResponse;
 
             router.get("/forgot-return", forgotReturnHandler);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/forgot-return");
             const resolveResult = router.resolve(context);
@@ -617,7 +618,7 @@ describe("Router routing integration", () => {
             router.get("/fresh", () => {
                 return new HttpResponse().text("should-throw", HttpStatus.ACCEPTED);
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/fresh");
             const resolveResult = router.resolve(context);
@@ -639,7 +640,7 @@ describe("Router routing integration", () => {
             }) as unknown as (context: unknown) => HttpResponse;
 
             router.get("/misbehaving", misbehavingHandler);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/misbehaving");
             const resolveResult = router.resolve(context);

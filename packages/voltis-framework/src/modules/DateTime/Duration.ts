@@ -2,7 +2,7 @@ import { Instant } from "@voltis/modules/DateTime/Instant";
 import { InvalidDurationError } from "@voltis/modules/DateTime/Errors/InvalidDurationError";
 import { UnsupportedDurationUnitError } from "@voltis/modules/DateTime/Errors/UnsupportedDurationUnitError";
 import { IsoParser } from "@voltis/modules/DateTime/Internal/IsoParser";
-import type { DurationFields } from "@voltis/modules/DateTime/Types/DurationFields";
+import type { DurationFields, DurationFieldsSnapshot } from "@voltis/modules/DateTime/Types/DurationFields";
 import { Result } from "@voltis/modules/Utilities/Result/Result";
 
 /**
@@ -290,10 +290,12 @@ export class Duration
     }
 
     /**
-     * Returns the raw field bag. The returned object is a fresh
-     * copy — mutating it does not affect this `Duration`.
+     * Returns the raw field bag as a fresh, caller-owned snapshot —
+     * every field present and mutable, so the docblock's promise is
+     * backed by the type: editing the snapshot never affects this
+     * `Duration`.
      */
-    public toFields(): Required<DurationFields>
+    public toFields(): DurationFieldsSnapshot
     {
         return { ...this.fields };
     }

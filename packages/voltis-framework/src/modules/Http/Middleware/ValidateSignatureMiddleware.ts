@@ -14,17 +14,21 @@ import type { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
  *         .name("unsubscribe")
  *         .middleware(ValidateSignatureMiddleware);
  *
- * `UrlGenerator` is constructor-injected — the middleware is registered as a
- * framework service so the container threads the dependency in, rather than the
- * middleware reaching for a global. The parameter is optional only to satisfy
- * the zero-arg `MiddlewareClass` reference type at the call site; the framework
- * registration always supplies it, and a direct `new` without it fails loud.
+ * `UrlGenerator` is constructor-injected and required — the middleware is
+ * registered as a framework service so the container threads the dependency in,
+ * rather than the middleware reaching for a global, and a zero-argument `new`
+ * is a compile error at every direct construction site. The runtime guard is
+ * defence in depth, not a substitute for the type: erased construction paths —
+ * plain JavaScript callers, or a mis-wired factory handing over `undefined` —
+ * sit outside what the type system can police, so a missing dependency still
+ * fails loud with a clear wiring error instead of deferring a broken
+ * signed-URL guard to its first request.
  */
 export class ValidateSignatureMiddleware extends Middleware
 {
     private readonly urlGenerator: UrlGenerator;
 
-    public constructor(urlGenerator?: UrlGenerator)
+    public constructor(urlGenerator: UrlGenerator)
     {
         super();
 

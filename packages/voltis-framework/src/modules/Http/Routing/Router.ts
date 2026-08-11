@@ -173,7 +173,9 @@ export class Router
 
     private readonly routeDefinitions: RouteDefinition[] = [];
     private readonly routeGroupRegistrar: RouteGroupRegistrar<"">;
-    private middlewareRunner: MiddlewareRunner;
+    // Built by `compile()` — middleware resolution is container-mediated, and the
+    // container only exists at boot time, after the Router itself is constructed.
+    private middlewareRunner: MiddlewareRunner | null = null;
     private readonly middlewareStackBuilder: MiddlewareStackBuilder;
     private staticRouteTable: StaticRouteTable | null = null;
     private dynamicRouteMatcher: DynamicRouteMatcher | null = null;
@@ -189,7 +191,6 @@ export class Router
             this.registerRouteDefinition.bind(this),
             this.ensureRoutesAreMutable.bind(this)
         );
-        this.middlewareRunner = new MiddlewareRunner(new MiddlewareResolver());
         this.middlewareStackBuilder = new MiddlewareStackBuilder();
     }
 
@@ -284,9 +285,9 @@ export class Router
     }
 
     public compile(
+        serviceContainer: ServiceContainer,
         groupRegistry: MiddlewareGroupRegistry = new MiddlewareGroupRegistry(),
-        aliasRegistry: MiddlewareAliasRegistry = new MiddlewareAliasRegistry(),
-        serviceContainer?: ServiceContainer
+        aliasRegistry: MiddlewareAliasRegistry = new MiddlewareAliasRegistry()
     ): this
     {
         if (this.compiled)
@@ -294,12 +295,10 @@ export class Router
             return this;
         }
 
-        // Upgrade the middleware runner with a container-aware resolver so middleware
-        // class instances can receive constructor-injected dependencies from the DIC.
-        if (serviceContainer !== undefined)
-        {
-            this.middlewareRunner = new MiddlewareRunner(new MiddlewareResolver(serviceContainer));
-        }
+        // Middleware resolution is container-mediated, so the runner is built here —
+        // the first moment a container is guaranteed to exist — and dispatch guards
+        // against running middleware on an uncompiled router.
+        this.middlewareRunner = new MiddlewareRunner(new MiddlewareResolver(serviceContainer));
 
         this.expandAllRouteDefinitions(groupRegistry, aliasRegistry);
         this.freezeRouteDefinitions();
@@ -425,6 +424,17 @@ export class Router
         const routeMiddlewareStack = this.middlewareStackBuilder.buildRouteMiddlewareStack(
             handle.definition
         );
+
+        // The runner exists from compile() onwards — reaching this point without one
+        // means a route was executed on an uncompiled router, which is a wiring bug
+        // that must fail loud rather than dispatch without middleware.
+        if (this.middlewareRunner === null)
+        {
+            throw new Error(
+                "Router cannot execute a route before compile() — the framework compiles the router " +
+                "during boot (SystemKernel), before any request is dispatched."
+            );
+        }
 
         // The middleware runner returns the HttpResponse produced at the end of the
         // chain (either the handler's own response or a short-circuit response from

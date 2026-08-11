@@ -224,11 +224,13 @@ Use class references by default:
 app.middleware(GlobalAuthMiddleware);
 ```
 
-You can also pass a prepared instance when you need constructor arguments or preconfigured state:
+You can also pass a prepared instance when you want preconfigured state:
 
 ```typescript
 app.middleware(new GlobalAuthMiddleware());
 ```
+
+Middleware whose constructor declares **service dependencies** does not need a prepared instance — keep the class reference and the container injects them at resolution time (see [Middleware Parameters](./middleware-params.md)).
 
 Voltis currently documents and encourages class-based middleware usage. String aliases are not part of the current middleware API.
 

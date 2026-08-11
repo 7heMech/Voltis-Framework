@@ -188,7 +188,7 @@ describe("Streamed-body discard flow through the HTTP kernel (integration)", () 
                     await stream.write("never-sent");
                 });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createBrokeredContext("/download", broker, { method: "HEAD" }));
 
@@ -212,7 +212,7 @@ describe("Streamed-body discard flow through the HTTP kernel (integration)", () 
             {
                 return context.response.stream(relaySource.stream);
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createBrokeredContext("/relay", broker, { method: "HEAD" }));
 
@@ -252,7 +252,7 @@ describe("Streamed-body discard flow through the HTTP kernel (integration)", () 
 
                 return context.response;
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createBrokeredContext("/resource", broker, {
                 method: "GET",
@@ -284,7 +284,7 @@ describe("Streamed-body discard flow through the HTTP kernel (integration)", () 
                 context.response.stream(relaySource.stream);
                 throw new Error("Handler exploded after arming the stream.");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
 
@@ -342,7 +342,7 @@ describe("Streamed-body discard flow through the HTTP kernel (integration)", () 
                 broker.abortForClientDisconnect();
                 throw context.request.signal.reason;
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
             // The capturing logger boots at INFO — drop to DEBUG so the
@@ -393,7 +393,7 @@ describe("Streamed-body discard flow through the HTTP kernel (integration)", () 
                 // e.g. what an upstream client library throws on cancellation.
                 throw new DOMException("The operation was aborted.", "AbortError");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
             log().setLevel(LogLevel.DEBUG);
@@ -435,7 +435,7 @@ describe("Streamed-body discard flow through the HTTP kernel (integration)", () 
                 // BOTH the fired signal and the abort-class error.
                 throw new DOMException("aborted", "AbortError");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
             // DEBUG level so the zero-record assertion below can only mean
@@ -480,7 +480,7 @@ describe("Streamed-body discard flow through the HTTP kernel (integration)", () 
                 broker.abortForClientDisconnect();
                 throw new OrdinaryHandlerError("A genuine bug, not the disconnect unwind.");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
 
@@ -538,7 +538,7 @@ describe("Streamed-body discard flow through the HTTP kernel (integration)", () 
                 handlerRan = true;
                 return context.response.json({ reached: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
             log().setLevel(LogLevel.DEBUG);
@@ -588,7 +588,7 @@ describe("Streamed-body discard flow through the HTTP kernel (integration)", () 
                 handlerRan = true;
                 return context.response.json({ reached: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
             // DEBUG so an absent entry record can only mean the branch did

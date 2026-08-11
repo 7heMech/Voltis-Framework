@@ -50,7 +50,9 @@ function buildValidator(options: {
         classNameIndex: artefacts.classNameIndex,
         bindingRegistry: options.bindingRegistry,
         frameworkInstanceRegistry: options.frameworkInstanceRegistry ?? new FrameworkInstanceRegistry(),
-        frameworkFactoryRegistrationBook: options.frameworkFactoryRegistrationBook,
+        ...(options.frameworkFactoryRegistrationBook !== undefined
+            ? { frameworkFactoryRegistrationBook: options.frameworkFactoryRegistrationBook }
+            : {}),
     });
 }
 

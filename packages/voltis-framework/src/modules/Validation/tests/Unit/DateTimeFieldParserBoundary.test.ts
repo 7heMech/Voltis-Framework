@@ -2,13 +2,15 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { InvalidFormatError } from "voltis/datetime";
+import { type IanaTimeZone, InvalidFormatError } from "voltis/datetime";
 
 import {
     clearGlobalConfigState,
     installTestConfigRepository,
 } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { DateTimeFieldParser } from "@voltis/modules/Validation/Internal/DateTimeFieldParser";
+
+const LONDON: IanaTimeZone = "Europe/London" as IanaTimeZone;
 
 /**
  * This test file pins the **architectural invariant** that Validation
@@ -256,7 +258,7 @@ describe("DateTimeFieldParser — adapter contract", () =>
             );
 
             expect(result).not.toBeNull();
-            expect(result!.zone).toBe("Europe/London");
+            expect(result!.zone).toBe(LONDON);
         });
 
         test("a non-canonical-case bracket zone is rejected", () =>

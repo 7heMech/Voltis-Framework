@@ -8,6 +8,7 @@ import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/Middl
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * The happy raw-streaming path through the full HTTP kernel: a route arms
@@ -141,7 +142,7 @@ describe("Streamed responses through the HTTP kernel (integration)", () =>
                 producerFinished = true;
             });
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/export", { method: "GET" }));
 
@@ -183,7 +184,7 @@ describe("Streamed responses through the HTTP kernel (integration)", () =>
                 await stream.write("payload");
             });
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/stream-with-cookie", { method: "GET" }));
 
@@ -215,7 +216,7 @@ describe("Streamed responses through the HTTP kernel (integration)", () =>
                 await stream.write("body-bytes");
             });
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/download", { method: "GET" }));
 

@@ -9,6 +9,7 @@ import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
 import { UnknownRouteNameError } from "@voltis/modules/Http/Routing/Errors/UnknownRouteNameError";
 import { MissingRouteParameterError } from "@voltis/modules/Http/Routing/Errors/MissingRouteParameterError";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Unit tests for {@link Redirector} — the fluent redirect builder reached via
@@ -46,7 +47,7 @@ function buildCompiledRouter(): Router
     router.get("/dashboard", inertHandler).name("dashboard");
     router.get("/users/:id", inertHandler).name("users.show");
 
-    return router.compile();
+    return router.compile(createTestServiceContainer());
 }
 
 function buildUrlGenerator(router: Router): UrlGenerator

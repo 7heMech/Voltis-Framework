@@ -115,7 +115,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.cookie("a", "1").json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/set-one"));
 
@@ -138,7 +138,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.cookie("session", "token").json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/set-defaults"));
             const header = response.headers.getSetCookie()[0] ?? "";
@@ -163,7 +163,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
                     .cookie(Cookie.create("flag", "on").plain().sameSite(CookieSameSite.Strict))
                     .json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/builder-cookie"));
             const header = response.headers.getSetCookie()[0] ?? "";
@@ -187,7 +187,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.cookie("greeting", "héllo-🙂").json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/unicode-cookie"));
             const header = response.headers.getSetCookie()[0] ?? "";
@@ -210,7 +210,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.cookie("blank", "").json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/empty-value"));
             const header = response.headers.getSetCookie()[0] ?? "";
@@ -231,7 +231,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.expireCookie("session").json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/expire"));
             const header = response.headers.getSetCookie()[0] ?? "";
@@ -259,7 +259,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
                 context.response.cookie("second", "2");
                 return context.response.json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/set-two"));
             const setCookieHeaders = response.headers.getSetCookie();
@@ -284,7 +284,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
                 context.response.cookie("beta", "y");
                 return context.response.json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/set-pair"));
             const setCookieHeaders = response.headers.getSetCookie();
@@ -316,7 +316,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
                 context.response.cookie("token", "fresh");
                 return context.response.json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/overwrite"));
             const setCookieHeaders = response.headers.getSetCookie();
@@ -341,7 +341,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.cookie("h", "1").json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(
                 createRequestContext("/head-cookie", { method: "HEAD" })
@@ -374,7 +374,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
                 context.response.cookie("leaked", "should-not-ship");
                 throw new Error("Handler failed after queuing a cookie.");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/throw-after-queue"));
 
@@ -400,7 +400,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.cookie("big", "a-value-comfortably-over-eight-bytes").json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createJsonRequestContext("/oversize-cookie"));
 
@@ -422,7 +422,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.cookie("__Host-session", "token").json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createJsonRequestContext("/host-prefix-violation"));
 
@@ -443,7 +443,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.cookie("__Secure-token", "v").json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createJsonRequestContext("/secure-prefix-violation"));
 
@@ -465,7 +465,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
                     .cookie(Cookie.create("xsite", "v").sameSite(CookieSameSite.None))
                     .json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createJsonRequestContext("/samesite-none-violation"));
 
@@ -487,7 +487,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
                     .cookie(Cookie.create("chips", "v").partitioned())
                     .json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createJsonRequestContext("/partitioned-violation"));
 
@@ -514,7 +514,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
                 );
                 return context.response.json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createJsonRequestContext("/partial-flush"));
 
@@ -541,7 +541,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
                 context.response.cookie("ok", "1");
                 return context.response.json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createJsonRequestContext("/first-fails-flush"));
 
@@ -562,7 +562,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.cookie("big", "a-value-comfortably-over-eight-bytes").json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(
                 createRequestContext("/head-flush-failure", { method: "HEAD" })
@@ -587,7 +587,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.cookie("big", "a-value-comfortably-over-eight-bytes").json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(
                 createRequestContext("/oversize-cookie-html", { headers: { accept: "text/html" } })
@@ -622,7 +622,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.cookie("big", "a-value-comfortably-over-eight-bytes").json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/oversize-warn"));
 
@@ -645,7 +645,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/no-cookie"));
 
@@ -666,7 +666,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/does-not-exist"));
 
@@ -689,7 +689,7 @@ describe("HttpKernel cookie flush at response finalisation (integration)", () =>
             {
                 return context.response.cookie("c", "1").json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await kernel.handle(createRequestContext("/cookie-and-date"));
 

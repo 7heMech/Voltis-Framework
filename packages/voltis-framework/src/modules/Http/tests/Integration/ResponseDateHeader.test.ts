@@ -6,6 +6,7 @@ import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/Middle
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * RFC 7231 §7.1.1.2: "An origin server MUST send a Date header field
@@ -51,7 +52,7 @@ describe("HttpKernel response Date header (RFC 7231 §7.1.1.2)", () =>
         router.get("/resource", (context) => {
             return context.response.text("ok");
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/resource"));
 
@@ -68,7 +69,7 @@ describe("HttpKernel response Date header (RFC 7231 §7.1.1.2)", () =>
         const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
         const httpKernel = createTestHttpKernel(router, middlewareGlobalRegistry);
 
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/missing"));
 
@@ -94,7 +95,7 @@ describe("HttpKernel response Date header (RFC 7231 §7.1.1.2)", () =>
             context.response.setHeader("Date", userlandDate);
             return context.response.text("proxied");
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/proxy"));
 
@@ -118,7 +119,7 @@ describe("HttpKernel response Date header (RFC 7231 §7.1.1.2)", () =>
         router.get("/typed-override", (context) => {
             return context.response.text("proxied").date(pinnedInstant);
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/typed-override"));
 
@@ -146,7 +147,7 @@ describe("HttpKernel response Date header (RFC 7231 §7.1.1.2)", () =>
                 .lastModified(updatedAt)
                 .expires(expiresAt);
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/cacheable"));
 
@@ -173,7 +174,7 @@ describe("HttpKernel response Date header (RFC 7231 §7.1.1.2)", () =>
             Clock.bind(new FrozenClock(Instant.fromIso(handlerCompletionIso)));
             return context.response.text("done");
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/slow"));
 

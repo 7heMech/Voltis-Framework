@@ -40,7 +40,7 @@ function buildKernel(resolver: ForwardedHeaderResolver, router: Router = new Rou
     // compile() is idempotent (it early-returns when already compiled), so
     // compiling here covers the empty no-route routers while leaving an
     // already-compiled router untouched.
-    router.compile();
+    router.compile(createTestServiceContainer());
 
     return new HttpKernel({
         router: router,
@@ -98,7 +98,7 @@ describe("Forwarded-request firewall through HttpKernel (integration)", () => {
             const resolver = buildResolver({ trustedHosts: ALLOWLISTED_HOST });
             const router = new Router();
             router.get("/dashboard", (context) => context.response.json({ ok: true }));
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const kernel = buildKernel(resolver, router);
             const response = await kernel.handle(buildContext({
@@ -138,7 +138,7 @@ describe("Forwarded-request firewall through HttpKernel (integration)", () => {
             const resolver = buildResolver({ trustedHosts: ALLOWLISTED_HOST });
             const router = new Router();
             router.get("/dashboard", (context) => context.response.json({ ok: true }));
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const kernel = buildKernel(resolver, router);
             const response = await kernel.handle(buildContext({
@@ -322,7 +322,7 @@ describe("Forwarded-request firewall through HttpKernel (integration)", () => {
             const resolver = buildResolver({ trustedHosts: ALLOWLISTED_HOST });
             const router = new Router();
             router.get("/exists", (context) => context.response.json({ ok: true }));
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const kernel = buildKernel(resolver, router);
             const response = await kernel.handle(buildContext({
@@ -362,7 +362,7 @@ describe("Forwarded-request firewall through HttpKernel (integration)", () => {
             const resolver = buildResolver({});
             const router = new Router();
             router.get("/widgets", (context) => context.response.json({ widgets: [] }));
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const kernel = buildKernel(resolver, router);
             const response = await kernel.handle(buildContext({

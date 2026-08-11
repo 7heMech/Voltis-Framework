@@ -10,17 +10,16 @@ import {
     type MiddlewareReference,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
-import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 
 export class MiddlewareResolver
 {
-    private readonly serviceContainer: ServiceContainer | null;
+    private readonly serviceContainer: ServiceContainer;
 
-    // The service container is optional. When provided, middleware class instances are
-    // resolved through the DIC so constructor-injected dependencies are automatically
-    // satisfied. When null (e.g. in tests or before the container exists), middleware
-    // is instantiated directly with new() — the same behaviour as before this feature.
-    public constructor(serviceContainer: ServiceContainer | null = null)
+    // Middleware construction is always container-mediated: class references resolve
+    // through the DIC so constructor-injected dependencies are satisfied, and an
+    // unbound zero-dependency class still constructs through the container's own
+    // direct-instantiation path — one resolution pipeline, no bare `new` escape hatch.
+    public constructor(serviceContainer: ServiceContainer)
     {
         this.serviceContainer = serviceContainer;
     }
@@ -61,17 +60,9 @@ export class MiddlewareResolver
 
     private async instantiateMiddlewareClass(middlewareClass: MiddlewareClass): Promise<MiddlewareContract>
     {
-        if (this.serviceContainer !== null)
-        {
-            // Resolve through the DIC so constructor-injected dependencies are satisfied.
-            // The cast is intentional — MiddlewareClass is typed as new () => M for the
-            // type-safe registration API, but the container can construct any class
-            // regardless of declared constructor arity.
-            return this.serviceContainer.resolve(
-                middlewareClass as unknown as ServiceConstructor<MiddlewareContract>
-            );
-        }
-
-        return new middlewareClass();
+        // MiddlewareClass IS the container's token shape (`ServiceConstructor`), so the
+        // reference resolves as-is — constructor-injected dependencies are satisfied by
+        // the container, which also direct-constructs unbound zero-dependency classes.
+        return this.serviceContainer.resolve(middlewareClass);
     }
 }

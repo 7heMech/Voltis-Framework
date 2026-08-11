@@ -169,7 +169,7 @@ export class SystemKernel
         await moduleRegistrar.bootAll(this.serviceContainer);
 
         kernelLog.debug("Compiling routes...");
-        this.router.compile(this.middlewareGroupRegistry, this.middlewareAliasRegistry, this.serviceContainer);
+        this.router.compile(this.serviceContainer, this.middlewareGroupRegistry, this.middlewareAliasRegistry);
         kernelLog.info(`Routing initialised with ${this.router.count()} compiled routes.`);
 
         // Resolve the trusted-proxy resolver once here — registered by

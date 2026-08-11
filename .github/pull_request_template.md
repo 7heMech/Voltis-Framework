@@ -14,6 +14,7 @@
 
 ### Test commands
 
+- [ ] `bun run typecheck` — TypeScript check (`tsc --noEmit`) over framework source and tests; the test runner itself never checks types
 - [ ] `bun run test:all` — full framework unit + integration suite
   - [ ] `bun run test:all:slow` — the slow-gated cases (`/run-ci` always runs the `:slow` variants)
 - [ ] `bun run test:e2e:build` — e2e build smoke test
@@ -25,6 +26,7 @@
 >
 > - `/run-ci` to run the full CI workflow for this PR
 > - `/run-eslint` to run ESLint for this PR
+> - `/run-tsc-check` to run the TypeScript check for this PR
 > - `/claude-review` to ask Claude to review this PR
 > - `/claude-review-with-artifact` to run the Claude review and also upload its execution transcript as a run artifact (for debugging failed reviews — artifact expires after 2 days)
 <!-- voltis-pr-commands:end -->

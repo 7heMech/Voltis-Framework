@@ -120,7 +120,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             router.post("/users", () => {
                 throw new ValidationException({ email: ["required"] });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createRequestContext("/users", { method: "POST" })
@@ -148,7 +148,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             );
 
             router.get("/missing", () => { throw new NotFoundException("Gone."); });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createJsonRequestContext("/missing"));
             const body = await readJson(response);
@@ -189,7 +189,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 router.post("/x", () => {
                     throw new ValidationException({ a: ["b"] });
                 });
-                router.compile();
+                router.compile(createTestServiceContainer());
 
                 const response = await httpKernel.handle(
                     createRequestContext("/x", { method: "POST" })
@@ -242,7 +242,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 );
 
                 router.get("/boom", () => { throw new Error("bang"); });
-                router.compile();
+                router.compile(createTestServiceContainer());
 
                 const response = await httpKernel.handle(createJsonRequestContext("/boom"));
                 const body = await readJson(response);
@@ -298,7 +298,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 );
 
                 router.get("/crash-log", () => { throw new ForbiddenException(); });
-                router.compile();
+                router.compile(createTestServiceContainer());
 
                 const response = await httpKernel.handle(createJsonRequestContext("/crash-log"));
                 const body = await readJson(response);
@@ -339,7 +339,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             );
 
             router.get("/admin", () => { throw new ForbiddenException(); });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createJsonRequestContext("/admin"));
             const body = await readJson(response);
@@ -380,7 +380,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             );
 
             router.get("/async-crash", () => { throw new ForbiddenException(); });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createJsonRequestContext("/async-crash"));
             const body = await readJson(response);
@@ -417,7 +417,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             );
 
             router.get("/report-crash", () => { throw new ForbiddenException(); });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createJsonRequestContext("/report-crash"));
             const body = await readJson(response);
@@ -447,7 +447,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
             );
 
             router.get("/admin-html", () => { throw new ForbiddenException(); });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(
                 createRequestContext("/admin-html", { headers: { accept: "text/html" } })
@@ -535,7 +535,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 router.get("/already-reported-with-global-handler", () => {
                     throw new AlreadyReportedError(new ForbiddenException());
                 });
-                router.compile();
+                router.compile(createTestServiceContainer());
 
                 const response = await httpKernel.handle(
                     createRequestContext("/already-reported-with-global-handler")
@@ -629,7 +629,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 );
 
                 router.get("/fresh-from-global", () => { throw new ForbiddenException(); });
-                router.compile();
+                router.compile(createTestServiceContainer());
 
                 const response = await httpKernel.handle(createJsonRequestContext("/fresh-from-global"));
                 const body = await readJson(response);
@@ -722,7 +722,7 @@ describe("Global exception handler flow through HttpKernel (integration)", () =>
                 router.get("/silent-handler", () => {
                     throw new NotFoundException("Gone — but silently.");
                 });
-                router.compile();
+                router.compile(createTestServiceContainer());
 
                 const response = await httpKernel.handle(createRequestContext("/silent-handler"));
                 const body = await readJson(response);

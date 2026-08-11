@@ -12,6 +12,7 @@ import {
     installCapturingLogger,
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Server-sent events through the full HTTP kernel: a route arms
@@ -55,7 +56,7 @@ describe("Server-sent events through the HTTP kernel (integration)", () =>
                 await stream.send({ price: 102 }, { event: "tick", id: "2" });
             }, { heartbeatIntervalMs: 0 });
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/ticker", { method: "GET" }));
 
@@ -90,7 +91,7 @@ describe("Server-sent events through the HTTP kernel (integration)", () =>
                 throw new Error("Producer exploded mid-stream.");
             }, { heartbeatIntervalMs: 0 });
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
 
@@ -177,7 +178,7 @@ describe("Server-sent events through the HTTP kernel (integration)", () =>
                 }
             }, { heartbeatIntervalMs: 0 });
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         // A fresh connection sends no Last-Event-ID: the full history flows.
         const freshResponse = await httpKernel.handle(createRequestContext("/feed", { method: "GET" }));

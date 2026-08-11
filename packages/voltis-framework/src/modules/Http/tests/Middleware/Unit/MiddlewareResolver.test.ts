@@ -17,7 +17,7 @@ class ExampleMiddleware extends Middleware
 describe("MiddlewareResolver", () => {
     describe("resolve — bare class and instance references", () => {
         test("constructs a new middleware instance from a class reference", async () => {
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
 
             const resolvedMiddleware = await middlewareResolver.resolve(ExampleMiddleware);
 
@@ -25,16 +25,16 @@ describe("MiddlewareResolver", () => {
         });
 
         test("returns the same class-based middleware instance when one is provided", async () => {
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
             const middlewareInstance = new ExampleMiddleware();
 
             expect(await middlewareResolver.resolve(middlewareInstance)).toBe(middlewareInstance);
         });
 
         test("returns the same plain object middleware instance when one is provided", async () => {
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
             const plainObjectMiddleware = {
-                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
+                handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
                     return next();
                 },
@@ -44,7 +44,7 @@ describe("MiddlewareResolver", () => {
         });
 
         test("rejects null middleware references", async () => {
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
 
             expect(middlewareResolver.resolve(null as unknown as MiddlewareReference)).rejects.toThrow(
                 "Middleware must be a class constructor or an object instance with a handle() method."
@@ -52,7 +52,7 @@ describe("MiddlewareResolver", () => {
         });
 
         test("rejects primitive middleware references", async () => {
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
 
             expect(middlewareResolver.resolve("middleware" as unknown as MiddlewareReference)).rejects.toThrow(
                 "Middleware must be a class constructor or an object instance with a handle() method."
@@ -60,12 +60,13 @@ describe("MiddlewareResolver", () => {
         });
 
         test("rejects objects without a handle method", async () => {
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
 
             expect(middlewareResolver.resolve({} as unknown as MiddlewareReference)).rejects.toThrow(
                 "Middleware must be a class constructor or an object instance with a handle() method."
             );
         });
+
     });
 
     describe("resolve — BoundMiddlewareReference (middleware params)", () => {
@@ -79,7 +80,7 @@ describe("MiddlewareResolver", () => {
             }
 
             const boundRef = ParamMiddleware.with(100);
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
             const resolved = await middlewareResolver.resolve(boundRef);
 
             expect(resolved).not.toBeInstanceOf(ParamMiddleware);
@@ -91,7 +92,7 @@ describe("MiddlewareResolver", () => {
 
             class CapturingMiddleware extends Middleware
             {
-                public async handle(context: Context, next: MiddlewareNext, limit: number, window: string): Promise<HttpResponse>
+                public async handle(_context: Context, next: MiddlewareNext, limit: number, window: string): Promise<HttpResponse>
                 {
                     capturedParams.push(limit, window);
                     return next();
@@ -100,7 +101,7 @@ describe("MiddlewareResolver", () => {
 
             const context = createRequestContext("/");
             const boundRef = CapturingMiddleware.with(30, '30s');
-            const resolved = await new MiddlewareResolver().resolve(boundRef);
+            const resolved = await new MiddlewareResolver(createTestServiceContainer()).resolve(boundRef);
 
             await resolved.handle(context, async () => context.response.empty());
 
@@ -114,7 +115,7 @@ describe("MiddlewareResolver", () => {
             }
 
             const boundRef = TrackingMiddleware.with();
-            const resolver = new MiddlewareResolver();
+            const resolver = new MiddlewareResolver(createTestServiceContainer());
 
             const firstWrapper = await resolver.resolve(boundRef);
             const secondWrapper = await resolver.resolve(boundRef);
@@ -194,8 +195,8 @@ describe("MiddlewareResolver", () => {
 
             await wrapper.handle(context, async () => context.response.empty());
 
-            expect(context.get("resolvedLimit")).toBe(99);
-            expect(context.get("resolvedWindow")).toBe('5m');
+            expect(context.get<number>("resolvedLimit")).toBe(99);
+            expect(context.get<string>("resolvedWindow")).toBe('5m');
         });
 
         test("falls back to new() for an unbound class when the container has no entry for it", async () => {
@@ -210,7 +211,7 @@ describe("MiddlewareResolver", () => {
         test("plain object instances are returned as-is regardless of whether a container is provided", async () => {
             const container = createTestServiceContainer();
             const plainInstance = {
-                handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse> { return next(); },
+                handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse> { return next(); },
             } satisfies MiddlewareContract;
 
             const resolver = new MiddlewareResolver(container);
@@ -254,7 +255,7 @@ describe("MiddlewareResolver", () => {
 
             await resolved.handle(context, async () => context.response.empty());
 
-            expect(context.get("dbName")).toBe("test-db");
+            expect(context.get<string>("dbName")).toBe("test-db");
         });
     });
 });

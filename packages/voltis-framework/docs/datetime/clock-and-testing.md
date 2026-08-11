@@ -158,15 +158,17 @@ Clock.freeze(Instant.fromIso('2024-01-15T10:00:00Z'));
 Clock.now();    // → 2024-01-15T10:00:00.000Z
 ```
 
-### `Clock.travel(duration)`
+### `Clock.travel(durationOrFields)`
 
-Replace the bound clock with a new `FrozenClock` at `Clock.now().plus(duration)` — useful inside a test that wants to advance from a previous freeze.
+Replace the bound clock with a new `FrozenClock` at `Clock.now().plus(durationOrFields)` — useful inside a test that wants to advance from a previous freeze. Accepts a `Duration` or a plain fields bag, the same shapes as `plus` / `minus`:
 
 ```typescript
 Clock.freeze(Instant.fromIso('2024-01-15T10:00:00Z'));
 // ...some assertions at 10:00...
 Clock.travel(Duration.ofHours(1));
 Clock.now();    // → 2024-01-15T11:00:00.000Z
+Clock.travel({ minutes: 30 });
+Clock.now();    // → 2024-01-15T11:30:00.000Z
 ```
 
 Calendar-bearing durations are rejected (same reason `Instant.plus` rejects them). Travel through DST by freezing at the destination directly, or freeze a `ZonedDateTime`'s underlying instant.
