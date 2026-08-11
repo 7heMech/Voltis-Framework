@@ -9,6 +9,7 @@ import { v } from "@voltis/modules/Validation/Helpers/v";
 import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import { createJsonRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * End-to-end malformed-body handling through the real `HttpKernel`:
@@ -100,7 +101,7 @@ async function dispatch(context: Context): Promise<DispatchResult>
     router.post("/validated", validatedHandler);
     router.post("/try", tryJsonHandler);
     router.post("/capped", rawJsonHandler).maxBodySize(16);
-    router.compile();
+    router.compile(createTestServiceContainer());
 
     const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null);
 

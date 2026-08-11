@@ -12,6 +12,7 @@ import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMater
 import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import type { MiddlewareNext } from "@voltis/modules/Http/Middleware/Types/MiddlewareNext";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Integration tests for {@link ValidateSignatureMiddleware} — the route guard
@@ -63,7 +64,7 @@ function buildCompiledRouter(): Router
 
     router.get("/unsubscribe/:user", inertHandler).name(SIGNED_ROUTE_NAME);
 
-    return router.compile();
+    return router.compile(createTestServiceContainer());
 }
 
 function buildUrlGenerator(router: Router): UrlGenerator

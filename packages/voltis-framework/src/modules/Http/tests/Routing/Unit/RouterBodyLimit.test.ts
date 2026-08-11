@@ -4,6 +4,7 @@ import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import type { RoutePlainHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Route-level body-limit coverage: the `.maxBodySize(...)` builder method,
@@ -36,7 +37,7 @@ describe("Route body-limit registration", () => {
         test("stores the byte count on the route's metadata", () => {
             const router = new Router();
             router.post("/import", okHandler).maxBodySize(ByteSize.kibibytes(64));
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(resolvedBodyLimit(router, "POST", "/import")).toBe(65536);
         });
@@ -44,7 +45,7 @@ describe("Route body-limit registration", () => {
         test("routes without an override keep the inherit-the-global sentinel (null)", () => {
             const router = new Router();
             router.post("/items", okHandler);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(resolvedBodyLimit(router, "POST", "/items")).toBeNull();
         });
@@ -54,7 +55,7 @@ describe("Route body-limit registration", () => {
             router.post("/upload", okHandler)
                 .maxBodySize(ByteSize.mebibytes(64))
                 .produces("application/json");
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(resolvedBodyLimit(router, "POST", "/upload")).toBe(67108864);
         });
@@ -62,7 +63,7 @@ describe("Route body-limit registration", () => {
         test("the last call wins when set repeatedly — a scalar, not an accumulator", () => {
             const router = new Router();
             router.post("/items", okHandler).maxBodySize(1024).maxBodySize(2048);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(resolvedBodyLimit(router, "POST", "/items")).toBe(2048);
         });
@@ -71,7 +72,7 @@ describe("Route body-limit registration", () => {
             const router = new Router();
             router.post("/capped", okHandler).maxBodySize(512);
             router.post("/uncapped", okHandler);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(resolvedBodyLimit(router, "POST", "/capped")).toBe(512);
             expect(resolvedBodyLimit(router, "POST", "/uncapped")).toBeNull();
@@ -103,7 +104,7 @@ describe("Route body-limit registration", () => {
                 group.post("/one", okHandler);
                 group.post("/two", okHandler);
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(resolvedBodyLimit(router, "POST", "/api/one")).toBe(2048);
             expect(resolvedBodyLimit(router, "POST", "/api/two")).toBe(2048);
@@ -117,7 +118,7 @@ describe("Route body-limit registration", () => {
                     uploads.post("/file", okHandler);
                 });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(resolvedBodyLimit(router, "POST", "/api/parent-limit")).toBe(2048);
             expect(resolvedBodyLimit(router, "POST", "/api/uploads/file")).toBe(8192);
@@ -129,7 +130,7 @@ describe("Route body-limit registration", () => {
                 group.post("/default", okHandler);
                 group.post("/special", okHandler).maxBodySize(512);
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(resolvedBodyLimit(router, "POST", "/api/default")).toBe(2048);
             expect(resolvedBodyLimit(router, "POST", "/api/special")).toBe(512);
@@ -142,7 +143,7 @@ describe("Route body-limit registration", () => {
                     versioned.post("/items", okHandler);
                 });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(resolvedBodyLimit(router, "POST", "/api/v2/items")).toBe(2048);
         });
@@ -153,7 +154,7 @@ describe("Route body-limit registration", () => {
                 group.post("/special", okHandler).maxBodySize(512);
                 group.post("/sibling", okHandler);
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(resolvedBodyLimit(router, "POST", "/api/sibling")).toBe(2048);
         });
@@ -204,7 +205,7 @@ describe("Route body-limit registration", () => {
         test("calling .maxBodySize(...) on a held builder after compile() throws the routes-compiled guard, not a silent ignore", () => {
             const router = new Router();
             const builder = router.post("/items", okHandler);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(() => builder.maxBodySize(1024)).toThrow(
                 "Cannot modify routes after the router has been compiled."
@@ -214,7 +215,7 @@ describe("Route body-limit registration", () => {
         test("compile() freezes each route's bodyLimit holder alongside cors and produces", () => {
             const router = new Router();
             router.post("/items", okHandler).maxBodySize(1024);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const routeResolveResult = router.resolve(createRequestContext("/items", { method: "POST" }));
 

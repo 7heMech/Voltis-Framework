@@ -5,6 +5,7 @@ import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { Uri } from "@voltis/modules/Http/Url/Uri";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Integration coverage for request-level route introspection: the state the
@@ -34,7 +35,7 @@ import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandl
 // A handler that satisfies the RouteHandler signature. These tests drive
 // `router.resolve(context)`, which sets the matched-route metadata as a side
 // effect and never invokes the handler, so the body is irrelevant.
-const noopHandler = ((): any => undefined) as RouteHandler;
+const noopHandler = (() => undefined) as unknown as RouteHandler;
 
 // Build the canonical router used across most cases: a name-prefixed group of
 // user routes, a root-level named route, and a deliberately UNNAMED route. A
@@ -53,7 +54,7 @@ function createCompiledRouter(): Router
     // No `.name(...)` — this route stays unnamed even though it matches.
     router.get("/health", noopHandler);
 
-    router.compile();
+    router.compile(createTestServiceContainer());
 
     return router;
 }
@@ -230,7 +231,7 @@ describe("Request route introspection: resolve() → context.request", () => {
             // must treat the hyphens, underscores, and digits here as literal in
             // both the resolved name and the pattern.
             router.get("/api/users", noopHandler).name("api-v2.user_42.show-all");
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/api/users");
             router.resolve(context);

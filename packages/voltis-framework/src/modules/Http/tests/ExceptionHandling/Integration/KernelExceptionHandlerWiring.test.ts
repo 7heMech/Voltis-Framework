@@ -142,7 +142,7 @@ describe("Exception handlers declared on HttpKernelDefinition flow through to th
         router.get("/wiring-probe", () => {
             throw new WiringProbeException();
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/wiring-probe"));
         const body = JSON.parse(await response.text());

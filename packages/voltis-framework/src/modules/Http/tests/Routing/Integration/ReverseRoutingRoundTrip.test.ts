@@ -7,6 +7,7 @@ import { RouteUrlMaterialiser } from "@voltis/modules/Http/Routing/RouteUrlMater
 import { UrlSigner } from "@voltis/modules/Http/Url/UrlSigner";
 import { InvalidRouteParameterError } from "@voltis/modules/Http/Routing/Errors/InvalidRouteParameterError";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Reverse-routing round-trip parity: a URL the {@link UrlGenerator} produces for
@@ -37,7 +38,7 @@ function buildCompiledRouter(): Router
     router.get("/files/:name([a-z0-9]+)", inertHandler).name("files.show");
     router.get("/docs/:slug", inertHandler).name("docs.show");
 
-    return router.compile();
+    return router.compile(createTestServiceContainer());
 }
 
 function buildUrlGenerator(router: Router): UrlGenerator

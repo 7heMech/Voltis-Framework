@@ -162,7 +162,7 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
                 broker.abortForServerShutdown();
                 throw context.request.signal.reason;
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
             // The capturing logger boots at INFO — drop to DEBUG so the
@@ -231,7 +231,7 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
                 broker.abortForServerShutdown();
                 throw context.request.signal.reason;
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const corsContext = testContext(
                 new Request("https://voltis.test/draining", {
@@ -269,7 +269,7 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
                 broker.abortForServerShutdown();
                 throw RequestAbortBroker.serverShutdownReason;
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
             log().setLevel(LogLevel.DEBUG);
@@ -310,7 +310,7 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
                 // framework's sentinel instance.
                 throw new DOMException("The operation was aborted.", "AbortError");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
             log().setLevel(LogLevel.DEBUG);
@@ -351,7 +351,7 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
                 broker.abortForClientDisconnect();
                 throw context.request.signal.reason;
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
             log().setLevel(LogLevel.DEBUG);
@@ -388,7 +388,7 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
 
                 throw RequestAbortBroker.serverShutdownReason;
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
             log().setLevel(LogLevel.DEBUG);
@@ -435,7 +435,7 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
                 // BOTH a fired signal and an abort-class unwind.
                 throw RequestAbortBroker.serverShutdownReason;
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
             // DEBUG so a zero-record assertion can only mean the branch never
@@ -475,7 +475,7 @@ describe("Kernel suppression of handler unwinds caused by the graceful-shutdown 
                 broker.abortForServerShutdown();
                 throw new OrdinaryHandlerError("A genuine bug that happened to coincide with the drain.");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const { transport: capturingTransport, restore: restoreLogger } = installCapturingLogger();
             log().setLevel(LogLevel.DEBUG);

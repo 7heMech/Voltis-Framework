@@ -13,6 +13,7 @@ import {
     createRequestContext,
     readTrail,
 } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Automatic OPTIONS responses through the real {@link HttpKernel}.
@@ -77,7 +78,7 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
             router.post("/articles", (context) => {
                 return context.response.json({ created: true }, HttpStatus.CREATED);
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
             const response = await httpKernel.handle(createRequestContext("/articles", { method: "OPTIONS" }));
@@ -105,7 +106,7 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
             router.delete("/users/:id", (context) => {
                 return context.response.empty();
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
             const response = await httpKernel.handle(createRequestContext("/users/42", { method: "OPTIONS" }));
@@ -124,7 +125,7 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
             router.get("/health", (context) => {
                 return context.response.json({ status: "ok" });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
             const response = await httpKernel.handle(createRequestContext("/health", { method: "OPTIONS" }));
@@ -146,7 +147,7 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
                 appendTrail(context, "explicit-options-handler");
                 return context.response.text("explicit-options");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
             const context = createRequestContext("/probe", { method: "OPTIONS" });
@@ -168,7 +169,7 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
             router.get("/exists", (context) => {
                 return context.response.json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
             const response = await httpKernel.handle(createJsonRequestContext("/missing", { method: "OPTIONS" }));
@@ -191,7 +192,7 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
             router.get("/articles", (context) => {
                 return context.response.json({ articles: [] });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
             const response = await httpKernel.handle(createRequestContext("/articles/", { method: "OPTIONS" }));
@@ -213,7 +214,7 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
             router.get("/articles", (context) => {
                 return context.response.json({ articles: [] });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
             middlewareGlobalRegistry.registerBeforeMiddleware(RecordingGlobalMiddleware);
@@ -237,7 +238,7 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
             router.get("/articles", (context) => {
                 return context.response.json({ articles: [] });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const middlewareGlobalRegistry = new MiddlewareGlobalRegistry();
             middlewareGlobalRegistry.registerBeforeMiddleware(BlockingGlobalMiddleware);
@@ -268,7 +269,7 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
             router.post("/articles", (context) => {
                 return context.response.empty();
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
             const response = await httpKernel.handle(createJsonRequestContext("/articles", {
@@ -297,7 +298,7 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
             router.get("/articles", (context) => {
                 return context.response.json({ articles: [] });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
             const response = await httpKernel.handle(createRequestContext("/articles", {
@@ -320,7 +321,7 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
             router.get("/articles", (context) => {
                 return context.response.json({ articles: [] });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
             const response = await httpKernel.handle(createJsonRequestContext("/articles", { method: "DELETE" }));
@@ -347,7 +348,7 @@ describe("Automatic OPTIONS responses through the HttpKernel (integration)", () 
             router.options("/probe", (context) => {
                 return context.response.text("explicit-options");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
             const response = await httpKernel.handle(createJsonRequestContext("/probe", { method: "DELETE" }));

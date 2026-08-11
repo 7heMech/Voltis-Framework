@@ -9,6 +9,7 @@ import { v } from "@voltis/modules/Validation/Helpers/v";
 import type { SchemaValidator } from "@voltis/modules/Validation/SchemaValidator";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
 import { createJsonRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * End-to-end request-body size enforcement through the real `HttpKernel`:
@@ -62,7 +63,7 @@ async function dispatch(context: Context): Promise<DispatchResult>
     router.post("/items", readingHandler);
     router.post("/strict", readingHandler).maxBodySize(512);
     router.post("/large", readingHandler).maxBodySize(4096);
-    router.compile();
+    router.compile(createTestServiceContainer());
 
     const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
         globalMaxBodySize: GLOBAL_LIMIT,
@@ -214,7 +215,7 @@ describe("Body size limit enforcement through the kernel", () => {
                 const data = await context.request.validate(CreateItemRequest);
                 return context.response.json({ title: data.title });
             }).maxBodySize(512);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
                 globalMaxBodySize: GLOBAL_LIMIT,
@@ -236,7 +237,7 @@ describe("Body size limit enforcement through the kernel", () => {
                 const data = await context.request.validate(CreateItemRequest);
                 return context.response.json({ title: data.title });
             }).maxBodySize(512);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
                 globalMaxBodySize: GLOBAL_LIMIT,
@@ -256,7 +257,7 @@ describe("Body size limit enforcement through the kernel", () => {
                 const parsed = await context.request.xml();
                 return context.response.json({ parsed: parsed !== null });
             }).maxBodySize(512);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
                 globalMaxBodySize: GLOBAL_LIMIT,
@@ -307,7 +308,7 @@ describe("Body size limit enforcement through the kernel", () => {
             // into over-promising rejection here.
             const router = new Router();
             router.post("/never-reads", (context) => context.response.json({ ok: true })).maxBodySize(512);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
                 globalMaxBodySize: GLOBAL_LIMIT,
@@ -333,7 +334,7 @@ describe("Body size limit enforcement through the kernel", () => {
         test("a GET with no body to a capped route dispatches normally", async () => {
             const router = new Router();
             router.get("/capped", (context) => context.response.json({ ok: true })).maxBodySize(512);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
                 globalMaxBodySize: GLOBAL_LIMIT,
@@ -350,7 +351,7 @@ describe("Body size limit enforcement through the kernel", () => {
                 const bodyText = await context.request.text();
                 return context.response.json({ receivedBytes: bodyText.length });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
                 globalMaxBodySize: null,
@@ -368,7 +369,7 @@ describe("Body size limit enforcement through the kernel", () => {
                 await context.request.text();
                 return context.response.json({ ok: true });
             }).maxBodySize(512);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const kernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
                 globalMaxBodySize: null,

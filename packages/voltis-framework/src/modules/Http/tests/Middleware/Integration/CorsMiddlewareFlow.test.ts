@@ -19,6 +19,7 @@ import {
     readTrail,
 } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import { flushTestLogger } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 class BlockingGlobalMiddleware extends Middleware
 {
@@ -80,7 +81,7 @@ describe("CorsMiddleware integration", () => {
                 appendTrail(context, "handler");
                 return context.response.empty();
             }).middleware(RouteMarkerMiddleware);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/secure", {
                 method: "OPTIONS",
@@ -117,7 +118,7 @@ describe("CorsMiddleware integration", () => {
                 appendTrail(context, "handler");
                 return context.response.empty();
             }).middleware(RouteMarkerMiddleware);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/secure", {
                 method: "OPTIONS",
@@ -162,7 +163,7 @@ describe("CorsMiddleware integration", () => {
                 }).withoutCors();
             });
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const groupResponse = await httpKernel.handle(createRequestContext("/api/group", {
                 headers: {
@@ -203,7 +204,7 @@ describe("CorsMiddleware integration", () => {
                 appendTrail(context, "options-handler");
                 return context.response.text("Options route reached.");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/diagnostics", {
                 method: "OPTIONS",
@@ -238,7 +239,7 @@ describe("CorsMiddleware integration", () => {
             router.post("/data", (context) => {
                 return context.response.empty();
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createRequestContext("/data", {
                 method: "OPTIONS",
@@ -266,7 +267,7 @@ describe("CorsMiddleware integration", () => {
             router.get("/data", (context) => {
                 return context.response.json({ data: [] });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createRequestContext("/data", {
                 method: "OPTIONS",
@@ -300,7 +301,7 @@ describe("CorsMiddleware integration", () => {
             router.get("/data", (context) => {
                 return context.response.json({ data: [] });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createRequestContext("/data", {
                 method: "OPTIONS",
@@ -326,7 +327,7 @@ describe("CorsMiddleware integration", () => {
             router.get("/explode", () => {
                 throw new Error("Boom.");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createJsonRequestContext("/explode", {
                 headers: {
@@ -371,7 +372,7 @@ describe("CorsMiddleware integration", () => {
             router.get("/profile", (context) => {
                 return context.response.json({ user: "luke" });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const preflightContext = createRequestContext("/profile", {
                 method: "OPTIONS",
@@ -413,7 +414,7 @@ describe("CorsMiddleware integration", () => {
                     .setHeader("X-Request-Id", "req-42")
                     .json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createRequestContext("/data", {
                 headers: {
@@ -436,7 +437,7 @@ describe("CorsMiddleware integration", () => {
             router.post("/secure", (context) => {
                 return context.response.empty();
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/secure", {
                 method: "OPTIONS",
@@ -463,7 +464,7 @@ describe("CorsMiddleware integration", () => {
             router.post("/secure", (context) => {
                 return context.response.empty();
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/secure", {
                 method: "OPTIONS",
@@ -491,7 +492,7 @@ describe("CorsMiddleware integration", () => {
             router.get("/data", (context) => {
                 return context.response.json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createRequestContext("/data"));
 
@@ -511,7 +512,7 @@ describe("CorsMiddleware integration", () => {
             router.get("/public", (context) => {
                 return context.response.json({ ok: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const preflightContext = createRequestContext("/public", {
                 method: "OPTIONS",

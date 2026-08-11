@@ -17,7 +17,7 @@ class ExampleMiddleware extends Middleware
 describe("MiddlewareResolver", () => {
     describe("resolve — bare class and instance references", () => {
         test("constructs a new middleware instance from a class reference", async () => {
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
 
             const resolvedMiddleware = await middlewareResolver.resolve(ExampleMiddleware);
 
@@ -25,14 +25,14 @@ describe("MiddlewareResolver", () => {
         });
 
         test("returns the same class-based middleware instance when one is provided", async () => {
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
             const middlewareInstance = new ExampleMiddleware();
 
             expect(await middlewareResolver.resolve(middlewareInstance)).toBe(middlewareInstance);
         });
 
         test("returns the same plain object middleware instance when one is provided", async () => {
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
             const plainObjectMiddleware = {
                 handle: function(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
                 {
@@ -44,7 +44,7 @@ describe("MiddlewareResolver", () => {
         });
 
         test("rejects null middleware references", async () => {
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
 
             expect(middlewareResolver.resolve(null as unknown as MiddlewareReference)).rejects.toThrow(
                 "Middleware must be a class constructor or an object instance with a handle() method."
@@ -52,7 +52,7 @@ describe("MiddlewareResolver", () => {
         });
 
         test("rejects primitive middleware references", async () => {
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
 
             expect(middlewareResolver.resolve("middleware" as unknown as MiddlewareReference)).rejects.toThrow(
                 "Middleware must be a class constructor or an object instance with a handle() method."
@@ -60,40 +60,13 @@ describe("MiddlewareResolver", () => {
         });
 
         test("rejects objects without a handle method", async () => {
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
 
             expect(middlewareResolver.resolve({} as unknown as MiddlewareReference)).rejects.toThrow(
                 "Middleware must be a class constructor or an object instance with a handle() method."
             );
         });
 
-        test("a container-less resolver rejects a dependency-declaring class instead of constructing it with undefined dependencies", async () => {
-            // The silent-bypass canary for the no-container path: without this
-            // guard, a class whose constructor declares dependencies would be
-            // built with every dependency `undefined` — no error at
-            // construction, just a TypeError (or a guard quietly evaluating
-            // against undefined) on the first request. Pin the wiring message
-            // so this is the arity guard, not the class's own defences.
-            class NeedsDatabaseMiddleware extends Middleware
-            {
-                public constructor(private readonly database: { name: string })
-                {
-                    super();
-                    void this.database;
-                }
-
-                public async handle(_context: Context, next: MiddlewareNext): Promise<HttpResponse>
-                {
-                    return next();
-                }
-            }
-
-            const middlewareResolver = new MiddlewareResolver();
-
-            expect(middlewareResolver.resolve(NeedsDatabaseMiddleware)).rejects.toThrow(
-                "declares constructor parameters, but this resolver has no service container"
-            );
-        });
     });
 
     describe("resolve — BoundMiddlewareReference (middleware params)", () => {
@@ -107,7 +80,7 @@ describe("MiddlewareResolver", () => {
             }
 
             const boundRef = ParamMiddleware.with(100);
-            const middlewareResolver = new MiddlewareResolver();
+            const middlewareResolver = new MiddlewareResolver(createTestServiceContainer());
             const resolved = await middlewareResolver.resolve(boundRef);
 
             expect(resolved).not.toBeInstanceOf(ParamMiddleware);
@@ -128,7 +101,7 @@ describe("MiddlewareResolver", () => {
 
             const context = createRequestContext("/");
             const boundRef = CapturingMiddleware.with(30, '30s');
-            const resolved = await new MiddlewareResolver().resolve(boundRef);
+            const resolved = await new MiddlewareResolver(createTestServiceContainer()).resolve(boundRef);
 
             await resolved.handle(context, async () => context.response.empty());
 
@@ -142,7 +115,7 @@ describe("MiddlewareResolver", () => {
             }
 
             const boundRef = TrackingMiddleware.with();
-            const resolver = new MiddlewareResolver();
+            const resolver = new MiddlewareResolver(createTestServiceContainer());
 
             const firstWrapper = await resolver.resolve(boundRef);
             const secondWrapper = await resolver.resolve(boundRef);

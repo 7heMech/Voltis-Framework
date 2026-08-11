@@ -1,16 +1,12 @@
 import type { MiddlewareContract } from "@voltis/modules/Http/Middleware/Contracts/MiddlewareContract";
+import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 
-// A middleware class reference is any class the service container can construct into
-// a middleware — the same container-constructible shape as the framework's canonical
-// DI token (`ServiceConstructor`, whose docblock explains why the parameters are
-// `any[]`), so middleware may declare injected constructor dependencies. Unlike
-// `InputTransformReference` this is not a pure `ServiceConstructor` alias: the
-// container-less resolver fallback instantiates with a bare zero-argument `new`,
-// which an `abstract new` token type does not permit — hence the concrete-`new`
-// variant, directly assignable to `ServiceConstructor` for container resolution
-// while keeping that fallback constructible.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- mirrors ServiceConstructor: `any[]` is required for contravariant constructor-parameter assignability.
-export type MiddlewareClass<MiddlewareType extends MiddlewareContract = MiddlewareContract> = new (...args: any[]) => MiddlewareType;
+// A middleware class reference: any class the service container can construct into a
+// middleware. It is the framework's canonical DI token shape (`ServiceConstructor`,
+// whose docblock explains the `any[]` parameters), mirroring `InputTransformReference`
+// — middleware may declare injected constructor dependencies, and the container
+// supplies them when it resolves the reference.
+export type MiddlewareClass<MiddlewareType extends MiddlewareContract = MiddlewareContract> = ServiceConstructor<MiddlewareType>;
 
 // A bound middleware reference pairs a class constructor with a frozen set of
 // per-call params. Created by Middleware.with(...params) and resolved at dispatch

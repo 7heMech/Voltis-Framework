@@ -14,6 +14,7 @@ import {
 } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 import { LogLevel } from "@voltis/modules/Logging/LogLevel";
 import { log } from "@voltis/modules/Logging/Helpers/log";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * The streamed request body through the full HTTP kernel: a route consumes
@@ -98,7 +99,7 @@ describe("Streamed request bodies through the HTTP kernel (integration)", () =>
 
             return context.response.json({ chunks: received });
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(
             createRequestContext("/upload", { method: "POST", body: chunkedBody(["part-one-", "part-two"]) })
@@ -123,15 +124,16 @@ describe("Streamed request bodies through the HTTP kernel (integration)", () =>
             {
                 const bodyStream = context.request.bodyStream();
 
-                for await (const _ of bodyStream)
+                for await (const discardedChunk of bodyStream)
                 {
+                    void discardedChunk;
                     observedBytes = bodyStream.bytesRead;
                 }
 
                 handlerCompleted = true;
                 return context.response.json({ ok: true });
             }).maxBodySize(1024);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createJsonRequestContext("/upload", {
                 method: "POST",
@@ -172,10 +174,10 @@ describe("Streamed request bodies through the HTTP kernel (integration)", () =>
 
         router.post("/upload", async (context) =>
         {
-            for await (const _ of context.request.bodyStream()) { /* consume */ }
+            for await (const discardedChunk of context.request.bodyStream()) { void discardedChunk; }
             return context.response.json({ ok: true });
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createJsonRequestContext("/upload", {
             method: "POST",
@@ -204,7 +206,7 @@ describe("Streamed request bodies through the HTTP kernel (integration)", () =>
                 context.request.bodyStream();
                 return context.response.json({ unreachable: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createJsonRequestContext("/conflicted", {
                 method: "POST",
@@ -248,10 +250,10 @@ describe("Streamed request bodies through the HTTP kernel (integration)", () =>
 
             router.post("/upload", async (context) =>
             {
-                for await (const _ of context.request.bodyStream()) { /* consume */ }
+                for await (const discardedChunk of context.request.bodyStream()) { void discardedChunk; }
                 return context.response.json({ unreachable: true });
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const response = await httpKernel.handle(createRequestContext("/upload", {
                 method: "POST",
@@ -288,11 +290,11 @@ describe("Streamed request bodies through the HTTP kernel (integration)", () =>
         {
             const bodyStream = context.request.bodyStream();
 
-            for await (const _ of bodyStream) { /* consume */ }
+            for await (const discardedChunk of bodyStream) { void discardedChunk; }
 
             return context.response.json({ receivedBytes: bodyStream.bytesRead });
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/drain", { method: "GET" }));
 
@@ -310,7 +312,7 @@ describe("Streamed request bodies through the HTTP kernel (integration)", () =>
             context.request.bodyStream();
             return context.response.json({ opened: true });
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/open-only", {
             method: "POST",
@@ -328,14 +330,14 @@ describe("Streamed request bodies through the HTTP kernel (integration)", () =>
 
         router.post("/upload", async (context) =>
         {
-            for await (const _ of context.request.bodyStream()) { /* consume */ }
+            for await (const discardedChunk of context.request.bodyStream()) { void discardedChunk; }
             return context.response.json({ streamed: true });
         });
         router.post("/items", async (context) =>
         {
             return context.response.json({ received: await context.request.json() });
         });
-        router.compile();
+        router.compile(createTestServiceContainer());
 
         const response = await httpKernel.handle(createRequestContext("/items", {
             method: "POST",

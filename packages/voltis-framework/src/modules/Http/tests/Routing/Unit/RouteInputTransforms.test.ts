@@ -20,6 +20,7 @@ import { ConvertEmptyStringsToNull } from "@voltis/modules/Http/Inputs/Transform
 import type { InputTransform, InputTransformReference } from "@voltis/modules/Http/Inputs/Transforms/InputTransform";
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 // ---------------------------------------------------------------------------
 // Helpers and fixtures (declared above the cases per the testing conventions).
@@ -349,7 +350,7 @@ describe("RouteInputTransforms", () => {
             const router = new Router();
             const builder = router.post("/raw", noopRouteHandler);
 
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(() => {
                 builder.withoutInputTransform(TrimStrings);
@@ -362,7 +363,7 @@ describe("RouteInputTransforms", () => {
             const router = new Router();
 
             router.post("/raw", noopRouteHandler).withoutInputTransform(ConvertEmptyStringsToNull);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const metadata = resolveCompiledRouteMetadata(router, "/raw", HttpMethod.POST);
 
@@ -376,7 +377,7 @@ describe("RouteInputTransforms", () => {
                 .post("/raw", noopRouteHandler)
                 .withoutInputTransform(TrimStrings)
                 .withoutInputTransform(ConvertEmptyStringsToNull);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const metadata = resolveCompiledRouteMetadata(router, "/raw", HttpMethod.POST);
 
@@ -389,7 +390,7 @@ describe("RouteInputTransforms", () => {
             const router = new Router();
 
             router.post("/normal", noopRouteHandler);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const metadata = resolveCompiledRouteMetadata(router, "/normal", HttpMethod.POST);
 
@@ -405,7 +406,7 @@ describe("RouteInputTransforms", () => {
 
             router.post("/raw", noopRouteHandler).withoutInputTransform(ConvertEmptyStringsToNull);
             router.post("/normal", noopRouteHandler);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             expect(resolveCompiledRouteMetadata(router, "/raw", HttpMethod.POST).inputTransforms.excluded)
                 .toEqual([ConvertEmptyStringsToNull]);
@@ -612,7 +613,7 @@ describe("RouteInputTransforms", () => {
             const router = new Router();
 
             router.post("/raw", noopRouteHandler).withoutInputTransform(ConvertEmptyStringsToNull);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const metadata = resolveCompiledRouteMetadata(router, "/raw", HttpMethod.POST);
 
@@ -627,7 +628,7 @@ describe("RouteInputTransforms", () => {
             const router = new Router();
 
             router.post("/raw", noopRouteHandler).withoutInputTransform(TrimStrings);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const metadata = resolveCompiledRouteMetadata(router, "/raw", HttpMethod.POST);
 
@@ -640,7 +641,7 @@ describe("RouteInputTransforms", () => {
             const router = new Router();
 
             router.post("/normal", noopRouteHandler);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const metadata = resolveCompiledRouteMetadata(router, "/normal", HttpMethod.POST);
 
@@ -662,7 +663,7 @@ describe("RouteInputTransforms", () => {
             const router = new Router();
 
             router.post("/raw", noopRouteHandler).withoutInputTransform(TrimStrings);
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const metadata = resolveCompiledRouteMetadata(router, "/raw", HttpMethod.POST);
 
@@ -687,7 +688,7 @@ describe("RouteInputTransforms", () => {
                 apiGroup.withoutInputTransform(TrimStrings);
                 apiGroup.post("/raw", noopRouteHandler).withoutInputTransform(ConvertEmptyStringsToNull);
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const metadata = resolveCompiledRouteMetadata(router, "/api/raw", HttpMethod.POST);
 

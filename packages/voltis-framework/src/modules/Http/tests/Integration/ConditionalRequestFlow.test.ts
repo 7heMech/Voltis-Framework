@@ -5,6 +5,7 @@ import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/Middle
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { createRequestContext } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
 import { createTestHttpKernel } from "@voltis/modules/Testing/Internal/Http/HttpKernelTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * End-to-end conditional-request flow (RFC 9110 §13) through the HTTP kernel.
@@ -45,7 +46,7 @@ function buildKernel()
 
         return context.response;
     });
-    router.compile();
+    router.compile(createTestServiceContainer());
 
     return httpKernel;
 }

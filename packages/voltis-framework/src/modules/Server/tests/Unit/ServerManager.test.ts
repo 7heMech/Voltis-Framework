@@ -106,7 +106,7 @@ function buildRecordedManager(recorder: ServerInstanceRecorder): ServerManager
     router.get("/ping", (context) => context.response.text("pong"));
 
     return new ServerManager({
-        router: router.compile(),
+        router: router.compile(createTestServiceContainer()),
         middlewareGlobalRegistry: new MiddlewareGlobalRegistry(),
         corsRequestProcessor: null,
         serviceContainer: createTestServiceContainer(),

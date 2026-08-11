@@ -9,6 +9,7 @@ import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Instant } from "@voltis/modules/DateTime/Instant";
 import { makeEncryptionManager } from "@voltis/modules/Testing/Internal/Encryption/EncryptionTestHelpers";
 import { UnsafeRouteParameterException } from "@voltis/modules/Http/Exceptions/UnsafeRouteParameterException";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 /**
  * Integration tests for the signed-URL machinery — the two collaborating layers
@@ -62,7 +63,7 @@ function buildCompiledRouter(): Router
     // branch of signature verification (`request.route?.name ?? ""`).
     router.get("/public/:asset", inertHandler);
 
-    return router.compile();
+    return router.compile(createTestServiceContainer());
 }
 
 function buildUrlGenerator(): UrlGenerator

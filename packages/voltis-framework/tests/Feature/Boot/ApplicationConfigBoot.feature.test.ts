@@ -21,6 +21,7 @@ import { app } from "@voltis/modules/System/Helpers/app";
 import { ConfigBootAppFixture } from "../Support/ConfigBootAppFixture";
 import { FeatureTestHarness } from "../Support/FeatureTestHarness";
 import { ConfigModule as RegisterVisibilityConfigModule } from "../fixtures/config-boot/application-boot-register-visibility/modules/Config/ConfigModule";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 // The two scenarios that stay committed: register-visibility because this
 // suite imports its ConfigModule class above (composing would fork the class
@@ -219,7 +220,7 @@ describe("Application boot (config, feature)", () => {
                 router.get("/cors-check", (context) => {
                     return context.response.text("ok");
                 });
-                router.compile();
+                router.compile(createTestServiceContainer());
 
                 const context = createRequestContext("/cors-check", {
                     headers: {

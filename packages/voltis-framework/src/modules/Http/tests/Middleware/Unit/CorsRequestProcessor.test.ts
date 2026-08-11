@@ -5,6 +5,7 @@ import { Router } from "@voltis/modules/Http/Routing/Router";
 import {
     createRequestContext,
 } from "@voltis/modules/Testing/Internal/Http/MiddlewareTestHelpers";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 
 describe("CorsRequestProcessor", () => {
     describe("handle", () => {
@@ -37,7 +38,7 @@ describe("CorsRequestProcessor", () => {
             router.post("/secure", (context) => {
                 return context.response.text("Route handler reached.");
             });
-            router.compile();
+            router.compile(createTestServiceContainer());
 
             const context = createRequestContext("/secure", {
                 method: "OPTIONS",
