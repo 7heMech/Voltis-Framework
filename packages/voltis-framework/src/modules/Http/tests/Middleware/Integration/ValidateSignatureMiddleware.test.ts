@@ -142,11 +142,11 @@ describe("ValidateSignatureMiddleware", () => {
 
     describe("constructor guard", () => {
         test("throws a clear Error when constructed without a UrlGenerator — the wiring contract must fail loud", () => {
-            // The UrlGenerator parameter is optional ONLY to satisfy the zero-arg
-            // MiddlewareClass reference type at the call site; a direct `new`
-            // without it is a wiring bug and must surface immediately, never
-            // produce a middleware that silently can't verify anything. Pin the
-            // message so this is the missing-dependency branch, not some other throw.
+            // The UrlGenerator parameter is optional because a container-less
+            // resolver falls back to a bare zero-argument `new`; a direct `new`
+            // without the dependency is a wiring bug and must surface immediately,
+            // never produce a middleware that silently can't verify anything. Pin
+            // the message so this is the missing-dependency branch, not some other throw.
             expect(() => new ValidateSignatureMiddleware()).toThrow(
                 "ValidateSignatureMiddleware requires a UrlGenerator"
             );
