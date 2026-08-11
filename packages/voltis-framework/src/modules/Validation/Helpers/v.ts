@@ -18,7 +18,7 @@ import { getGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/Globa
 import { FieldReference } from "@voltis/modules/Validation/Refs/FieldReference";
 import { type RuleClass } from "@voltis/modules/Validation/Registry/RuleRegistry";
 import { SchemaValidator, type SchemaShape } from "@voltis/modules/Validation/SchemaValidator";
-import type { InferSchema } from "@voltis/modules/Validation/Types/InferSchema";
+import type { InferSchemaOutput } from "@voltis/modules/Validation/Types/InferSchema";
 import type { ValidationResult } from "@voltis/modules/Validation/ValidationResult";
 
 /**
@@ -149,11 +149,21 @@ export const v = {
      * `ValidationException` to bubble up to the framework's exception
      * handler (e.g. in a controller without a dedicated
      * RequestValidation class).
+     *
+     * Accepts a bare shape or a prebuilt schema — including a
+     * root-`.optional()` / `.nullable()` schema, whose flags flow into
+     * the payload type (`| undefined` / `| null`) exactly as they do on
+     * `SchemaValidator.validate` itself. A bare shape leaves the flags
+     * at their `false` defaults, so its payload stays the plain object.
      */
-    validate: async function<Shape extends SchemaShape>(
+    validate: async function<
+        Shape extends SchemaShape,
+        IsOptional extends boolean = false,
+        IsNullable extends boolean = false
+    >(
         data: unknown,
-        shape: Shape | SchemaValidator<Shape>
-    ): Promise<InferSchema<Shape>>
+        shape: Shape | SchemaValidator<Shape, IsOptional, IsNullable>
+    ): Promise<InferSchemaOutput<Shape, IsOptional, IsNullable>>
     {
         const validator = shape instanceof SchemaValidator ? shape : new SchemaValidator(shape);
         const result = await validator.validateWithoutThrow(data);
@@ -176,10 +186,14 @@ export const v = {
      * `result.data` on success is byte-identical to what `validate`
      * would return.
      */
-    validateWithoutThrow: async function<Shape extends SchemaShape>(
+    validateWithoutThrow: async function<
+        Shape extends SchemaShape,
+        IsOptional extends boolean = false,
+        IsNullable extends boolean = false
+    >(
         data: unknown,
-        shape: Shape | SchemaValidator<Shape>
-    ): Promise<ValidationResult<InferSchema<Shape>>>
+        shape: Shape | SchemaValidator<Shape, IsOptional, IsNullable>
+    ): Promise<ValidationResult<InferSchemaOutput<Shape, IsOptional, IsNullable>>>
     {
         const validator = shape instanceof SchemaValidator ? shape : new SchemaValidator(shape);
         return await validator.validateWithoutThrow(data);
