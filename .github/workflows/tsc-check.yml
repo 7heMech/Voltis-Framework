@@ -53,11 +53,15 @@ jobs:
         with:
           bun-version: ${{ steps.bun-version.outputs.version }}
 
-      # bun install runs against the PR branch's own lockfile.
-      # postinstall hooks from modified dependencies will execute.
-      # The OWNER/MEMBER guard above is the primary defence against untrusted trigger sources.
+      # `--ignore-scripts` blocks dependency lifecycle/postinstall hooks, which would
+      # otherwise execute automatically on a base-repo runner holding `statuses: write`.
+      # `tsc --noEmit` runs no project code of its own, so this job never needs them.
+      #
+      # The OWNER/MEMBER guard above restricts who may TRIGGER the job — not whose code
+      # is checked out: `issue_comment` gates the commenter, so a maintainer typing the
+      # command on a fork PR runs that contributor's branch here.
       - name: Install dependencies
-        run: bun install
+        run: bun install --ignore-scripts
 
       # Whole-project check by design: tsc --noEmit validates the framework package's
       # entire source and test tree, so type drift in untouched files still fails here.
