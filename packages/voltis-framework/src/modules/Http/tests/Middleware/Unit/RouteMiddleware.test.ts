@@ -8,6 +8,8 @@ import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routi
 import { isRouteMiddlewareKey } from "@voltis/modules/Http/Routing/Helpers/isRouteMiddlewareKey";
 import { asResolvedMiddlewareReference } from "@voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareReference";
 import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Helpers/asResolvedMiddlewareIdentity";
+import { UnresolvedMiddlewareKeyLocation } from "@voltis/modules/Http/Routing/Enums/UnresolvedMiddlewareKeyLocation";
+import { UnresolvedMiddlewareKeyError } from "@voltis/modules/Http/Routing/Errors/UnresolvedMiddlewareKeyError";
 import { defineMiddlewareGroups } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
 import { defineMiddlewareAliases } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
 
@@ -111,10 +113,27 @@ describe("RouteMiddleware", () => {
             expect(asResolvedMiddlewareReference(instance)).toBe(instance);
         });
 
-        test("throws a clear error when called with a group key string (unresolved)", () => {
-            expect(() => {
+        test("throws a typed UnresolvedMiddlewareKeyError — not a bare Error — for a group key string", () => {
+            let thrown: unknown = null;
+
+            try
+            {
                 asResolvedMiddlewareReference(TestGroup.Web);
-            }).toThrow(`Unresolved middleware key "Web" encountered in route middleware stack`);
+            }
+            catch (error)
+            {
+                thrown = error;
+            }
+
+            expect(thrown).toBeInstanceOf(UnresolvedMiddlewareKeyError);
+
+            if (thrown instanceof UnresolvedMiddlewareKeyError)
+            {
+                expect(thrown.middlewareKey).toBe("Web");
+                expect(thrown.location).toBe(UnresolvedMiddlewareKeyLocation.ROUTE_STACK);
+                expect(thrown.code).toBe("http-unresolved-middleware-key");
+                expect(thrown.name).toBe("UnresolvedMiddlewareKeyError");
+            }
         });
 
         test("throws a clear error when called with an alias key string (unresolved)", () => {
@@ -140,10 +159,26 @@ describe("RouteMiddleware", () => {
             expect(asResolvedMiddlewareIdentity(instance)).toBe(instance);
         });
 
-        test("throws a clear error when called with a group key string (unresolved)", () => {
-            expect(() => {
+        test("throws a typed UnresolvedMiddlewareKeyError naming the excluded list, not the route stack", () => {
+            let thrown: unknown = null;
+
+            try
+            {
                 asResolvedMiddlewareIdentity(TestGroup.Web);
-            }).toThrow(`Unresolved middleware key "Web" encountered in excluded middleware list`);
+            }
+            catch (error)
+            {
+                thrown = error;
+            }
+
+            expect(thrown).toBeInstanceOf(UnresolvedMiddlewareKeyError);
+
+            if (thrown instanceof UnresolvedMiddlewareKeyError)
+            {
+                expect(thrown.middlewareKey).toBe("Web");
+                expect(thrown.location).toBe(UnresolvedMiddlewareKeyLocation.EXCLUDED_LIST);
+                expect(thrown.message).not.toContain(UnresolvedMiddlewareKeyLocation.ROUTE_STACK);
+            }
         });
 
         test("throws a clear error when called with an alias key string (unresolved)", () => {

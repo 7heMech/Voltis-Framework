@@ -1,5 +1,7 @@
 import type { MiddlewareReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 import type { MiddlewareRouteReference } from "@voltis/modules/Http/Middleware/Types/MiddlewareRouteReference";
+import { UnresolvedMiddlewareKeyLocation } from "@voltis/modules/Http/Routing/Enums/UnresolvedMiddlewareKeyLocation";
+import { UnresolvedMiddlewareKeyError } from "@voltis/modules/Http/Routing/Errors/UnresolvedMiddlewareKeyError";
 
 /**
  * Post-compile cast: asserts that a route middleware entry is a resolved
@@ -12,10 +14,7 @@ export function asResolvedMiddlewareReference(value: MiddlewareRouteReference): 
 {
     if (typeof value === "string")
     {
-        throw new Error(
-            `Unresolved middleware key "${value}" encountered in route middleware stack. ` +
-            `Router.compile() must be called before dispatching routes.`
-        );
+        throw new UnresolvedMiddlewareKeyError(value, UnresolvedMiddlewareKeyLocation.ROUTE_STACK);
     }
 
     return value as MiddlewareReference;
