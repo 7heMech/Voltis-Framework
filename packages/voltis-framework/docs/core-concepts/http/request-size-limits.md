@@ -200,3 +200,4 @@ There is no framework-side fallback value: a missing or malformed cap stops the 
 - [Exception handling](../exception-handling.md) — mapping `PayloadTooLargeException` to a custom handler for bespoke rendering or abuse reporting.
 - [ByteSize](../../utilities/byte-size.md) — the full reference for the byte-count helper used throughout this page.
 - [Config and env in production](../../deployment/config-and-env-in-production.md) — how `HTTP_MAX_BODY_SIZE` and `config/http.ts` reach a deployed, compiled app.
+- [Security response headers](./security-headers.md) — the other optional `config/http.ts` block with secure defaults and per-route overrides, stamped on every response.

@@ -1,0 +1,213 @@
+# Security response headers
+
+Every Voltis response ships with a set of hardening headers, stamped automatically at response finalisation. They close a family of browser-side attacks — MIME sniffing, clickjacking, referrer leakage, protocol downgrade — that are cheap to prevent at the framework layer and expensive to retrofit once an app is live. An app with **zero configuration** gets the full default set on every response.
+
+The feature is **secure by default and adjustable at three levels**:
+
+- **Globally** — the optional `securityHeaders` block in `config/http.ts`: change a value, or set any key to `false` to switch that header off.
+- **Per route** — `.withoutSecurityHeaders()` on any route or group opts its responses out entirely.
+- **Per response** — the stamp is **set-if-absent**, so a header your handler (or middleware) writes always wins over the framework default.
+
+## The default set
+
+| Header | Default value | What it prevents |
+| --- | --- | --- |
+| `X-Content-Type-Options` | `nosniff` | Browsers guessing ("sniffing") a response into a different content type — the root of sniffing-based XSS |
+| `X-Frame-Options` | `SAMEORIGIN` | Cross-site framing of your pages — the classic clickjacking vector |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | Full URLs (paths, query strings) leaking to other origins via the `Referer` header |
+| `X-XSS-Protection` | `0` | The legacy browser XSS auditor — modern guidance is to keep it explicitly disabled, because its filtering modes introduced vulnerabilities of their own |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains`, **only on secure requests** | Protocol-downgrade and SSL-stripping attacks — browsers remember to force HTTPS |
+| `Content-Security-Policy` | **off** | Off by default because a CSP is app-specific — a framework-imposed policy would break real apps. [Switch it on below.](#content-security-policy) |
+| `Permissions-Policy` | **off** | Off by default for the same reason. [Switch it on below.](#permissions-policy) |
+
+## Quick start
+
+Doing nothing is a valid start: the defaults above stamp on every response. To adjust them, add the optional `securityHeaders` block to `config/http.ts` (the create-voltis template ships it with every default spelled out):
+
+```typescript
+// config/http.ts
+import type { HttpConfigShape } from 'voltis/http';
+
+export const httpConfig: HttpConfigShape = {
+    maxBodySize: 16777216,
+
+    // OPTIONAL — omit this whole block and secure defaults apply.
+    securityHeaders: {
+        contentTypeOptions: 'nosniff',
+        frameOptions: 'SAMEORIGIN',                     // or 'DENY'
+        referrerPolicy: 'strict-origin-when-cross-origin',
+        xssProtection: '0',
+        hsts: {
+            maxAgeSeconds: 31536000,                     // one year
+            includeSubDomains: true,
+            preload: false,                              // opt-in, deliberately
+        },
+        contentSecurityPolicy: false,                    // off until you write a policy
+        permissionsPolicy: false,                        // off until you write a policy
+    },
+};
+```
+
+Every key accepts `false` to disable exactly that header. The value sets are also exported as references for refactor-safe wiring:
+
+```typescript
+import { XFrameOption, ReferrerPolicy } from 'voltis/http';
+
+// Inside the securityHeaders block — identical to the string literals:
+// frameOptions: XFrameOption.Deny,
+// referrerPolicy: ReferrerPolicy.NoReferrer,
+```
+
+Routes that must not carry the headers — an embeddable widget, say — opt out on the route or group:
+
+```typescript
+router.get('/embed/widget', WidgetController.show).withoutSecurityHeaders();
+```
+
+And a handler that needs a *different* value simply sets it — the stamp never overwrites a header that already exists:
+
+```typescript
+public async show(context: Context): Promise<HttpResponse>
+{
+    return context.response
+        .setHeader('X-Frame-Options', 'DENY')   // wins over the SAMEORIGIN default
+        .json({ id: 1 });
+}
+```
+
+That is the whole API.
+
+---
+
+## What gets stamped, and when
+
+The stamp happens in the kernel's single response-finalisation step — the same place the [`Date` header is auto-stamped](./headers.md#the-date-response-header-is-auto-stamped) — so **every** response carries the policy:
+
+- Successful handler responses, including `HEAD`, [streamed bodies](./streaming.md), and [server-sent events](./server-sent-events.md).
+- Error renderings — the negotiated JSON envelope and the built-in HTML error page alike.
+- `404` / `405` responses for unmatched routes, CORS preflight answers, and the [automatic `OPTIONS` courtesy](../routing.md#automatic-options-responses).
+- The server's own transport-level responses that never reach the kernel (the shutdown-drain `503` and the last-resort `500`).
+
+Three behaviours to internalise:
+
+1. **Set-if-absent is the override mechanism.** The framework checks each header with `has()` before writing it. A value set anywhere in your code — handler, middleware, controller base class — is never clobbered.
+2. **A route's opt-out covers its error responses too.** When a `.withoutSecurityHeaders()` route throws, the error rendering for that request also skips the stamp — the opt-out is a property of the route, not of the happy path.
+3. **Unmatched requests always get the defaults.** A `404` has no route to opt out through, so it is always hardened — no matched route never means no protection.
+
+---
+
+## Each header in detail
+
+### `X-Content-Type-Options: nosniff`
+
+The only defined value is `nosniff`: browsers must trust your declared `Content-Type` and never reinterpret the bytes as something else. Voltis already sends an explicit `Content-Type` with charset on every text response; `nosniff` removes the entire class of sniffing-based content-type confusion on top. Config: `contentTypeOptions: 'nosniff' | false`.
+
+### `X-Frame-Options`
+
+Controls who may embed your pages in a frame. `SAMEORIGIN` (the default) allows your own origin only; `DENY` blocks all framing. The obsolete `ALLOW-FROM` directive is deliberately unsupported — modern browsers ignore it, and origin-scoped framing grants belong to CSP's `frame-ancestors` directive via [`contentSecurityPolicy`](#content-security-policy). Config: `frameOptions: 'SAMEORIGIN' | 'DENY' | false`, or an `XFrameOption` reference.
+
+### `Referrer-Policy`
+
+Controls how much of the current URL the browser reveals in the `Referer` request header. The default `strict-origin-when-cross-origin` (also the modern browser default) sends full URLs same-origin, origin-only cross-origin, and nothing on HTTPS→HTTP downgrades — useful referrers without leaking paths or query strings to third parties. All eight spec tokens are accepted, as literals or `ReferrerPolicy` references. Config: `referrerPolicy: '<token>' | false`.
+
+### `X-XSS-Protection: 0`
+
+Old browsers shipped a built-in "XSS auditor" this header controlled. The auditor itself became an attack vector (its selective blocking enabled cross-site leaks), modern browsers removed it, and current guidance — which Voltis follows — is to send `0` so it stays disabled in older browsers too. The framework only ever emits `0`: config that would *enable* the auditor is rejected at boot. Config: `xssProtection: '0' | false`.
+
+### `Strict-Transport-Security` (HSTS)
+
+Tells a browser that reached your site over HTTPS to connect **only** via HTTPS for the next `max-age` seconds, defeating SSL-stripping and downgrade attacks. Two behaviours are load-bearing:
+
+- **Emitted only on secure requests** (`request.secure()`). Browsers ignore HSTS over plain HTTP, so emitting it there would only mislead. Behind a TLS-terminating proxy this makes `trustedProxies` configuration essential — see [the deployment walkthrough below](#hsts-behind-a-tls-terminating-reverse-proxy-nginx).
+- **`maxAgeSeconds: 0` is valid** and tells browsers to forget a previously-set policy — the sanctioned way to back out of HSTS.
+
+`preload: true` appends the `preload` token for [browser preload-list](https://hstspreload.org) submission. Opt in deliberately: preloading is effectively irreversible (removal from shipped browser lists takes months), and the list requires `includeSubDomains` with a `max-age` of at least one year — the boot warns when a `preload` config does not meet those preconditions. Config: `hsts: { maxAgeSeconds?, includeSubDomains?, preload? } | false`.
+
+### `Content-Security-Policy`
+
+Off by default — a CSP whitelists where scripts, styles, and other resources may load from, and that is inherently application-specific. When configured, the policy string is emitted verbatim:
+
+```typescript
+// A starter policy for a JSON API or server-rendered app with no inline scripts:
+contentSecurityPolicy: {
+    policy: "default-src 'self'; frame-ancestors 'none'",
+    reportOnly: true,
+},
+```
+
+`reportOnly: true` emits the policy as `Content-Security-Policy-Report-Only` — violations are reported (if the policy names a reporting endpoint) but never blocked, the standard way to trial a policy against real traffic before enforcing it. Start report-only, watch for violations, then flip to `reportOnly: false`. Note that report-only without a `report-to` / `report-uri` directive in the policy has no observable effect in most browsers — pair it with one, or with browser-devtools testing.
+
+### `Permissions-Policy`
+
+Off by default. When configured, the policy string is emitted verbatim — the modern way to switch off browser features your app never uses:
+
+```typescript
+permissionsPolicy: 'camera=(), microphone=(), geolocation=()',
+```
+
+The framework deliberately ships no default list: the feature registry evolves with browsers, and which features an app needs is the app's call.
+
+---
+
+## HSTS behind a TLS-terminating reverse proxy (nginx)
+
+The standard deployment: nginx (or a load balancer) owns TLS, and the Voltis app serves plain HTTP behind it. On that topology **every request reaches the app as HTTP**, so `request.secure()` is `false` and HSTS silently never emits — unless the app is told whom to trust. Two pieces make it work, and both take one line:
+
+**1. The proxy forwards the original scheme** (nginx sends this with the standard proxy header block):
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+**2. The app trusts the proxy** so the forwarded scheme is honoured:
+
+```bash
+# .env — trust the local nginx in front of the app
+TRUSTED_PROXIES=127.0.0.1
+```
+
+With both in place, a request that arrived at nginx over HTTPS resolves as secure inside the app, and the HSTS header is emitted. Nothing else changes — Voltis never needs to serve TLS itself.
+
+Getting this wrong is loud rather than silent: when HSTS is enabled, `app.url` is `https`, and no trusted proxy can assert the scheme (`trustedProxies` empty, or `proto` excluded from `trustedHeaders`), **the boot logs a warning** naming the misconfiguration — because on that setup the header can never fire. Configuring `TRUSTED_PROXIES` as above clears it. The full trust model — CIDR ranges, RFC 7239 `Forwarded`, restricting which forwarded headers are honoured — lives in [Trusted proxies and forwarded headers](./trusted-proxies.md).
+
+---
+
+## Boot validation
+
+The `securityHeaders` block is optional, but a present-and-malformed value **fails the boot** with `InvalidSecurityHeadersConfigError` — the server never starts silently unhardened. The message names the offending key, the rule, and the value.
+
+| Problem | Rejected because |
+| --- | --- |
+| `frameOptions: 'sameorigin'`, an unknown `referrerPolicy` token | Values must match the spec spellings exactly (`'SAMEORIGIN'`, `'strict-origin-when-cross-origin'`, …) |
+| `xssProtection: '1; mode=block'` | The legacy auditor can only be kept disabled — `'0'` is the only accepted value |
+| `hsts.maxAgeSeconds: 1e21`, `-1`, `1.5`, `NaN`, `'31536000'` | Must be a non-negative **safe integer** number of seconds |
+| A CSP or Permissions-Policy string containing CR, LF, other control characters, or non-ASCII | Header values are validated to the header-safe character set — the header-injection guard |
+| An empty `policy` / `permissionsPolicy` string | An empty header value is never meaningful — use `false` to switch the header off |
+
+Two conditions produce boot **warnings** (not errors): HSTS that can never fire behind an untrusted proxy ([above](#hsts-behind-a-tls-terminating-reverse-proxy-nginx)), and `preload: true` without the preload list's preconditions.
+
+---
+
+## Deferred: COOP and CORP
+
+`Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` (browser-context and subresource isolation, the `SharedArrayBuffer` enablers) are deliberately not part of this release — they defend browser-frontend scenarios a backend framework barely touches, and no mainstream framework defaults them either. They are planned as additional `securityHeaders` keys.
+
+TODO: This feature is planned but not yet implemented.
+
+---
+
+## Related
+
+- [Headers](./headers.md) — the other automatic stamp (`Date`) applied in the same finalisation step, and the date-header setters.
+- [Response](./response.md) — the header mutators (`setHeader` and friends) whose writes always win over the framework defaults.
+- [CORS](./cors.md) — the other header-policy layer with a per-route opt-out (`.withoutCors()`); CORS and security headers use disjoint header sets and never interact.
+- [Trusted proxies and forwarded headers](./trusted-proxies.md) — the trust gate behind `request.secure()`, which decides whether HSTS is emitted; essential reading for any deployment behind nginx or a load balancer.
+- [Trusted hosts](./trusted-hosts.md) — the sibling hardening feature in the same `config/http.ts`: the Host-allowlist firewall.
+- [Cookies](./cookies.md) — the other secure-by-default subsystem configured through `config/http.ts` (`Secure`, `HttpOnly`, `SameSite=Lax`).
+- [Request size limits](./request-size-limits.md) — the request-body cap sharing `config/http.ts` and the same fail-loud boot posture.
+- [Config and env in production](../../deployment/config-and-env-in-production.md) — the deployment checklist, including the `TRUSTED_PROXIES`-or-no-HSTS item.

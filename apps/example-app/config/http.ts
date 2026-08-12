@@ -105,4 +105,51 @@ export const httpConfig: HttpConfigShape = {
         // eventStream(cb, { heartbeatIntervalMs }). Default 15000.
         heartbeatIntervalMs: env<number>('HTTP_SSE_HEARTBEAT_MS', 15000),
     },
+
+    // Default security response headers, stamped set-if-absent on EVERY response
+    // (success, error pages, 404s, HEAD, streamed responses). OPTIONAL — omit this
+    // whole block and these same secure defaults apply; it is spelled out here so
+    // each option is discoverable. Set a key to false to disable that header, opt a
+    // route out entirely with .withoutSecurityHeaders(), and a header your own
+    // code sets always wins over the stamp. A malformed value fails the boot.
+    securityHeaders: {
+        // Browsers must trust the declared Content-Type and never sniff a
+        // response into a different type ('nosniff' is the header's only value).
+        contentTypeOptions: 'nosniff',
+
+        // Who may embed your pages in a frame — the clickjacking defence.
+        // 'SAMEORIGIN' allows your own origin; 'DENY' blocks all framing.
+        frameOptions: 'SAMEORIGIN',
+
+        // How much of the URL leaks in the Referer header: full URLs same-origin,
+        // origin only cross-origin, nothing on HTTPS→HTTP downgrades.
+        referrerPolicy: 'strict-origin-when-cross-origin',
+
+        // Keeps the legacy browser XSS auditor explicitly disabled ('0' is the
+        // only accepted value or false to remove the header).
+        xssProtection: '0',
+
+        // HSTS: browsers remember to force HTTPS for maxAgeSeconds. Emitted ONLY
+        // on requests that resolve as secure — behind a TLS-terminating proxy
+        // (nginx), set TRUSTED_PROXIES so X-Forwarded-Proto is honoured, or the
+        // header never fires (the boot warns about that exact misconfiguration).
+        // preload is deliberately opt-in: preload-list inclusion is effectively
+        // irreversible and requires includeSubDomains + a max-age of a year.
+        hsts: {
+            maxAgeSeconds: 31536000,     // one year
+            includeSubDomains: true,
+            preload: false,
+        },
+
+        // Off until you write a policy — a CSP is app-specific. Start with
+        // { policy: "default-src 'self'", reportOnly: true } to trial one.
+        contentSecurityPolicy: false,
+
+        // Deliberately CONFIGURED in the example-app (the template ships false):
+        // a locked-down policy the showcase routes demonstrate, and the value the
+        // e2e build smoke pins verbatim — a configured-only header is the proof
+        // that the DI resolve leg held, since the framework's default-policy
+        // fallback could never emit it.
+        permissionsPolicy: 'camera=(), microphone=(), geolocation=()',
+    },
 };

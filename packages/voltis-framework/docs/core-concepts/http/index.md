@@ -119,6 +119,7 @@ For the complete walkthrough — including the per-request DI scope and the thre
 ### Headers, caching, and cache correctness
 
 - [Headers](./headers.md) — reading date headers via `request.tryDateHeader`, the bearer-token helper, the auto-stamped `Date` response header, and setting `Last-Modified` / `Expires`.
+- [Security response headers](./security-headers.md) — the secure-by-default hardening set stamped on every response: the `http.securityHeaders` config block, per-route `.withoutSecurityHeaders()`, and the HSTS deployment walkthrough.
 - [Caching and conditional requests](./caching.md) — `ETag`, `If-None-Match` / `If-Modified-Since` → `304` via `isNotModified()` / `notModified()`, and the `CacheControl` directive builder.
 - [The Vary header](./vary.md) — the accumulating `response.vary()` / `getVary()`, the values content negotiation and CORS set automatically, and the response-cache correctness it protects.
 
