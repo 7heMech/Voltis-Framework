@@ -9,7 +9,7 @@ import type {
     RouteResolveResult,
 } from "@voltis/modules/Http/Routing/Router";
 import type { CorsConfig, NormalisedCorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
-import { RouteCorsMode } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import { RouteCorsMode } from "@voltis/modules/Http/Cors/Enums/RouteCorsMode";
 import type { RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import { CorsConfigurationNormaliser } from "@voltis/modules/Http/Cors/CorsConfigurationNormaliser";
 

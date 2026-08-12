@@ -11,7 +11,7 @@ import {
     resolveMiddlewareIdentity,
     type MiddlewareReference,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
-import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
+import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
 import { createRouteDefinition } from "@voltis/modules/Testing/Internal/Http/RoutingTestHelpers";
 
 class FirstBeforeMiddleware extends Middleware

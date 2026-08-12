@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import {
-    cloneRouteBodyLimit,
-    createInheritedRouteBodyLimit,
-    type RouteBodyLimit,
-} from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
+import { cloneRouteBodyLimit } from "@voltis/modules/Http/Routing/Helpers/cloneRouteBodyLimit";
+import { createInheritedRouteBodyLimit } from "@voltis/modules/Http/Routing/Helpers/createInheritedRouteBodyLimit";
+import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 
 describe("RouteBodyLimit holder", () => {
     describe("createInheritedRouteBodyLimit()", () => {

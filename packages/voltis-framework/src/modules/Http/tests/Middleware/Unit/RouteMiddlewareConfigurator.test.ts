@@ -7,12 +7,13 @@ import {
     RouteMiddlewareConfigurator,
     type RouteMutationGuard,
 } from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
-import { RouteCorsMode, createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import { RouteCorsMode } from "@voltis/modules/Http/Cors/Enums/RouteCorsMode";
+import { createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Helpers/createInheritedRouteCorsDefinition";
 import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
 import { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
-import { createInheritedRouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
-import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
-import { createEmptyRouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
+import { createInheritedRouteBodyLimit } from "@voltis/modules/Http/Routing/Helpers/createInheritedRouteBodyLimit";
+import { createEmptyRouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Helpers/createEmptyRouteMiddlewareDefinition";
+import { createEmptyRouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Helpers/createEmptyRouteInputTransformsDefinition";
 import { defineMiddlewareGroups } from "@voltis/modules/Http/Middleware/Types/MiddlewareGroupKey";
 import { defineMiddlewareAliases } from "@voltis/modules/Http/Middleware/Types/MiddlewareAliasKey";
 import { MediaType } from "@voltis/modules/Http/Enums/MediaType";

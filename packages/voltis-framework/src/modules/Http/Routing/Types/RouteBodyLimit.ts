@@ -7,22 +7,10 @@
  *
  * Mutable by design pre-compilation (the route builder mutates the same
  * holder stored in the route's metadata, exactly like the CORS
- * definition); `Router.compile()` freezes it.
+ * definition); `Router.compile()` freezes it. Constructed and cloned via
+ * the `Helpers/` factories so group inheritance never shares one holder
+ * between routes.
  */
 export type RouteBodyLimit = {
     maxBytes: number | null;
 };
-
-export function createInheritedRouteBodyLimit(): RouteBodyLimit
-{
-    return {
-        maxBytes: null,
-    };
-}
-
-export function cloneRouteBodyLimit(routeBodyLimit: RouteBodyLimit): RouteBodyLimit
-{
-    return {
-        maxBytes: routeBodyLimit.maxBytes,
-    };
-}
