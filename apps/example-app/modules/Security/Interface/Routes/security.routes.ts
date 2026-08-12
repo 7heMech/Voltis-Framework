@@ -15,9 +15,12 @@ export function registerSecurityRoutes(router: Router): void
         // The defaults, stamped at finalisation.
         group.get('/', SecurityHeadersController.index).name('security.index');
 
-        // Full per-route opt-out — an embeddable-widget shape.
-        group.get('/embed', SecurityHeadersController.embed)
-            .name('security.embed')
+        // Full per-route opt-out — for responses whose complete header surface
+        // a downstream system owns. A framing problem wants a narrower tool
+        // (override X-Frame-Options per response, or CSP frame-ancestors),
+        // never the whole set dropped.
+        group.get('/bare', SecurityHeadersController.bare)
+            .name('security.bare')
             .withoutSecurityHeaders();
 
         // Handler override: set-if-absent means the handler's value wins.

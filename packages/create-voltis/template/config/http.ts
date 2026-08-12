@@ -109,9 +109,10 @@ export const httpConfig: HttpConfigShape = {
     // Default security response headers, stamped set-if-absent on EVERY response
     // (success, error pages, 404s, HEAD, streamed responses). OPTIONAL — omit this
     // whole block and these same secure defaults apply; it is spelled out here so
-    // each knob is discoverable. Set a key to false to disable that header, opt a
-    // route out entirely with .withoutSecurityHeaders(), and a header your own
-    // code sets always wins over the stamp. A malformed value fails the boot.
+    // each option is discoverable. Set a key to false (or null) to disable that
+    // header, opt a route out entirely with .withoutSecurityHeaders(), and a
+    // header your own code sets always wins over the stamp. A malformed value
+    // fails the boot.
     securityHeaders: {
         // Browsers must trust the declared Content-Type and never sniff a
         // response into a different type ('nosniff' is the header's only value).
@@ -129,17 +130,24 @@ export const httpConfig: HttpConfigShape = {
         // only accepted value or false to remove the header).
         xssProtection: '0',
 
-        // HSTS: browsers remember to force HTTPS for maxAgeSeconds. Emitted ONLY
-        // on requests that resolve as secure — behind a TLS-terminating proxy
-        // (nginx), set TRUSTED_PROXIES so X-Forwarded-Proto is honoured, or the
-        // header never fires (the boot warns about that exact misconfiguration).
-        // preload is deliberately opt-in: preload-list inclusion is effectively
-        // irreversible and requires includeSubDomains + a max-age of a year.
-        hsts: {
-            maxAgeSeconds: 31536000,     // one year
-            includeSubDomains: true,
-            preload: false,
-        },
+        // HSTS — OFF by default, and deliberately so: it pins every visitor's
+        // browser to HTTPS-only for maxAgeSeconds, a promise about YOUR
+        // deployment the framework will not make for you. Enable it once HTTPS
+        // is genuinely in place by replacing false with an options object —
+        // {} takes the standard policy (one year, includeSubDomains):
+        //
+        //     hsts: { maxAgeSeconds: 31536000, includeSubDomains: true, preload: false },
+        //
+        // Two things to understand BEFORE enabling. includeSubDomains reaches
+        // EVERY *.your-domain — including sibling services you may not own; a
+        // legacy HTTP subdomain goes dark for every visitor who has hit this
+        // app, and the only rollback is serving max-age=0 and waiting for
+        // revisits. Set it false when subdomains are not uniformly HTTPS. And
+        // behind a TLS-terminating proxy (nginx), also set TRUSTED_PROXIES so
+        // X-Forwarded-Proto is honoured, or the header never fires (the boot
+        // warns about that exact misconfiguration). preload stays opt-in even
+        // then: preload-list inclusion is effectively irreversible.
+        hsts: false,
 
         // Off until you write a policy — a CSP is app-specific. Start with
         // { policy: "default-src 'self'", reportOnly: true } to trial one.

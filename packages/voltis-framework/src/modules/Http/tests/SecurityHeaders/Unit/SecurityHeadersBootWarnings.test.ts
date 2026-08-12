@@ -120,10 +120,11 @@ afterEach(() => {
 });
 
 describe("HttpFrameworkModule.boot() — the 'HSTS can never fire' warning", () => {
-    test("fires with default securityHeaders (HSTS on), an https app.url, and NO trusted proxies — nothing can ever assert the forwarded scheme", async () => {
+    test("fires with HSTS enabled (hsts: {}), an https app.url, and NO trusted proxies — nothing can ever assert the forwarded scheme", async () => {
         const records = await bootAndCaptureLogRecords({
             appUrl: "https://example.com",
             trustedProxies: "",
+            securityHeaders: { hsts: {} },
         });
 
         expect(serverWarningWasCaptured(records, HSTS_NEVER_FIRES_PHRASE)).toBe(true);
@@ -139,6 +140,7 @@ describe("HttpFrameworkModule.boot() — the 'HSTS can never fire' warning", () 
             appUrl: "https://example.com",
             trustedProxies: "127.0.0.1",
             trustedHeaders: "for",
+            securityHeaders: { hsts: {} },
         });
 
         expect(serverWarningWasCaptured(records, HSTS_NEVER_FIRES_PHRASE)).toBe(true);
@@ -149,6 +151,7 @@ describe("HttpFrameworkModule.boot() — the 'HSTS can never fire' warning", () 
         const records = await bootAndCaptureLogRecords({
             appUrl: "https://example.com",
             trustedProxies: "127.0.0.1",
+            securityHeaders: { hsts: {} },
         });
 
         expect(serverWarningWasCaptured(records, HSTS_NEVER_FIRES_PHRASE)).toBe(false);
@@ -157,6 +160,16 @@ describe("HttpFrameworkModule.boot() — the 'HSTS can never fire' warning", () 
     test("does NOT fire when app.url is plain http — an http app is not expected to emit HSTS, so there is nothing to warn about", async () => {
         const records = await bootAndCaptureLogRecords({
             appUrl: "http://example.com",
+            trustedProxies: "",
+            securityHeaders: { hsts: {} },
+        });
+
+        expect(serverWarningWasCaptured(records, HSTS_NEVER_FIRES_PHRASE)).toBe(false);
+    });
+
+    test("does NOT fire with no securityHeaders config at all — HSTS is opt-in, so an unconfigured app has nothing that could misfire", async () => {
+        const records = await bootAndCaptureLogRecords({
+            appUrl: "https://example.com",
             trustedProxies: "",
         });
 
@@ -187,7 +200,6 @@ describe("HttpFrameworkModule.boot() — the HSTS preload-preconditions warning"
         });
 
         expect(serverWarningWasCaptured(records, PRELOAD_UNMET_PHRASE)).toBe(true);
-        expect(serverWarningWasCaptured(records, "preload")).toBe(true);
         expect(serverWarningWasCaptured(records, HSTS_NEVER_FIRES_PHRASE)).toBe(false);
     });
 

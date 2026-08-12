@@ -51,7 +51,7 @@ export class SecurityHeadersConfigurationNormaliser
         {
             throw new InvalidSecurityHeadersConfigError(
                 "The 'http.securityHeaders' config value",
-                "must be an options object; disable individual headers with false on their own keys (e.g. { hsts: false })",
+                "must be an options object; disable individual headers with false (or null) on their own keys (e.g. { frameOptions: false })",
                 configuration
             );
         }
@@ -101,9 +101,9 @@ export class SecurityHeadersConfigurationNormaliser
         });
     }
 
-    private normaliseContentTypeOptions(configuredValue: false | "nosniff" | undefined): string | null
+    private normaliseContentTypeOptions(configuredValue: false | null | "nosniff" | undefined): string | null
     {
-        if (configuredValue === false)
+        if (configuredValue === false || configuredValue === null)
         {
             return null;
         }
@@ -115,14 +115,14 @@ export class SecurityHeadersConfigurationNormaliser
 
         throw new InvalidSecurityHeadersConfigError(
             "The 'http.securityHeaders.contentTypeOptions' config value",
-            "must be false or the literal 'nosniff'",
+            "must be false, null, or the literal 'nosniff'",
             configuredValue
         );
     }
 
-    private normaliseFrameOptions(configuredValue: false | XFrameOption | undefined): string | null
+    private normaliseFrameOptions(configuredValue: false | null | XFrameOption | undefined): string | null
     {
-        if (configuredValue === false)
+        if (configuredValue === false || configuredValue === null)
         {
             return null;
         }
@@ -139,14 +139,14 @@ export class SecurityHeadersConfigurationNormaliser
 
         throw new InvalidSecurityHeadersConfigError(
             "The 'http.securityHeaders.frameOptions' config value",
-            "must be false, 'DENY', or 'SAMEORIGIN'",
+            "must be false, null, 'DENY', or 'SAMEORIGIN'",
             configuredValue
         );
     }
 
-    private normaliseReferrerPolicy(configuredValue: false | ReferrerPolicy | undefined): string | null
+    private normaliseReferrerPolicy(configuredValue: false | null | ReferrerPolicy | undefined): string | null
     {
-        if (configuredValue === false)
+        if (configuredValue === false || configuredValue === null)
         {
             return null;
         }
@@ -163,14 +163,14 @@ export class SecurityHeadersConfigurationNormaliser
 
         throw new InvalidSecurityHeadersConfigError(
             "The 'http.securityHeaders.referrerPolicy' config value",
-            "must be false or a valid Referrer-Policy token such as 'strict-origin-when-cross-origin'",
+            "must be false, null, or a valid Referrer-Policy token such as 'strict-origin-when-cross-origin'",
             configuredValue
         );
     }
 
-    private normaliseXssProtection(configuredValue: false | "0" | undefined): string | null
+    private normaliseXssProtection(configuredValue: false | null | "0" | undefined): string | null
     {
-        if (configuredValue === false)
+        if (configuredValue === false || configuredValue === null)
         {
             return null;
         }
@@ -182,28 +182,42 @@ export class SecurityHeadersConfigurationNormaliser
 
         throw new InvalidSecurityHeadersConfigError(
             "The 'http.securityHeaders.xssProtection' config value",
-            "must be false or the literal '0' — the legacy auditor can only be kept disabled",
+            "must be false, null, or the literal '0' — the legacy auditor can only be kept disabled",
             configuredValue
         );
     }
 
-    private normaliseHsts(configuredValue: false | HttpSecurityHeadersHstsConfigShape | undefined): NormalisedHstsPolicy | null
+    private normaliseHsts(configuredValue: false | null | HttpSecurityHeadersHstsConfigShape | undefined): NormalisedHstsPolicy | null
     {
-        if (configuredValue === false)
+        // HSTS is OPT-IN: absent, false, and null all leave it off. Unlike the
+        // four browser-behaviour defaults above, HSTS makes a durable promise
+        // about the app's own deployment — "HTTPS only, for max-age seconds" —
+        // and the framework must not make that promise for an app that never
+        // said it serves HTTPS. Enabling is the options object; an empty one
+        // takes the standard policy (one year, includeSubDomains).
+        if (configuredValue === undefined || configuredValue === false || configuredValue === null)
         {
             return null;
         }
 
-        if (configuredValue !== undefined && this.isOptionsObject(configuredValue) === false)
+        if (this.isOptionsObject(configuredValue) === false)
         {
             throw new InvalidSecurityHeadersConfigError(
                 "The 'http.securityHeaders.hsts' config value",
-                "must be false or an options object",
+                "must be false, null, or an options object (an empty object enables the standard one-year policy)",
                 configuredValue
             );
         }
 
-        const hstsConfig = configuredValue ?? {};
+        const hstsConfig = configuredValue;
+
+        // null on the value-carrying key reads as "off" — there is no HSTS
+        // policy without a max-age, so nulling it switches the header off.
+        if (hstsConfig.maxAgeSeconds === null)
+        {
+            return null;
+        }
+
         const maxAgeSeconds = hstsConfig.maxAgeSeconds ?? SecurityHeadersConfigurationNormaliser.DEFAULT_HSTS_MAX_AGE_SECONDS;
 
         if (Number.isSafeInteger(maxAgeSeconds) === false || maxAgeSeconds < 0)
@@ -215,14 +229,21 @@ export class SecurityHeadersConfigurationNormaliser
             );
         }
 
-        const includeSubDomains = hstsConfig.includeSubDomains ?? true;
-        const preload = hstsConfig.preload ?? false;
+        // On the boolean sub-options null reads as "that option off" — an
+        // explicit spelling of false, never a silent fall-through to the
+        // default the way `??` alone would treat it.
+        const includeSubDomains = hstsConfig.includeSubDomains === null
+            ? false
+            : (hstsConfig.includeSubDomains ?? true);
+        const preload = hstsConfig.preload === null
+            ? false
+            : (hstsConfig.preload ?? false);
 
         if (typeof includeSubDomains !== "boolean")
         {
             throw new InvalidSecurityHeadersConfigError(
                 "The 'http.securityHeaders.hsts.includeSubDomains' config value",
-                "must be a boolean",
+                "must be a boolean (or null for off)",
                 hstsConfig.includeSubDomains
             );
         }
@@ -231,7 +252,7 @@ export class SecurityHeadersConfigurationNormaliser
         {
             throw new InvalidSecurityHeadersConfigError(
                 "The 'http.securityHeaders.hsts.preload' config value",
-                "must be a boolean",
+                "must be a boolean (or null for off)",
                 hstsConfig.preload
             );
         }
@@ -257,10 +278,10 @@ export class SecurityHeadersConfigurationNormaliser
     }
 
     private normaliseContentSecurityPolicy(
-        configuredValue: false | HttpSecurityHeadersCspConfigShape | undefined
+        configuredValue: false | null | HttpSecurityHeadersCspConfigShape | undefined
     ): SecurityHeaderPair | null
     {
-        if (configuredValue === false || configuredValue === undefined)
+        if (configuredValue === false || configuredValue === null || configuredValue === undefined)
         {
             return null;
         }
@@ -269,9 +290,16 @@ export class SecurityHeadersConfigurationNormaliser
         {
             throw new InvalidSecurityHeadersConfigError(
                 "The 'http.securityHeaders.contentSecurityPolicy' config value",
-                "must be false or an options object with a 'policy' string",
+                "must be false, null, or an options object with a 'policy' string",
                 configuredValue
             );
+        }
+
+        // null on the value-carrying key reads as "off" — there is no CSP
+        // without a policy string, so nulling it switches the header off.
+        if (configuredValue.policy === null)
+        {
+            return null;
         }
 
         if (this.isHeaderSafeValue(configuredValue.policy) === false)
@@ -283,13 +311,15 @@ export class SecurityHeadersConfigurationNormaliser
             );
         }
 
-        const reportOnly = configuredValue.reportOnly ?? false;
+        const reportOnly = configuredValue.reportOnly === null
+            ? false
+            : (configuredValue.reportOnly ?? false);
 
         if (typeof reportOnly !== "boolean")
         {
             throw new InvalidSecurityHeadersConfigError(
                 "The 'http.securityHeaders.contentSecurityPolicy.reportOnly' config value",
-                "must be a boolean",
+                "must be a boolean (or null for off)",
                 configuredValue.reportOnly
             );
         }
@@ -300,9 +330,9 @@ export class SecurityHeadersConfigurationNormaliser
         });
     }
 
-    private normalisePermissionsPolicy(configuredValue: false | string | undefined): string | null
+    private normalisePermissionsPolicy(configuredValue: false | null | string | undefined): string | null
     {
-        if (configuredValue === false || configuredValue === undefined)
+        if (configuredValue === false || configuredValue === null || configuredValue === undefined)
         {
             return null;
         }
@@ -311,7 +341,7 @@ export class SecurityHeadersConfigurationNormaliser
         {
             throw new InvalidSecurityHeadersConfigError(
                 "The 'http.securityHeaders.permissionsPolicy' config value",
-                "must be false or a non-empty header-safe string (visible ASCII, with spaces and tabs only between visible characters)",
+                "must be false, null, or a non-empty header-safe string (visible ASCII, with spaces and tabs only between visible characters)",
                 configuredValue
             );
         }

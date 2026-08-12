@@ -504,17 +504,17 @@ export class Router
 
         this.registerRouteDefinition(method, path, handler, routeDefinitionMetadata);
 
-        return new RouteDefinitionBuilder(
-            routeDefinitionMetadata.middleware,
-            routeDefinitionMetadata.inputTransforms,
-            routeDefinitionMetadata.cors,
-            routeDefinitionMetadata.securityHeaders,
-            produces,
-            routeDefinitionMetadata.bodyLimit,
-            this.ensureRoutesAreMutable.bind(this),
-            (routeName) => { routeDefinitionMetadata.name = routeName; },
-            () => { routeDefinitionMetadata.allowEncodedSlashes = true; }
-        );
+        return new RouteDefinitionBuilder({
+            middleware: routeDefinitionMetadata.middleware,
+            inputTransforms: routeDefinitionMetadata.inputTransforms,
+            cors: routeDefinitionMetadata.cors,
+            securityHeaders: routeDefinitionMetadata.securityHeaders,
+            produces: produces,
+            bodyLimit: routeDefinitionMetadata.bodyLimit,
+            mutationGuard: this.ensureRoutesAreMutable.bind(this),
+            assignRouteName: (routeName) => { routeDefinitionMetadata.name = routeName; },
+            enableEncodedSlashes: () => { routeDefinitionMetadata.allowEncodedSlashes = true; },
+        });
     }
 
     private registerRouteDefinition(

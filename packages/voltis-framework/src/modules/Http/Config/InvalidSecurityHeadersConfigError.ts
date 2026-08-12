@@ -36,6 +36,25 @@ export class InvalidSecurityHeadersConfigError extends Error
             return `'${offendingValue}'`;
         }
 
+        // Arrays and objects render as JSON so they stay distinguishable from
+        // the primitives bare String() would collapse them into — String([])
+        // is "", String([5]) is "5", and String({}) is "[object Object]", all
+        // misleading in a message whose whole job is naming what was
+        // configured. JSON.stringify can itself throw (circular structures),
+        // so the typed error always falls back to a typeof tag rather than
+        // being replaced by a rendering failure.
+        if (typeof offendingValue === "object" && offendingValue !== null)
+        {
+            try
+            {
+                return JSON.stringify(offendingValue) ?? String(offendingValue);
+            }
+            catch
+            {
+                return `[unrenderable ${typeof offendingValue}]`;
+            }
+        }
+
         return String(offendingValue);
     }
 }

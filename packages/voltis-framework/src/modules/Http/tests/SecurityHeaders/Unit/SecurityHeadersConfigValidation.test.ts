@@ -87,7 +87,7 @@ describe("HttpFrameworkModule.register() — http.securityHeaders validation fai
             expect(build).toThrow("The 'http.securityHeaders' config value");
             expect(build).toThrow("must be an options object");
             // The message must point at where `false` genuinely belongs.
-            expect(build).toThrow("disable individual headers with false on their own keys");
+            expect(build).toThrow("disable individual headers with false (or null) on their own keys");
             expect(build).toThrow("but got false.");
         });
 
@@ -101,7 +101,7 @@ describe("HttpFrameworkModule.register() — http.securityHeaders validation fai
             // Pins WHICH validator fired: the frameOptions enum-membership
             // check, not any of the block's sibling key validators.
             expect(build).toThrow("The 'http.securityHeaders.frameOptions' config value");
-            expect(build).toThrow("must be false, 'DENY', or 'SAMEORIGIN'");
+            expect(build).toThrow("must be false, null, 'DENY', or 'SAMEORIGIN'");
             expect(build).toThrow("but got 'sameorigin'.");
         });
 

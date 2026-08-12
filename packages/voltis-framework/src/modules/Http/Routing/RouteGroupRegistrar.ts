@@ -63,15 +63,15 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         metadata: RouteGroupMetadata
     )
     {
-        super(
-            metadata.middleware,
-            metadata.inputTransforms,
-            metadata.cors,
-            metadata.securityHeaders,
-            metadata.produces,
-            metadata.bodyLimit,
-            routeMutationGuard
-        );
+        super({
+            middleware: metadata.middleware,
+            inputTransforms: metadata.inputTransforms,
+            cors: metadata.cors,
+            securityHeaders: metadata.securityHeaders,
+            produces: metadata.produces,
+            bodyLimit: metadata.bodyLimit,
+            mutationGuard: routeMutationGuard,
+        });
         this.routeDefinitionRegistrar = routeDefinitionRegistrar;
         this.metadata = metadata;
     }
@@ -198,17 +198,17 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             routeDefinitionMetadata
         );
 
-        return new RouteDefinitionBuilder(
-            routeDefinitionMetadata.middleware,
-            routeDefinitionMetadata.inputTransforms,
-            routeDefinitionMetadata.cors,
-            routeDefinitionMetadata.securityHeaders,
-            produces,
-            routeDefinitionMetadata.bodyLimit,
-            this.routeMutationGuard,
-            (routeName) => { routeDefinitionMetadata.name = routeName; },
-            () => { routeDefinitionMetadata.allowEncodedSlashes = true; }
-        );
+        return new RouteDefinitionBuilder({
+            middleware: routeDefinitionMetadata.middleware,
+            inputTransforms: routeDefinitionMetadata.inputTransforms,
+            cors: routeDefinitionMetadata.cors,
+            securityHeaders: routeDefinitionMetadata.securityHeaders,
+            produces: produces,
+            bodyLimit: routeDefinitionMetadata.bodyLimit,
+            mutationGuard: this.routeMutationGuard,
+            assignRouteName: (routeName) => { routeDefinitionMetadata.name = routeName; },
+            enableEncodedSlashes: () => { routeDefinitionMetadata.allowEncodedSlashes = true; },
+        });
     }
 
     private createRouteDefinitionMetadata(produces: string[]): RouteDefinitionMetadata

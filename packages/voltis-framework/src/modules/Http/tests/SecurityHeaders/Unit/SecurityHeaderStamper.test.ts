@@ -11,7 +11,10 @@ import type { RouteSecurityHeadersDefinition } from "@voltis/modules/Http/Securi
 const normaliser = new SecurityHeadersConfigurationNormaliser();
 
 const HSTS_HEADER_NAME = "Strict-Transport-Security";
-const DEFAULT_HSTS_VALUE = "max-age=31536000; includeSubDomains";
+
+// The value `hsts: {}` builds — HSTS is opt-in, so this only ever reaches a
+// policy through an explicit enable, never through the zero-config default.
+const STANDARD_HSTS_VALUE = "max-age=31536000; includeSubDomains";
 
 /** The four unconditional secure defaults as name → value expectations. */
 const expectedDefaultHeaders: readonly [string, string][] = [
@@ -32,14 +35,15 @@ function createDefaultStamper(): SecurityHeaderStamper
     return new SecurityHeaderStamper(normaliser.normalise(undefined));
 }
 
+/** A stamper whose policy opts in to the standard HSTS — the enabled-HSTS counterpart of the default. */
+function createHstsEnabledStamper(): SecurityHeaderStamper
+{
+    return new SecurityHeaderStamper(normaliser.normalise({ hsts: {} }));
+}
+
 function countHeaderNames(headers: Headers): number
 {
     return [...headers.keys()].length;
-}
-
-function collectSortedHeaderEntries(headers: Headers): [string, string][]
-{
-    return [...headers.entries()].sort(([leftName], [rightName]) => leftName.localeCompare(rightName));
 }
 
 function expectDefaultHeadersStamped(headers: Headers): void
@@ -71,21 +75,20 @@ describe("SecurityHeaderStamper", () => {
             expect(countHeaderNames(headers)).toBe(4);
         });
 
-        test("adds Strict-Transport-Security with the policy's prebuilt value when the connection is secure", () => {
+        test("adds Strict-Transport-Security with the prebuilt value when HSTS is opted in and the connection is secure", () => {
             const headers = new Headers();
 
-            createDefaultStamper().applyToHeaders(headers, true);
+            createHstsEnabledStamper().applyToHeaders(headers, true);
 
             expectDefaultHeadersStamped(headers);
-            expect(headers.get(HSTS_HEADER_NAME)).toBe(DEFAULT_HSTS_VALUE);
+            expect(headers.get(HSTS_HEADER_NAME)).toBe(STANDARD_HSTS_VALUE);
             expect(countHeaderNames(headers)).toBe(5);
         });
 
-        test("never emits Strict-Transport-Security when the policy's hsts is null, even on a secure connection", () => {
-            const stamperWithoutHsts = new SecurityHeaderStamper(normaliser.normalise({ hsts: false }));
+        test("never emits Strict-Transport-Security from the default policy, even on a secure connection — HSTS is opt-in", () => {
             const headers = new Headers();
 
-            stamperWithoutHsts.applyToHeaders(headers, true);
+            createDefaultStamper().applyToHeaders(headers, true);
 
             expectDefaultHeadersStamped(headers);
             expect(headers.has(HSTS_HEADER_NAME)).toBe(false);
@@ -122,11 +125,11 @@ describe("SecurityHeaderStamper", () => {
             expect(countHeaderNames(headers)).toBe(4);
         });
 
-        test("a pre-set Strict-Transport-Security survives on a secure connection — the HSTS gate is set-if-absent too", () => {
+        test("a pre-set Strict-Transport-Security survives an enabled-HSTS stamp on a secure connection — the HSTS gate is set-if-absent too", () => {
             const headers = new Headers();
             headers.set(HSTS_HEADER_NAME, "max-age=60");
 
-            createDefaultStamper().applyToHeaders(headers, true);
+            createHstsEnabledStamper().applyToHeaders(headers, true);
 
             expect(headers.get(HSTS_HEADER_NAME)).toBe("max-age=60");
             expectDefaultHeadersStamped(headers);
@@ -147,28 +150,29 @@ describe("SecurityHeaderStamper", () => {
     });
 
     describe("stampResponse (route-state awareness)", () => {
-        test("a request with no route state stamps the defaults — unmatched requests are always hardened", () => {
+        test("a request with no route state stamps the defaults — unmatched requests are always hardened, and even a secure one carries no HSTS from the default policy", () => {
             const context = createRequestContext("/unmatched");
             const stamper = createDefaultStamper();
 
             stamper.stampResponse(context, context.response);
 
             expectDefaultHeadersStamped(context.response.headers);
-            // createRequestContext targets https://voltis.test, so the
-            // request is secure and the HSTS gate opens.
+            // createRequestContext targets https://voltis.test, so the request
+            // IS secure — the absent header therefore pins the opt-in posture,
+            // not the secure gate.
             expect(context.request.secure()).toBe(true);
-            expect(context.response.headers.get(HSTS_HEADER_NAME)).toBe(DEFAULT_HSTS_VALUE);
+            expect(context.response.headers.has(HSTS_HEADER_NAME)).toBe(false);
         });
 
-        test("a route in INHERIT mode stamps the defaults", () => {
+        test("a route in INHERIT mode stamps the defaults, and an opted-in HSTS rides along on a secure request", () => {
             const context = createRequestContext("/inherited");
-            const stamper = createDefaultStamper();
+            const stamper = createHstsEnabledStamper();
 
             stamper.prepareRequestState(context, createInheritedRouteSecurityHeadersDefinition());
             stamper.stampResponse(context, context.response);
 
             expectDefaultHeadersStamped(context.response.headers);
-            expect(context.response.headers.get(HSTS_HEADER_NAME)).toBe(DEFAULT_HSTS_VALUE);
+            expect(context.response.headers.get(HSTS_HEADER_NAME)).toBe(STANDARD_HSTS_VALUE);
         });
 
         test("a route disabled via .withoutSecurityHeaders() stamps nothing — all five names stay absent", () => {
@@ -199,15 +203,19 @@ describe("SecurityHeaderStamper", () => {
     });
 
     describe("withDefaultPolicy", () => {
-        test("stamps a set identical to a stamper built from normalise(undefined) — same names, same values", () => {
+        test("stamps the concrete secure floor — the four defaults by exact name and value, with no HSTS even on a secure connection", () => {
+            // This fallback is what every headless/test kernel and the
+            // server's out-of-band responses stamp — the framework's actual
+            // secure floor — so the assertions pin the concrete artefact
+            // rather than comparing the factory to its own construction,
+            // which would move in lockstep with any regression.
             const factoryHeaders = new Headers();
-            const constructedHeaders = new Headers();
 
             SecurityHeaderStamper.withDefaultPolicy().applyToHeaders(factoryHeaders, true);
-            createDefaultStamper().applyToHeaders(constructedHeaders, true);
 
-            expect(collectSortedHeaderEntries(factoryHeaders)).toEqual(collectSortedHeaderEntries(constructedHeaders));
-            expect(countHeaderNames(factoryHeaders)).toBe(5);
+            expectDefaultHeadersStamped(factoryHeaders);
+            expect(factoryHeaders.has(HSTS_HEADER_NAME)).toBe(false);
+            expect(countHeaderNames(factoryHeaders)).toBe(4);
         });
     });
 });

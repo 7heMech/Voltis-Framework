@@ -108,10 +108,13 @@ export const httpConfig: HttpConfigShape = {
 
     // Default security response headers, stamped set-if-absent on EVERY response
     // (success, error pages, 404s, HEAD, streamed responses). OPTIONAL — omit this
-    // whole block and these same secure defaults apply; it is spelled out here so
-    // each option is discoverable. Set a key to false to disable that header, opt a
-    // route out entirely with .withoutSecurityHeaders(), and a header your own
-    // code sets always wins over the stamp. A malformed value fails the boot.
+    // whole block and the framework's secure defaults apply — EXCEPT hsts and
+    // permissionsPolicy below, which this app enables deliberately (both are off
+    // by default; deleting the block would drop them from every response). It is
+    // spelled out here so each option is discoverable. Set a key to false (or
+    // null) to disable that header, opt a route out entirely with
+    // .withoutSecurityHeaders(), and a header your own code sets always wins
+    // over the stamp. A malformed value fails the boot.
     securityHeaders: {
         // Browsers must trust the declared Content-Type and never sniff a
         // response into a different type ('nosniff' is the header's only value).
@@ -129,12 +132,14 @@ export const httpConfig: HttpConfigShape = {
         // only accepted value or false to remove the header).
         xssProtection: '0',
 
-        // HSTS: browsers remember to force HTTPS for maxAgeSeconds. Emitted ONLY
-        // on requests that resolve as secure — behind a TLS-terminating proxy
-        // (nginx), set TRUSTED_PROXIES so X-Forwarded-Proto is honoured, or the
-        // header never fires (the boot warns about that exact misconfiguration).
-        // preload is deliberately opt-in: preload-list inclusion is effectively
-        // irreversible and requires includeSubDomains + a max-age of a year.
+        // HSTS — OFF by default framework-wide (the template ships false); the
+        // example-app enables the standard policy deliberately so the e2e build
+        // smoke can pin the config → wire leg behind a trusted proxy. Emitted
+        // ONLY on requests that resolve as secure (X-Forwarded-Proto via
+        // TRUSTED_PROXIES). Before copying this into a real app, understand
+        // includeSubDomains: it reaches EVERY *.your-domain, including sibling
+        // services you may not own — see the template comment and the docs for
+        // the blast radius and the rollback story.
         hsts: {
             maxAgeSeconds: 31536000,     // one year
             includeSubDomains: true,

@@ -79,7 +79,7 @@
  *      must carry the zero-config defaults (nosniff / SAMEORIGIN /
  *      strict-origin-when-cross-origin / X-XSS-Protection 0) with HSTS
  *      correctly absent over plain HTTP, and the trusted-proxy phase must
- *      emit the default HSTS policy once a trusted `X-Forwarded-Proto:
+ *      emit the app's opted-in HSTS policy once a trusted `X-Forwarded-Proto:
  *      https` makes `request.secure()` true — the MVP deployment shape
  *      (TLS terminated at nginx, the app on plain HTTP behind it).
  *      Default values alone cannot expose one failure mode: SystemKernel
@@ -1591,12 +1591,13 @@ const proxyXForwardedTests: readonly SmokeTest[] = [
     // the deployment shape Voltis targets: TLS terminated at a reverse proxy,
     // the app on plain HTTP behind it. With the peer trusted, the forwarded
     // `https` makes `request.secure()` true and the finalisation stamp emits
-    // the default HSTS policy — a header that only reaches the wire if the
-    // whole config -> normaliser -> stamper -> kernel chain survived
-    // mangling. The direct-mode batch pins the counterpart (no HSTS without
-    // a trusted proxy), so together they prove the gate, not just the value.
+    // the app's opted-in HSTS policy — HSTS is off framework-wide until
+    // enabled, so the header only reaches the wire if the whole config ->
+    // normaliser -> stamper -> kernel chain survived mangling. The
+    // direct-mode batch pins the counterpart (no HSTS without a trusted
+    // proxy), so together they prove the gate, not just the value.
     {
-        description: "GET /_diagnostics/request behind a trusted proxy with X-Forwarded-Proto https emits the default HSTS header",
+        description: "GET /_diagnostics/request behind a trusted proxy with X-Forwarded-Proto https emits the app's opted-in HSTS header",
         method: "GET",
         path: "/_diagnostics/request",
         headers: {

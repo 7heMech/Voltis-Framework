@@ -19,6 +19,24 @@ import type { MiddlewareRouteReference } from "@voltis/modules/Http/Middleware/T
 // A guard callback injected by the router to block mutations after route compilation.
 export type RouteMutationGuard = () => void;
 
+/**
+ * The mutable metadata handles a route configurator operates on, passed as
+ * one options object so every slot is self-naming at the construction site.
+ * Positional passing was retired deliberately: five of the slots are
+ * interchangeable-looking holder objects, and the compiler cannot catch a
+ * transposition of two same-shaped callbacks — a named field can never be
+ * handed the wrong neighbour silently.
+ */
+export type RouteMiddlewareConfiguratorOptions = {
+    readonly middleware: RouteMiddlewareDefinition;
+    readonly inputTransforms: RouteInputTransformsDefinition;
+    readonly cors: RouteCorsDefinition;
+    readonly securityHeaders: RouteSecurityHeadersDefinition;
+    readonly produces: string[];
+    readonly bodyLimit: RouteBodyLimit;
+    readonly mutationGuard: RouteMutationGuard;
+};
+
 const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
 
 export abstract class RouteMiddlewareConfigurator
@@ -31,23 +49,15 @@ export abstract class RouteMiddlewareConfigurator
     protected readonly routeBodyLimit: RouteBodyLimit;
     protected readonly routeMutationGuard: RouteMutationGuard;
 
-    protected constructor(
-        routeMiddlewareDefinition: RouteMiddlewareDefinition,
-        routeInputTransformsDefinition: RouteInputTransformsDefinition,
-        routeCorsDefinition: RouteCorsDefinition,
-        routeSecurityHeadersDefinition: RouteSecurityHeadersDefinition,
-        routeProduces: string[],
-        routeBodyLimit: RouteBodyLimit,
-        routeMutationGuard: RouteMutationGuard
-    )
+    protected constructor(options: RouteMiddlewareConfiguratorOptions)
     {
-        this.routeMiddlewareDefinition = routeMiddlewareDefinition;
-        this.routeInputTransformsDefinition = routeInputTransformsDefinition;
-        this.routeCorsDefinition = routeCorsDefinition;
-        this.routeSecurityHeadersDefinition = routeSecurityHeadersDefinition;
-        this.routeProduces = routeProduces;
-        this.routeBodyLimit = routeBodyLimit;
-        this.routeMutationGuard = routeMutationGuard;
+        this.routeMiddlewareDefinition = options.middleware;
+        this.routeInputTransformsDefinition = options.inputTransforms;
+        this.routeCorsDefinition = options.cors;
+        this.routeSecurityHeadersDefinition = options.securityHeaders;
+        this.routeProduces = options.produces;
+        this.routeBodyLimit = options.bodyLimit;
+        this.routeMutationGuard = options.mutationGuard;
     }
 
     public middleware(...middlewareReferences: MiddlewareRouteReference[]): this

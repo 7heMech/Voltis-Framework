@@ -198,14 +198,14 @@ export type HttpConfigShape = {
      * streamed and SSE responses alike). OPTIONAL: when the block (or a
      * key) is absent, secure defaults apply — `X-Content-Type-Options:
      * nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy:
-     * strict-origin-when-cross-origin`, `X-XSS-Protection: 0`, and HSTS
-     * (`max-age=31536000; includeSubDomains`, emitted only on secure
-     * requests — behind a TLS-terminating proxy this needs
-     * `trustedProxies` configured). CSP and Permissions-Policy are off
-     * until configured. Each key accepts `false` to disable exactly that
-     * header; routes opt out entirely with `.withoutSecurityHeaders()`,
-     * and a handler-set header always wins over the stamp. A
-     * present-but-malformed value fails the boot with
+     * strict-origin-when-cross-origin`, and `X-XSS-Protection: 0`. HSTS,
+     * CSP, and Permissions-Policy are OFF until configured — HSTS in
+     * particular is opt-in because it pins browsers to HTTPS for a chosen
+     * duration, a deployment promise the framework never makes on the
+     * app's behalf. Each key accepts `false` or `null` to disable exactly
+     * that header; routes opt out entirely with
+     * `.withoutSecurityHeaders()`, and a handler-set header always wins
+     * over the stamp. A present-but-malformed value fails the boot with
      * `InvalidSecurityHeadersConfigError`. See
      * {@link HttpSecurityHeadersConfigShape}.
      */

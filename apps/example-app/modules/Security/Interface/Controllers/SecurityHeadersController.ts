@@ -29,14 +29,19 @@ export class SecurityHeadersControllerDefinition extends Controller
     }
 
     /**
-     * The per-route full opt-out: `.withoutSecurityHeaders()` on the route
-     * suppresses the whole set — the shape an embeddable widget needs.
+     * The per-route FULL opt-out: `.withoutSecurityHeaders()` suppresses the
+     * whole set — for a response whose complete header surface a downstream
+     * system owns (a machine-consumed endpoint where framework-authored
+     * headers are unwanted bytes). Do not reach for this to solve a framing
+     * problem: only `X-Frame-Options` blocks embedding, so override that one
+     * header (see `override` below) or grant specific origins with CSP
+     * `frame-ancestors` — and keep `nosniff` and the rest.
      */
-    public async embed(context: Context): Promise<HttpResponse>
+    public async bare(context: Context): Promise<HttpResponse>
     {
         return context.response.json({
-            route: 'security.embed',
-            lookFor: ['none of the security headers — this route opted out'],
+            route: 'security.bare',
+            lookFor: ['none of the security headers — this route opted out of the whole set'],
         });
     }
 

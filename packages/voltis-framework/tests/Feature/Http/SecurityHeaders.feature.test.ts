@@ -7,26 +7,28 @@ import { FeatureTestHarness } from "../Support/FeatureTestHarness";
  * Black-box coverage of the assembled security-header surface driven over a
  * real loopback socket: the default policy a zero-config boot stamps, a
  * configured `http.securityHeaders` block crossing boot → normaliser →
- * stamper → wire, the trusted-proxy path that gates HSTS on
- * `request.secure()`, the route-level `.withoutSecurityHeaders()` opt-out,
- * and the always-stamp guarantee for unmatched (404) requests.
+ * stamper → wire (with the route-level `.withoutSecurityHeaders()` opt-out
+ * proven against the same booted app), the trusted-proxy path that gates an
+ * opted-in HSTS on `request.secure()`, the spoofed-scheme canary for the
+ * same gate, and the always-stamp guarantee for unmatched (404) requests.
  *
  * The committed `minimal-app` fixture (NO `securityHeaders` block) proves
  * the secure defaults arrive with zero configuration. The configured
- * scenario is COMPOSED over the same base — it is exactly "minimal-app plus
- * a delta", and the suite never imports a class from the fixture tree, so
- * the compose-vs-commit rules point at composition: the committed footprint
- * is just the two override files under `fixtures/http-security-headers/`.
+ * scenarios are COMPOSED over the same base — each is exactly "minimal-app
+ * plus a delta", and the suite never imports a class from the fixture tree,
+ * so the compose-vs-commit rules point at composition: the committed
+ * footprint is just the override files under `fixtures/http-security-headers/`.
  */
 
 /**
  * Composes the configured security-headers scenario over `minimal-app`:
- * every configurable family varied (frameOptions DENY, hsts max-age 60,
- * report-only CSP, Permissions-Policy), the loopback peer trusted as a
- * proxy so a test-supplied `X-Forwarded-Proto: https` makes the HSTS gate
- * observable over plain HTTP, and a routes variant adding the `/bare`
- * `.withoutSecurityHeaders()` route. Cleanup is automatic —
- * `installIsolation()` removes every composed root after each test.
+ * every configurable family varied (frameOptions DENY, HSTS opted in with a
+ * shrunk max-age of 60, report-only CSP, Permissions-Policy), the loopback
+ * peer trusted as a proxy so a test-supplied `X-Forwarded-Proto: https`
+ * makes the HSTS gate observable over plain HTTP, and a routes variant
+ * adding the `/bare` `.withoutSecurityHeaders()` route. Cleanup is
+ * automatic — `installIsolation()` removes every composed root after each
+ * test.
  */
 function composeSecurityHeadersApp(): Promise<string>
 {
@@ -36,6 +38,20 @@ function composeSecurityHeadersApp(): Promise<string>
         },
         "modules/Hello/Interface/Routes/hello.routes.ts": {
             copyFrom: FeatureFixtureComposer.overridePath("http-security-headers", "hello-routes-with-bare-opt-out.ts"),
+        },
+    });
+}
+
+/**
+ * Composes the HSTS spoof-canary scenario: HSTS enabled, NO trusted
+ * proxies — so the only thing that could ever open the emission gate is a
+ * client-supplied forwarded scheme, which the trust gate must refuse.
+ */
+function composeHstsEnabledUntrustedPeerApp(): Promise<string>
+{
+    return FeatureFixtureComposer.compose("minimal-app", {
+        "config/http.ts": {
+            copyFrom: FeatureFixtureComposer.overridePath("http-security-headers", "http-hsts-enabled-untrusted-peer.ts"),
         },
     });
 }
@@ -75,14 +91,13 @@ describe("HTTP security response headers over the wire (feature)", () =>
             expect(response.headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
             expect(response.headers.get("X-XSS-Protection")).toBe("0");
 
-            // HSTS is enabled by default but gated on `request.secure()` —
-            // minimal-app trusts no proxies and the socket is plain HTTP, so
-            // the header must never reach the wire (browsers ignore HSTS over
-            // HTTP; emitting it would only mislead).
+            // HSTS is opt-in and this fixture configures nothing, so the
+            // header must never reach the wire — a deployment promise the
+            // framework refuses to make on an unconfigured app's behalf.
             expect(response.headers.get("Strict-Transport-Security")).toBeNull();
 
-            // CSP and Permissions-Policy are off by default — a framework-
-            // imposed policy would break real apps.
+            // CSP and Permissions-Policy are off by default too — a
+            // framework-imposed policy would break real apps.
             expect(response.headers.get("Content-Security-Policy")).toBeNull();
             expect(response.headers.get("Content-Security-Policy-Report-Only")).toBeNull();
             expect(response.headers.get("Permissions-Policy")).toBeNull();
@@ -91,7 +106,7 @@ describe("HTTP security response headers over the wire (feature)", () =>
 
     describe("a configured securityHeaders block, end to end", () =>
     {
-        test("frameOptions DENY replaces the default, report-only CSP and Permissions-Policy switch on, and the unconfigured defaults still stamp", async () =>
+        test("frameOptions DENY replaces the default, report-only CSP and Permissions-Policy switch on, and a .withoutSecurityHeaders() route in the same app emits nothing", async () =>
         {
             const app = await FeatureApp.serve(await composeSecurityHeadersApp());
 
@@ -114,6 +129,26 @@ describe("HTTP security response headers over the wire (feature)", () =>
             expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
             expect(response.headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
             expect(response.headers.get("X-XSS-Protection")).toBe("0");
+
+            // The opt-out, proven against the SAME booted app rather than a
+            // fresh composition: /bare declares `.withoutSecurityHeaders()`,
+            // and a secure forwarded proto rides along so a leak of the
+            // enabled-HSTS branch past the opt-out would be visible. The
+            // Date header proves finalisation still ran — the empty set is
+            // the opt-out working, not a short-circuited path.
+            const bareResponse = await app.fetch("/bare", {
+                headers: { "X-Forwarded-Proto": "https" },
+            });
+
+            expect(bareResponse.status).toBe(200);
+            expect(await bareResponse.json()).toEqual({ message: "bare" });
+
+            for (const headerName of allSecurityHeaderNames)
+            {
+                expect(bareResponse.headers.get(headerName)).toBeNull();
+            }
+
+            expect(bareResponse.headers.get("Date")).not.toBeNull();
         });
     });
 
@@ -145,30 +180,26 @@ describe("HTTP security response headers over the wire (feature)", () =>
         });
     });
 
-    describe("route-level opt-out with .withoutSecurityHeaders()", () =>
+    describe("the HSTS trust boundary against a spoofing client", () =>
     {
-        test("an opted-out route's response carries none of the security headers — even HSTS on a secure request — while Date proves finalisation still ran", async () =>
+        test("a spoofed X-Forwarded-Proto: https from an UNTRUSTED peer never switches an enabled HSTS on — the trust gate is the security boundary", async () =>
         {
-            const app = await FeatureApp.serve(await composeSecurityHeadersApp());
+            // HSTS enabled, NO trusted proxies: the one configuration where a
+            // client-supplied header is the only thing that could open the
+            // gate. The stamper's boolean gate and secure()'s trusted-proto
+            // path are each unit-pinned; this is the assembled-surface canary
+            // that composes them against a real socket peer.
+            const app = await FeatureApp.serve(await composeHstsEnabledUntrustedPeerApp());
 
-            // Send the trusted forwarded proto too, so a leak of the
-            // HSTS branch past the opt-out would be visible.
-            const response = await app.fetch("/bare", {
+            const response = await app.fetch("/hello", {
                 headers: { "X-Forwarded-Proto": "https" },
             });
 
             expect(response.status).toBe(200);
-            expect(await response.json()).toEqual({ message: "bare" });
+            expect(response.headers.get("Strict-Transport-Security")).toBeNull();
 
-            for (const headerName of allSecurityHeaderNames)
-            {
-                expect(response.headers.get(headerName)).toBeNull();
-            }
-
-            // The response still went through kernel finalisation — the Date
-            // stamp lands just before the security-header step — so the empty
-            // set above is the opt-out working, not a short-circuited path.
-            expect(response.headers.get("Date")).not.toBeNull();
+            // The rest of the stamp is unaffected by the refused spoof.
+            expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
         });
     });
 

@@ -23,7 +23,7 @@ import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFa
  * `finaliseResponse` — success, 404/405, error renders, HEAD, streamed and
  * SSE bodies, the automatic OPTIONS courtesy — must carry the framework's
  * secure defaults, stamped SET-IF-ABSENT so handler intent always wins, with
- * `Strict-Transport-Security` gated on the request being secure and
+ * `Strict-Transport-Security` opt-in and, once enabled, gated on the request being secure, and
  * `.withoutSecurityHeaders()` the per-route/per-group full opt-out.
  *
  * Normaliser and stamper mechanics (value validation, pair construction) are
@@ -35,7 +35,9 @@ const NOSNIFF = "nosniff";
 const SAME_ORIGIN = "SAMEORIGIN";
 const STRICT_ORIGIN_WHEN_CROSS_ORIGIN = "strict-origin-when-cross-origin";
 const XSS_AUDITOR_OFF = "0";
-const DEFAULT_HSTS_VALUE = "max-age=31536000; includeSubDomains";
+// The value `hsts: {}` builds — HSTS is opt-in, so this only reaches the wire
+// through an explicitly enabled stamper, never the default policy.
+const STANDARD_HSTS_VALUE = "max-age=31536000; includeSubDomains";
 
 // The four unconditionally-stamped defaults, asserted individually so a
 // missing header names itself in the failure output.
@@ -72,21 +74,24 @@ async function readJson(response: Response): Promise<Record<string, unknown>>
 
 describe("Security header stamping at kernel finalisation (integration)", () => {
     describe("successful handler responses", () => {
-        test("a 200 from a plain route carries all four defaults and Strict-Transport-Security on a secure request", async () => {
+        test("a 200 from a plain route carries the four defaults and no Strict-Transport-Security, even on a secure request — HSTS is opt-in", async () => {
             const router = new Router();
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
 
             router.get("/resource", (context) => context.response.text("ok"));
             router.compile(createTestServiceContainer());
 
+            // createRequestContext targets https://voltis.test, so the request
+            // IS secure — the absent header pins the opt-in posture, not the
+            // secure gate.
             const response = await httpKernel.handle(createRequestContext("/resource"));
 
             expect(response.status).toBe(HttpStatus.OK);
             expectDefaultSecurityHeaders(response);
-            expect(response.headers.get("Strict-Transport-Security")).toBe(DEFAULT_HSTS_VALUE);
+            expect(response.headers.get("Strict-Transport-Security")).toBeNull();
         });
 
-        test("the same route over plain HTTP carries the four defaults but no Strict-Transport-Security — browsers ignore HSTS on insecure responses", async () => {
+        test("the same route over plain HTTP carries the four defaults — the browser-behaviour set never depends on the scheme", async () => {
             const router = new Router();
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
 
@@ -281,7 +286,9 @@ describe("Security header stamping at kernel finalisation (integration)", () => 
 
             expect(response.status).toBe(HttpStatus.OK);
             expectDefaultSecurityHeaders(response);
-            expect(response.headers.get("Strict-Transport-Security")).toBe(DEFAULT_HSTS_VALUE);
+            // HSTS stays absent — it is opt-in, and this kernel runs the
+            // default policy.
+            expect(response.headers.get("Strict-Transport-Security")).toBeNull();
 
             // Drain the finite body so the producer completes inside the test.
             expect(await response.text()).toBe("chunk-one;chunk-two;");
@@ -364,6 +371,34 @@ describe("Security header stamping at kernel finalisation (integration)", () => 
             expectNoSecurityHeaders(response);
         });
 
+        test("Regression: a 413 from the Content-Length pre-check on an opted-out route carries no security headers — route state is recorded before the body-size gate can throw", async () => {
+            // The declared-size gate throws synchronously out of the matched
+            // block, before middleware or the handler run. Recording the
+            // route's opt-out AFTER that gate would stamp the full default
+            // set onto this 413 — the exact ordering bug this case pins.
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.post("/bare-upload", (context) => context.response.text("stored"))
+                .withoutSecurityHeaders()
+                .maxBodySize(1_024);
+            router.compile(createTestServiceContainer());
+
+            // `new Request(url, { body })` does not auto-set Content-Length in
+            // Bun, so the declared size is set explicitly — exactly what
+            // arrives off the wire on real traffic (the BodySizeLimitFlow
+            // convention).
+            const response = await httpKernel.handle(createJsonRequestContext("/bare-upload", {
+                method: "POST",
+                body: "x".repeat(2_048),
+                headers: { "Content-Length": "2048" },
+            }));
+
+            expect(response.status).toBe(HttpStatus.PAYLOAD_TOO_LARGE);
+            expectNoSecurityHeaders(response);
+            expect(response.headers.get("Date")).not.toBeNull();
+        });
+
         test("an opted-out route that throws skips the stamp on its error response too — the route state survives the error path's response reset", async () => {
             // The context state map — not the response — carries the route's
             // opt-out, so `response.reset()` in the kernel's catch block
@@ -383,6 +418,42 @@ describe("Security header stamping at kernel finalisation (integration)", () => 
     });
 
     describe("a configured stamper supplied to the kernel", () => {
+        test("an HSTS-enabled stamper emits Strict-Transport-Security on a secure request — the opt-in reaches the wire through kernel finalisation", async () => {
+            const router = new Router();
+            const hstsEnabledStamper = new SecurityHeaderStamper(
+                new SecurityHeadersConfigurationNormaliser().normalise({ hsts: {} })
+            );
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
+                securityHeaderStamper: hstsEnabledStamper,
+            });
+
+            router.get("/pinned", (context) => context.response.text("pinned"));
+            router.compile(createTestServiceContainer());
+
+            const response = await httpKernel.handle(createRequestContext("/pinned"));
+
+            expect(response.headers.get("Strict-Transport-Security")).toBe(STANDARD_HSTS_VALUE);
+            expectDefaultSecurityHeaders(response);
+        });
+
+        test("an HSTS-enabled stamper still emits no Strict-Transport-Security over plain HTTP — the secure gate holds even once opted in", async () => {
+            const router = new Router();
+            const hstsEnabledStamper = new SecurityHeaderStamper(
+                new SecurityHeadersConfigurationNormaliser().normalise({ hsts: {} })
+            );
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
+                securityHeaderStamper: hstsEnabledStamper,
+            });
+
+            router.get("/pinned", (context) => context.response.text("pinned"));
+            router.compile(createTestServiceContainer());
+
+            const response = await httpKernel.handle(createInsecureRequestContext("/pinned"));
+
+            expect(response.headers.get("Strict-Transport-Security")).toBeNull();
+            expectDefaultSecurityHeaders(response);
+        });
+
         test("a stamper normalised with a Content-Security-Policy emits the CSP alongside the four defaults", async () => {
             const router = new Router();
             const configuredStamper = new SecurityHeaderStamper(

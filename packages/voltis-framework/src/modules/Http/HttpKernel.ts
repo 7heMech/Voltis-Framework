@@ -175,18 +175,22 @@ export class HttpKernel
 
             if (routeResolveResult.status === "matched")
             {
-                this.enforceBodySizeLimit(
-                    context,
-                    routeResolveResult.handle.definition.metadata.bodyLimit.maxBytes
-                );
-
                 // Stash the route's security-headers metadata on the context
-                // now — the resolve result is local to this method, and the
+                // FIRST — the resolve result is local to this method, and the
                 // finalisation stamp needs the `.withoutSecurityHeaders()`
-                // opt-out on every exit path, error renders included.
+                // opt-out on every exit path, error renders included. The
+                // body-size gate below throws synchronously (the
+                // Content-Length pre-check), so recording the state after it
+                // would stamp the full default set onto that 413 even though
+                // the route opted out.
                 this.securityHeaderStamper.prepareRequestState(
                     context,
                     routeResolveResult.handle.definition.metadata.securityHeaders
+                );
+
+                this.enforceBodySizeLimit(
+                    context,
+                    routeResolveResult.handle.definition.metadata.bodyLimit.maxBytes
                 );
             }
 

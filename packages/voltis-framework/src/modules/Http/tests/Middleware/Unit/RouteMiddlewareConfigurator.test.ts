@@ -32,15 +32,15 @@ class TestRouteMiddlewareConfigurator extends RouteMiddlewareConfigurator
 {
     public constructor(routeMutationGuard: RouteMutationGuard)
     {
-        super(
-            createEmptyRouteMiddlewareDefinition(),
-            createEmptyRouteInputTransformsDefinition(),
-            createInheritedRouteCorsDefinition(),
-            createInheritedRouteSecurityHeadersDefinition(),
-            [],
-            createInheritedRouteBodyLimit(),
-            routeMutationGuard
-        );
+        super({
+            middleware: createEmptyRouteMiddlewareDefinition(),
+            inputTransforms: createEmptyRouteInputTransformsDefinition(),
+            cors: createInheritedRouteCorsDefinition(),
+            securityHeaders: createInheritedRouteSecurityHeadersDefinition(),
+            produces: [],
+            bodyLimit: createInheritedRouteBodyLimit(),
+            mutationGuard: routeMutationGuard,
+        });
     }
 
     public get middlewareDefinition()

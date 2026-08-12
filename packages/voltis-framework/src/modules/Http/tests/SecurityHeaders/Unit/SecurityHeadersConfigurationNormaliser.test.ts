@@ -52,10 +52,20 @@ function expectRejection(configuration: unknown, ...expectedMessageFragments: st
 
 describe("SecurityHeadersConfigurationNormaliser", () => {
     describe("default output shape", () => {
-        test("normalise(undefined) yields exactly the four default pairs in the fixed order plus the one-year HSTS policy", () => {
+        test("normalise(undefined) yields exactly the four default pairs in the fixed order, with HSTS null — the header is opt-in", () => {
             const policy = normaliser.normalise(undefined);
 
             expect(headerTuplesOf(policy)).toEqual(expectedDefaultHeaderTuples);
+
+            // HSTS pins browsers to HTTPS for a chosen duration — a deployment
+            // promise the framework must never make for an app that configured
+            // nothing, so the zero-config policy carries no HSTS at all.
+            expect(policy.hsts).toBeNull();
+        });
+
+        test("hsts: {} is the opt-in — an empty options object enables the standard one-year policy with includeSubDomains", () => {
+            const policy = normaliser.normalise({ hsts: {} });
+
             expect(policy.hsts).toEqual({
                 value: "max-age=31536000; includeSubDomains",
                 maxAgeSeconds: 31_536_000,
@@ -69,7 +79,9 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
         });
 
         test("the normalised artefact is frozen at every level — the policy, the headers list, each pair, and the hsts object", () => {
-            const policy = normaliser.normalise(undefined);
+            // hsts is opted in here so the freeze assertion lands on a real
+            // object — Object.isFrozen(null) is vacuously true.
+            const policy = normaliser.normalise({ hsts: {} });
 
             expect(Object.isFrozen(policy)).toBe(true);
             expect(Object.isFrozen(policy.headers)).toBe(true);
@@ -251,7 +263,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
                 false,
                 "The 'http.securityHeaders' config value",
                 "must be an options object",
-                "disable individual headers with false on their own keys",
+                "disable individual headers with false (or null) on their own keys",
                 "but got false."
             );
         });
@@ -284,10 +296,13 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
         });
 
         test("rejects an array — typeof [] is 'object', so only the array check separates it from a valid block", () => {
+            // The rendered offender is pinned as JSON: bare String([]) is the
+            // empty string, which would leave the message ending in "got ."
             expectRejection(
                 [],
                 "The 'http.securityHeaders' config value",
-                "must be an options object"
+                "must be an options object",
+                "but got []."
             );
         });
 
@@ -315,7 +330,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { contentTypeOptions: "sniff" },
                 "The 'http.securityHeaders.contentTypeOptions' config value",
-                "must be false or the literal 'nosniff'",
+                "must be false, null, or the literal 'nosniff'",
                 "but got 'sniff'."
             );
         });
@@ -324,7 +339,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { contentTypeOptions: "NOSNIFF" },
                 "The 'http.securityHeaders.contentTypeOptions' config value",
-                "must be false or the literal 'nosniff'",
+                "must be false, null, or the literal 'nosniff'",
                 "but got 'NOSNIFF'."
             );
         });
@@ -333,7 +348,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { contentTypeOptions: true },
                 "The 'http.securityHeaders.contentTypeOptions' config value",
-                "must be false or the literal 'nosniff'",
+                "must be false, null, or the literal 'nosniff'",
                 "but got true."
             );
         });
@@ -344,7 +359,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { frameOptions: "sameorigin" },
                 "The 'http.securityHeaders.frameOptions' config value",
-                "must be false, 'DENY', or 'SAMEORIGIN'",
+                "must be false, null, 'DENY', or 'SAMEORIGIN'",
                 "but got 'sameorigin'."
             );
         });
@@ -353,7 +368,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { frameOptions: "ALLOW-FROM https://x" },
                 "The 'http.securityHeaders.frameOptions' config value",
-                "must be false, 'DENY', or 'SAMEORIGIN'",
+                "must be false, null, 'DENY', or 'SAMEORIGIN'",
                 "but got 'ALLOW-FROM https://x'."
             );
         });
@@ -362,7 +377,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { frameOptions: 42 },
                 "The 'http.securityHeaders.frameOptions' config value",
-                "must be false, 'DENY', or 'SAMEORIGIN'",
+                "must be false, null, 'DENY', or 'SAMEORIGIN'",
                 "but got 42."
             );
         });
@@ -373,7 +388,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { referrerPolicy: "no-referer" },
                 "The 'http.securityHeaders.referrerPolicy' config value",
-                "must be false or a valid Referrer-Policy token",
+                "must be false, null, or a valid Referrer-Policy token",
                 "but got 'no-referer'."
             );
         });
@@ -382,7 +397,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { referrerPolicy: "unsafe_url" },
                 "The 'http.securityHeaders.referrerPolicy' config value",
-                "must be false or a valid Referrer-Policy token",
+                "must be false, null, or a valid Referrer-Policy token",
                 "but got 'unsafe_url'."
             );
         });
@@ -402,7 +417,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { xssProtection: "1" },
                 "The 'http.securityHeaders.xssProtection' config value",
-                "must be false or the literal '0'",
+                "must be false, null, or the literal '0'",
                 "but got '1'."
             );
         });
@@ -411,18 +426,18 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { xssProtection: 0 },
                 "The 'http.securityHeaders.xssProtection' config value",
-                "must be false or the literal '0'",
+                "must be false, null, or the literal '0'",
                 "but got 0."
             );
         });
     });
 
     describe("rejection: hsts (the block itself)", () => {
-        test("rejects the number 42 — hsts must be false or an options object", () => {
+        test("rejects the number 42 — hsts must be false, null, or an options object", () => {
             expectRejection(
                 { hsts: 42 },
                 "The 'http.securityHeaders.hsts' config value",
-                "must be false or an options object",
+                "must be false, null, or an options object",
                 "but got 42."
             );
         });
@@ -431,16 +446,98 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { hsts: "on" },
                 "The 'http.securityHeaders.hsts' config value",
-                "must be false or an options object",
+                "must be false, null, or an options object",
                 "but got 'on'."
             );
         });
 
         test("rejects an array — typeof [] is 'object' but an array is not an options object", () => {
+            // JSON rendering keeps the array visible: String([]) would erase it.
             expectRejection(
                 { hsts: [] },
                 "The 'http.securityHeaders.hsts' config value",
-                "must be false or an options object"
+                "must be false, null, or an options object",
+                "but got []."
+            );
+        });
+    });
+
+    describe("null as the per-key off-switch", () => {
+        test("every top-level key set to null disables exactly that header — null and false are interchangeable off-switches", () => {
+            const policy = normaliser.normalise({
+                contentTypeOptions: null,
+                frameOptions: null,
+                referrerPolicy: null,
+                xssProtection: null,
+                hsts: null,
+                contentSecurityPolicy: null,
+                permissionsPolicy: null,
+            });
+
+            expect(headerTuplesOf(policy)).toEqual([]);
+            expect(policy.hsts).toBeNull();
+        });
+
+        test("hsts.maxAgeSeconds: null switches HSTS off entirely — no policy exists without a max-age, and null must never coerce to the one-year default", () => {
+            // Regression pin: a bare `??` default would silently read null as
+            // "absent" and enable a year-long policy the author explicitly
+            // nulled out.
+            const policy = normaliser.normalise({ hsts: { maxAgeSeconds: null } });
+
+            expect(policy.hsts).toBeNull();
+        });
+
+        test("hsts.includeSubDomains: null reads as that option off — the built value carries no includeSubDomains directive", () => {
+            const policy = normaliser.normalise({ hsts: { maxAgeSeconds: 600, includeSubDomains: null } });
+
+            expect(policy.hsts?.value).toBe("max-age=600");
+            expect(policy.hsts?.includeSubDomains).toBe(false);
+        });
+
+        test("hsts.preload: null reads as preload off — no '; preload' token is appended", () => {
+            const policy = normaliser.normalise({
+                hsts: { maxAgeSeconds: 31_536_000, preload: null },
+            });
+
+            expect(policy.hsts?.value).toBe("max-age=31536000; includeSubDomains");
+            expect(policy.hsts?.preload).toBe(false);
+        });
+
+        test("contentSecurityPolicy.policy: null switches CSP off — no policy string means no header, never an empty one", () => {
+            const policy = normaliser.normalise({ contentSecurityPolicy: { policy: null } });
+
+            expect(headerTuplesOf(policy)).toEqual(expectedDefaultHeaderTuples);
+        });
+
+        test("contentSecurityPolicy.reportOnly: null reads as report-only off — the ENFORCING header name is emitted", () => {
+            const policy = normaliser.normalise({
+                contentSecurityPolicy: { policy: "default-src 'self'", reportOnly: null },
+            });
+
+            expect(headerTuplesOf(policy)).toContainEqual(["Content-Security-Policy", "default-src 'self'"]);
+        });
+    });
+
+    describe("rejection: contentSecurityPolicy.policy non-string types", () => {
+        // These pin the `typeof value === "string"` half of the header-safe
+        // guard directly: without it, the regex's implicit coercion would let
+        // a number or a single-element array of a valid policy slip through
+        // as its stringified form.
+        test("rejects the number 42 — a policy must be a string, and the unquoted rendering pins the type mistake", () => {
+            expectRejection(
+                { contentSecurityPolicy: { policy: 42 } },
+                "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
+                "must be a non-empty header-safe string",
+                "but got 42."
+            );
+        });
+
+        test("rejects a single-element array carrying a valid policy — String() coercion would make it regex-match, the type guard must refuse it first", () => {
+            expectRejection(
+                { contentSecurityPolicy: { policy: ["default-src 'self'"] } },
+                "The 'http.securityHeaders.contentSecurityPolicy.policy' config value",
+                "must be a non-empty header-safe string",
+                "but got [\"default-src 'self'\"]."
             );
         });
     });
@@ -532,7 +629,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { contentSecurityPolicy: 42 },
                 "The 'http.securityHeaders.contentSecurityPolicy' config value",
-                "must be false or an options object with a 'policy' string",
+                "must be false, null, or an options object with a 'policy' string",
                 "but got 42."
             );
         });
@@ -541,7 +638,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { contentSecurityPolicy: true },
                 "The 'http.securityHeaders.contentSecurityPolicy' config value",
-                "must be false or an options object with a 'policy' string",
+                "must be false, null, or an options object with a 'policy' string",
                 "but got true."
             );
         });
@@ -677,7 +774,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { permissionsPolicy: "" },
                 "The 'http.securityHeaders.permissionsPolicy' config value",
-                "must be false or a non-empty header-safe string",
+                "must be false, null, or a non-empty header-safe string",
                 "but got ''."
             );
         });
@@ -694,7 +791,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { permissionsPolicy: " " },
                 "The 'http.securityHeaders.permissionsPolicy' config value",
-                "must be false or a non-empty header-safe string",
+                "must be false, null, or a non-empty header-safe string",
                 "but got ' '."
             );
         });
@@ -707,7 +804,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { permissionsPolicy: `camera=()${carriageReturnLineFeed}X-Evil: 1` },
                 "The 'http.securityHeaders.permissionsPolicy' config value",
-                "must be false or a non-empty header-safe string"
+                "must be false, null, or a non-empty header-safe string"
             );
         });
 
@@ -721,7 +818,7 @@ describe("SecurityHeadersConfigurationNormaliser", () => {
             expectRejection(
                 { permissionsPolicy: emojiPolicy },
                 "The 'http.securityHeaders.permissionsPolicy' config value",
-                "must be false or a non-empty header-safe string"
+                "must be false, null, or a non-empty header-safe string"
             );
         });
     });
