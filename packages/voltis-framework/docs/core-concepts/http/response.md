@@ -107,7 +107,7 @@ return context.response
 
 The bulk mutators are atomic: the whole batch is validated first, so one invalid header name or value throws a `TypeError` naming the offending header (the platform's original error rides on `cause`) and leaves the response's headers exactly as they were — nothing is applied partially. The rejected *value* is never echoed in the message, so an injection payload cannot ride an error into your logs. Each record entry follows the same semantics as its single-header counterpart, and a record carries at most one value per name, so appending several values to the *same* header remains repeated `appendHeader` calls.
 
-Because every mutator returns `this`, header configuration and the body helper read as one fluent statement. Framework middleware (CORS, response timing, the auto-stamped `Date` header) also writes to this same instance on the way out — which is exactly why handlers must return `context.response` rather than a fresh object.
+Because every mutator returns `this`, header configuration and the body helper read as one fluent statement. Framework middleware and finalisation (CORS, response timing, the auto-stamped `Date` header, the [default security headers](./security-headers.md)) also write to this same instance on the way out — which is exactly why handlers must return `context.response` rather than a fresh object. The security-header stamp is set-if-absent, so any header you write here always wins over the framework default.
 
 For the date-oriented header helpers — `lastModified()`, `expires()`, and `date()` — see [Headers](./headers.md).
 
@@ -189,6 +189,7 @@ The builder never hides the underlying primitives:
 - [Content Negotiation](./content-negotiation.md) — `respondTo`, `wantsJson()`, and serving the right representation per `Accept`.
 - [XML requests and responses](./xml.md) — `response.xml()` serialisation conventions and the hardened `request.xml()` parser.
 - [Headers](./headers.md) — the date-header helpers (`lastModified` / `expires` / `date`) and the auto-stamped `Date` response header.
+- [Security response headers](./security-headers.md) — the secure-by-default header set stamped at finalisation; handler-set headers always win over it.
 - [Caching and conditional requests](./caching.md) — `etag()`, `cacheControl()` / `noStore()`, and the `isNotModified()` / `notModified()` 304 primitives.
 - [The Vary header](./vary.md) — the accumulating `response.vary()` / `getVary()`, and the `Accept` / `Origin` values content negotiation and CORS set on the response automatically.
 - [Routing — Route Handler Contract](../routing.md#route-handler-contract) — why every handler must return `context.response`.

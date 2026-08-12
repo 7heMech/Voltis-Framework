@@ -105,4 +105,55 @@ export const httpConfig: HttpConfigShape = {
         // eventStream(cb, { heartbeatIntervalMs }). Default 15000.
         heartbeatIntervalMs: env<number>('HTTP_SSE_HEARTBEAT_MS', 15000),
     },
+
+    // Default security response headers, stamped set-if-absent on EVERY response
+    // (success, error pages, 404s, HEAD, streamed responses). OPTIONAL — omit this
+    // whole block and these same secure defaults apply; it is spelled out here so
+    // each option is discoverable. Set a key to false (or null) to disable that
+    // header, opt a route out entirely with .withoutSecurityHeaders(), and a
+    // header your own code sets always wins over the stamp. A malformed value
+    // fails the boot.
+    securityHeaders: {
+        // Browsers must trust the declared Content-Type and never sniff a
+        // response into a different type ('nosniff' is the header's only value).
+        contentTypeOptions: 'nosniff',
+
+        // Who may embed your pages in a frame — the clickjacking defence.
+        // 'SAMEORIGIN' allows your own origin; 'DENY' blocks all framing.
+        frameOptions: 'SAMEORIGIN',
+
+        // How much of the URL leaks in the Referer header: full URLs same-origin,
+        // origin only cross-origin, nothing on HTTPS→HTTP downgrades.
+        referrerPolicy: 'strict-origin-when-cross-origin',
+
+        // Keeps the legacy browser XSS auditor explicitly disabled ('0' is the
+        // only accepted value or false to remove the header).
+        xssProtection: '0',
+
+        // HSTS — OFF by default, and deliberately so: it pins every visitor's
+        // browser to HTTPS-only for maxAgeSeconds, a promise about YOUR
+        // deployment the framework will not make for you. Enable it once HTTPS
+        // is genuinely in place by replacing false with an options object —
+        // {} takes the standard policy (one year, includeSubDomains):
+        //
+        //     hsts: { maxAgeSeconds: 31536000, includeSubDomains: true, preload: false },
+        //
+        // Two things to understand BEFORE enabling. includeSubDomains reaches
+        // EVERY *.your-domain — including sibling services you may not own; a
+        // legacy HTTP subdomain goes dark for every visitor who has hit this
+        // app, and the only rollback is serving max-age=0 and waiting for
+        // revisits. Set it false when subdomains are not uniformly HTTPS. And
+        // behind a TLS-terminating proxy (nginx), also set TRUSTED_PROXIES so
+        // X-Forwarded-Proto is honoured, or the header never fires (the boot
+        // warns about that exact misconfiguration). preload stays opt-in even
+        // then: preload-list inclusion is effectively irreversible.
+        hsts: false,
+
+        // Off until you write a policy — a CSP is app-specific. Start with
+        // { policy: "default-src 'self'", reportOnly: true } to trial one.
+        contentSecurityPolicy: false,
+
+        // Off until you write a policy, e.g. 'camera=(), microphone=()'.
+        permissionsPolicy: false,
+    },
 };

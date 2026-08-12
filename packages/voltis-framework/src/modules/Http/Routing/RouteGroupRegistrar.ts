@@ -10,6 +10,9 @@ import {
     cloneRouteCorsDefinition,
     createInheritedRouteCorsDefinition,
 } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import { cloneRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/cloneRouteSecurityHeadersDefinition";
+import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
+import { GroupSecurityHeadersOptOutError } from "@voltis/modules/Http/SecurityHeaders/Errors/GroupSecurityHeadersOptOutError";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import {
@@ -61,14 +64,15 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         metadata: RouteGroupMetadata
     )
     {
-        super(
-            metadata.middleware,
-            metadata.inputTransforms,
-            metadata.cors,
-            metadata.produces,
-            metadata.bodyLimit,
-            routeMutationGuard
-        );
+        super({
+            middleware: metadata.middleware,
+            inputTransforms: metadata.inputTransforms,
+            cors: metadata.cors,
+            securityHeaders: metadata.securityHeaders,
+            produces: metadata.produces,
+            bodyLimit: metadata.bodyLimit,
+            mutationGuard: routeMutationGuard,
+        });
         this.routeDefinitionRegistrar = routeDefinitionRegistrar;
         this.metadata = metadata;
     }
@@ -87,6 +91,7 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             middleware: createEmptyRouteMiddlewareDefinition(),
             inputTransforms: createEmptyRouteInputTransformsDefinition(),
             cors: createInheritedRouteCorsDefinition(),
+            securityHeaders: createInheritedRouteSecurityHeadersDefinition(),
             produces: [],
             bodyLimit: createInheritedRouteBodyLimit(),
             allowEncodedSlashes: false,
@@ -177,6 +182,23 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         return this;
     }
 
+    /**
+     * Group-level security-header opt-out is deliberately unsupported. The
+     * group snapshots its state into each route at registration (the clone
+     * in `createRouteDefinitionMetadata`), so a call here would cover only
+     * the routes declared after it — statement position silently deciding a
+     * security surface. Fails loud at registration instead: the opt-out
+     * lives on the route builder (`group.get(...).withoutSecurityHeaders()`).
+     *
+     * TODO: group-level opt-out is planned as a `RouteGroupOptions` key —
+     * applied at group creation, before any route registers, so no ordering
+     * trap exists — alongside the wider per-route security-header overrides.
+     */
+    public override withoutSecurityHeaders(): never
+    {
+        throw new GroupSecurityHeadersOptOutError();
+    }
+
     private registerGroupedRoute(method: HttpMethod, path: string, handler: RouteHandler): RouteDefinitionBuilder
     {
         const resolvedRoutePath = joinRoutePaths(this.metadata.prefix, path);
@@ -194,16 +216,17 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             routeDefinitionMetadata
         );
 
-        return new RouteDefinitionBuilder(
-            routeDefinitionMetadata.middleware,
-            routeDefinitionMetadata.inputTransforms,
-            routeDefinitionMetadata.cors,
-            produces,
-            routeDefinitionMetadata.bodyLimit,
-            this.routeMutationGuard,
-            (routeName) => { routeDefinitionMetadata.name = routeName; },
-            () => { routeDefinitionMetadata.allowEncodedSlashes = true; }
-        );
+        return new RouteDefinitionBuilder({
+            middleware: routeDefinitionMetadata.middleware,
+            inputTransforms: routeDefinitionMetadata.inputTransforms,
+            cors: routeDefinitionMetadata.cors,
+            securityHeaders: routeDefinitionMetadata.securityHeaders,
+            produces: produces,
+            bodyLimit: routeDefinitionMetadata.bodyLimit,
+            mutationGuard: this.routeMutationGuard,
+            assignRouteName: (routeName) => { routeDefinitionMetadata.name = routeName; },
+            enableEncodedSlashes: () => { routeDefinitionMetadata.allowEncodedSlashes = true; },
+        });
     }
 
     private createRouteDefinitionMetadata(produces: string[]): RouteDefinitionMetadata
@@ -222,6 +245,12 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             // into its siblings — mirrors the middleware clone above.
             inputTransforms: cloneRouteInputTransformsDefinition(this.metadata.inputTransforms),
             cors: cloneRouteCorsDefinition(this.metadata.cors),
+            // Cloned so a route's own `.withoutSecurityHeaders()` cannot
+            // leak into its siblings — the cors clone above is the parallel.
+            // The group's own holder always stays INHERIT (the group-level
+            // opt-out throws); this clone is the inheritance channel the
+            // planned `RouteGroupOptions` opt-out will flow through.
+            securityHeaders: cloneRouteSecurityHeadersDefinition(this.metadata.securityHeaders),
             produces: produces,
             // Cloned so a route's own `.maxBodySize(...)` cannot leak into
             // its siblings — the produces/cors isolation rule.
@@ -270,6 +299,10 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             middleware: childGroupMiddlewareDefinition,
             inputTransforms: cloneRouteInputTransformsDefinition(this.metadata.inputTransforms),
             cors: cloneRouteCorsDefinition(this.metadata.cors),
+            // Cloned for ownership like every other holder. Always INHERIT
+            // today (the group-level opt-out throws); the channel the
+            // planned `RouteGroupOptions` opt-out will inherit through.
+            securityHeaders: cloneRouteSecurityHeadersDefinition(this.metadata.securityHeaders),
             // Child groups accumulate produced types from the parent, mirroring
             // middleware inheritance.
             produces: [...this.metadata.produces, ...(groupOptions.produces ?? [])],

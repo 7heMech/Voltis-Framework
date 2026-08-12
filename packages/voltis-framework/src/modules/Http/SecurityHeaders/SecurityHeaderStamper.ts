@@ -1,0 +1,188 @@
+import type { Context } from "@voltis/modules/Http/Context";
+import type { HttpResponse } from "@voltis/modules/Http/HttpResponse";
+import type { NormalisedSecurityHeadersPolicy } from "@voltis/modules/Http/SecurityHeaders/Config/SecurityHeadersConfig";
+import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
+import { SecurityHeaderName } from "@voltis/modules/Http/SecurityHeaders/Enums/SecurityHeaderName";
+import { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
+import type { RouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Types/RouteSecurityHeaders";
+
+// Context state key carrying the matched route's security-headers metadata
+// from dispatch to finalisation — the `corsRequestStateKey` pattern. The
+// kernel has no route-metadata access at finalisation (the resolve result is
+// local to `handle()`), and the state map deliberately survives the error
+// path's `response.reset()`, so a route-level opt-out covers the route's
+// error renders too.
+const securityHeadersRouteStateKey = "__voltis_security_headers_route_state__";
+
+// Context state key carrying the security-family header values captured off
+// the response immediately before an error path's `response.reset()`. The
+// state map survives the reset while the Headers instance does not, so the
+// finalisation stamp can restore what the app had already written onto the
+// error render.
+const preservedSecurityHeadersStateKey = "__voltis_security_headers_preserved_values__";
+
+/**
+ * Stamps the framework's default security response headers at response
+ * finalisation. Holds the frozen policy the configuration normaliser
+ * produced at boot and applies it **set-if-absent**: a header the handler
+ * (or any middleware) already wrote is never overwritten, which is the
+ * per-header override mechanism — `.withoutSecurityHeaders()` on a route
+ * is the full opt-out.
+ *
+ * The override mechanism holds on error paths too: the kernel captures any
+ * security-family values already written to the response immediately before
+ * each `response.reset()` (via `preserveSecurityHeadersBeforeReset`), and
+ * the stamp restores them set-if-absent — a handler that tightened a header
+ * keeps that value on its own error response instead of downgrading to the
+ * configured policy.
+ *
+ * HSTS is kept apart from the unconditional pairs because its emission is
+ * gated on the request being secure (`request.secure()`); browsers ignore
+ * `Strict-Transport-Security` on plain-HTTP responses. Requests with no
+ * route state (404/405, preflights, the automatic OPTIONS courtesy,
+ * pre-route failures) always receive the defaults — absence of a matched
+ * route never means absence of hardening.
+ */
+export class SecurityHeaderStamper
+{
+    private readonly policy: NormalisedSecurityHeadersPolicy;
+
+    public constructor(policy: NormalisedSecurityHeadersPolicy)
+    {
+        this.policy = policy;
+    }
+
+    /**
+     * A stamper carrying the secure defaults (no `securityHeaders` config
+     * block) — the fallback for headless and test kernels, mirroring what
+     * a zero-config production boot produces.
+     */
+    public static withDefaultPolicy(): SecurityHeaderStamper
+    {
+        return new SecurityHeaderStamper(new SecurityHeadersConfigurationNormaliser().normalise(undefined));
+    }
+
+    /**
+     * Records the matched route's security-headers metadata on the request
+     * context so `stampResponse` can honour a `.withoutSecurityHeaders()`
+     * opt-out at finalisation. Called by the kernel once a route matches;
+     * never called for unmatched requests, which therefore stamp defaults.
+     */
+    public prepareRequestState(context: Context, routeSecurityHeaders: RouteSecurityHeadersDefinition): void
+    {
+        context.set(securityHeadersRouteStateKey, routeSecurityHeaders);
+    }
+
+    /**
+     * Captures the security-family header values already written to the
+     * response — by the handler, a middleware, or an earlier render — into
+     * context state, so `stampResponse` can restore them after the error
+     * path's `response.reset()` wipes the Headers instance. The kernel
+     * calls this immediately before every reset.
+     *
+     * Only the names in {@link SecurityHeaderName} are captured:
+     * preservation restores the app's own hardening choices onto the error
+     * render, never arbitrary response state — everything else the reset
+     * discards stays discarded. On repeated captures (cascading failures)
+     * the newest value wins per header, and a header only an earlier
+     * capture saw is kept.
+     */
+    public preserveSecurityHeadersBeforeReset(context: Context, response: HttpResponse): void
+    {
+        const previouslyPreserved = context.get<Record<string, string>>(preservedSecurityHeadersStateKey);
+        const preservedValues: Record<string, string> = { ...(previouslyPreserved ?? {}) };
+
+        for (const headerName of Object.values(SecurityHeaderName))
+        {
+            const writtenValue = response.headers.get(headerName);
+
+            if (writtenValue !== null)
+            {
+                preservedValues[headerName] = writtenValue;
+            }
+        }
+
+        if (Object.keys(preservedValues).length === 0)
+        {
+            return;
+        }
+
+        context.set(preservedSecurityHeadersStateKey, Object.freeze(preservedValues));
+    }
+
+    /**
+     * The finalisation-step stamp. Runs on every response the kernel
+     * funnels through `finaliseResponse` — success, error renders, 404/405,
+     * HEAD, streamed and SSE responses alike. Safe on every error path:
+     * `request.secure()` resolves via `ForwardedHeaderResolver`, which
+     * never throws.
+     *
+     * Order matters: values preserved from before an error reset are
+     * restored FIRST, set-if-absent, so an error render's own writes still
+     * win over the failed response's. The restore runs even for a
+     * `.withoutSecurityHeaders()` route — preserved values are the app's
+     * own writes, not framework policy, and the opt-out only suppresses the
+     * policy stamp that follows.
+     */
+    public stampResponse(context: Context, response: HttpResponse): void
+    {
+        this.restorePreservedSecurityHeaders(context, response.headers);
+
+        const routeState = context.get<RouteSecurityHeadersDefinition>(securityHeadersRouteStateKey);
+
+        if (routeState !== undefined && routeState.mode === RouteSecurityHeadersMode.DISABLED)
+        {
+            return;
+        }
+
+        this.applyToHeaders(response.headers, context.request.secure());
+    }
+
+    /**
+     * The transport-usable core: set-if-absent over the policy's pairs,
+     * then HSTS when the connection is secure. Exposed separately so
+     * responses built outside the kernel (the server's drain-guard 503 and
+     * last-resort 500) carry the same hardening, gated on the server's
+     * bound scheme since no request context exists there.
+     */
+    public applyToHeaders(headers: Headers, isSecure: boolean): void
+    {
+        for (const headerPair of this.policy.headers)
+        {
+            if (headers.has(headerPair.name) === false)
+            {
+                headers.set(headerPair.name, headerPair.value);
+            }
+        }
+
+        const hstsPolicy = this.policy.hsts;
+
+        if (isSecure && hstsPolicy !== null && headers.has(SecurityHeaderName.StrictTransportSecurity) === false)
+        {
+            headers.set(SecurityHeaderName.StrictTransportSecurity, hstsPolicy.value);
+        }
+    }
+
+    /**
+     * Re-applies the values `preserveSecurityHeadersBeforeReset` captured,
+     * set-if-absent — a header the current (error) render wrote explicitly
+     * always beats the value preserved off the response it replaced.
+     */
+    private restorePreservedSecurityHeaders(context: Context, headers: Headers): void
+    {
+        const preservedValues = context.get<Record<string, string>>(preservedSecurityHeadersStateKey);
+
+        if (preservedValues === undefined)
+        {
+            return;
+        }
+
+        for (const [headerName, preservedValue] of Object.entries(preservedValues))
+        {
+            if (headers.has(headerName) === false)
+            {
+                headers.set(headerName, preservedValue);
+            }
+        }
+    }
+}

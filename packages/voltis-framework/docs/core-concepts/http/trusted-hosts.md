@@ -158,3 +158,4 @@ See [Exception handling](../exception-handling.md) for the handler contract.
 - [Request](./request.md) — `request.host()` and the rest of the request surface.
 - [Request size limits](./request-size-limits.md) — `maxBodySize`, the required request-body cap that shares `config/http.ts` with the host allowlist.
 - [Exception handling](../exception-handling.md) — mapping `UntrustedHostException` to a custom handler.
+- [Security response headers](./security-headers.md) — the sibling hardening feature in the same `config/http.ts`: the secure-by-default response-header set.

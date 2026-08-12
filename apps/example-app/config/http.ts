@@ -105,4 +105,56 @@ export const httpConfig: HttpConfigShape = {
         // eventStream(cb, { heartbeatIntervalMs }). Default 15000.
         heartbeatIntervalMs: env<number>('HTTP_SSE_HEARTBEAT_MS', 15000),
     },
+
+    // Default security response headers, stamped set-if-absent on EVERY response
+    // (success, error pages, 404s, HEAD, streamed responses). OPTIONAL — omit this
+    // whole block and the framework's secure defaults apply — EXCEPT hsts and
+    // permissionsPolicy below, which this app enables deliberately (both are off
+    // by default; deleting the block would drop them from every response). It is
+    // spelled out here so each option is discoverable. Set a key to false (or
+    // null) to disable that header, opt a route out entirely with
+    // .withoutSecurityHeaders(), and a header your own code sets always wins
+    // over the stamp. A malformed value fails the boot.
+    securityHeaders: {
+        // Browsers must trust the declared Content-Type and never sniff a
+        // response into a different type ('nosniff' is the header's only value).
+        contentTypeOptions: 'nosniff',
+
+        // Who may embed your pages in a frame — the clickjacking defence.
+        // 'SAMEORIGIN' allows your own origin; 'DENY' blocks all framing.
+        frameOptions: 'SAMEORIGIN',
+
+        // How much of the URL leaks in the Referer header: full URLs same-origin,
+        // origin only cross-origin, nothing on HTTPS→HTTP downgrades.
+        referrerPolicy: 'strict-origin-when-cross-origin',
+
+        // Keeps the legacy browser XSS auditor explicitly disabled ('0' is the
+        // only accepted value or false to remove the header).
+        xssProtection: '0',
+
+        // HSTS — OFF by default framework-wide (the template ships false); the
+        // example-app enables the standard policy deliberately so the e2e build
+        // smoke can pin the config → wire leg behind a trusted proxy. Emitted
+        // ONLY on requests that resolve as secure (X-Forwarded-Proto via
+        // TRUSTED_PROXIES). Before copying this into a real app, understand
+        // includeSubDomains: it reaches EVERY *.your-domain, including sibling
+        // services you may not own — see the template comment and the docs for
+        // the blast radius and the rollback story.
+        hsts: {
+            maxAgeSeconds: 31536000,     // one year
+            includeSubDomains: true,
+            preload: false,
+        },
+
+        // Off until you write a policy — a CSP is app-specific. Start with
+        // { policy: "default-src 'self'", reportOnly: true } to trial one.
+        contentSecurityPolicy: false,
+
+        // Deliberately CONFIGURED in the example-app (the template ships false):
+        // a locked-down policy the showcase routes demonstrate, and the value the
+        // e2e build smoke pins verbatim — a configured-only header is the proof
+        // that the DI resolve leg held, since the framework's default-policy
+        // fallback could never emit it.
+        permissionsPolicy: 'camera=(), microphone=(), geolocation=()',
+    },
 };

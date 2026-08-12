@@ -1,6 +1,7 @@
 import { HttpMethod } from "@voltis/modules/Http/Enums/HttpMethod";
 import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
 import type { RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import type { RouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Types/RouteSecurityHeaders";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import type { RouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
@@ -25,6 +26,12 @@ export type RouteDefinitionMetadata = {
     // `middleware.excluded`). Inherited/cloned alongside `middleware` for group support.
     readonly inputTransforms: RouteInputTransformsDefinition;
     readonly cors: RouteCorsDefinition;
+    // Per-route security-header opt-out holder (`inherit` = stamp the
+    // configured defaults, `disabled` = stamp nothing for this route,
+    // error renders included). Mutated via `.withoutSecurityHeaders()` on
+    // the route builder before compilation — the CORS pattern — and
+    // frozen by `Router.compile()`.
+    readonly securityHeaders: RouteSecurityHeadersDefinition;
     // Per-route body-size override holder (null maxBytes = inherit the
     // global `http.maxBodySize`). The route builder mutates this same
     // holder via `.maxBodySize(...)` before compilation — the CORS

@@ -38,6 +38,7 @@ import { PlainHandlerInvoker } from "@voltis/modules/Http/Routing/PlainHandlerIn
 import { asResolvedMiddlewareIdentity } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
 import { RequestBodyLimitGuard } from "@voltis/modules/Http/RequestBodyLimitGuard";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 
 export type HttpKernelOptions = {
     readonly router: Router;
@@ -58,6 +59,11 @@ export type HttpKernelOptions = {
     // finalisation. Omitted by headless/test kernels, which fall back to the
     // no-crypto plaintext manager; the real server supplies the configured one.
     readonly cookieManager?: CookieManager;
+    // Stamps the default security response headers at finalisation. Omitted
+    // by headless/test kernels, which fall back to the default policy —
+    // secure defaults stamp everywhere, mirroring a zero-config production
+    // boot; the real server supplies the configured one.
+    readonly securityHeaderStamper?: SecurityHeaderStamper;
 };
 
 /**
@@ -107,6 +113,7 @@ export class HttpKernel
     private readonly requestBodyLimitGuard: RequestBodyLimitGuard;
     private readonly globalMaxBodySize: number | null;
     private readonly cookieManager: CookieManager;
+    private readonly securityHeaderStamper: SecurityHeaderStamper;
 
     public constructor(options: HttpKernelOptions)
     {
@@ -130,6 +137,7 @@ export class HttpKernel
         this.requestBodyLimitGuard = new RequestBodyLimitGuard();
         this.globalMaxBodySize = options.globalMaxBodySize ?? null;
         this.cookieManager = options.cookieManager ?? CookieManager.plaintext();
+        this.securityHeaderStamper = options.securityHeaderStamper ?? SecurityHeaderStamper.withDefaultPolicy();
     }
 
     public async handle(context: Context): Promise<Response>
@@ -167,6 +175,19 @@ export class HttpKernel
 
             if (routeResolveResult.status === "matched")
             {
+                // Stash the route's security-headers metadata on the context
+                // FIRST — the resolve result is local to this method, and the
+                // finalisation stamp needs the `.withoutSecurityHeaders()`
+                // opt-out on every exit path, error renders included. The
+                // body-size gate below throws synchronously (the
+                // Content-Length pre-check), so recording the state after it
+                // would stamp the full default set onto that 413 even though
+                // the route opted out.
+                this.securityHeaderStamper.prepareRequestState(
+                    context,
+                    routeResolveResult.handle.definition.metadata.securityHeaders
+                );
+
                 this.enforceBodySizeLimit(
                     context,
                     routeResolveResult.handle.definition.metadata.bodyLimit.maxBytes
@@ -219,6 +240,12 @@ export class HttpKernel
         }
         catch (error)
         {
+            // Capture any security-family header values already written to
+            // the response BEFORE the reset wipes the Headers instance —
+            // the finalisation stamp restores them set-if-absent, so a
+            // handler that tightened a header (e.g. a stricter CSP) never
+            // downgrades to the configured policy on its own error render.
+            this.securityHeaderStamper.preserveSecurityHeadersBeforeReset(context, context.response);
             context.response.reset();
 
             const errorWasAlreadyReported = error instanceof AlreadyReportedError;
@@ -631,6 +658,13 @@ export class HttpKernel
 
         this.stampDateHeader(finalResponse);
 
+        // After the cookie flush (whose failure branch replaces the response's
+        // Headers instance via `reset()`) and before the HEAD branch, so HEAD
+        // responses carry the headers too. Restores any security-family values
+        // preserved from before an error reset first, then stamps the policy —
+        // both set-if-absent, like the Date stamp.
+        this.securityHeaderStamper.stampResponse(context, finalResponse);
+
         if (context.request.isMethod(HttpMethod.HEAD))
         {
             // A HEAD response carries no body, so a streamed body must be
@@ -692,9 +726,11 @@ export class HttpKernel
      * an unhandled rejection at finalisation: log it loudly and emit a clean
      * 500 instead. The manager builds and validates every header before
      * appending any, so a mid-flush failure leaves no partial Set-Cookie state;
-     * `reset()` then clears the response (and the jar), and the 500 renders
-     * NEGOTIATED through the default handler — HTML for a browser, JSON for an
-     * API client — the same as every other error rather than forced JSON.
+     * `reset()` then clears the response (and the jar) — security-family
+     * header values are captured first so the stamp restores them onto the
+     * 500 — and the 500 renders NEGOTIATED through the default handler —
+     * HTML for a browser, JSON for an API client — the same as every other
+     * error rather than forced JSON.
      */
     private async flushCookies(context: Context, response: HttpResponse): Promise<void>
     {
@@ -712,6 +748,7 @@ export class HttpKernel
                 }
             );
 
+            this.securityHeaderStamper.preserveSecurityHeadersBeforeReset(context, response);
             response.reset();
             this.exceptionHandler.renderServerError(context);
         }

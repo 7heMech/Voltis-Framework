@@ -319,3 +319,4 @@ Only parse after the read returns — a value that failed decryption or authenti
 - [Additional Authenticated Data (AAD)](../../encryption/aad.md) — the binding mechanism that ties an encrypted cookie to its name.
 - [Key rotation](../../encryption/key-rotation.md) — why a cookie encrypted under a rotated-out key reads as absent rather than failing.
 - [Request size limits](./request-size-limits.md) — the sibling byte-budget guard for request bodies, and the `ByteSize` helper.
+- [Security response headers](./security-headers.md) — the other secure-by-default block in the same `config/http.ts`: hardening headers stamped on every response.

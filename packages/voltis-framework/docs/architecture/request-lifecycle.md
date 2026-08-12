@@ -89,7 +89,7 @@ the `Context` and a `next` callback; calling `next()` descends to the next layer
 import type { Context, MiddlewareContract, MiddlewareNext } from "voltis/http";
 import type { HttpResponse } from "voltis/http";
 
-export class SecurityHeadersMiddleware implements MiddlewareContract
+export class RequestIdMiddleware implements MiddlewareContract
 {
     public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
     {
@@ -97,12 +97,14 @@ export class SecurityHeadersMiddleware implements MiddlewareContract
         const response = await next();
 
         // "after" phase — runs on the way back out, on the final response.
-        response.setHeader("X-Frame-Options", "DENY");
+        response.setHeader("X-Request-Id", crypto.randomUUID());
 
         return response;
     }
 }
 ```
+
+> Security headers like `X-Frame-Options` need no middleware of your own — the framework stamps a [secure default set](../core-concepts/http/security-headers.md) on every response at finalisation, and a handler- or middleware-written header always wins over it.
 
 Two shapes are idiomatic: **short-circuit** (return `context.response` without
 calling `next()` — e.g. an auth guard returning 401) and **continue-and-decorate**

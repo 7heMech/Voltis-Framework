@@ -4,6 +4,8 @@ import {
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
 import { CorsConfigurationNormaliser } from "@voltis/modules/Http/Cors/CorsConfigurationNormaliser";
 import { RouteCorsMode, type RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
+import type { RouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Types/RouteSecurityHeaders";
 import type { CorsConfig } from "@voltis/modules/Http/Cors/Types/CorsConfig";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
@@ -17,6 +19,24 @@ import type { MiddlewareRouteReference } from "@voltis/modules/Http/Middleware/T
 // A guard callback injected by the router to block mutations after route compilation.
 export type RouteMutationGuard = () => void;
 
+/**
+ * The mutable metadata handles a route configurator operates on, passed as
+ * one options object so every slot is self-naming at the construction site.
+ * Positional passing was retired deliberately: five of the slots are
+ * interchangeable-looking holder objects, and the compiler cannot catch a
+ * transposition of two same-shaped callbacks — a named field can never be
+ * handed the wrong neighbour silently.
+ */
+export type RouteMiddlewareConfiguratorOptions = {
+    readonly middleware: RouteMiddlewareDefinition;
+    readonly inputTransforms: RouteInputTransformsDefinition;
+    readonly cors: RouteCorsDefinition;
+    readonly securityHeaders: RouteSecurityHeadersDefinition;
+    readonly produces: string[];
+    readonly bodyLimit: RouteBodyLimit;
+    readonly mutationGuard: RouteMutationGuard;
+};
+
 const corsConfigurationNormaliser = new CorsConfigurationNormaliser();
 
 export abstract class RouteMiddlewareConfigurator
@@ -24,25 +44,20 @@ export abstract class RouteMiddlewareConfigurator
     protected readonly routeMiddlewareDefinition: RouteMiddlewareDefinition;
     protected readonly routeInputTransformsDefinition: RouteInputTransformsDefinition;
     protected readonly routeCorsDefinition: RouteCorsDefinition;
+    protected readonly routeSecurityHeadersDefinition: RouteSecurityHeadersDefinition;
     protected readonly routeProduces: string[];
     protected readonly routeBodyLimit: RouteBodyLimit;
     protected readonly routeMutationGuard: RouteMutationGuard;
 
-    protected constructor(
-        routeMiddlewareDefinition: RouteMiddlewareDefinition,
-        routeInputTransformsDefinition: RouteInputTransformsDefinition,
-        routeCorsDefinition: RouteCorsDefinition,
-        routeProduces: string[],
-        routeBodyLimit: RouteBodyLimit,
-        routeMutationGuard: RouteMutationGuard
-    )
+    protected constructor(options: RouteMiddlewareConfiguratorOptions)
     {
-        this.routeMiddlewareDefinition = routeMiddlewareDefinition;
-        this.routeInputTransformsDefinition = routeInputTransformsDefinition;
-        this.routeCorsDefinition = routeCorsDefinition;
-        this.routeProduces = routeProduces;
-        this.routeBodyLimit = routeBodyLimit;
-        this.routeMutationGuard = routeMutationGuard;
+        this.routeMiddlewareDefinition = options.middleware;
+        this.routeInputTransformsDefinition = options.inputTransforms;
+        this.routeCorsDefinition = options.cors;
+        this.routeSecurityHeadersDefinition = options.securityHeaders;
+        this.routeProduces = options.produces;
+        this.routeBodyLimit = options.bodyLimit;
+        this.routeMutationGuard = options.mutationGuard;
     }
 
     public middleware(...middlewareReferences: MiddlewareRouteReference[]): this
@@ -156,6 +171,29 @@ export abstract class RouteMiddlewareConfigurator
         this.routeMutationGuard();
         this.routeCorsDefinition.mode = RouteCorsMode.DISABLED;
         this.routeCorsDefinition.config = null;
+        return this;
+    }
+
+    /**
+     * Opt this route out of the framework's default security response
+     * headers (`X-Content-Type-Options`, `X-Frame-Options`,
+     * `Referrer-Policy`, `X-XSS-Protection`, HSTS, and any configured CSP /
+     * Permissions-Policy). The opt-out covers every response the route
+     * produces — error renders included. To change a single header's VALUE
+     * instead, set it on the response: the framework stamps set-if-absent,
+     * so a handler-written header always wins.
+     *
+     * The opt-out is per-route only: `RouteGroupRegistrar` overrides this
+     * method to throw, because a group snapshots its state into each route
+     * at registration and a group-level call would silently depend on
+     * statement order.
+     *
+     *     router.get("/embed", EmbedController.show).withoutSecurityHeaders();
+     */
+    public withoutSecurityHeaders(): this
+    {
+        this.routeMutationGuard();
+        this.routeSecurityHeadersDefinition.mode = RouteSecurityHeadersMode.DISABLED;
         return this;
     }
 }

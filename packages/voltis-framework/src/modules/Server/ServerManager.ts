@@ -6,6 +6,7 @@ import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProce
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import type { ResolvedStreamingConfig } from "@voltis/modules/Http/Streaming/Config/StreamingConfig";
 import type { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { Router } from "@voltis/modules/Http/main";
@@ -25,6 +26,9 @@ export type ServerManagerOptions = {
     readonly serviceContainer: ServiceContainer;
     readonly trustedProxyResolver: ForwardedHeaderResolver;
     readonly cookieManager: CookieManager;
+    // Stamps the default security response headers; SystemKernel always
+    // supplies one (configured, or the default policy on headless boots).
+    readonly securityHeaderStamper: SecurityHeaderStamper;
     // Threaded through to the per-request Context for `context.redirect`.
     // Optional — a headless boot with no HttpFrameworkModule has none.
     readonly urlGenerator?: UrlGenerator | undefined;
@@ -55,6 +59,7 @@ export class ServerManager
     private readonly serviceContainer: ServiceContainer;
     private readonly trustedProxyResolver: ForwardedHeaderResolver;
     private readonly cookieManager: CookieManager;
+    private readonly securityHeaderStamper: SecurityHeaderStamper;
     private readonly urlGenerator: UrlGenerator | undefined;
     private readonly hostname: string;
     private readonly port: number;
@@ -73,6 +78,7 @@ export class ServerManager
         this.serviceContainer = options.serviceContainer;
         this.trustedProxyResolver = options.trustedProxyResolver;
         this.cookieManager = options.cookieManager;
+        this.securityHeaderStamper = options.securityHeaderStamper;
         this.urlGenerator = options.urlGenerator;
         this.hostname = options.hostname;
         this.port = options.port;
@@ -94,6 +100,7 @@ export class ServerManager
             serviceContainer: this.serviceContainer,
             trustedProxyResolver: this.trustedProxyResolver,
             cookieManager: this.cookieManager,
+            securityHeaderStamper: this.securityHeaderStamper,
             urlGenerator: this.urlGenerator,
             exceptionHandlers: this.exceptionHandlers,
             globalMaxBodySize: this.globalMaxBodySize,

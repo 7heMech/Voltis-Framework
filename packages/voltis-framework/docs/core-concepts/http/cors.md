@@ -243,3 +243,4 @@ The admin group receives a tighter, role-specific policy while the global defaul
 - [The Vary header](./vary.md) — CORS sets `Vary: Origin` (and the preflight variants); this explains why, and how it accumulates with other `Vary` contributions instead of overwriting them.
 - [Routing — Automatic OPTIONS Responses](../routing.md#automatic-options-responses) — the framework's `204` + `Allow` answer for plain `OPTIONS` requests that are not preflights.
 - [Request](./request.md) — the typed query/body/route-param accessors and the full request input surface.
+- [Security response headers](./security-headers.md) — the other per-route header-policy opt-out (`.withoutSecurityHeaders()`, mirroring `.withoutCors()`); the two header sets are disjoint and never interact.

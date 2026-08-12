@@ -9,6 +9,7 @@ import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/Middlew
 import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
+import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
 import { DynamicRouteMatcher } from "@voltis/modules/Http/Routing/Dynamic/DynamicRouteMatcher";
 import type { CompiledRouteMatch } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
 import { materialiseMatchedRouteParameters } from "@voltis/modules/Http/Routing/Internal/CompiledRouteMatch";
@@ -142,6 +143,7 @@ function createRootRouteDefinitionMetadata(produces: string[]): RouteDefinitionM
         middleware: createEmptyRouteMiddlewareDefinition(),
         inputTransforms: createEmptyRouteInputTransformsDefinition(),
         cors: createInheritedRouteCorsDefinition(),
+        securityHeaders: createInheritedRouteSecurityHeadersDefinition(),
         produces: produces,
         bodyLimit: createInheritedRouteBodyLimit(),
         allowEncodedSlashes: false,
@@ -502,16 +504,17 @@ export class Router
 
         this.registerRouteDefinition(method, path, handler, routeDefinitionMetadata);
 
-        return new RouteDefinitionBuilder(
-            routeDefinitionMetadata.middleware,
-            routeDefinitionMetadata.inputTransforms,
-            routeDefinitionMetadata.cors,
-            produces,
-            routeDefinitionMetadata.bodyLimit,
-            this.ensureRoutesAreMutable.bind(this),
-            (routeName) => { routeDefinitionMetadata.name = routeName; },
-            () => { routeDefinitionMetadata.allowEncodedSlashes = true; }
-        );
+        return new RouteDefinitionBuilder({
+            middleware: routeDefinitionMetadata.middleware,
+            inputTransforms: routeDefinitionMetadata.inputTransforms,
+            cors: routeDefinitionMetadata.cors,
+            securityHeaders: routeDefinitionMetadata.securityHeaders,
+            produces: produces,
+            bodyLimit: routeDefinitionMetadata.bodyLimit,
+            mutationGuard: this.ensureRoutesAreMutable.bind(this),
+            assignRouteName: (routeName) => { routeDefinitionMetadata.name = routeName; },
+            enableEncodedSlashes: () => { routeDefinitionMetadata.allowEncodedSlashes = true; },
+        });
     }
 
     private registerRouteDefinition(
@@ -722,6 +725,7 @@ export class Router
             Object.freeze(routeDefinition.metadata.inputTransforms.excluded);
             Object.freeze(routeDefinition.metadata.inputTransforms);
             Object.freeze(routeDefinition.metadata.cors);
+            Object.freeze(routeDefinition.metadata.securityHeaders);
             Object.freeze(routeDefinition.metadata.produces);
             Object.freeze(routeDefinition.metadata.bodyLimit);
             Object.freeze(routeDefinition.metadata);

@@ -1,12 +1,20 @@
 import {
     RouteMiddlewareConfigurator,
-    type RouteMutationGuard,
+    type RouteMiddlewareConfiguratorOptions,
 } from "@voltis/modules/Http/Routing/Internal/RouteMiddlewareConfigurator";
 import { RouteName } from "@voltis/modules/Http/Routing/RouteName";
-import type { RouteBodyLimit } from "@voltis/modules/Http/Routing/Types/RouteBodyLimit";
-import type { RouteCorsDefinition } from "@voltis/modules/Http/Cors/Types/RouteCors";
-import type { RouteMiddlewareDefinition } from "@voltis/modules/Http/Routing/Types/RouteMiddleware";
-import type { RouteInputTransformsDefinition } from "@voltis/modules/Http/Routing/Types/RouteInputTransforms";
+
+/**
+ * The base configurator's metadata handles plus the two route-only setter
+ * closures. Named fields are load-bearing here: `mutationGuard` and
+ * `enableEncodedSlashes` share the `() => void` shape, so a positional
+ * transposition would compile clean and silently disable the frozen-router
+ * guard — the options object makes that mistake unwritable.
+ */
+export type RouteDefinitionBuilderOptions = RouteMiddlewareConfiguratorOptions & {
+    readonly assignRouteName: (routeName: string) => void;
+    readonly enableEncodedSlashes: () => void;
+};
 
 export class RouteDefinitionBuilder extends RouteMiddlewareConfigurator
 {
@@ -20,27 +28,11 @@ export class RouteDefinitionBuilder extends RouteMiddlewareConfigurator
     // mutate + a guard" without handing it the whole metadata object.
     private readonly enableEncodedSlashes: () => void;
 
-    public constructor(
-        routeMiddlewareDefinition: RouteMiddlewareDefinition,
-        routeInputTransformsDefinition: RouteInputTransformsDefinition,
-        routeCorsDefinition: RouteCorsDefinition,
-        routeProduces: string[],
-        routeBodyLimit: RouteBodyLimit,
-        routeMutationGuard: RouteMutationGuard,
-        assignRouteName: (routeName: string) => void,
-        enableEncodedSlashes: () => void
-    )
+    public constructor(options: RouteDefinitionBuilderOptions)
     {
-        super(
-            routeMiddlewareDefinition,
-            routeInputTransformsDefinition,
-            routeCorsDefinition,
-            routeProduces,
-            routeBodyLimit,
-            routeMutationGuard
-        );
-        this.assignRouteName = assignRouteName;
-        this.enableEncodedSlashes = enableEncodedSlashes;
+        super(options);
+        this.assignRouteName = options.assignRouteName;
+        this.enableEncodedSlashes = options.enableEncodedSlashes;
     }
 
     /**

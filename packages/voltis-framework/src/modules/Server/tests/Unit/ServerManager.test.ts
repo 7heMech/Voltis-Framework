@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { PortInUseError } from "@voltis/modules/Server/Errors/PortInUseError";
@@ -31,6 +32,7 @@ function buildManager(hostname: string, port: number, globalMaxBodySize: number 
         serviceContainer: createTestServiceContainer(),
         trustedProxyResolver: ForwardedHeaderResolver.disabled(),
         cookieManager: CookieManager.plaintext(),
+        securityHeaderStamper: SecurityHeaderStamper.withDefaultPolicy(),
         hostname: hostname,
         port: port,
         globalMaxBodySize: globalMaxBodySize,
@@ -112,6 +114,7 @@ function buildRecordedManager(recorder: ServerInstanceRecorder): ServerManager
         serviceContainer: createTestServiceContainer(),
         trustedProxyResolver: ForwardedHeaderResolver.disabled(),
         cookieManager: CookieManager.plaintext(),
+        securityHeaderStamper: SecurityHeaderStamper.withDefaultPolicy(),
         hostname: "127.0.0.1",
         port: 0,
         inputExpander: defaultTestExpander,

@@ -316,6 +316,7 @@ These are deliberately deferred; the configuration leaves room for them:
 - [The request URL](./url.md) — `request.url`'s host / scheme / port / `full()` / `basePath` surface, all proxy-aware through the mechanism on this page.
 - [Request](./request.md) — the rest of the request object: typed query / body / route-parameter accessors and content negotiation.
 - [Request size limits](./request-size-limits.md) — `maxBodySize`, the required request-body cap that shares `config/http.ts` with the keys on this page.
+- [Security response headers](./security-headers.md) — HSTS is gated on the proxy-aware `request.secure()` this page's trust model produces; its nginx walkthrough shows the exact `TRUSTED_PROXIES` + `X-Forwarded-Proto` pairing.
 - [Request logging](../../logging/request-logging.md) — the `RequestLoggingMiddleware` logs `clientIp()`; enable it with `includeIp`.
 - [Configuration](../../config/index.md) — `config/*.ts` files, `env.schema.ts`, and the `env()` / `config()` helpers used to wire `config/http.ts`.
 - [HTTP server](../../servers/http.md) — `app.hostname` / `app.port` and the Bun runtime your proxy sits in front of.

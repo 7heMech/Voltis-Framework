@@ -126,7 +126,7 @@ It is strict about what counts as a usable token and lenient about the formattin
 
 ## The `Date` response header is auto-stamped
 
-RFC 7231 §7.1.1.2: *"An origin server MUST send a Date header field in all responses."* Bun's HTTP layer follows the Fetch API and does not auto-add server-only headers like `Date`, so the framework handles this in `HttpKernel.finaliseResponse` — every outbound response gets a `Date` header set to the current `Clock.now()` rendered in `IMF-fixdate` form.
+RFC 7231 §7.1.1.2: *"An origin server MUST send a Date header field in all responses."* Bun's HTTP layer follows the Fetch API and does not auto-add server-only headers like `Date`, so the framework handles this in `HttpKernel.finaliseResponse` — every outbound response gets a `Date` header set to the current `Clock.now()` rendered in `IMF-fixdate` form. The same finalisation step also stamps the [default security response headers](./security-headers.md) (`X-Content-Type-Options`, `X-Frame-Options`, and friends), with the same set-if-absent, userland-wins semantics described below.
 
 ```typescript
 // Every response — success, 404, redirects, error renderings — emerges with:
@@ -204,6 +204,7 @@ The typed setters are preferred at call sites because they're discoverable via a
 
 ## Related
 
+- [Security response headers](./security-headers.md) — the other automatic stamp in the same finalisation step: the secure-by-default header set, its config block, and the per-route opt-out.
 - [Caching and conditional requests](./caching.md) — `ETag`, the `isNotModified()` / `notModified()` 304 primitives, and the `CacheControl` builder that build on these date headers.
 - [HTTP-date headers](../../datetime/http-dates.md) — the parser and emitter on `Instant`, plus the three RFC 7231 wire formats and validation rules.
 - [Clock and testing](../../datetime/clock-and-testing.md) — `Clock.freeze(...)` for deterministic `Date` header values in tests.

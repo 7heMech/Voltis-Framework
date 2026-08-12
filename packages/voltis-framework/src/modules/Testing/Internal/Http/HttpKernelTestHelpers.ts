@@ -3,9 +3,11 @@ import type { ServiceContainer } from "@voltis/modules/Container/ServiceContaine
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
 import { HttpKernel } from "@voltis/modules/Http/HttpKernel";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
+import type { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
 import type { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import type { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import type { Router } from "@voltis/modules/Http/Routing/Router";
+import type { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import { ensureTestLoggerBootstrapped } from "@voltis/modules/Testing/Internal/Logging/LoggingTestHelpers";
 
 export type TestHttpKernelOverrides = {
@@ -14,6 +16,14 @@ export type TestHttpKernelOverrides = {
     // The global `http.maxBodySize` for body-limit tests. Omitted/null
     // (the default) disables the framework cap, matching a headless boot.
     readonly globalMaxBodySize?: number | null;
+    // A configured security-header stamper (e.g. one with CSP enabled).
+    // Omitted (the default) leaves the kernel's own default-policy fallback
+    // in place, so tests see the same secure defaults production stamps.
+    readonly securityHeaderStamper?: SecurityHeaderStamper;
+    // A cookie manager whose flush behaviour the test controls (e.g. one
+    // that throws on an oversized cookie, driving the finalisation failure
+    // path). Omitted (the default) leaves the kernel's plaintext fallback.
+    readonly cookieManager?: CookieManager;
 };
 
 export function createTestHttpKernel(
@@ -37,5 +47,14 @@ export function createTestHttpKernel(
         trustedProxyResolver: ForwardedHeaderResolver.disabled(),
         exceptionHandlers: overrides.exceptionHandlers ?? [],
         globalMaxBodySize: overrides.globalMaxBodySize ?? null,
+        // Spread rather than passed directly: under exactOptionalPropertyTypes
+        // an explicit `undefined` is not assignable to the optional option, and
+        // omission is what lets the kernel's default-policy fallback apply.
+        ...(overrides.securityHeaderStamper !== undefined
+            ? { securityHeaderStamper: overrides.securityHeaderStamper }
+            : {}),
+        ...(overrides.cookieManager !== undefined
+            ? { cookieManager: overrides.cookieManager }
+            : {}),
     });
 }

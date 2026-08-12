@@ -7,6 +7,7 @@ import { readConstructorName } from "@voltis/modules/ExceptionHandling/readConst
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { ForwardedHeaderResolver } from "@voltis/modules/Http/TrustedProxy/ForwardedHeaderResolver";
 import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import { BracketKeyExpander } from "@voltis/modules/Utilities/BracketKeyExpander/BracketKeyExpander";
 import { UrlGenerator } from "@voltis/modules/Http/Url/UrlGenerator";
 import type { ExceptionHandlerMapping } from "@voltis/modules/Http/ExceptionHandling/ExceptionHandlerMapping";
@@ -195,6 +196,17 @@ export class SystemKernel
             ? await this.serviceContainer.resolve(cookieManagerConstructor)
             : CookieManager.plaintext();
 
+        // Resolve the security-header stamper the same way — registered by
+        // HttpFrameworkModule from the (optional) `http.securityHeaders`
+        // block. A minimal kernel with no HttpFrameworkModule falls back to
+        // the default policy, so responses carry the secure defaults on
+        // headless boots too.
+        const securityHeaderStamperConstructor =
+            SecurityHeaderStamper as unknown as ServiceConstructor<SecurityHeaderStamper>;
+        const securityHeaderStamper = this.serviceContainer.has(securityHeaderStamperConstructor)
+            ? await this.serviceContainer.resolve(securityHeaderStamperConstructor)
+            : SecurityHeaderStamper.withDefaultPolicy();
+
         // Resolve the URL generator once and thread it into the server so each
         // per-request Context can build its Redirector (`context.redirect`)
         // synchronously. Registered (lazily) by HttpFrameworkModule and depends
@@ -239,6 +251,7 @@ export class SystemKernel
             serviceContainer: this.serviceContainer,
             trustedProxyResolver: trustedProxyResolver,
             cookieManager: cookieManager,
+            securityHeaderStamper: securityHeaderStamper,
             urlGenerator: urlGenerator,
             hostname: this.hostname,
             port: this.port,
