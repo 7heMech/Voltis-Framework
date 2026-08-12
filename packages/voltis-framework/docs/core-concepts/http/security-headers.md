@@ -183,11 +183,12 @@ The `securityHeaders` block is optional, but a present-and-malformed value **fai
 
 | Problem | Rejected because |
 | --- | --- |
+| `securityHeaders: false` (or any non-object block) | The block itself must be an options object — disabling is per header (`{ hsts: false }`), never on the whole block. Without this gate a mis-typed block would silently apply every default in place of your intent |
 | `frameOptions: 'sameorigin'`, an unknown `referrerPolicy` token | Values must match the spec spellings exactly (`'SAMEORIGIN'`, `'strict-origin-when-cross-origin'`, …) |
 | `xssProtection: '1; mode=block'` | The legacy auditor can only be kept disabled — `'0'` is the only accepted value |
 | `hsts.maxAgeSeconds: 1e21`, `-1`, `1.5`, `NaN`, `'31536000'` | Must be a non-negative **safe integer** number of seconds |
 | A CSP or Permissions-Policy string containing CR, LF, other control characters, or non-ASCII | Header values are validated to the header-safe character set — the header-injection guard |
-| An empty `policy` / `permissionsPolicy` string | An empty header value is never meaningful — use `false` to switch the header off |
+| An empty, whitespace-only, or padded `policy` / `permissionsPolicy` string (`''`, `'  '`, `' policy '`) | A policy string must begin and end with a visible character. The web platform's `Headers` layer strips leading/trailing whitespace when a header is written, so a padded value could never reach the wire as configured — and a whitespace-only one would collapse to an empty header. Use `false` to switch a header off |
 
 Two conditions produce boot **warnings** (not errors): HSTS that can never fire behind an untrusted proxy ([above](#hsts-behind-a-tls-terminating-reverse-proxy-nginx)), and `preload: true` without the preload list's preconditions.
 
