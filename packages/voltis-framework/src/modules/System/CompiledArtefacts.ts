@@ -31,6 +31,14 @@ export type CompiledArtefacts = {
     readonly commandManifestPayload?: CommandManifestFile;
 };
 
+/**
+ * Deliberately module-scoped, NOT a `GlobalServiceSlot`
+ * (`Container/GlobalSlots`): the wrapper entry that installs the
+ * artefacts and every framework reader live inside the same bundle by
+ * construction, so cross-copy sharing buys nothing here — and the
+ * write-once guard below depends on exactly this per-copy state, which
+ * a rebindable, process-global slot would weaken.
+ */
 let installedCompiledArtefacts: CompiledArtefacts | null = null;
 
 /**

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import type { EncryptionManager } from "@voltis/modules/Encryption/EncryptionManager";
 import {
     getGlobalEncryptionManager,
@@ -38,7 +39,7 @@ describe("GlobalEncryptionManagerAccessor (cross-bundle global slot)", () =>
             try { getGlobalEncryptionManager(); }
             catch (error) { thrown = error; }
 
-            expect(thrown).toBeInstanceOf(Error);
+            expect(thrown).toBeInstanceOf(GlobalServiceNotBoundError);
             const message = (thrown as Error).message;
             // The message must mention the Lockbox-facade and the
             // boot ordering, otherwise the operator reading the
@@ -94,7 +95,7 @@ describe("GlobalEncryptionManagerAccessor (cross-bundle global slot)", () =>
             setGlobalEncryptionManager(makeEncryptionManager());
             resetGlobalEncryptionManager();
 
-            expect(() => getGlobalEncryptionManager()).toThrow();
+            expect(() => getGlobalEncryptionManager()).toThrow(GlobalServiceNotBoundError);
         });
 
         test("calling reset on an already-empty slot is idempotent (no throw)", () =>
@@ -119,10 +120,10 @@ describe("GlobalEncryptionManagerAccessor (cross-bundle global slot)", () =>
 
             const slotKey = Symbol.for("voltis.framework.GlobalEncryptionManagerAccessor.slot");
             const globalRecord = globalThis as Record<PropertyKey, unknown>;
-            const directSlot = globalRecord[slotKey] as { boundManager: EncryptionManager } | undefined;
+            const directSlot = globalRecord[slotKey] as { boundService: EncryptionManager } | undefined;
 
             expect(directSlot).toBeDefined();
-            expect(directSlot!.boundManager).toBe(manager);
+            expect(directSlot!.boundService).toBe(manager);
         });
     });
 });

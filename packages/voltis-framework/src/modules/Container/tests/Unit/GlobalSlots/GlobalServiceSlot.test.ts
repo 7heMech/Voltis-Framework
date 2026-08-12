@@ -1,0 +1,324 @@
+import { afterEach, describe, expect, test } from "bun:test";
+
+import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import type { GlobalServiceSlotOptions } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+
+/**
+ * `GlobalServiceSlot` is the storage primitive behind every framework
+ * global accessor (`Global<X>Accessor.ts`) and the facades and helpers
+ * built on them (`Hash.*`, `log()`, `app()`, …). These tests pin its
+ * three load-bearing contracts:
+ *
+ *  1. The lifecycle (bind / get / tryGet / isBound / reset), including
+ *     the fail-loud `get()` path and its exact message shape — the
+ *     migrated accessors rely on `serviceLabel + " " + bootHint`
+ *     staying byte-identical to their historical messages.
+ *  2. The cross-bundle sharing contract: two slot instances built with
+ *     the SAME `slotKey` must share state, because a bundled framework
+ *     and a dynamically-imported workspace copy each construct their
+ *     own instance yet must observe one binding.
+ *  3. The `null`-is-unbound sentinel: falsy-but-valid services (0,
+ *     "", false) must bind and read back — only `null` means unbound.
+ *
+ * Slots live on `globalThis` and persist across test files in Bun's
+ * single worker, so every slot created here is tracked and reset after
+ * each test.
+ */
+
+class StubService
+{
+    public constructor(public readonly instanceTag: string) {}
+}
+
+const TEST_SERVICE_LABEL = "stubService() / StubService";
+const TEST_BOOT_HINT = "was used before the test bound a stub service. Bind one with slot.bind(...) first.";
+
+const slotResets: Array<() => void> = [];
+
+function makeTrackedSlot<ServiceType>(options: GlobalServiceSlotOptions): GlobalServiceSlot<ServiceType>
+{
+    const slot = new GlobalServiceSlot<ServiceType>(options);
+    slotResets.push(() => slot.reset());
+
+    return slot;
+}
+
+function makeStubServiceSlot(slotKey: string): GlobalServiceSlot<StubService>
+{
+    return makeTrackedSlot<StubService>({
+        slotKey: slotKey,
+        serviceLabel: TEST_SERVICE_LABEL,
+        bootHint: TEST_BOOT_HINT,
+    });
+}
+
+describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
+{
+    afterEach(function resetEveryTrackedSlot()
+    {
+        for (const resetTrackedSlot of slotResets)
+        {
+            resetTrackedSlot();
+        }
+
+        slotResets.length = 0;
+    });
+
+    describe("lifecycle", () =>
+    {
+        test("a fresh slot is unbound: isBound is false and tryGet returns null", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.fresh");
+
+            expect(slot.isBound()).toBe(false);
+            expect(slot.tryGet()).toBe(null);
+        });
+
+        test("bind publishes the service so get and tryGet return that same instance (identity, not a copy)", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.bind");
+            const service = new StubService("first");
+
+            slot.bind(service);
+
+            expect(slot.isBound()).toBe(true);
+            expect(slot.get()).toBe(service);
+            expect(slot.tryGet()).toBe(service);
+        });
+
+        test("rebinding replaces the previously bound service — the swap is observable on the next get", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.rebind");
+            const firstService = new StubService("first");
+            const secondService = new StubService("second");
+
+            slot.bind(firstService);
+            slot.bind(secondService);
+
+            expect(slot.get()).toBe(secondService);
+            expect(slot.get()).not.toBe(firstService);
+        });
+
+        test("reset returns the slot to unbound: isBound flips back to false and tryGet returns null", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.reset");
+            slot.bind(new StubService("bound"));
+
+            slot.reset();
+
+            expect(slot.isBound()).toBe(false);
+            expect(slot.tryGet()).toBe(null);
+        });
+
+        test("reset on a never-bound slot is idempotent (no throw)", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.resetIdempotent");
+
+            expect(() => slot.reset()).not.toThrow();
+        });
+    });
+
+    describe("fail-loud get()", () =>
+    {
+        test("get on an unbound slot throws GlobalServiceNotBoundError — and the rejection comes from the typed error, not a bare Error", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.failLoud");
+
+            let thrown: unknown = null;
+            try
+            {
+                slot.get();
+            }
+            catch (getError)
+            {
+                thrown = getError;
+            }
+
+            expect(thrown).toBeInstanceOf(GlobalServiceNotBoundError);
+            expect(thrown).toBeInstanceOf(Error);
+            expect((thrown as Error).name).toBe("GlobalServiceNotBoundError");
+        });
+
+        test("the not-bound message is the single-space join of serviceLabel and bootHint — the byte-preservation contract migrated accessors rely on", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.messageJoin");
+
+            let thrown: unknown = null;
+            try
+            {
+                slot.get();
+            }
+            catch (getError)
+            {
+                thrown = getError;
+            }
+
+            expect((thrown as Error).message).toBe(`${TEST_SERVICE_LABEL} ${TEST_BOOT_HINT}`);
+            expect((thrown as Error).message).toContain(TEST_SERVICE_LABEL);
+            expect((thrown as Error).message).toContain(TEST_BOOT_HINT);
+        });
+
+        test("the error exposes the serviceLabel it was raised for, and the class carries its minification-safe displayName", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.errorFields");
+
+            let thrown: unknown = null;
+            try
+            {
+                slot.get();
+            }
+            catch (getError)
+            {
+                thrown = getError;
+            }
+
+            expect((thrown as GlobalServiceNotBoundError).serviceLabel).toBe(TEST_SERVICE_LABEL);
+            expect(GlobalServiceNotBoundError.displayName).toBe("GlobalServiceNotBoundError");
+        });
+
+        test("after a bind-then-reset cycle, get fails loud again with the same typed error", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.failLoudAfterReset");
+            slot.bind(new StubService("bound"));
+            slot.reset();
+
+            expect(() => slot.get()).toThrow(GlobalServiceNotBoundError);
+        });
+    });
+
+    describe("cross-bundle contract (Symbol.for slot sharing)", () =>
+    {
+        // A bundled framework and a dynamically-imported workspace copy
+        // each construct their own GlobalServiceSlot instance for the
+        // same accessor. Two separately constructed instances with one
+        // slotKey stand in for those two module copies.
+
+        test("two slot instances constructed with the same slotKey share one binding", () =>
+        {
+            const slotKey = "voltis.test.globalServiceSlot.sharedKey";
+            const bundleCopy = makeStubServiceSlot(slotKey);
+            const workspaceCopy = makeStubServiceSlot(slotKey);
+            const service = new StubService("shared");
+
+            bundleCopy.bind(service);
+
+            expect(workspaceCopy.isBound()).toBe(true);
+            expect(workspaceCopy.get()).toBe(service);
+        });
+
+        test("a reset through one instance is observed by the other — the whole slot is shared, not just reads", () =>
+        {
+            const slotKey = "voltis.test.globalServiceSlot.sharedReset";
+            const bundleCopy = makeStubServiceSlot(slotKey);
+            const workspaceCopy = makeStubServiceSlot(slotKey);
+            bundleCopy.bind(new StubService("shared"));
+
+            workspaceCopy.reset();
+
+            expect(bundleCopy.isBound()).toBe(false);
+            expect(bundleCopy.tryGet()).toBe(null);
+        });
+
+        test("the binding lives at globalThis[Symbol.for(slotKey)] as a { boundService } box", () =>
+        {
+            // The literal key + box shape are pinned deliberately: a
+            // refactor that renamed either would silently break
+            // cross-bundle sharing without failing any single-bundle
+            // behaviour test.
+            const slotKey = "voltis.test.globalServiceSlot.boxShape";
+            const slot = makeStubServiceSlot(slotKey);
+            const service = new StubService("boxed");
+
+            slot.bind(service);
+
+            const box = (globalThis as Record<PropertyKey, unknown>)[
+                Symbol.for(slotKey)
+            ] as { boundService: StubService | null };
+
+            expect(box).toBeDefined();
+            expect(box.boundService).toBe(service);
+        });
+
+        test("reset deletes the globalThis key entirely, so a freshly constructed instance sees an unbound slot", () =>
+        {
+            const slotKey = "voltis.test.globalServiceSlot.keyDeletion";
+            const slot = makeStubServiceSlot(slotKey);
+            slot.bind(new StubService("bound"));
+
+            slot.reset();
+
+            const globalRecord = globalThis as Record<PropertyKey, unknown>;
+            expect(globalRecord[Symbol.for(slotKey)]).toBeUndefined();
+
+            const freshInstance = makeStubServiceSlot(slotKey);
+            expect(freshInstance.isBound()).toBe(false);
+        });
+    });
+
+    describe("isolation between distinct slots", () =>
+    {
+        test("binding into one slot leaves a slot with a different slotKey unbound", () =>
+        {
+            const firstSlot = makeStubServiceSlot("voltis.test.globalServiceSlot.isolation.first");
+            const secondSlot = makeStubServiceSlot("voltis.test.globalServiceSlot.isolation.second");
+
+            firstSlot.bind(new StubService("first-only"));
+
+            expect(firstSlot.isBound()).toBe(true);
+            expect(secondSlot.isBound()).toBe(false);
+            expect(secondSlot.tryGet()).toBe(null);
+        });
+    });
+
+    describe("null is the only unbound sentinel", () =>
+    {
+        // Falsy-but-valid services must bind and read back: the
+        // ValidationConfig accessor stores plain numbers, so a slot
+        // that confused 0 with "unbound" would silently drop a
+        // legitimate configuration value.
+
+        test("a slot holding the number 0 is bound, and get returns 0", () =>
+        {
+            const slot = makeTrackedSlot<number>({
+                slotKey: "voltis.test.globalServiceSlot.falsyNumber",
+                serviceLabel: TEST_SERVICE_LABEL,
+                bootHint: TEST_BOOT_HINT,
+            });
+
+            slot.bind(0);
+
+            expect(slot.isBound()).toBe(true);
+            expect(slot.get()).toBe(0);
+            expect(slot.tryGet()).toBe(0);
+        });
+
+        test("a slot holding the empty string is bound, and get returns it", () =>
+        {
+            const slot = makeTrackedSlot<string>({
+                slotKey: "voltis.test.globalServiceSlot.falsyString",
+                serviceLabel: TEST_SERVICE_LABEL,
+                bootHint: TEST_BOOT_HINT,
+            });
+
+            slot.bind("");
+
+            expect(slot.isBound()).toBe(true);
+            expect(slot.get()).toBe("");
+        });
+
+        test("a slot holding false is bound, and get returns false", () =>
+        {
+            const slot = makeTrackedSlot<boolean>({
+                slotKey: "voltis.test.globalServiceSlot.falsyBoolean",
+                serviceLabel: TEST_SERVICE_LABEL,
+                bootHint: TEST_BOOT_HINT,
+            });
+
+            slot.bind(false);
+
+            expect(slot.isBound()).toBe(true);
+            expect(slot.get()).toBe(false);
+        });
+    });
+});

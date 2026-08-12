@@ -132,6 +132,21 @@ Used when a class wasn't explicitly registered anywhere but the AST scan saw it.
 
 ---
 
+## The global-accessor escape hatch (`GlobalServiceSlot`)
+
+One access surface deliberately sits *outside* the four paths: the global accessors behind `config()`, `log()`, `app()` and the static facades (`Hash.*`, `Lockbox.*`, `Clock.*`). They exist for consumers with **no DI wiring path** — free functions and static classes that nothing wired ever constructs with the dependency to hand — and they are an escape hatch, never a default way to reach a service. If the consumer is wired (or constructed by something wired), thread the dependency instead.
+
+The shared primitive is `GlobalServiceSlot` (`src/modules/Container/GlobalSlots/GlobalServiceSlot.ts`, exported from `voltis/container`). Each module's `Global<X>Accessor.ts` wraps a module-private slot instance behind `set/get/has/resetGlobal<X>` functions:
+
+- **State lives on `globalThis` under `Symbol.for(slotKey)`, never in a module-scoped variable.** The framework bundle and dynamically-imported userland files (e.g. `config/*.ts`) can each carry their own physical copy of a framework module; the engine-registry-keyed symbol collapses every copy onto one slot. The full rationale lives in `GlobalServiceSlot`'s own docblock — the one place it is documented.
+- **Reading an unbound slot fails loud** with `GlobalServiceNotBoundError`, whose message names the consumer-facing surface (its `serviceLabel`) and the boot precondition that would have bound it (its `bootHint`).
+- **The same instance is always also container-registered.** `Hash.make(...)` and a constructor-injected `HashManager` hit the same object — the facade is an access style, not a second instance. Framework modules publish the slot first, then call `registerFramework*` (see [Framework modules](./framework-modules.md)).
+- **Every slot's reset is registered in the boot-isolation sweep** (`src/modules/Testing/Internal/System/FrameworkGlobalsReset.ts`) so full-boot tests return the process to a clean slate.
+
+Whether a new global may exist at all is a deliberate decision, never a default. The litmus test: *if the global were deleted, could the consumer still get the dependency?* If its creator is wired and could hand the service over, thread it through the construction path instead — only a consumer with genuinely no constructor or caller to receive the dependency justifies a slot. When one is justified, it follows the shared anatomy: a `Global<X>Accessor.ts` wrapper over a module-private slot, usually paired with a camelCase helper (`hash()`), and — only when the static-class form earns it — a suffix-less facade (`Hash`).
+
+---
+
 ## Why this design
 
 Each property of the Voltis container is a deliberate response to a known footgun in decorator-based DI:
