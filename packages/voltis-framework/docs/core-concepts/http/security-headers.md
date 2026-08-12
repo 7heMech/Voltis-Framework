@@ -137,6 +137,24 @@ contentSecurityPolicy: {
 
 `reportOnly: true` emits the policy as `Content-Security-Policy-Report-Only` — violations are reported (if the policy names a reporting endpoint) but never blocked, the standard way to trial a policy against real traffic before enforcing it. Start report-only, watch for violations, then flip to `reportOnly: false`. Note that report-only without a `report-to` / `report-uri` directive in the policy has no observable effect in most browsers — pair it with one, or with browser-devtools testing.
 
+Because `config/http.ts` is a config file, the policy can ride environment variables like any other value — trial a policy report-only in staging and enforce it in production without a code change. Declare the variables in `env.schema.ts` and read them with `env()`:
+
+```typescript
+// env.schema.ts
+HTTP_CSP_POLICY:      { type: 'string', optional: true },
+HTTP_CSP_REPORT_ONLY: { type: 'boolean', default: true },
+```
+
+```typescript
+// config/http.ts — inside the securityHeaders block:
+contentSecurityPolicy: {
+    policy: env<string>('HTTP_CSP_POLICY', "default-src 'self'; frame-ancestors 'none'"),
+    reportOnly: env<boolean>('HTTP_CSP_REPORT_ONLY', true),
+},
+```
+
+The same pattern fits any key in the block — the boot validation runs on whatever value the environment resolved, so a malformed deployed policy still fails loud instead of reaching the wire.
+
 ### `Permissions-Policy`
 
 Off by default. When configured, the policy string is emitted verbatim — the modern way to switch off browser features your app never uses:
