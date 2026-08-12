@@ -175,13 +175,18 @@ export abstract class RouteMiddlewareConfigurator
     }
 
     /**
-     * Opt this route (or group) out of the framework's default security
-     * response headers (`X-Content-Type-Options`, `X-Frame-Options`,
+     * Opt this route out of the framework's default security response
+     * headers (`X-Content-Type-Options`, `X-Frame-Options`,
      * `Referrer-Policy`, `X-XSS-Protection`, HSTS, and any configured CSP /
      * Permissions-Policy). The opt-out covers every response the route
      * produces — error renders included. To change a single header's VALUE
      * instead, set it on the response: the framework stamps set-if-absent,
      * so a handler-written header always wins.
+     *
+     * The opt-out is per-route only: `RouteGroupRegistrar` overrides this
+     * method to throw, because a group snapshots its state into each route
+     * at registration and a group-level call would silently depend on
+     * statement order.
      *
      *     router.get("/embed", EmbedController.show).withoutSecurityHeaders();
      */

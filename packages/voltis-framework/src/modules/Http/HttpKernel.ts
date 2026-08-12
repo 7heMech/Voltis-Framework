@@ -240,6 +240,12 @@ export class HttpKernel
         }
         catch (error)
         {
+            // Capture any security-family header values already written to
+            // the response BEFORE the reset wipes the Headers instance —
+            // the finalisation stamp restores them set-if-absent, so a
+            // handler that tightened a header (e.g. a stricter CSP) never
+            // downgrades to the configured policy on its own error render.
+            this.securityHeaderStamper.preserveSecurityHeadersBeforeReset(context, context.response);
             context.response.reset();
 
             const errorWasAlreadyReported = error instanceof AlreadyReportedError;
@@ -654,7 +660,9 @@ export class HttpKernel
 
         // After the cookie flush (whose failure branch replaces the response's
         // Headers instance via `reset()`) and before the HEAD branch, so HEAD
-        // responses carry the headers too. Set-if-absent, like the Date stamp.
+        // responses carry the headers too. Restores any security-family values
+        // preserved from before an error reset first, then stamps the policy —
+        // both set-if-absent, like the Date stamp.
         this.securityHeaderStamper.stampResponse(context, finalResponse);
 
         if (context.request.isMethod(HttpMethod.HEAD))
@@ -718,9 +726,11 @@ export class HttpKernel
      * an unhandled rejection at finalisation: log it loudly and emit a clean
      * 500 instead. The manager builds and validates every header before
      * appending any, so a mid-flush failure leaves no partial Set-Cookie state;
-     * `reset()` then clears the response (and the jar), and the 500 renders
-     * NEGOTIATED through the default handler — HTML for a browser, JSON for an
-     * API client — the same as every other error rather than forced JSON.
+     * `reset()` then clears the response (and the jar) — security-family
+     * header values are captured first so the stamp restores them onto the
+     * 500 — and the 500 renders NEGOTIATED through the default handler —
+     * HTML for a browser, JSON for an API client — the same as every other
+     * error rather than forced JSON.
      */
     private async flushCookies(context: Context, response: HttpResponse): Promise<void>
     {
@@ -738,6 +748,7 @@ export class HttpKernel
                 }
             );
 
+            this.securityHeaderStamper.preserveSecurityHeadersBeforeReset(context, response);
             response.reset();
             this.exceptionHandler.renderServerError(context);
         }

@@ -1,5 +1,6 @@
 import type { XFrameOption } from "@voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
 import type { ReferrerPolicy } from "@voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
+import type { SecurityHeaderName } from "@voltis/modules/Http/SecurityHeaders/Enums/SecurityHeaderName";
 
 /**
  * The optional `securityHeaders` block of `config/http.ts` — read as
@@ -139,7 +140,7 @@ export type HttpSecurityHeadersCspConfigShape = {
 
 /** One precomputed header the stamper emits verbatim. */
 export type SecurityHeaderPair = {
-    readonly name: string;
+    readonly name: SecurityHeaderName;
     readonly value: string;
 };
 

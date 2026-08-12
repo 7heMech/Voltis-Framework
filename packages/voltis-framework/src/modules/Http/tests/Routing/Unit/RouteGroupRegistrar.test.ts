@@ -6,6 +6,7 @@ import { MediaType } from "@voltis/modules/Http/Enums/MediaType";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { RouteGroupRegistrar } from "@voltis/modules/Http/Routing/RouteGroupRegistrar";
 import { RouteSecurityHeadersMode } from "@voltis/modules/Http/SecurityHeaders/Enums/RouteSecurityHeadersMode";
+import { GroupSecurityHeadersOptOutError } from "@voltis/modules/Http/SecurityHeaders/Errors/GroupSecurityHeadersOptOutError";
 import type { RouteDefinitionMetadata } from "@voltis/modules/Http/Routing/Types/RouteDefinition";
 import type { RouteHandler } from "@voltis/modules/Http/Routing/Types/RouteHandler";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
@@ -486,7 +487,7 @@ describe("RouteGroupRegistrar", () => {
         });
     });
 
-    describe("securityHeaders inheritance and isolation", () => {
+    describe("securityHeaders isolation and the group-level guard", () => {
         test("seeds routes registered directly on the root with the INHERIT mode, so undeclared routes stamp the configured defaults", () => {
             // The root group seeds a fresh INHERIT holder (createRoot), so a
             // route that never opts out carries the stamp-the-defaults stance.
@@ -541,109 +542,60 @@ describe("RouteGroupRegistrar", () => {
             );
         });
 
-        test("a group-level .withoutSecurityHeaders() is inherited by every route registered inside the group", () => {
-            const { registrar, registrations } = createTrackingRegistrar();
-
-            RouteGroupRegistrar.createRoot(registrar).group("/embeds", (embedGroup) => {
-                // The opt-out precedes the registrations: each route clones the
-                // group's holder at registration time, so the DISABLED state is
-                // in place when the routes are declared.
-                embedGroup.withoutSecurityHeaders();
-                embedGroup.get("/frame", noopHandler);
-                embedGroup.post("/frame", noopHandler);
-            });
-
-            expect(registrations).toHaveLength(2);
-            expect(registrations[0]?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
-            expect(registrations[1]?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
-        });
-
-        test("a group-level .withoutSecurityHeaders() applies only to routes registered AFTER it — group state is read at registration time, never retroactively", () => {
-            // The ordering contract, and the sharp edge it creates. Each route
-            // CLONES the group's holder as it is registered, so the group's
-            // mode at that instant is the whole of what the route inherits: a
-            // route declared above the opt-out keeps INHERIT and goes on
-            // stamping, silently and with no error, while its sibling below
-            // is covered.
-            //
-            // Position therefore carries meaning here, exactly as it does for
-            // the group's `produces` and CORS state. The failure mode is
-            // quiet — an author who ends a group with `.withoutSecurityHeaders()`
-            // covers none of its routes — so the contract is pinned rather
-            // than left to the reading of any single example.
-            const { registrar, registrations } = createTrackingRegistrar();
-
-            RouteGroupRegistrar.createRoot(registrar).group("/embeds", (embedGroup) => {
-                embedGroup.get("/declared-before", noopHandler);
-                embedGroup.withoutSecurityHeaders();
-                embedGroup.get("/declared-after", noopHandler);
-            });
-
-            const routeDeclaredBefore = registrations.find(
-                (registration) => registration.path === "/embeds/declared-before"
-            );
-            const routeDeclaredAfter = registrations.find(
-                (registration) => registration.path === "/embeds/declared-after"
-            );
-
-            expect(routeDeclaredBefore?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.INHERIT);
-            expect(routeDeclaredAfter?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
-        });
-
-        test("a child group inherits its parent group's opt-out — a parent-level .withoutSecurityHeaders() covers everything nested inside", () => {
-            const { registrar, registrations } = createTrackingRegistrar();
-
-            RouteGroupRegistrar.createRoot(registrar).group("/embeds", (embedGroup) => {
-                embedGroup.withoutSecurityHeaders();
-                embedGroup.group("/v2", (versionedGroup) => {
-                    versionedGroup.get("/frame", noopHandler);
-                });
-            });
-
-            expect(registrations[0]?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
-        });
-
-        test("a sibling group of an opted-out group keeps the INHERIT mode — one group's opt-out never crosses to its peers", () => {
-            const { registrar, registrations } = createTrackingRegistrar();
+        test("a group-level .withoutSecurityHeaders() throws GroupSecurityHeadersOptOutError — the opt-out is per-route only", () => {
+            // A group snapshots its state into each route at registration,
+            // so a group-level opt-out would cover only the routes declared
+            // after the call — statement position silently deciding a
+            // security surface. The registrar fails loud at the call site
+            // instead of shipping that ordering trap, and the error names
+            // the per-route alternative.
+            const { registrar } = createTrackingRegistrar();
             const rootGroup = RouteGroupRegistrar.createRoot(registrar);
+            let thrownError: unknown = null;
 
-            rootGroup.group("/embeds", (embedGroup) => {
-                embedGroup.withoutSecurityHeaders();
-                embedGroup.get("/frame", noopHandler);
-            });
-            rootGroup.group("/api", (apiGroup) => {
-                apiGroup.get("/users", noopHandler);
-            });
+            try
+            {
+                rootGroup.group("/embeds", (embedGroup) => {
+                    embedGroup.withoutSecurityHeaders();
+                });
+            }
+            catch (error)
+            {
+                thrownError = error;
+            }
 
-            const embedRoute = registrations.find((registration) => registration.path === "/embeds/frame");
-            const apiRoute = registrations.find((registration) => registration.path === "/api/users");
-
-            expect(embedRoute?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
-            expect(apiRoute?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.INHERIT);
+            expect(thrownError).toBeInstanceOf(GroupSecurityHeadersOptOutError);
+            const groupOptOutError = thrownError as GroupSecurityHeadersOptOutError;
+            expect(groupOptOutError.code).toBe("http-group-security-headers-opt-out");
+            // The message teaches both the WHY and the sanctioned per-route
+            // alternative — pinned so the guidance never silently degrades.
+            expect(groupOptOutError.message).toContain("snapshots its state into each route");
+            expect(groupOptOutError.message).toContain("group.get(...).withoutSecurityHeaders()");
         });
 
-        test("does not leak a child group's opt-out back up to a sibling route on the parent group", () => {
-            // Inheritance flows strictly downward. The child group clones the
-            // parent's holder, so its own opt-out mutates the clone, never the
-            // parent's state — the produces back-flow case is the parallel.
+        test("a caught group-level attempt leaves the group state untouched — a route registered afterwards still inherits the defaults", () => {
+            // The guard throws BEFORE any state flip, so an author who
+            // catches the error has not half-disabled the group: routes
+            // registered after the attempt keep stamping the defaults.
             const { registrar, registrations } = createTrackingRegistrar();
 
-            RouteGroupRegistrar.createRoot(registrar).group("/api", (apiGroup) => {
-                apiGroup.group("/embeds", (embedGroup) => {
-                    embedGroup.withoutSecurityHeaders();
-                    embedGroup.get("/frame", noopHandler);
-                });
+            RouteGroupRegistrar.createRoot(registrar).group("/embeds", (embedGroup) => {
+                let thrownError: unknown = null;
 
-                // Declared on the parent /api group, after the child group
-                // opted out: it must still inherit the defaults.
-                apiGroup.get("/health", noopHandler);
+                try
+                {
+                    embedGroup.withoutSecurityHeaders();
+                }
+                catch (error)
+                {
+                    thrownError = error;
+                }
+
+                expect(thrownError).toBeInstanceOf(GroupSecurityHeadersOptOutError);
+                embedGroup.get("/frame", noopHandler);
             });
 
-            const embedRoute = registrations.find((registration) => registration.path === "/api/embeds/frame");
-            const parentRoute = registrations.find((registration) => registration.path === "/api/health");
-
-            expect(embedRoute?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.DISABLED);
-            expect(parentRoute?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.INHERIT);
+            expect(registrations[0]?.metadata.securityHeaders.mode).toBe(RouteSecurityHeadersMode.INHERIT);
         });
     });
 

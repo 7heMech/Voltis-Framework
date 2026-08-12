@@ -1,5 +1,6 @@
 import { isXFrameOption, XFrameOption } from "@voltis/modules/Http/SecurityHeaders/Enums/XFrameOption";
 import { isReferrerPolicy, ReferrerPolicy } from "@voltis/modules/Http/SecurityHeaders/Enums/ReferrerPolicy";
+import { SecurityHeaderName } from "@voltis/modules/Http/SecurityHeaders/Enums/SecurityHeaderName";
 import { InvalidSecurityHeadersConfigError } from "@voltis/modules/Http/Config/InvalidSecurityHeadersConfigError";
 import type {
     HttpSecurityHeadersConfigShape,
@@ -62,25 +63,25 @@ export class SecurityHeadersConfigurationNormaliser
         const contentTypeOptionsValue = this.normaliseContentTypeOptions(securityHeadersConfig.contentTypeOptions);
         if (contentTypeOptionsValue !== null)
         {
-            headerPairs.push(Object.freeze({ name: "X-Content-Type-Options", value: contentTypeOptionsValue }));
+            headerPairs.push(Object.freeze({ name: SecurityHeaderName.ContentTypeOptions, value: contentTypeOptionsValue }));
         }
 
         const frameOptionsValue = this.normaliseFrameOptions(securityHeadersConfig.frameOptions);
         if (frameOptionsValue !== null)
         {
-            headerPairs.push(Object.freeze({ name: "X-Frame-Options", value: frameOptionsValue }));
+            headerPairs.push(Object.freeze({ name: SecurityHeaderName.FrameOptions, value: frameOptionsValue }));
         }
 
         const referrerPolicyValue = this.normaliseReferrerPolicy(securityHeadersConfig.referrerPolicy);
         if (referrerPolicyValue !== null)
         {
-            headerPairs.push(Object.freeze({ name: "Referrer-Policy", value: referrerPolicyValue }));
+            headerPairs.push(Object.freeze({ name: SecurityHeaderName.ReferrerPolicy, value: referrerPolicyValue }));
         }
 
         const xssProtectionValue = this.normaliseXssProtection(securityHeadersConfig.xssProtection);
         if (xssProtectionValue !== null)
         {
-            headerPairs.push(Object.freeze({ name: "X-XSS-Protection", value: xssProtectionValue }));
+            headerPairs.push(Object.freeze({ name: SecurityHeaderName.XssProtection, value: xssProtectionValue }));
         }
 
         const contentSecurityPolicyPair = this.normaliseContentSecurityPolicy(securityHeadersConfig.contentSecurityPolicy);
@@ -92,7 +93,7 @@ export class SecurityHeadersConfigurationNormaliser
         const permissionsPolicyValue = this.normalisePermissionsPolicy(securityHeadersConfig.permissionsPolicy);
         if (permissionsPolicyValue !== null)
         {
-            headerPairs.push(Object.freeze({ name: "Permissions-Policy", value: permissionsPolicyValue }));
+            headerPairs.push(Object.freeze({ name: SecurityHeaderName.PermissionsPolicy, value: permissionsPolicyValue }));
         }
 
         return Object.freeze({
@@ -325,7 +326,7 @@ export class SecurityHeadersConfigurationNormaliser
         }
 
         return Object.freeze({
-            name: reportOnly ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy",
+            name: reportOnly ? SecurityHeaderName.ContentSecurityPolicyReportOnly : SecurityHeaderName.ContentSecurityPolicy,
             value: configuredValue.policy,
         });
     }

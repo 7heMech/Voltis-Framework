@@ -204,8 +204,10 @@ export type HttpConfigShape = {
      * duration, a deployment promise the framework never makes on the
      * app's behalf. Each key accepts `false` or `null` to disable exactly
      * that header; routes opt out entirely with
-     * `.withoutSecurityHeaders()`, and a handler-set header always wins
-     * over the stamp. A present-but-malformed value fails the boot with
+     * `.withoutSecurityHeaders()` (per-route only — a group-level call
+     * throws), and a handler-set header always wins over the stamp,
+     * preserved onto the route's error renders too. A
+     * present-but-malformed value fails the boot with
      * `InvalidSecurityHeadersConfigError`. See
      * {@link HttpSecurityHeadersConfigShape}.
      */

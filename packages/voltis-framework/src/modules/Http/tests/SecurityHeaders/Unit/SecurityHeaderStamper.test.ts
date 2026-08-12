@@ -218,4 +218,95 @@ describe("SecurityHeaderStamper", () => {
             expect(countHeaderNames(factoryHeaders)).toBe(4);
         });
     });
+
+    describe("preserveSecurityHeadersBeforeReset and the post-reset restore", () => {
+        test("captures only security-family names — a preserved X-Frame-Options rides through a reset while a non-family header stays gone", () => {
+            const context = createRequestContext("/errored");
+            const stamper = createDefaultStamper();
+
+            context.response.setHeader("X-Frame-Options", "DENY");
+            context.response.setHeader("X-Request-Marker", "abc123");
+
+            stamper.preserveSecurityHeadersBeforeReset(context, context.response);
+            context.response.reset();
+            stamper.stampResponse(context, context.response);
+
+            expect(context.response.headers.get("X-Frame-Options")).toBe("DENY");
+            expect(context.response.headers.get("X-Request-Marker")).toBeNull();
+            expect(context.response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+            expect(countHeaderNames(context.response.headers)).toBe(4);
+        });
+
+        test("the restore is set-if-absent — a value the error render wrote explicitly beats the preserved one", () => {
+            const context = createRequestContext("/errored");
+            const stamper = createDefaultStamper();
+
+            context.response.setHeader("X-Frame-Options", "DENY");
+            stamper.preserveSecurityHeadersBeforeReset(context, context.response);
+            context.response.reset();
+
+            // The error render's own write, landing after the reset — it
+            // must win over the value preserved off the failed response.
+            context.response.setHeader("X-Frame-Options", "SAMEORIGIN");
+            stamper.stampResponse(context, context.response);
+
+            expect(context.response.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
+        });
+
+        test("a DISABLED route still restores preserved values while the policy stamp stays off — preservation is the app's write, not framework policy", () => {
+            const context = createRequestContext("/opted-out-errored");
+            const stamper = createDefaultStamper();
+
+            stamper.prepareRequestState(context, createDisabledRouteState());
+            context.response.setHeader("Content-Security-Policy", "default-src 'none'");
+
+            stamper.preserveSecurityHeadersBeforeReset(context, context.response);
+            context.response.reset();
+            stamper.stampResponse(context, context.response);
+
+            expect(context.response.headers.get("Content-Security-Policy")).toBe("default-src 'none'");
+
+            for (const headerName of allDefaultStampedNames)
+            {
+                expect(context.response.headers.has(headerName)).toBe(false);
+            }
+
+            expect(countHeaderNames(context.response.headers)).toBe(1);
+        });
+
+        test("cascading captures merge — the newest value wins per header and a header only the earlier capture saw is kept", () => {
+            const context = createRequestContext("/twice-errored");
+            const stamper = createDefaultStamper();
+
+            context.response.setHeader("X-Frame-Options", "DENY");
+            context.response.setHeader("Referrer-Policy", "no-referrer");
+            stamper.preserveSecurityHeadersBeforeReset(context, context.response);
+            context.response.reset();
+
+            // A second failure after the first render wrote its own value:
+            // its capture must supersede the earlier X-Frame-Options while
+            // keeping the Referrer-Policy only the first capture saw.
+            context.response.setHeader("X-Frame-Options", "SAMEORIGIN");
+            stamper.preserveSecurityHeadersBeforeReset(context, context.response);
+            context.response.reset();
+
+            stamper.stampResponse(context, context.response);
+
+            expect(context.response.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
+            expect(context.response.headers.get("Referrer-Policy")).toBe("no-referrer");
+            expect(countHeaderNames(context.response.headers)).toBe(4);
+        });
+
+        test("preserving a response with no family headers records nothing — the stamp behaves exactly as if no capture ran", () => {
+            const context = createRequestContext("/nothing-written");
+            const stamper = createDefaultStamper();
+
+            stamper.preserveSecurityHeadersBeforeReset(context, context.response);
+            context.response.reset();
+            stamper.stampResponse(context, context.response);
+
+            expectDefaultHeadersStamped(context.response.headers);
+            expect(countHeaderNames(context.response.headers)).toBe(4);
+        });
+    });
 });

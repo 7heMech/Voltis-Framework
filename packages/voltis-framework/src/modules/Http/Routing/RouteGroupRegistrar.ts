@@ -12,6 +12,7 @@ import {
 } from "@voltis/modules/Http/Cors/Types/RouteCors";
 import { cloneRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/cloneRouteSecurityHeadersDefinition";
 import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
+import { GroupSecurityHeadersOptOutError } from "@voltis/modules/Http/SecurityHeaders/Errors/GroupSecurityHeadersOptOutError";
 import { InvalidBodySizeLimitError } from "@voltis/modules/Http/Config/InvalidBodySizeLimitError";
 import { ByteSize } from "@voltis/modules/Utilities/ByteSize/ByteSize";
 import {
@@ -181,6 +182,23 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
         return this;
     }
 
+    /**
+     * Group-level security-header opt-out is deliberately unsupported. The
+     * group snapshots its state into each route at registration (the clone
+     * in `createRouteDefinitionMetadata`), so a call here would cover only
+     * the routes declared after it — statement position silently deciding a
+     * security surface. Fails loud at registration instead: the opt-out
+     * lives on the route builder (`group.get(...).withoutSecurityHeaders()`).
+     *
+     * TODO: group-level opt-out is planned as a `RouteGroupOptions` key —
+     * applied at group creation, before any route registers, so no ordering
+     * trap exists — alongside the wider per-route security-header overrides.
+     */
+    public override withoutSecurityHeaders(): never
+    {
+        throw new GroupSecurityHeadersOptOutError();
+    }
+
     private registerGroupedRoute(method: HttpMethod, path: string, handler: RouteHandler): RouteDefinitionBuilder
     {
         const resolvedRoutePath = joinRoutePaths(this.metadata.prefix, path);
@@ -228,8 +246,10 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             inputTransforms: cloneRouteInputTransformsDefinition(this.metadata.inputTransforms),
             cors: cloneRouteCorsDefinition(this.metadata.cors),
             // Cloned so a route's own `.withoutSecurityHeaders()` cannot
-            // leak into its siblings, while a group-level opt-out is
-            // inherited — the cors clone above is the parallel.
+            // leak into its siblings — the cors clone above is the parallel.
+            // The group's own holder always stays INHERIT (the group-level
+            // opt-out throws); this clone is the inheritance channel the
+            // planned `RouteGroupOptions` opt-out will flow through.
             securityHeaders: cloneRouteSecurityHeadersDefinition(this.metadata.securityHeaders),
             produces: produces,
             // Cloned so a route's own `.maxBodySize(...)` cannot leak into
@@ -279,9 +299,9 @@ export class RouteGroupRegistrar<ResolvedPrefix extends string = ""> extends Rou
             middleware: childGroupMiddlewareDefinition,
             inputTransforms: cloneRouteInputTransformsDefinition(this.metadata.inputTransforms),
             cors: cloneRouteCorsDefinition(this.metadata.cors),
-            // A child group inherits the parent's opt-out (a parent
-            // `.withoutSecurityHeaders()` covers everything nested inside);
-            // cloned so the child's own opt-out never mutates the parent.
+            // Cloned for ownership like every other holder. Always INHERIT
+            // today (the group-level opt-out throws); the channel the
+            // planned `RouteGroupOptions` opt-out will inherit through.
             securityHeaders: cloneRouteSecurityHeadersDefinition(this.metadata.securityHeaders),
             // Child groups accumulate produced types from the parent, mirroring
             // middleware inheritance.

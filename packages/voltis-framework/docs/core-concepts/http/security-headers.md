@@ -5,7 +5,7 @@ Every Voltis response ships with a set of hardening headers, stamped automatical
 The feature is **secure by default and adjustable at three levels**:
 
 - **Globally** — the optional `securityHeaders` block in `config/http.ts`: change a value, or set any key to `false` (or `null`) to switch that header off.
-- **Per route** — `.withoutSecurityHeaders()` on any route or group opts its responses out entirely.
+- **Per route** — `.withoutSecurityHeaders()` on any route opts its responses out entirely.
 - **Per response** — the stamp is **set-if-absent**, so a header your handler (or middleware) writes always wins over the framework default.
 
 ## The default set
@@ -54,11 +54,15 @@ import { XFrameOption, ReferrerPolicy } from 'voltis/http';
 // referrerPolicy: ReferrerPolicy.NoReferrer,
 ```
 
-Routes that must emit none of the framework's headers — a response whose complete header surface a downstream system owns, say — opt out on the route or group:
+Routes that must emit none of the framework's headers — a response whose complete header surface a downstream system owns, say — opt out on the route builder:
 
 ```typescript
 router.get('/exports/raw', ExportController.stream).withoutSecurityHeaders();
 ```
+
+The opt-out is **per-route only**. Calling `.withoutSecurityHeaders()` on a route *group* fails route registration with `GroupSecurityHeadersOptOutError`: a group snapshots its state into each route at the moment the route is declared, so a group-level opt-out would cover only the routes below the call — statement order silently deciding a security surface. The framework refuses that trap outright; opt each route out on its own builder.
+
+TODO: a group-level opt-out is planned as a `RouteGroupOptions` key (applied at group creation, before any route registers, so no ordering trap exists), alongside per-route security-header overrides.
 
 The full opt-out is deliberately blunt — reach for it only when you truly want *no* framework-authored headers. A framing problem is narrower: only `X-Frame-Options` blocks embedding, so override that one header per response (below) or grant specific origins with CSP [`frame-ancestors`](#content-security-policy), and keep `nosniff` and the rest.
 
@@ -88,8 +92,8 @@ The stamp happens in the kernel's single response-finalisation step — the same
 
 Three behaviours to internalise:
 
-1. **Set-if-absent is the override mechanism.** The framework checks each header with `has()` before writing it. A value set anywhere in your code — handler, middleware, controller base class — is never clobbered.
-2. **A route's opt-out covers its error responses too.** When a `.withoutSecurityHeaders()` route throws, the error rendering for that request also skips the stamp — the opt-out is a property of the route, not of the happy path.
+1. **Set-if-absent is the override mechanism.** The framework checks each header with `has()` before writing it. A value set anywhere in your code — handler, middleware, controller base class — is never clobbered. That holds on error paths too: when a request unwinds with an exception (or the cookie flush fails at finalisation), any security header your code had already written is preserved across the internal response reset and restored onto the error render — a handler that tightened a header never downgrades on its own error page. An error render's own writes still win over the preserved values.
+2. **A route's opt-out covers its error responses too.** When a `.withoutSecurityHeaders()` route throws, the error rendering for that request also skips the stamp — the opt-out is a property of the route, not of the happy path. A security header the handler itself wrote before throwing is still restored, though: preservation carries *your* writes, and the opt-out suppresses only the framework's own stamp.
 3. **Unmatched requests always get the defaults.** A `404` has no route to opt out through, so it is always hardened — no matched route never means no protection.
 
 ---
@@ -227,6 +231,8 @@ The `securityHeaders` block is optional, but a present-and-malformed value **fai
 | `hsts.maxAgeSeconds: 1e21`, `-1`, `1.5`, `NaN`, `'31536000'` | Must be a non-negative **safe integer** number of seconds |
 | A CSP or Permissions-Policy string containing CR, LF, other control characters, or non-ASCII | Header values are validated to the header-safe character set — the header-injection guard |
 | An empty, whitespace-only, or padded `policy` / `permissionsPolicy` string (`''`, `'  '`, `' policy '`) | A policy string must begin and end with a visible character. The web platform's `Headers` layer strips leading/trailing whitespace when a header is written, so a padded value could never reach the wire as configured — and a whitespace-only one would collapse to an empty header. Use `false` to switch a header off |
+
+Route registration carries one guard of its own, separate from config validation: a group-level `.withoutSecurityHeaders()` throws `GroupSecurityHeadersOptOutError` — the opt-out is per-route only ([see above](#quick-start)).
 
 Two conditions produce boot **warnings** (not errors): HSTS that can never fire behind an untrusted proxy ([above](#hsts-behind-a-tls-terminating-reverse-proxy-nginx)), and `preload: true` without the preload list's preconditions.
 

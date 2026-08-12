@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Context } from "@voltis/modules/Http/Context";
+import { CookieManager } from "@voltis/modules/Http/Cookies/CookieManager";
+import { CookieSameSite } from "@voltis/modules/Http/Cookies/Enums/CookieSameSite";
 import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
 import { Router } from "@voltis/modules/Http/Routing/Router";
+import { GroupSecurityHeadersOptOutError } from "@voltis/modules/Http/SecurityHeaders/Errors/GroupSecurityHeadersOptOutError";
 import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
 import { SecurityHeadersConfigurationNormaliser } from "@voltis/modules/Http/SecurityHeaders/SecurityHeadersConfigurationNormaliser";
 import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
@@ -24,7 +27,7 @@ import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFa
  * SSE bodies, the automatic OPTIONS courtesy — must carry the framework's
  * secure defaults, stamped SET-IF-ABSENT so handler intent always wins, with
  * `Strict-Transport-Security` opt-in and, once enabled, gated on the request being secure, and
- * `.withoutSecurityHeaders()` the per-route/per-group full opt-out.
+ * `.withoutSecurityHeaders()` the per-route full opt-out.
  *
  * Normaliser and stamper mechanics (value validation, pair construction) are
  * unit-tier concerns and are not re-tested here — this file pins where the
@@ -70,6 +73,32 @@ function createInsecureRequestContext(path: string, init: RequestInit = {}): Con
 async function readJson(response: Response): Promise<Record<string, unknown>>
 {
     return JSON.parse(await response.text());
+}
+
+/**
+ * A plaintext cookie manager whose oversize policy is "throw" with a tiny
+ * byte budget — the cheapest deterministic way to make the finalisation
+ * cookie flush fail, driving the kernel's second `response.reset()` site.
+ * Built directly because `CookieManager.fromConfig` forces crypto on, which
+ * would require a booted encryption module this suite never needs.
+ */
+function createThrowingCookieManager(): CookieManager
+{
+    return new CookieManager({
+        encrypt: false,
+        except: new Set<string>(),
+        defaults: {
+            httpOnly: true,
+            secure: false,
+            sameSite: CookieSameSite.Lax,
+            path: "/",
+            domain: undefined,
+            partitioned: false,
+        },
+        maxBytes: 16,
+        onOversize: "throw",
+        cryptoEnabled: false,
+    });
 }
 
 describe("Security header stamping at kernel finalisation (integration)", () => {
@@ -223,15 +252,13 @@ describe("Security header stamping at kernel finalisation (integration)", () => 
             expectDefaultSecurityHeaders(response);
         });
 
-        test("regression: a handler that sets X-Frame-Options and then throws loses its value to the reset, and the framework default is stamped on the error response", async () => {
-            // The reset-then-stamp ordering contract. The kernel's catch block
-            // calls `response.reset()` — discarding every partial header the
-            // handler wrote — and only then does finalisation stamp the
-            // defaults. A handler-written DENY must therefore NOT survive onto
-            // the error render; if it did, partial response state would be
-            // leaking through the reset, and if instead the header were
-            // missing entirely, the stamp would be running before the reset
-            // wiped it.
+        test("a handler that sets X-Frame-Options: DENY and then throws keeps DENY on its error response — pre-reset values are preserved and restored by the stamp", async () => {
+            // The preservation contract. The kernel captures security-family
+            // header values immediately BEFORE its catch block's
+            // `response.reset()`, and finalisation restores them
+            // set-if-absent — so a handler that TIGHTENED a header never
+            // downgrades to the configured policy on its own error render.
+            // The sibling defaults still stamp around the preserved value.
             const router = new Router();
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
 
@@ -244,7 +271,80 @@ describe("Security header stamping at kernel finalisation (integration)", () => 
             const response = await httpKernel.handle(createJsonRequestContext("/partial"));
 
             expect(response.status).toBe(HttpStatus.FORBIDDEN);
-            expect(response.headers.get("X-Frame-Options")).toBe(SAME_ORIGIN);
+            expect(response.headers.get("X-Frame-Options")).toBe("DENY");
+            expect(response.headers.get("X-Content-Type-Options")).toBe(NOSNIFF);
+            expect(response.headers.get("Referrer-Policy")).toBe(STRICT_ORIGIN_WHEN_CROSS_ORIGIN);
+            expect(response.headers.get("X-XSS-Protection")).toBe(XSS_AUDITOR_OFF);
+        });
+
+        test("a handler-set Content-Security-Policy survives onto the error response even though the default policy never emits one — preservation covers the whole family", async () => {
+            // The default policy has no CSP pair, so a restored CSP can only
+            // have come from the preservation capture — pinning that the
+            // sweep covers every family name, not just the ones the active
+            // policy would stamp anyway.
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/csp-then-throw", (context) => {
+                context.response.setHeader("Content-Security-Policy", "default-src 'none'");
+                throw new ForbiddenException();
+            });
+            router.compile(createTestServiceContainer());
+
+            const response = await httpKernel.handle(createJsonRequestContext("/csp-then-throw"));
+
+            expect(response.status).toBe(HttpStatus.FORBIDDEN);
+            expect(response.headers.get("Content-Security-Policy")).toBe("default-src 'none'");
+            expectDefaultSecurityHeaders(response);
+        });
+
+        test("a non-family handler header is still discarded by the reset — preservation restores security headers only, never arbitrary response state", async () => {
+            // The counterweight to the preservation cases above: the reset's
+            // job of dropping partial response state stands. Only the names
+            // in the security family ride through; anything else the handler
+            // wrote stays gone.
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/marker-then-throw", (context) => {
+                context.response.setHeader("X-Frame-Options", "DENY");
+                context.response.setHeader("X-Request-Marker", "abc123");
+                throw new ForbiddenException();
+            });
+            router.compile(createTestServiceContainer());
+
+            const response = await httpKernel.handle(createJsonRequestContext("/marker-then-throw"));
+
+            expect(response.status).toBe(HttpStatus.FORBIDDEN);
+            expect(response.headers.get("X-Frame-Options")).toBe("DENY");
+            expect(response.headers.get("X-Request-Marker")).toBeNull();
+        });
+    });
+
+    describe("cookie-flush failure at finalisation — the second reset site", () => {
+        test("a flush failure's clean 500 keeps a handler-set family header while the half-written cookie never leaks", async () => {
+            // `flushCookies` resets the response when the manager throws (an
+            // oversized cookie under the "throw" policy here). The kernel
+            // captures the security family before THAT reset too, so the
+            // preservation contract holds on both reset sites — while the
+            // reset's own guarantee (no partial Set-Cookie state) stands.
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry(), null, {
+                cookieManager: createThrowingCookieManager(),
+            });
+
+            router.get("/flush-fail", (context) => {
+                context.response.setHeader("X-Frame-Options", "DENY");
+                return context.response.cookie("session", "x".repeat(64)).json({ ok: true });
+            });
+            router.compile(createTestServiceContainer());
+
+            const response = await httpKernel.handle(createJsonRequestContext("/flush-fail"));
+
+            expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+            expect(response.headers.getSetCookie()).toHaveLength(0);
+            expect(response.headers.get("X-Frame-Options")).toBe("DENY");
+            expect(response.headers.get("X-Content-Type-Options")).toBe(NOSNIFF);
         });
     });
 
@@ -318,7 +418,7 @@ describe("Security header stamping at kernel finalisation (integration)", () => 
         });
     });
 
-    describe("route and group opt-out via .withoutSecurityHeaders()", () => {
+    describe("route opt-out via .withoutSecurityHeaders()", () => {
         test("an opted-out route emits none of the security headers while the Date stamp still lands — the opt-out is scoped to security headers only", async () => {
             const router = new Router();
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
@@ -333,42 +433,34 @@ describe("Security header stamping at kernel finalisation (integration)", () => 
             expect(response.headers.get("Date")).not.toBeNull();
         });
 
-        test("a group-level opt-out covers routes inside the group while a sibling route outside still stamps", async () => {
+        test("a route-level opt-out declared inside a group covers that route only — a sibling route in the same group still stamps", async () => {
             const router = new Router();
             const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
 
             router.group("/embed", (embedGroup) => {
-                // Routes clone the group's security-header state at
-                // registration, so the group opt-out precedes them.
-                embedGroup.withoutSecurityHeaders();
-                embedGroup.get("/widget", (context) => context.response.text("widget"));
+                embedGroup.get("/widget", (context) => context.response.text("widget")).withoutSecurityHeaders();
+                embedGroup.get("/panel", (context) => context.response.text("panel"));
             });
-            router.get("/plain", (context) => context.response.text("plain"));
             router.compile(createTestServiceContainer());
 
             const optedOutResponse = await httpKernel.handle(createRequestContext("/embed/widget"));
-            const stampedResponse = await httpKernel.handle(createRequestContext("/plain"));
+            const stampedResponse = await httpKernel.handle(createRequestContext("/embed/panel"));
 
             expectNoSecurityHeaders(optedOutResponse);
             expectDefaultSecurityHeaders(stampedResponse);
         });
 
-        test("a nested child group inherits its parent group's opt-out", async () => {
+        test("a group-level .withoutSecurityHeaders() fails route registration loudly — the opt-out is per-route only", async () => {
+            // The registrar's guard, observed at the userland surface: the
+            // error propagates straight out of `router.group(...)` during
+            // registration, so the misuse can never reach compile or serve.
             const router = new Router();
-            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
 
-            router.group("/embed", (embedGroup) => {
-                embedGroup.withoutSecurityHeaders();
-                embedGroup.group("/legacy", (legacyGroup) => {
-                    legacyGroup.get("/frame", (context) => context.response.text("legacy frame"));
+            expect(() => {
+                router.group("/embed", (embedGroup) => {
+                    embedGroup.withoutSecurityHeaders();
                 });
-            });
-            router.compile(createTestServiceContainer());
-
-            const response = await httpKernel.handle(createRequestContext("/embed/legacy/frame"));
-
-            expect(response.status).toBe(HttpStatus.OK);
-            expectNoSecurityHeaders(response);
+            }).toThrow(GroupSecurityHeadersOptOutError);
         });
 
         test("Regression: a 413 from the Content-Length pre-check on an opted-out route carries no security headers — route state is recorded before the body-size gate can throw", async () => {
@@ -414,6 +506,29 @@ describe("Security header stamping at kernel finalisation (integration)", () => 
 
             expect(response.status).toBe(HttpStatus.FORBIDDEN);
             expectNoSecurityHeaders(response);
+        });
+
+        test("an opted-out route that throws keeps its handler-set family header on the error response while the policy stamp stays off", async () => {
+            // Preservation restores the app's OWN writes, and the opt-out
+            // suppresses only the framework's policy stamp — so an opted-out
+            // route that hand-rolled a header keeps exactly that header on
+            // its error render, with nothing framework-stamped around it.
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/bare-hardened", (context) => {
+                context.response.setHeader("X-Frame-Options", "DENY");
+                throw new ForbiddenException();
+            }).withoutSecurityHeaders();
+            router.compile(createTestServiceContainer());
+
+            const response = await httpKernel.handle(createJsonRequestContext("/bare-hardened"));
+
+            expect(response.status).toBe(HttpStatus.FORBIDDEN);
+            expect(response.headers.get("X-Frame-Options")).toBe("DENY");
+            expect(response.headers.get("X-Content-Type-Options")).toBeNull();
+            expect(response.headers.get("Referrer-Policy")).toBeNull();
+            expect(response.headers.get("X-XSS-Protection")).toBeNull();
         });
     });
 
