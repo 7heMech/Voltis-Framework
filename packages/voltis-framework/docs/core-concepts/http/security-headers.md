@@ -87,7 +87,7 @@ The stamp happens in the kernel's single response-finalisation step — the same
 
 - Successful handler responses, including `HEAD`, [streamed bodies](./streaming.md), and [server-sent events](./server-sent-events.md).
 - Error renderings — the negotiated JSON envelope and the built-in HTML error page alike.
-- `404` / `405` responses for unmatched routes, CORS preflight answers, and the [automatic `OPTIONS` courtesy](../routing.md#automatic-options-responses).
+- `404` / `405` responses for unmatched routes, trailing-slash canonical redirects, CORS preflight answers, and the [automatic `OPTIONS` courtesy](../routing.md#automatic-options-responses).
 - The server's own transport-level responses that never reach the kernel (the shutdown-drain `503` and the last-resort `500`).
 
 Three behaviours to internalise:

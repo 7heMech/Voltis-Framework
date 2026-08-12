@@ -8,6 +8,7 @@ import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProce
 import { HttpStatus } from "@voltis/modules/Http/Enums/HttpStatus";
 import { ForbiddenException } from "@voltis/modules/Http/Exceptions/ForbiddenException";
 import { MiddlewareGlobalRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGlobalRegistry";
+import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { Router } from "@voltis/modules/Http/Routing/Router";
 import { GroupSecurityHeadersOptOutError } from "@voltis/modules/Http/SecurityHeaders/Errors/GroupSecurityHeadersOptOutError";
 import { SecurityHeaderStamper } from "@voltis/modules/Http/SecurityHeaders/SecurityHeaderStamper";
@@ -24,7 +25,9 @@ import { testContext } from "@voltis/modules/Testing/Internal/Http/TestRequestFa
  * The kernel-finalisation security-header stamp, driven end to end through
  * `HttpKernel.handle()`. Every response the kernel funnels through
  * `finaliseResponse` — success, 404/405, error renders, HEAD, streamed and
- * SSE bodies, the automatic OPTIONS courtesy — must carry the framework's
+ * SSE bodies, the automatic OPTIONS courtesy, trailing-slash redirects, and
+ * the aborted-request placeholders (the shutdown-drain 503 and the
+ * client-disconnect 500) — must carry the framework's
  * secure defaults, stamped SET-IF-ABSENT so handler intent always wins, with
  * `Strict-Transport-Security` opt-in and, once enabled, gated on the request being secure, and
  * `.withoutSecurityHeaders()` the per-route full opt-out.
@@ -99,6 +102,17 @@ function createThrowingCookieManager(): CookieManager
         onOversize: "throw",
         cryptoEnabled: false,
     });
+}
+
+/**
+ * A kernel-ready Context whose composite abort signal the test drives
+ * directly through a standalone broker — the seam the abort-path cases use
+ * to unwind a handler exactly the way the drain (or a vanishing client)
+ * does on a real server.
+ */
+function createBrokeredContext(path: string, broker: RequestAbortBroker): Context
+{
+    return testContext(new Request(`https://voltis.test${path}`), { abortBroker: broker });
 }
 
 describe("Security header stamping at kernel finalisation (integration)", () => {
@@ -345,6 +359,102 @@ describe("Security header stamping at kernel finalisation (integration)", () => 
             expect(response.headers.getSetCookie()).toHaveLength(0);
             expect(response.headers.get("X-Frame-Options")).toBe("DENY");
             expect(response.headers.get("X-Content-Type-Options")).toBe(NOSNIFF);
+        });
+    });
+
+    describe("finalisation exits — trailing-slash redirects and aborted requests", () => {
+        test("the trailing-slash 308 redirect carries the defaults and keeps its canonical Location intact", async () => {
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/posts/:id", (context) => context.response.empty());
+            router.compile(createTestServiceContainer());
+
+            const response = await httpKernel.handle(createRequestContext("/posts/123/?draft=1"));
+
+            expect(response.status).toBe(HttpStatus.PERMANENT_REDIRECT);
+            expect(response.headers.get("Location")).toBe("/posts/123?draft=1");
+            expectDefaultSecurityHeaders(response);
+        });
+
+        test("a request already aborted at dispatch still stamps the defaults on its empty 500 placeholder", async () => {
+            // The kernel answers a known-dead request without routing or
+            // handler work, but the placeholder still funnels through
+            // finaliseResponse — hardening is unconditional even when
+            // nobody is left to read it.
+            const broker = RequestAbortBroker.standalone();
+            broker.abortForClientDisconnect();
+
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+            router.compile(createTestServiceContainer());
+
+            const response = await httpKernel.handle(createBrokeredContext("/gone", broker));
+
+            expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+            expect(await response.text()).toBe("");
+            expectDefaultSecurityHeaders(response);
+        });
+
+        test("the shutdown-drain 503 carries the defaults alongside its Retry-After hint", async () => {
+            const broker = RequestAbortBroker.standalone();
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/draining", (context) => {
+                // Exactly what the drain does to an in-flight request: the
+                // signal fires with the shared sentinel and the handler
+                // unwinds with it.
+                broker.abortForServerShutdown();
+                throw context.request.signal.reason;
+            });
+            router.compile(createTestServiceContainer());
+
+            const response = await httpKernel.handle(createBrokeredContext("/draining", broker));
+
+            expect(response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+            expect(response.headers.get("Retry-After")).toBe("1");
+            expectDefaultSecurityHeaders(response);
+        });
+
+        test("the client-disconnect 500 placeholder carries the defaults", async () => {
+            const broker = RequestAbortBroker.standalone();
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/vanished", (context) => {
+                broker.abortForClientDisconnect();
+                throw context.request.signal.reason;
+            });
+            router.compile(createTestServiceContainer());
+
+            const response = await httpKernel.handle(createBrokeredContext("/vanished", broker));
+
+            expect(response.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+            expect(await response.text()).toBe("");
+            expectDefaultSecurityHeaders(response);
+        });
+
+        test("the shutdown-drain 503 for an opted-out route skips the stamp — the 503 answers a LIVE socket, so the route's opt-out must hold there too", async () => {
+            // The route matched before the drain unwound it, so its
+            // DISABLED state is already in context state — and the drain
+            // 503, unlike the disconnect placeholder, is actually read by
+            // the caller.
+            const broker = RequestAbortBroker.standalone();
+            const router = new Router();
+            const httpKernel = createTestHttpKernel(router, new MiddlewareGlobalRegistry());
+
+            router.get("/draining-bare", (context) => {
+                broker.abortForServerShutdown();
+                throw context.request.signal.reason;
+            }).withoutSecurityHeaders();
+            router.compile(createTestServiceContainer());
+
+            const response = await httpKernel.handle(createBrokeredContext("/draining-bare", broker));
+
+            expect(response.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+            expect(response.headers.get("Retry-After")).toBe("1");
+            expectNoSecurityHeaders(response);
         });
     });
 
