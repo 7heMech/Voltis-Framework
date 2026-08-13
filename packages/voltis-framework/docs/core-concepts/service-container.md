@@ -621,3 +621,11 @@ class ReportController extends Controller
 No explicit `container.bind(...)` is needed in your module's `register()` method. The framework module responsible for that service registers it internally.
 
 > **For framework authors:** all framework injectable services must be registered through the `FrameworkModule` pattern using `container.registerFrameworkSingleton`, `container.registerFrameworkSingletonFactory`, `container.registerFrameworkTransientFactory`, or `container.registerFrameworkRequestScopedFactory`. Always pass an explicit `typeName` string literal — never rely on `constructor.name`, which is mangled by minifiers in production bundles. See the module pattern rules for full details.
+
+---
+
+## Related
+
+- [Facades & Helpers](./facades-and-helpers.md) — the global-access complement to injection: the built-in helper/facade surface, and slot-backed userland facades over container-resolved singletons.
+- [Service Providers](./service-providers.md) — composition-root wiring for a module's interface-to-concrete bindings.
+- [Modules](./modules.md) — where `register()` and `boot()` sit in the boot sequence.
