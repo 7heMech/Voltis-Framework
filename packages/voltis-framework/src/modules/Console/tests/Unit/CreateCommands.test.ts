@@ -298,7 +298,7 @@ describe("create:* generator commands", () => {
             // two emitted names — no raw wiring strings in userland code.
             expect(generated).toContain("GlobalServiceSlot.forFacade<CartService>({");
             expect(generated).toContain("facadeName: 'Cart'");
-            expect(generated).toContain("module: 'billing'");
+            expect(generated).toContain("module: 'Billing'");
             expect(generated).not.toContain("slotKey:");
             expect(generated).not.toContain("bootHint:");
             // `object` is the widest placeholder the slot's non-nullable
@@ -331,11 +331,14 @@ describe("create:* generator commands", () => {
             expectValidTypeScript(generated);
         });
 
-        test("a multi-word module directory kebab-cases with forFacade's own algorithm — UserAccounts emits module: 'user-accounts'", async () => {
-            // Regression: the generation-time pre-pass once lowercased
-            // without splitting camelCase humps ('useraccounts'), landing
-            // generated facades on a different slot than the same names
-            // hand-written ('UserAccounts' → 'user-accounts').
+        test("the emitted module literal is the module directory's name verbatim — PascalCase in, PascalCase out, normalisation left to forFacade", async () => {
+            // Regression: a generation-time pre-pass once rewrote the
+            // module segment (lowercase mash, later kebab), so generated
+            // files and the docs' hand-written convention taught
+            // different spellings for the same module. The emitted
+            // literal now carries the directory name exactly, and
+            // kebab-casing into the slot key happens in ONE place —
+            // GlobalServiceSlot.forFacade — for both.
             await shapeAsVoltisApp(["UserAccounts"]);
 
             const exitCode = await runGenerator(FacadeCreateCommand, { name: "cart", module: "UserAccounts" });
@@ -344,7 +347,23 @@ describe("create:* generator commands", () => {
 
             const generated = await readGeneratedFile("modules/UserAccounts/Interface/Facades/Cart.ts");
 
-            expect(generated).toContain("module: 'user-accounts'");
+            expect(generated).toContain("module: 'UserAccounts'");
+            expect(generated).not.toContain("module: 'user-accounts'");
+            expectValidTypeScript(generated);
+        });
+
+        test("a module directory containing a single quote is escaped so the emitted literal still parses", async () => {
+            // Directory names are membership-checked, never shaped — a
+            // quote in one must not emit a stub that cannot compile.
+            await shapeAsVoltisApp(["O'Brien"]);
+
+            const exitCode = await runGenerator(FacadeCreateCommand, { name: "cart", module: "O'Brien" });
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("modules/O'Brien/Interface/Facades/Cart.ts");
+
+            expect(generated).toContain("module: 'O\\'Brien'");
             expectValidTypeScript(generated);
         });
 

@@ -30,10 +30,12 @@ export abstract class Calendar
 
     // forFacade derives the slot key (app.facades.calendar.calendar), the
     // service label (Calendar.*), and the standard bind-it-in-boot message
-    // from these two names — no raw wiring strings in userland code.
+    // from these two names — no raw wiring strings in userland code. The
+    // module is written exactly as its directory is named (PascalCase);
+    // kebab-casing into the key is forFacade's job.
     private static readonly slot = GlobalServiceSlot.forFacade<GetEventsHandler>({
         facadeName: 'Calendar',
-        module: 'calendar',
+        module: 'Calendar',
     });
 
     /**

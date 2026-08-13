@@ -104,7 +104,7 @@ export function cart(): CartService
 }
 ```
 
-Every method delegates through `current()` on each call, so a rebind (from a test, for example) is picked up immediately. The derived slot key is namespaced `app.facades.<module>.<facade>` (both segments kebab-cased), mirroring the framework's own `voltis.framework.*` keys — the module segment keeps two same-named facades in different modules on separate slots.
+Every method delegates through `current()` on each call, so a rebind (from a test, for example) is picked up immediately. Write `module` exactly as the module directory is named — PascalCase (`'Billing'`) — which is also what `create:facade` emits; kebab-casing is `forFacade`'s job, never yours. The derived slot key is namespaced `app.facades.<module>.<facade>` (both segments kebab-cased, so the key above is `app.facades.billing.cart`), mirroring the framework's own `voltis.framework.*` keys — the module segment keeps two same-named facades in different modules on separate slots.
 
 ## Hand-typed statics — curating the facade surface
 

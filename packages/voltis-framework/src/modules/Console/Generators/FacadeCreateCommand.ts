@@ -1,4 +1,3 @@
-import { kebabCaseSlotSegment } from "@voltis/modules/Container/GlobalSlots/Helpers/kebabCaseSlotSegment";
 import { Generator } from "@voltis/modules/Console/Generators/Generator";
 import { facadeStub, facadeWithHelperStub } from "@voltis/modules/Console/Generators/Stubs/facadeStub";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
@@ -55,7 +54,7 @@ export class FacadeCreateCommand extends Generator
     {
         return {
             ...super.stubTokens(className, targetModuleName),
-            slotModule: this.deriveSlotModuleSegment(targetModuleName),
+            slotModule: this.deriveSlotModuleLiteral(targetModuleName),
             helperName: this.deriveHelperName(className),
         };
     }
@@ -73,23 +72,33 @@ export class FacadeCreateCommand extends Generator
     }
 
     /**
-     * The module segment baked into the emitted `forFacade` options —
-     * kebab-cased at generation time with the SAME algorithm `forFacade`
-     * applies at runtime (`kebabCaseSlotSegment`), so the pre-pass is
-     * genuinely idempotent and generated output derives the same slot
-     * key as the same names hand-written. The pre-pass exists so the
-     * emitted literal is always quotable (a directory name is not
-     * guaranteed to be a clean identifier). Shared facades take the
-     * literal `shared` segment.
+     * The module value baked into the emitted `forFacade` options — the
+     * module directory's name exactly as written (PascalCase by userland
+     * convention), so generated files read identically to hand-written
+     * ones and normalisation into the slot key happens in ONE place:
+     * `forFacade`'s kebab-casing at runtime. The name is escaped for the
+     * single-quoted literal because a directory name is not guaranteed
+     * to be quotable. Shared facades take the literal `shared`,
+     * mirroring the `shared/` tree's directory name.
      */
-    private deriveSlotModuleSegment(targetModuleName: string | null): string
+    private deriveSlotModuleLiteral(targetModuleName: string | null): string
     {
         if (targetModuleName === null)
         {
             return "shared";
         }
 
-        return kebabCaseSlotSegment(targetModuleName);
+        return this.escapeForSingleQuotedLiteral(targetModuleName);
+    }
+
+    /** Escapes backslashes, single quotes, and line breaks so the emitted single-quoted literal always parses. */
+    private escapeForSingleQuotedLiteral(rawValue: string): string
+    {
+        return rawValue
+            .replace(/\\/g, "\\\\")
+            .replace(/'/g, "\\'")
+            .replace(/\n/g, "\\n")
+            .replace(/\r/g, "\\r");
     }
 
     /**
