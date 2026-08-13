@@ -14,14 +14,14 @@ import {
     getGlobalMaxArrayItems,
     resetGlobalValidationConfig,
     setGlobalMaxArrayItems,
-} from "@voltis/modules/Validation/Internal/ValidationConfigAccessor";
+} from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
 import { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
 import type { ValidationRule } from "@voltis/modules/Validation/Contracts/ValidationRule";
 
 /**
  * The three validation-internal accessors
  * (`GlobalRuleRegistryAccessor`, `GlobalRuleResolverAccessor`,
- * `ValidationConfigAccessor`) each store their bound value on
+ * `GlobalValidationConfigAccessor`) each store their bound value on
  * `globalThis` under a `Symbol.for(...)` key, via the shared
  * `GlobalServiceSlot` primitive (`Container/GlobalSlots`) whose box
  * shape is `{ boundService }`. The pattern is load-bearing for the
@@ -134,12 +134,12 @@ describe("Validation accessors — globalThis + Symbol.for slot pattern", () => 
         });
     });
 
-    describe("ValidationConfigAccessor", () => {
-        test("publishes to a globalThis slot keyed by `voltis.framework.ValidationConfigAccessor.slot`", () => {
+    describe("GlobalValidationConfigAccessor", () => {
+        test("publishes to a globalThis slot keyed by `voltis.framework.GlobalValidationConfigAccessor.slot`", () => {
             setGlobalMaxArrayItems(2500);
 
             const slot = (globalThis as Record<PropertyKey, unknown>)[
-                Symbol.for("voltis.framework.ValidationConfigAccessor.slot")
+                Symbol.for("voltis.framework.GlobalValidationConfigAccessor.slot")
             ] as { boundService: number | null };
 
             expect(slot).toBeDefined();
@@ -181,7 +181,7 @@ describe("Validation accessors — globalThis + Symbol.for slot pattern", () => 
         test("the three accessors do not share a slot key", () => {
             const ruleRegistryKey = Symbol.for("voltis.framework.GlobalRuleRegistryAccessor.slot");
             const ruleResolverKey = Symbol.for("voltis.framework.GlobalRuleResolverAccessor.slot");
-            const validationConfigKey = Symbol.for("voltis.framework.ValidationConfigAccessor.slot");
+            const validationConfigKey = Symbol.for("voltis.framework.GlobalValidationConfigAccessor.slot");
 
             expect(ruleRegistryKey).not.toBe(ruleResolverKey);
             expect(ruleRegistryKey).not.toBe(validationConfigKey);

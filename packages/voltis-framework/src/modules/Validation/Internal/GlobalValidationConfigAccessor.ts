@@ -34,7 +34,7 @@ import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalS
 const DEFAULT_MAX_ARRAY_ITEMS = 1000;
 
 const maxArrayItemsSlot = new GlobalServiceSlot<number>({
-    slotKey: "voltis.framework.ValidationConfigAccessor.slot",
+    slotKey: "voltis.framework.GlobalValidationConfigAccessor.slot",
     serviceLabel: "validation.maxArrayItems",
     bootHint: "was read before the Validation module bound it during boot.",
 });

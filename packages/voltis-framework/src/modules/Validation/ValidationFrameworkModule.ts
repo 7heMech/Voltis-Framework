@@ -7,7 +7,7 @@ import { setGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/
 import { RuleRegistry } from "@voltis/modules/Validation/Registry/RuleRegistry";
 import { RuleResolver } from "@voltis/modules/Validation/Registry/RuleResolver";
 import { setGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
-import { setGlobalMaxArrayItems } from "@voltis/modules/Validation/Internal/ValidationConfigAccessor";
+import { setGlobalMaxArrayItems } from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
 
 /**
  * Config keys the Validation module reads at boot. `maxArrayItems` is

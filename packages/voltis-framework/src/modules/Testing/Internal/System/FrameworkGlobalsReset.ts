@@ -7,7 +7,7 @@ import { resetGlobalApplication } from "@voltis/modules/System/GlobalApplication
 import { clearGlobalConfigState } from "@voltis/modules/Testing/Internal/Config/ConfigTestHelpers";
 import { resetGlobalRuleRegistry } from "@voltis/modules/Validation/Internal/GlobalRuleRegistryAccessor";
 import { resetGlobalNamedRuleResolver } from "@voltis/modules/Validation/Internal/GlobalRuleResolverAccessor";
-import { resetGlobalValidationConfig } from "@voltis/modules/Validation/Internal/ValidationConfigAccessor";
+import { resetGlobalValidationConfig } from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
 
 /**
  * Reset every framework global a real `Application` boot mutates — the
