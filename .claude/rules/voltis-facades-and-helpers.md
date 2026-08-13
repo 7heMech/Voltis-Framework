@@ -8,7 +8,7 @@ Voltis exposes a small set of global access surfaces — `config()`, `log()`, `h
 
 Every global access surface is built from up to three pieces:
 
-1. **The global slot** (always) — `Global<X>Accessor.ts`, a thin exported-function wrapper over a module-private `GlobalServiceSlot` (`Container/GlobalSlots/GlobalServiceSlot.ts`). New accessors live in `<Module>/Internal/`; `Logging/GlobalLoggerAccessor.ts` and `System/GlobalApplicationAccessor.ts` keep their historical module-root placement.
+1. **The global slot** (always) — `Global<X>Accessor.ts`, a thin exported-function wrapper over a module-private `GlobalServiceSlot` (`Container/GlobalSlots/GlobalServiceSlot.ts`) by default; see *The slot is the default, not a mandate* below for when hand-rolling is the right call. New accessors live in `<Module>/Internal/`; `Logging/GlobalLoggerAccessor.ts` and `System/GlobalApplicationAccessor.ts` keep their historical module-root placement.
 2. **A helper function** (usually) — one camelCase function per file in `<Module>/Helpers/`, exported deliberately from the module's `main.ts` (`hash()`, `log()`, `app()`, `lockbox()`, `config()`).
 3. **A static facade** (when it earns it) — a suffix-less PascalCase `abstract class` of hand-typed static methods (`Hash`, `Lockbox`, `Clock`), each delegating **per call** to the slot's getter (never caching the service), with `public static readonly displayName`, a `bind(...)` for boot and test stubbing, and a `current()` escape hatch.
 
@@ -44,7 +44,13 @@ Facades and slots front **process-wide singletons** — never request-scoped ser
 
 Most `Helpers/` directories hold internal pure functions (`Http/Cors/Helpers/`, `Http/Routing/Helpers/`, `Validation/Helpers/messageFormatter.ts`, `Validation/Helpers/wildcardMatcher.ts`, …) that are never exported from a `main.ts`. The slot-wired helper family is deliberately small; a new file in `Helpers/` is not implicitly userland API — the public-API export discipline in [`voltis-module-pattern.md`](./voltis-module-pattern.md) still applies.
 
-## Conforming exceptions — do not "fix" these onto the slot
+## The slot is the default, not a mandate
+
+`GlobalServiceSlot` is the default backing for every new accessor because its contract fits the overwhelmingly common case: **one nullable service, rebindable, fail-loud `get()`, reset-deletes-the-key, shared across bundle copies.** When the state a module needs genuinely contradicts a clause of that contract — a multi-field lifecycle, a reset that must preserve part of the state, write-once semantics, deliberately per-copy storage, a lazy default instead of fail-loud — **hand-roll the accessor instead**. Never bolt a single-consumer knob onto the primitive to absorb an outlier: a bespoke file with a stated reason is cheaper and clearer than another mode on the shared class.
+
+A hand-rolled accessor still conforms to everything else in this rule: the `Global<X>Accessor.ts` naming and placement, Symbol-keyed `globalThis` storage wherever cross-copy sharing applies, an exported reset registered in `FrameworkGlobalsReset`, and a header docblock naming the clause of the slot contract it departs from and why — so nobody "fixes" it onto the slot later.
+
+### The current conforming exceptions — do not "fix" these onto the slot
 
 Three accessors stay hand-rolled, each for a stated reason (documented in their headers):
 

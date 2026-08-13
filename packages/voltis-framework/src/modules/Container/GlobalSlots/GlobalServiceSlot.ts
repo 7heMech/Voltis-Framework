@@ -16,9 +16,12 @@ type SlotBox<ServiceType> = {
 };
 
 /**
- * A cross-bundle global slot: the storage primitive behind every
- * framework global accessor (`Global<X>Accessor.ts`) and the facades
+ * A cross-bundle global slot: the default storage primitive behind the
+ * framework's global accessors (`Global<X>Accessor.ts`) and the facades
  * and helpers built on them (`Hash.*`, `Lockbox.*`, `log()`, `app()`, …).
+ * Accessors whose state genuinely departs from this contract (multi-field
+ * lifecycles, partial resets, write-once semantics) hand-roll the same
+ * pattern instead — their headers state which clause they depart from.
  *
  * ## Why `globalThis` + `Symbol.for`, never a module-scoped variable
  *
