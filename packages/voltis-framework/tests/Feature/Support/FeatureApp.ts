@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import { isAbsolute as isAbsolutePath, join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
+import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import { Application } from "@voltis/modules/System/main";
 import type { ApplicationKernels } from "@voltis/modules/System/main";
 
@@ -43,6 +44,14 @@ export class FeatureApp
      */
     public static async boot(fixtureName: string, options: FeatureAppOptions = {}): Promise<FeatureApp>
     {
+        // A previously served app in this very test may still be live, which
+        // leaves the slots' write surface sealed. Booting another app swaps
+        // the process-wide globals by design (see MultiBootIsolation's
+        // docblock — one live app per process is the model; the harness
+        // owns the swap when a test composes several), so reopen the write
+        // surface for this construction's binds; run() re-seals.
+        GlobalServiceSlot.unsealBinds();
+
         const basePath = FeatureApp.fixturePath(fixtureName);
         const application = new Application({
             basePath: basePath,

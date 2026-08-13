@@ -1,6 +1,7 @@
 import { ConfigBootstrapper } from "@voltis/modules/Config/ConfigBootstrapper";
 import { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 import { ApplicationEnvironment } from "@voltis/modules/Config/Types/ApplicationEnvironment";
+import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import { CorsConfigMissingError } from "@voltis/modules/Http/Cors/CorsConfigMissingError";
 import { CorsMiddleware } from "@voltis/modules/Http/Cors/CorsMiddleware";
 import { CorsRequestProcessor } from "@voltis/modules/Http/Cors/CorsRequestProcessor";
@@ -695,6 +696,12 @@ export class Application
             this.kernel.run();
             this.running = true;
             this.registerShutdownSignalHandlers();
+
+            // The server is now accepting requests — seal every global
+            // slot's write surface. A bind or reset from here on would
+            // swap the service under in-flight requests, so it fails
+            // loud until shutdown() settles.
+            GlobalServiceSlot.sealBinds();
         }
         catch (error)
         {
@@ -801,6 +808,12 @@ export class Application
         // sequence.
         const detachSignalListeners = (): void => this.detachShutdownSignalListeners();
         this.activeShutdown.then(detachSignalListeners, detachSignalListeners);
+
+        // Serving ends with the sequence — reopen the slots' write
+        // surface on settle (whichever way it settles) so tests and a
+        // subsequent in-process boot can bind again.
+        const unsealSlotBinds = (): void => GlobalServiceSlot.unsealBinds();
+        this.activeShutdown.then(unsealSlotBinds, unsealSlotBinds);
 
         return this.activeShutdown;
     }

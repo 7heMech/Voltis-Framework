@@ -161,6 +161,7 @@ The instance you bind in `boot()` is shared by every request for the lifetime of
 
 - **Make the backing service a genuine singleton.** An unregistered concrete class resolves as *transient* — a fresh instance per `resolve()` call — so the facade's boot-resolved instance and anything resolved elsewhere silently diverge. Register the class with `container.singleton(...)` and the facade, constructor injection, and direct resolution all share one instance. Statelessness of the service's *own fields* is not enough to skip this: resolving pins the whole dependency graph, and state anywhere in it — an in-memory repository, a cache, a connection — splits between the facade's copy and everyone else's.
 - **Never front a request-scoped service.** A facade holds one instance for all requests, and resolving a request-scoped binding outside a request silently degrades it to per-call construction — no error, just quietly wrong. Per-request state belongs on the [`Context`](./http/context.md), not behind a facade. See [service lifetimes](./service-container.md#containerrequestscoped--request-scoped).
+- **Bind once, at boot — enforced while serving.** `bind()` belongs in the owning module's `boot()` hook and in tests; it is never a request-path operation. Once `run()` has the server accepting requests, every slot's write surface seals: `bind` and `reset` throw `SlotSealedError` until `shutdown()` settles, so a mid-serve swap is impossible rather than merely discouraged. Reads are unaffected.
 
 ### Shared is not leaked — where state lives decides
 
@@ -182,11 +183,11 @@ Looking ahead, two concerns to hold onto as the framework grows:
 
 | Method | Behaviour |
 | --- | --- |
-| `bind(service)` | Installs the service; rebinding replaces it. A `null`/`undefined` forced past the types throws `NullServiceBindError`. |
+| `bind(service)` | Installs the service; rebinding replaces it. A `null`/`undefined` forced past the types throws `NullServiceBindError`; sealed while serving (`SlotSealedError`). |
 | `get()` | Returns the bound service, or throws `GlobalServiceNotBoundError` — the message joins your `serviceLabel` and `bootHint`. |
 | `tryGet()` | Returns the service or `null`, for callers that own the "not bound yet" decision. |
 | `isBound()` | Whether anything is bound. |
-| `reset()` | Clears the slot entirely. |
+| `reset()` | Clears the slot entirely; sealed while serving (`SlotSealedError`). |
 
 Facades construct theirs through **`GlobalServiceSlot.forFacade({ facadeName, module })`**, which derives the raw constructor's three options — the `slotKey` (`app.facades.<module>.<facade>`), the `serviceLabel` (`<FacadeName>.*`), and the standard boot hint — from the two names. A name with no alphanumeric characters throws `InvalidFacadeSlotNameError`, naming the offending field and echoing its value. The raw `new GlobalServiceSlot({ slotKey, serviceLabel, bootHint })` form stays available when you need a bespoke key or message.
 
@@ -213,7 +214,7 @@ test('checkout totals the cart', async () => {
 });
 ```
 
-The generated facade ships all three: `bind()` for stubbing, `reset()` for teardown, and `current()` for asserting against the bound service directly.
+The generated facade ships all three: `bind()` for stubbing, `reset()` for teardown, and `current()` for asserting against the bound service directly. While an app is *serving*, slots are sealed — stub before `run()` or after `shutdown()` settles; plain unit tests never serve, so they are unaffected.
 
 ---
 

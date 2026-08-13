@@ -1,6 +1,7 @@
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
 import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
+import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
 import { kebabCaseSlotSegment } from "@voltis/modules/Container/GlobalSlots/Helpers/kebabCaseSlotSegment";
 
 export type GlobalServiceSlotOptions = {
@@ -24,6 +25,16 @@ export type FacadeSlotOptions = {
 
 type SlotBox<ServiceType> = {
     boundService: ServiceType | null;
+};
+
+/**
+ * The serve-time write seal, shared by every slot and every bundle copy
+ * (the flag lives on `globalThis` exactly like the slots themselves).
+ */
+const BINDS_SEALED_FLAG_KEY = Symbol.for("voltis.framework.GlobalServiceSlot.bindsSealed");
+
+type BindsSealedFlag = {
+    sealed: boolean;
 };
 
 /**
@@ -64,6 +75,11 @@ type SlotBox<ServiceType> = {
  *   isolation, and every framework slot's reset is registered in
  *   `Testing/Internal/System/FrameworkGlobalsReset` — the ONE
  *   boot-isolation sweep.
+ * - While the application is serving, the write surface is sealed:
+ *   `Application.run()` calls `sealBinds()` once the server accepts
+ *   requests, `bind()` / `reset()` throw {@link SlotSealedError} until
+ *   `shutdown()` settles, and reads are unaffected. Slots bind once at
+ *   boot; tests stub before `run()` or after shutdown.
  * - A slot holds exactly one non-null service; `null` is the unbound
  *   sentinel, so "bound to null" is unrepresentable by design. The
  *   generic enforces this at compile time (`ServiceType extends {}`
@@ -130,8 +146,55 @@ export class GlobalServiceSlot<ServiceType extends {}>
         });
     }
 
+    /**
+     * Seal every slot's write surface process-wide. Called by
+     * `Application.run()` once the server is accepting requests — a
+     * rebind or reset mid-serve would swap or clear the service under
+     * every in-flight request. Reopened when `shutdown()` settles, and
+     * by the test sweep in `FrameworkGlobalsReset`.
+     */
+    public static sealBinds(): void
+    {
+        GlobalServiceSlot.readSealFlag().sealed = true;
+    }
+
+    /** Reopen the write surface — `shutdown()`'s settle counterpart to {@link sealBinds}. */
+    public static unsealBinds(): void
+    {
+        GlobalServiceSlot.readSealFlag().sealed = false;
+    }
+
+    public static areBindsSealed(): boolean
+    {
+        return GlobalServiceSlot.readSealFlag().sealed;
+    }
+
+    private static readSealFlag(): BindsSealedFlag
+    {
+        const globalRecord = globalThis as Record<PropertyKey, unknown>;
+        const existingFlag = globalRecord[BINDS_SEALED_FLAG_KEY] as BindsSealedFlag | undefined;
+
+        if (existingFlag !== undefined)
+        {
+            return existingFlag;
+        }
+
+        const freshFlag: BindsSealedFlag = {
+            sealed: false,
+        };
+
+        globalRecord[BINDS_SEALED_FLAG_KEY] = freshFlag;
+
+        return freshFlag;
+    }
+
     public bind(service: ServiceType): void
     {
+        if (GlobalServiceSlot.areBindsSealed())
+        {
+            throw new SlotSealedError({ serviceLabel: this.serviceLabel, attemptedAction: "bind" });
+        }
+
         // The generic already rejects nullable service types; this guard
         // holds the sentinel invariant against values forced past the
         // types (casts, plain JavaScript callers).
@@ -173,6 +236,11 @@ export class GlobalServiceSlot<ServiceType extends {}>
 
     public reset(): void
     {
+        if (GlobalServiceSlot.areBindsSealed())
+        {
+            throw new SlotSealedError({ serviceLabel: this.serviceLabel, attemptedAction: "reset" });
+        }
+
         const globalRecord = globalThis as Record<PropertyKey, unknown>;
 
         delete globalRecord[this.slotSymbol];

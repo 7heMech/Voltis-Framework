@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
 import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
+import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import type { GlobalServiceSlotOptions } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 
@@ -67,6 +68,10 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
 {
     afterEach(function resetEveryTrackedSlot()
     {
+        // Unseal first — a test that sealed the write surface and then
+        // failed must not leave every reset below throwing.
+        GlobalServiceSlot.unsealBinds();
+
         for (const resetTrackedSlot of slotResets)
         {
             resetTrackedSlot();
@@ -389,6 +394,94 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
             expect((thrown as InvalidFacadeSlotNameError).receivedValue).toBe("🙂");
             // The message identifies the caller's actual input, JSON-escaped.
             expect((thrown as Error).message).toContain('"🙂"');
+        });
+    });
+
+    describe("the serve-time write seal", () =>
+    {
+        // Application.run() seals the write surface once the server is
+        // accepting requests; shutdown()'s settle (and the test sweep in
+        // FrameworkGlobalsReset) reopens it. Reads stay available — the
+        // seal protects in-flight requests from swaps, not from use.
+
+        test("a sealed slot rejects bind with the typed error naming the slot and the action", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.sealedBind");
+            GlobalServiceSlot.sealBinds();
+
+            let thrown: unknown = null;
+            try
+            {
+                slot.bind(new StubService("too-late"));
+            }
+            catch (bindError)
+            {
+                thrown = bindError;
+            }
+
+            expect(thrown).toBeInstanceOf(SlotSealedError);
+            expect((thrown as SlotSealedError).attemptedAction).toBe("bind");
+            expect((thrown as SlotSealedError).serviceLabel).toBe(TEST_SERVICE_LABEL);
+            expect((thrown as Error).message).toContain("while the application is serving");
+            expect(SlotSealedError.displayName).toBe("SlotSealedError");
+        });
+
+        test("a sealed slot rejects reset with the typed error — clearing mid-serve is as unsafe as swapping", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.sealedReset");
+            slot.bind(new StubService("bound-before-serving"));
+            GlobalServiceSlot.sealBinds();
+
+            let thrown: unknown = null;
+            try
+            {
+                slot.reset();
+            }
+            catch (resetError)
+            {
+                thrown = resetError;
+            }
+
+            expect(thrown).toBeInstanceOf(SlotSealedError);
+            expect((thrown as SlotSealedError).attemptedAction).toBe("reset");
+            expect(slot.isBound()).toBe(true);
+        });
+
+        test("reads are unaffected while sealed — get, tryGet, and isBound keep serving the bound instance", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.sealedReads");
+            const service = new StubService("readable-while-sealed");
+            slot.bind(service);
+            GlobalServiceSlot.sealBinds();
+
+            expect(slot.get()).toBe(service);
+            expect(slot.tryGet()).toBe(service);
+            expect(slot.isBound()).toBe(true);
+        });
+
+        test("unsealBinds reopens the write surface — bind and reset work again", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.unseal");
+            GlobalServiceSlot.sealBinds();
+            GlobalServiceSlot.unsealBinds();
+
+            const service = new StubService("bound-after-reopen");
+            slot.bind(service);
+            expect(slot.get()).toBe(service);
+
+            slot.reset();
+            expect(slot.isBound()).toBe(false);
+        });
+
+        test("the seal flag is process-wide — a slot constructed after sealing is sealed too", () =>
+        {
+            // The flag lives on globalThis like the slots themselves, so
+            // every bundle copy (proxied here by a fresh instance)
+            // observes one seal state.
+            GlobalServiceSlot.sealBinds();
+            const constructedWhileSealed = makeStubServiceSlot("voltis.test.globalServiceSlot.sealedLateConstruction");
+
+            expect(() => constructedWhileSealed.bind(new StubService("late"))).toThrow(SlotSealedError);
         });
     });
 

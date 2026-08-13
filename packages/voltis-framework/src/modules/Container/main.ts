@@ -11,6 +11,7 @@ export type { FacadeSlotOptions, GlobalServiceSlotOptions } from "@voltis/module
 export { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 export { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
 export { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
+export { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
 export type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
 export type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 export type { ServiceFactory, FactoryResolutionContext } from "@voltis/modules/Container/Types/ServiceFactory";
