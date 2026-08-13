@@ -295,11 +295,12 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
             expect(box?.boundService).toBeInstanceOf(StubService);
         });
 
-        test("already-kebab module input derives the same key as the PascalCase form — the two slots share one binding", () =>
+        test("a single-word module name meets its lowercase spelling on one slot — the case fold pinned in isolation", () =>
         {
-            // The create:facade generator emits the kebab form; hand-written
-            // facades may pass the module name as written. Both must land on
-            // one slot or the same facade could split its state.
+            // For a single-word name, hump-splitting is a no-op, so only
+            // the lowercase fold makes these two spellings meet. The full
+            // generator/hand-written convergence — where hump-splitting
+            // is load-bearing — is pinned by the multi-word sibling below.
             const pascalCaseSlot = makeTrackedFacadeSlot("Cart", "Billing");
             const kebabCaseSlot = makeTrackedFacadeSlot("Cart", "billing");
             const service = new StubService("shared-across-spellings");
