@@ -1,10 +1,11 @@
 # Generators
 
-Four `create:*` commands scaffold userland classes into the conventional [module structure](../core-concepts/modules.md). Each renders a stub, refuses to overwrite silently, and finishes with the exact next command to run.
+Five `create:*` commands scaffold userland classes into the conventional [module structure](../core-concepts/modules.md). Each renders a stub, refuses to overwrite silently, and finishes with the exact next command to run.
 
 ```bash
 bun voltis create:command SyncCalendar --module=Calendar
 bun voltis create:controller LinkController -m Links
+bun voltis create:facade Cart -m Billing --helper
 bun voltis create:middleware RateLimit -m Api
 bun voltis create:request StoreLinkRequest -m Links
 ```
@@ -27,6 +28,7 @@ Generators run on the bootless tier — they need a Voltis app root (fails loudl
 | --- | --- | --- |
 | `create:command` | `modules/<Module>/Interface/Commands/<Name>Command.ts` | Also accepts `--shared` to target `shared/Interface/Commands/` instead. The generated signature name is `<module>:<kebab-name>` (`calendar:sync-calendar`), or just `<kebab-name>` for shared commands. |
 | `create:controller` | `modules/<Module>/Interface/Controllers/<Name>Controller.ts` | Mirrors the documented controller pattern, `bindController` included. |
+| `create:facade` | `modules/<Module>/Interface/Facades/<Name>.ts` | A slot-backed static facade with a **plain** class name (`Cart`, never `CartFacade` — the empty suffix is deliberate). Accepts `--shared` for `shared/Interface/Facades/`, and `--helper` to co-export the camelCase helper twin. See [Facades & Helpers](../core-concepts/facades-and-helpers.md). |
 | `create:middleware` | `modules/<Module>/Interface/Middleware/<Name>Middleware.ts` | The standard middleware shape. |
 | `create:request` | `modules/<Module>/Interface/Requests/<Name>Request.ts` | Extends `RequestValidation` with an example `v.schema`. |
 
@@ -56,5 +58,6 @@ Optional overrides: `stubTokens()` to add template tokens, `supportsSharedTarget
 ## Related
 
 - [Writing commands](./commands.md) — what the generated command contains and how it is discovered.
+- [Facades & Helpers](../core-concepts/facades-and-helpers.md) — the pattern `create:facade` scaffolds, binding at boot, and the singleton-only rule.
 - [Key management](./key-management.md) — the other scaffolding-adjacent commands a fresh app needs.
 - [Serve and production](./serve-and-production.md#the-two-dispatch-tiers) — why generators run without booting your app.

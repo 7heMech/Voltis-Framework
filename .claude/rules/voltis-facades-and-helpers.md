@@ -64,4 +64,6 @@ Also, not every `Global*` class is a slot: `Http/ExceptionHandling/GlobalExcepti
 
 - [`voltis-di-system.md`](./voltis-di-system.md) — the litmus test for whether a global may exist at all.
 - [`voltis-module-pattern.md`](./voltis-module-pattern.md) — where slot publication sits in the `register()` workflow.
+- [`voltis-userland-app-structure.md`](./voltis-userland-app-structure.md) — the userland facade story: `Interface/Facades/`, the `create:facade` generator, and the boot-binding convention.
 - `packages/voltis-framework/docs/architecture/dependency-injection.md` — the contributor-facing write-up of the escape hatch beside the four resolution paths.
+- `packages/voltis-framework/docs/core-concepts/facades-and-helpers.md` — the userland-facing page: built-in inventory, `create:facade`, and the singleton-only rule.

@@ -206,3 +206,4 @@ The whole point of `env.schema.ts` + `env()` + `config()` is to make "what this 
 - [Module config hook](./config-module.md)
 - [Loading sequence](./loading-sequence.md) — when each part of the tree becomes available during boot
 - [Modules overview](../core-concepts/modules.md)
+- [Facades & Helpers](../core-concepts/facades-and-helpers.md) — `config()` and `env()` alongside the framework's other global helpers

@@ -8,6 +8,7 @@ import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInt
 import { StubRenderer } from "@voltis/modules/Console/Generators/StubRenderer";
 import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
 import type { Input } from "@voltis/modules/Console/Input/Input";
+import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
 
 /**
  * Abstract base for every `create:*` scaffolding command — the
@@ -35,6 +36,14 @@ export abstract class Generator extends Command
     public static override readonly displayName: string = "Generator";
 
     private readonly stubRenderer = new StubRenderer();
+
+    /**
+     * The raw parsed values of the in-flight invocation — stashed at
+     * the top of `handle()` so subclass hooks (`stubTemplate`,
+     * `stubTokens`, `nextSteps`) can read generator-specific flags the
+     * base workflow does not itself interpret.
+     */
+    protected rawInputValues: ParsedArgumentValues = {};
 
     /** Human label for output lines — "Command", "Controller", ... */
     protected abstract artefactLabel(): string;
@@ -76,6 +85,8 @@ export abstract class Generator extends Command
         await pathResolver.assertVoltisAppRoot();
 
         const rawValues = input.raw();
+        this.rawInputValues = rawValues;
+
         const rawName = String(rawValues.name ?? "");
         const force = rawValues.force === true;
         const useSharedTarget = this.supportsSharedTarget() && rawValues.shared === true;

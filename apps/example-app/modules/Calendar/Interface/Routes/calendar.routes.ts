@@ -3,6 +3,8 @@ import { Cookie, HttpGroup, MediaType, NotFoundException } from 'voltis/http';
 import { ByteSize } from 'voltis/utilities';
 import { RequestLoggingMiddleware } from 'voltis/logging';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
+import { Calendar, calendar } from '@modules/Calendar/Interface/Facades/Calendar';
+import { GetEventsQuery } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsQuery';
 import { CalendarMiddlewareAlias } from '@modules/Calendar/Interface/Middleware/CalendarMiddlewareAliases';
 
 export function registerCalendarRoutes(router: Router): void
@@ -111,6 +113,22 @@ export function registerCalendarRoutes(router: Router): void
             theme:   (await request.signedCookie('theme')) ?? null,   // verified, null if tampered
             xsrf:    (await request.cookie('XSRF-TOKEN')) ?? null,     // plaintext (excepted name)
             cookieCount: request.cookieCount(),
+        });
+    });
+
+    // Facade showcase — the Calendar facade (Interface/Facades/Calendar.ts)
+    // fronts the SAME GetEventsHandler that CalendarController constructor-
+    // injects; CalendarModule.boot() binds the instance before the server
+    // accepts requests. A plain-function handler has no constructor to
+    // inject into — exactly the call site facades exist for. viaFacade uses
+    // the static form, viaHelper the camelCase twin; both reach one bound
+    // service. See docs/core-concepts/facades-and-helpers.md:
+    //   curl .../calendar-facade-demo  -> { viaFacade: [...], viaHelper: [...] }
+    router.get('/calendar-facade-demo', async (context) =>
+    {
+        return context.response.json({
+            viaFacade: await Calendar.events(),
+            viaHelper: await calendar().handle(new GetEventsQuery()),
         });
     });
 

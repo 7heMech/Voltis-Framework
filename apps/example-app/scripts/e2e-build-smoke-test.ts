@@ -1263,6 +1263,42 @@ const directSmokeTests: readonly SmokeTest[] = [
         },
     },
 
+    // Proves the slot-backed facade pattern survives minification end-to-end.
+    // `/calendar-facade-demo` reaches GetEventsHandler two ways — the Calendar
+    // facade's static `events()` and the `calendar()` helper twin — both
+    // delegating through a `GlobalServiceSlot` bound in CalendarModule.boot().
+    // The slot key and labels are explicit string literals, so if the bundled
+    // Symbol.for slot broke under mangling (or the boot-time bind never ran in
+    // the compiled module graph), the facade would throw
+    // GlobalServiceNotBoundError and this request would 500 instead of
+    // returning the handler's deterministic stub payload on BOTH paths.
+    {
+        description: "GET /calendar-facade-demo — slot-backed facade and helper twin reach the boot-bound service under minification",
+        method: "GET",
+        path: "/calendar-facade-demo",
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+
+            const stubPayloadIsIntact = (events: unknown): boolean =>
+            {
+                if (!Array.isArray(events) || events.length !== 2)
+                {
+                    return false;
+                }
+                const firstEvent = events[0] as Record<string, unknown>;
+                return firstEvent["id"] === "stub-1" && firstEvent["title"] === "Stub Event A";
+            };
+
+            return stubPayloadIsIntact(record["viaFacade"]) && stubPayloadIsIntact(record["viaHelper"]);
+        },
+    },
+
     // Proves content negotiation survives minification, end-to-end through the
     // bundled kernel. `GET /negotiated` registers a `context.respondTo({...})`
     // with json (first), html, then xml branches. Sending `Accept:

@@ -393,3 +393,4 @@ test('Clock.today() projects the frozen instant through the configured zone', ()
 - [The type model](./type-model.md) — for the difference between `Instant.now()` and `Clock.now()`
 - [Durations](./durations.md) — for the calendar-vs-time-units split that drives `Clock.travel`
 - [Configuration](./configuration.md) — for the default-zone resolution chain
+- [Facades & Helpers](../core-concepts/facades-and-helpers.md) — where `Clock` sits in the framework-wide facade story

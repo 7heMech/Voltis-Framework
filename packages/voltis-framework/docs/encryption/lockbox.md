@@ -280,3 +280,4 @@ The full `EncryptionManager` API matches `Lockbox`'s one-to-one (every static fa
 - [Purposes](./purposes.md) — `forPurpose(...)` and derived-key isolation.
 - [Drivers and algorithms](./drivers.md) — what `driver(name)` switches between.
 - [Errors](./errors.md) — every exception thrown from the methods above.
+- [Facades & Helpers](../core-concepts/facades-and-helpers.md) — the framework-wide pattern `Lockbox` exemplifies, and `create:facade` for building your own.

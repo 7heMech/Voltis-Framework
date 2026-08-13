@@ -1,0 +1,180 @@
+# Facades & App-Level Helpers
+
+Voltis ships a small family of global access surfaces: **app-level helpers** — plain functions like `config()`, `log()`, and `app()` — and **static facades** — classes of static methods like `Hash`, `Lockbox`, and `Clock`. Both hand you a framework service without wiring it through the container, and both sit on the same mechanism underneath: a global slot bound once at boot.
+
+This page covers what ships built in, when to reach for one instead of constructor injection, and how to add your own facades with `create:facade`.
+
+## The built-in surface
+
+| Surface | Import | What it gives you |
+| --- | --- | --- |
+| `config()` (+ `.get` / `.getOrFail` / `.has`) | `voltis/config` | The merged config tree, readable anywhere after boot. |
+| `env()` | `voltis/config` | Validated env values — valid **only** inside `env.schema.ts` and `config/*.ts` during config loading; throws anywhere else. |
+| `log()` | `voltis/logging` | The root `Logger` — `log().channel('Billing').info(...)`. |
+| `app()` | `voltis/system` | The running `Application` instance. |
+| `hash()` / `Hash` | `voltis/hashing` | The `HashManager` — `Hash.make`, `Hash.verify`, `Hash.needsRehash`, … |
+| `lockbox()` / `Lockbox` | `voltis/encryption` | The `EncryptionManager` — `Lockbox.encrypt`, `Lockbox.decrypt`, `Lockbox.forPurpose`, … |
+| `clock()` / `now()` / `today()` / `Clock` | `voltis/datetime` | The bound `Clock` and its shortcuts — freezable in tests via `Clock.freeze(...)`. |
+| `v` | `voltis/validation` | The schema-building namespace — `v.string()`, `v.schema({ ... })`, … |
+
+A facade and its helper twin are two spellings of the same access: `Hash.make(input)` and `hash().make(input)` reach the same object. Pick whichever reads better at the call site — the framework pairs them deliberately (`Hash` ↔ `hash()`, `Lockbox` ↔ `lockbox()`, `Clock` ↔ `clock()`).
+
+## When to use one
+
+Constructor injection stays the first-class way to depend on a service — a controller or service class that needs the `HashManager` should declare it as a constructor parameter and let the container provide it. Facades and helpers exist for the places that *have no constructor to inject into*:
+
+- route closures and plain-function handlers,
+- static methods and value objects nothing wired ever constructs,
+- config files, small scripts, and glue code.
+
+```ts
+// Illustrative — a plain-function route handler has no constructor,
+// so the facade is the natural access path.
+router.post('/login', async (context) => {
+    const { password } = await context.request.json<{ password: string }>();
+    const valid = await Hash.verify(password, storedHash);
+
+    return context.response.json({ valid: valid });
+});
+```
+
+**The dual-surface guarantee:** every facade-backed framework service is *also* registered in the container, and both surfaces share one instance — `Hash.make(...)` and a constructor-injected `HashManager` hit the same object. Choosing the facade is an ergonomic choice, never a behavioural one.
+
+## Writing your own facade: `create:facade`
+
+The generator scaffolds a facade in the same shape the framework's own `Hash` and `Lockbox` use:
+
+```bash
+bun voltis create:facade Cart -m Billing --helper
+```
+
+| Input | Meaning |
+| --- | --- |
+| `name` | Plain facade name — `Cart`, never `CartFacade`. Framework facades carry no suffix and neither do yours. |
+| `--module`, `-m` | Target module — the file lands in `modules/<Module>/Interface/Facades/<Name>.ts`. |
+| `--shared` | Target `shared/Interface/Facades/` for an app-wide facade instead. |
+| `--helper` | Also emit the camelCase helper twin (`cart()`) from the same file. |
+| `--force` | Overwrite an existing file. |
+
+The generated file is a slot-backed abstract class with a TODO service alias. Two steps make it live — replace the alias with your real service import, then bind the service in your module's `boot()` hook. Fully wired, a facade looks like this:
+
+```ts
+// Illustrative — modules/Billing/Interface/Facades/Cart.ts after wiring
+// up a userland CartService with a total() method.
+import { GlobalServiceSlot } from 'voltis/container';
+import { CartService } from '@modules/Billing/Domain/Services/CartService';
+
+export abstract class Cart
+{
+    public static readonly displayName: string = 'Cart';
+
+    private static readonly slot = new GlobalServiceSlot<CartService>({
+        slotKey: 'app.facades.billing.cart',
+        serviceLabel: 'Cart.*',
+        bootHint: 'was used before its backing service was bound. Bind it in the owning module boot() with Cart.bind(...).',
+    });
+
+    public static bind(service: CartService): void
+    {
+        Cart.slot.bind(service);
+    }
+
+    public static current(): CartService
+    {
+        return Cart.slot.get();
+    }
+
+    public static reset(): void
+    {
+        Cart.slot.reset();
+    }
+
+    // Hand-typed statics delegate per call — never cache the service.
+    public static async total(): Promise<number>
+    {
+        return Cart.current().total();
+    }
+}
+
+export function cart(): CartService
+{
+    return Cart.current();
+}
+```
+
+Every method delegates through `current()` on each call, so a rebind (from a test, for example) is picked up immediately. The `slotKey` is namespaced `app.facades.<module>.<facade>`, mirroring the framework's own `voltis.framework.*` keys.
+
+## Binding at boot
+
+`register()` is synchronous and must not resolve services. `boot()` may be async and runs after every module has registered and the dependency graph has been validated — and before the server accepts its first request. That makes it the binding point:
+
+```ts
+// Illustrative — modules/Billing/BillingModule.ts
+export class BillingModule extends Module
+{
+    public register(container: ServiceContainer): void
+    {
+        // Interface-to-concrete bindings only.
+    }
+
+    public async boot(container: ServiceContainer): Promise<void>
+    {
+        Cart.bind(await container.resolve(CartService));
+    }
+}
+```
+
+Anything that runs after boot — every request, every command with an application tier — can then call `Cart.*` freely. Calling a facade *before* its bind fails loudly with `GlobalServiceNotBoundError`, whose message carries the boot hint you wrote into the slot.
+
+## Facades front process-wide singletons only
+
+The instance you bind in `boot()` is shared by every request for the lifetime of the process. Two consequences:
+
+- **Make the backing service a genuine singleton.** An unregistered concrete class resolves as *transient* — a fresh instance per `resolve()` call. Resolving once in `boot()` and binding that instance makes it the de-facto singleton behind the facade, which is exactly right for stateless services. If other code also resolves the class directly and must share the same instance, register it with `container.singleton(...)` first.
+- **Never front a request-scoped service.** A facade holds one instance for all requests, and resolving a request-scoped binding outside a request silently degrades it to per-call construction — no error, just quietly wrong. Per-request state belongs on the [`Context`](./http/context.md), not behind a facade. See [service lifetimes](./service-container.md#containerrequestscoped--request-scoped).
+
+## The slot behind it
+
+`GlobalServiceSlot` (exported from `voltis/container`) is the storage primitive both the framework's accessors and your facades use:
+
+| Method | Behaviour |
+| --- | --- |
+| `bind(service)` | Installs the service; rebinding replaces it. |
+| `get()` | Returns the bound service, or throws `GlobalServiceNotBoundError` — the message joins your `serviceLabel` and `bootHint`. |
+| `tryGet()` | Returns the service or `null`, for callers that own the "not bound yet" decision. |
+| `isBound()` | Whether anything is bound. |
+| `reset()` | Clears the slot entirely. |
+
+All three constructor options (`slotKey`, `serviceLabel`, `bootHint`) are explicit string literals — never derive them from `SomeClass.name`, which minified production builds mangle.
+
+## Testing
+
+Facades make test doubles one line: `bind` a stub, and `reset` the slot between tests so nothing leaks.
+
+```ts
+// Illustrative — a bun test using a stubbed backing service.
+import { afterEach, expect, test } from 'bun:test';
+
+afterEach(() => {
+    Cart.reset();
+});
+
+test('checkout totals the cart', async () => {
+    Cart.bind(new FakeCartService({ total: 42 }));
+
+    expect(await Cart.total()).toBe(42);
+});
+```
+
+The generated facade ships all three: `bind()` for stubbing, `reset()` for teardown, and `current()` for asserting against the bound service directly.
+
+---
+
+## Related
+
+- [Service Container](./service-container.md) — the first-class wiring path facades complement, and the lifetime semantics the singleton-only rule rests on.
+- [Modules](./modules.md) — the `register()` / `boot()` hooks and where `Interface/Facades/` sits in the module layout.
+- [Generators](../console/generators.md) — `create:facade` alongside the other `create:*` scaffolding commands.
+- [Password hashing](../hashing/passwords.md) — the `Hash` facade in depth, the pattern yours mirror.
+- [The Lockbox facade](../encryption/lockbox.md) — the richest built-in facade surface.
+- [Clock and testing](../datetime/clock-and-testing.md) — the `Clock` facade's freeze / travel / restore story.

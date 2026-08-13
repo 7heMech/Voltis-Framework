@@ -11,6 +11,7 @@ import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInt
 import { NotAVoltisAppRootError } from "@voltis/modules/Console/Errors/NotAVoltisAppRootError";
 import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
 import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
+import { FacadeCreateCommand } from "@voltis/modules/Console/Generators/FacadeCreateCommand";
 import type { Generator } from "@voltis/modules/Console/Generators/Generator";
 import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
 import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
@@ -276,6 +277,70 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("export class CreateUserRequest extends RequestValidation");
             expect(generated).toContain("return v.schema({");
             expectValidTypeScript(generated);
+        });
+    });
+
+    describe("create:facade", () => {
+        test("writes a slot-backed abstract facade into the module's Interface/Facades/ with a namespaced slot key and both next-step hints", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(FacadeCreateCommand, { name: "cart", module: "Billing" }, io);
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("modules/Billing/Interface/Facades/Cart.ts");
+
+            expect(generated).toContain("import { GlobalServiceSlot } from 'voltis/container';");
+            expect(generated).toContain("export abstract class Cart");
+            expect(generated).toContain("public static readonly displayName: string = 'Cart';");
+            expect(generated).toContain("slotKey: 'app.facades.billing.cart'");
+            expect(generated).toContain("type CartService = unknown;");
+            // Without --helper the file exports the class only.
+            expect(generated).not.toContain("export function cart");
+            expectValidTypeScript(generated);
+
+            expect(io.successLines.some((line) => line.includes("modules/Billing/Interface/Facades/Cart.ts"))).toBe(true);
+            expect(io.commandHints).toEqual([
+                "Replace the CartService TODO alias with your real service import",
+                "Bind it in modules/Billing/BillingModule.ts boot(): Cart.bind(await container.resolve(...))",
+            ]);
+        });
+
+        test("--helper co-exports the camelCase helper twin delegating through current() — multi-word names camel-case at the first character only", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            const exitCode = await runGenerator(FacadeCreateCommand, { name: "cart-totals", module: "Billing", helper: true });
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("modules/Billing/Interface/Facades/CartTotals.ts");
+
+            expect(generated).toContain("export abstract class CartTotals");
+            expect(generated).toContain("export function cartTotals(): CartTotalsService");
+            expect(generated).toContain("return CartTotals.current();");
+            expect(generated).toContain("slotKey: 'app.facades.billing.cart-totals'");
+            expectValidTypeScript(generated);
+        });
+
+        test("--shared targets shared/Interface/Facades/ with the literal shared slot-key segment — even in an app with no modules", async () => {
+            await shapeAsVoltisApp([]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(FacadeCreateCommand, { name: "cart", shared: true }, io);
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("shared/Interface/Facades/Cart.ts");
+
+            expect(generated).toContain("export abstract class Cart");
+            expect(generated).toContain("slotKey: 'app.facades.shared.cart'");
+            expectValidTypeScript(generated);
+
+            expect(io.commandHints).toEqual([
+                "Replace the CartService TODO alias with your real service import",
+                "Bind it in a module's boot() (e.g. shared/SharedModule.ts): Cart.bind(await container.resolve(...))",
+            ]);
         });
     });
 

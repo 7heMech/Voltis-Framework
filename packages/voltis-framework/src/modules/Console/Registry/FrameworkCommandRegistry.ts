@@ -10,6 +10,7 @@ import { ServerStatusCommand } from "@voltis/modules/Console/Commands/ServerStat
 import { ServerStopCommand } from "@voltis/modules/Console/Commands/ServerStopCommand";
 import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
 import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
+import { FacadeCreateCommand } from "@voltis/modules/Console/Generators/FacadeCreateCommand";
 import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
 import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
 import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
@@ -134,6 +135,11 @@ export class FrameworkCommandRegistry
                 tier: FrameworkCommandTier.Bootless,
                 commandClass: ControllerCreateCommand,
                 create: () => new ControllerCreateCommand(),
+            },
+            {
+                tier: FrameworkCommandTier.Bootless,
+                commandClass: FacadeCreateCommand,
+                create: () => new FacadeCreateCommand(),
             },
             {
                 tier: FrameworkCommandTier.Bootless,

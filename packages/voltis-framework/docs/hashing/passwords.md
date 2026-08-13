@@ -286,3 +286,11 @@ export class HttpKernel extends HttpKernelDefinition
 ```
 
 The framework's prototype-chain dispatch then matches every subclass automatically.
+
+---
+
+## Related
+
+- [Drivers](./drivers.md) — the four password algorithms behind `Hash.make`, and choosing one.
+- [Configuration](./configuration.md) — `config/hashing.ts` and the static-facade vs constructor-injection choice.
+- [Facades & Helpers](../core-concepts/facades-and-helpers.md) — where `Hash` sits in the framework-wide facade story, and `create:facade` for building your own.
