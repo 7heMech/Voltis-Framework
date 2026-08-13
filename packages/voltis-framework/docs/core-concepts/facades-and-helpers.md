@@ -162,6 +162,20 @@ The instance you bind in `boot()` is shared by every request for the lifetime of
 - **Make the backing service a genuine singleton.** An unregistered concrete class resolves as *transient* — a fresh instance per `resolve()` call — so the facade's boot-resolved instance and anything resolved elsewhere silently diverge. Register the class with `container.singleton(...)` and the facade, constructor injection, and direct resolution all share one instance. Statelessness of the service's *own fields* is not enough to skip this: resolving pins the whole dependency graph, and state anywhere in it — an in-memory repository, a cache, a connection — splits between the facade's copy and everyone else's.
 - **Never front a request-scoped service.** A facade holds one instance for all requests, and resolving a request-scoped binding outside a request silently degrades it to per-call construction — no error, just quietly wrong. Per-request state belongs on the [`Context`](./http/context.md), not behind a facade. See [service lifetimes](./service-container.md#containerrequestscoped--request-scoped).
 
+### Shared is not leaked — where state lives decides
+
+A facade-backed singleton is shared by every concurrent request. Whether that sharing is safe comes down to where state lives:
+
+- **State in fields is shared by everyone.** That is correct for *app-global* state — an in-memory store, a connection, resolved configuration. Every request sharing one database is what a database is.
+- **State flowing through arguments and return values is per-call.** Two concurrent requests calling `Calendar.events()` never see each other's query objects or results — those live on each call's own stack.
+
+The leak begins the moment *per-user or per-request* context lands in a singleton's fields: a `currentUser` property, an unkeyed results cache, a buffer that accumulates between calls. Keep that state out of anything slot-bound — it belongs on the `Context`, or on a request-scoped service that is constructor-injected per request and never facade-backed.
+
+Looking ahead, two concerns to hold onto as the framework grows:
+
+- **Session and authentication** (future modules) will carry the current user's identity *into* singletons as method arguments read from `Context`, or on request-scoped services — the singleton-only rule exists precisely so neither is ever put behind a facade.
+- **Concurrent mutation of shared app-global state** (two requests racing writes on one store) is a data-integrity question for the database layer's transactions rather than a facade question — but worth remembering when an in-memory store graduates to real persistence.
+
 ## The slot behind it
 
 `GlobalServiceSlot` (exported from `voltis/container`) is the storage primitive both the framework's accessors and your facades use:

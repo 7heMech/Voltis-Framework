@@ -38,7 +38,7 @@ A facade implies a helper twin (`Hash` ⇒ `hash()`, `Lockbox` ⇒ `lockbox()`, 
 
 ## Process-wide singletons only
 
-Facades and slots front **process-wide singletons** — never request-scoped services. A slot-bound instance is shared by every concurrent request, and resolving a request-scoped binding without a request store silently degrades it to per-call construction. Per-request state flows through `Context`, nothing else.
+Facades and slots front **process-wide singletons** — never request-scoped services. A slot-bound instance is shared by every concurrent request, and resolving a request-scoped binding without a request store silently degrades it to per-call construction. Per-request state flows through `Context`, nothing else. Shared is not leaked, but only while state stays in the right place: app-global state in a singleton's fields is fine (a store is a store); per-user or per-request context in a slot-bound service's fields is the leak — it travels as method arguments read from `Context`, or on request-scoped services that are never facade-backed.
 
 ## A `Helpers/` directory does not mean "global helper"
 
