@@ -2,6 +2,8 @@ import type { Router } from 'voltis/http';
 import { Cookie, HttpGroup, MediaType, NotFoundException } from 'voltis/http';
 import { ByteSize } from 'voltis/utilities';
 import { RequestLoggingMiddleware } from 'voltis/logging';
+import { app } from 'voltis/system';
+import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
 import { Calendar, calendar } from '@modules/Calendar/Interface/Facades/Calendar';
 import { GetEventsQuery } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsQuery';
@@ -117,9 +119,11 @@ export function registerCalendarRoutes(router: Router): void
     });
 
     // Facade showcase — the Calendar facade (Interface/Facades/Calendar.ts)
-    // fronts the SAME GetEventsHandler that CalendarController constructor-
-    // injects; CalendarModule.boot() binds the instance before the server
-    // accepts requests. A plain-function handler has no constructor to
+    // fronts the SAME GetEventsHandler instance that CalendarController
+    // constructor-injects (registered as a singleton in
+    // CalendarModule.register(), so every access path shares one graph);
+    // CalendarModule.boot() binds it before the server accepts requests.
+    // A plain-function handler has no constructor to
     // inject into — exactly the call site facades exist for. viaFacade uses
     // the static form, viaCuratedStatic an argument-translating hand-typed
     // static (the facade builds the GetEventsQuery), viaHelper the camelCase
@@ -128,10 +132,15 @@ export function registerCalendarRoutes(router: Router): void
     //   curl .../calendar-facade-demo  -> { viaFacade: [...], viaCuratedStatic: [...], viaHelper: [...] }
     router.get('/calendar-facade-demo', async (context) =>
     {
+        // instanceShared pins the dual-surface guarantee: the facade's
+        // bound handler and a container resolution are the SAME object,
+        // which only holds while GetEventsHandler stays registered as a
+        // singleton in CalendarModule.register().
         return context.response.json({
             viaFacade: await Calendar.events(),
             viaCuratedStatic: await Calendar.eventsBetween(new Date('2026-06-01'), new Date('2026-06-30')),
             viaHelper: await calendar().handle(new GetEventsQuery()),
+            instanceShared: (await app().container.resolve(GetEventsHandler)) === Calendar.current(),
         });
     });
 

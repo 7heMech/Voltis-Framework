@@ -30,6 +30,13 @@ export class CalendarModule extends Module
     {
         this.registerServiceProviders(container, [CalendarServiceProvider]);
         container.bind('CalendarEventRepositoryInterface', InMemoryCalendarEventRepository);
+
+        // The Calendar facade fronts this handler, so it must be a genuine
+        // singleton: an unregistered concrete resolves transient, and the
+        // facade's boot-bound instance would silently diverge from the
+        // controller's per-request injection — along with the repository
+        // state sitting behind it. One registration, one shared graph.
+        container.singleton(GetEventsHandler, GetEventsHandler);
     }
 
     public override middleware({ group, alias }: MiddlewareRegistrationContext): void

@@ -1295,9 +1295,15 @@ const directSmokeTests: readonly SmokeTest[] = [
                 return firstEvent["id"] === "stub-1" && firstEvent["title"] === "Stub Event A";
             };
 
+            // instanceShared is the singleton-registration pin: without
+            // container.singleton(GetEventsHandler, ...) the facade's
+            // bound instance and a container resolution silently diverge
+            // — invisible to every other assertion while the repository
+            // methods return stub data.
             return stubPayloadIsIntact(record["viaFacade"])
                 && stubPayloadIsIntact(record["viaCuratedStatic"])
-                && stubPayloadIsIntact(record["viaHelper"]);
+                && stubPayloadIsIntact(record["viaHelper"])
+                && record["instanceShared"] === true;
         },
     },
 

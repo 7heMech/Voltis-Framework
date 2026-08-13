@@ -159,7 +159,7 @@ Anything that runs after boot — every request, every command with an applicati
 
 The instance you bind in `boot()` is shared by every request for the lifetime of the process. Two consequences:
 
-- **Make the backing service a genuine singleton.** An unregistered concrete class resolves as *transient* — a fresh instance per `resolve()` call. Resolving once in `boot()` and binding that instance makes it the de-facto singleton behind the facade, which is exactly right for stateless services. If other code also resolves the class directly and must share the same instance, register it with `container.singleton(...)` first.
+- **Make the backing service a genuine singleton.** An unregistered concrete class resolves as *transient* — a fresh instance per `resolve()` call — so the facade's boot-resolved instance and anything resolved elsewhere silently diverge. Register the class with `container.singleton(...)` and the facade, constructor injection, and direct resolution all share one instance. Statelessness of the service's *own fields* is not enough to skip this: resolving pins the whole dependency graph, and state anywhere in it — an in-memory repository, a cache, a connection — splits between the facade's copy and everyone else's.
 - **Never front a request-scoped service.** A facade holds one instance for all requests, and resolving a request-scoped binding outside a request silently degrades it to per-call construction — no error, just quietly wrong. Per-request state belongs on the [`Context`](./http/context.md), not behind a facade. See [service lifetimes](./service-container.md#containerrequestscoped--request-scoped).
 
 ## The slot behind it

@@ -9,13 +9,16 @@ import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/Calend
  * real `GetEventsHandler` import, and the instance bound eagerly in
  * `CalendarModule.boot()`.
  *
- * The facade fronts the SAME class `CalendarController` constructor-injects,
- * showing the two sanctioned access patterns side by side on one service.
- * The boot-bound instance is the de-facto singleton behind the facade — a
- * separate instance from the controller's transient injection, which is
- * harmless here precisely because the handler is stateless. A stateful
- * service would want `container.singleton(...)` so every access path shares
- * one instance.
+ * The facade fronts the SAME `GetEventsHandler` instance that
+ * `CalendarController` constructor-injects — `CalendarModule.register()`
+ * registers the handler with `container.singleton(...)` precisely so every
+ * access path shares one instance. That registration is the singleton rule
+ * in action, and the reason it matters is the resolved GRAPH, not just the
+ * handler's own fields: an unregistered concrete resolves transient, so
+ * without the registration the facade's boot-bound instance would hold its
+ * own `InMemoryCalendarEventRepository` (a mutable in-memory store) while
+ * every request built a fresh one — `/calendar` and `/calendar-facade-demo`
+ * would read different data.
  *
  * Facades front process-wide singletons only — never request-scoped
  * services; per-request state belongs on the Context. See
