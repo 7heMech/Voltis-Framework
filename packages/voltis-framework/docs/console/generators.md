@@ -48,7 +48,7 @@ $ bun voltis calendar:demo
 protected artefactLabel(): string;      // 'Command' — used in output
 protected classNameSuffix(): string;    // 'Command' — appended/never doubled
 protected interfaceKind(): string;      // 'Commands' — the Interface/<Kind>/ directory
-protected stubTemplate(): string;       // the template text with {{ tokens }}
+protected stubTemplate(rawValues: ParsedArgumentValues): string;  // the template text with {{ tokens }} — flag-driven variants read rawValues; generators without such flags omit the parameter
 ```
 
 Optional overrides: `stubTokens()` to add template tokens, `supportsSharedTarget()` to allow `--shared`, and `nextSteps()` to shape the closing hint. Stub templates use `{{ token }}` placeholders; an unknown token in a template fails rendering loudly rather than writing a broken file.

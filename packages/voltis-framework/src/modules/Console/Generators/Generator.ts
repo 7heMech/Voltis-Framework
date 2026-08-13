@@ -37,14 +37,6 @@ export abstract class Generator extends Command
 
     private readonly stubRenderer = new StubRenderer();
 
-    /**
-     * The raw parsed values of the in-flight invocation — stashed at
-     * the top of `handle()` so subclass hooks (`stubTemplate`,
-     * `stubTokens`, `nextSteps`) can read generator-specific flags the
-     * base workflow does not itself interpret.
-     */
-    protected rawInputValues: ParsedArgumentValues = {};
-
     /** Human label for output lines — "Command", "Controller", ... */
     protected abstract artefactLabel(): string;
 
@@ -54,8 +46,13 @@ export abstract class Generator extends Command
     /** The Interface/ subdirectory the artefact lands in — "Commands", "Controllers", ... */
     protected abstract interfaceKind(): string;
 
-    /** The stub template constant to render. */
-    protected abstract stubTemplate(): string;
+    /**
+     * The stub template constant to render. Receives the invocation's
+     * parsed values so a generator whose flags select between stub
+     * variants reads them as a parameter, like every other hook —
+     * generators without such flags simply omit the parameter.
+     */
+    protected abstract stubTemplate(rawInputValues: ParsedArgumentValues): string;
 
     /**
      * Token map for the stub. The base supplies `className`; override
@@ -85,8 +82,6 @@ export abstract class Generator extends Command
         await pathResolver.assertVoltisAppRoot();
 
         const rawValues = input.raw();
-        this.rawInputValues = rawValues;
-
         const rawName = String(rawValues.name ?? "");
         const force = rawValues.force === true;
         const useSharedTarget = this.supportsSharedTarget() && rawValues.shared === true;
@@ -103,7 +98,7 @@ export abstract class Generator extends Command
 
         const targetRelativePath = pathResolver.relativeToBase(targetAbsolutePath);
         const renderedStub = this.stubRenderer.render(
-            this.stubTemplate(),
+            this.stubTemplate(rawValues),
             this.stubTokens(className, targetModuleName)
         );
 

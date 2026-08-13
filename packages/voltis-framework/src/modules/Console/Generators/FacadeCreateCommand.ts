@@ -1,5 +1,6 @@
 import { Generator } from "@voltis/modules/Console/Generators/Generator";
 import { facadeStub, facadeWithHelperStub } from "@voltis/modules/Console/Generators/Stubs/facadeStub";
+import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 
 /**
@@ -40,9 +41,9 @@ export class FacadeCreateCommand extends Generator
         return "Facades";
     }
 
-    protected stubTemplate(): string
+    protected stubTemplate(rawInputValues: ParsedArgumentValues): string
     {
-        return this.wantsHelper() ? facadeWithHelperStub : facadeStub;
+        return rawInputValues.helper === true ? facadeWithHelperStub : facadeStub;
     }
 
     protected override supportsSharedTarget(): boolean
@@ -109,10 +110,5 @@ export class FacadeCreateCommand extends Generator
     private deriveHelperName(className: string): string
     {
         return className.charAt(0).toLowerCase() + className.slice(1);
-    }
-
-    private wantsHelper(): boolean
-    {
-        return this.rawInputValues.helper === true;
     }
 }

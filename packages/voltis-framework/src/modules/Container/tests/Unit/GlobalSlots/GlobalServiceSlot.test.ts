@@ -336,6 +336,51 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
             expect(box.boundService).toBe(service);
         });
 
+        test("unicode letters survive the segments — 'Ökonomie' keys as ökonomie instead of losing letters", () =>
+        {
+            const slot = makeTrackedFacadeSlot("Ökonomie", "Billing");
+            slot.bind(new StubService("unicode"));
+
+            const box = (globalThis as Record<PropertyKey, unknown>)[
+                Symbol.for("app.facades.billing.ökonomie")
+            ] as { boundService: StubService | null } | undefined;
+
+            expect(box?.boundService).toBeInstanceOf(StubService);
+        });
+
+        test("same-shape names differing only in a non-ASCII letter stay on distinct slots — no silent collision", () =>
+        {
+            // Regression: an ASCII-only splitter deleted the accented
+            // letter, keying both of these to app.facades.billing.pr-ferenzen
+            // and letting one facade's bind overwrite the other's.
+            const firstSlot = makeTrackedFacadeSlot("Präferenzen", "Billing");
+            const secondSlot = makeTrackedFacadeSlot("Prüferenzen", "Billing");
+
+            firstSlot.bind(new StubService("first"));
+
+            expect(secondSlot.isBound()).toBe(false);
+        });
+
+        test("composed and decomposed spellings of one name share a slot — segments are NFC-normalised", () =>
+        {
+            // U+00E4 (precomposed ä) and a + U+0308 (combining diaeresis)
+            // spell the same name in different encodings; without NFC they
+            // would split one facade's state across two slots. Escapes pin
+            // the byte forms — as raw characters the two literals are
+            // visually identical in source.
+            const precomposedName = "Pr\u00E4ferenzen";
+            const decomposedName = "Pra\u0308ferenzen";
+            expect(precomposedName).not.toBe(decomposedName);
+
+            const precomposedSlot = makeTrackedFacadeSlot(precomposedName, "Billing");
+            const decomposedSlot = makeTrackedFacadeSlot(decomposedName, "Billing");
+            const service = new StubService("nfc");
+
+            precomposedSlot.bind(service);
+
+            expect(decomposedSlot.get()).toBe(service);
+        });
+
         test("the not-bound message is framework-derived: <FacadeName>.* plus the standard bind-it-in-boot hint", () =>
         {
             const slot = makeTrackedFacadeSlot("Cart", "Billing");

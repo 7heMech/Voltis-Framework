@@ -63,11 +63,18 @@ class FacadeNameProbe extends FacadeCreateCommand
     }
 }
 
-function deriveExpectingInvalidNameError(rawName: string): InvalidGeneratorNameError
+type ClassNameDerivationProbe = {
+    derive(rawName: string): string;
+};
+
+function deriveExpectingInvalidNameError(
+    rawName: string,
+    probe: ClassNameDerivationProbe = new CommandNameProbe()
+): InvalidGeneratorNameError
 {
     try
     {
-        new CommandNameProbe().derive(rawName);
+        probe.derive(rawName);
     }
     catch (error)
     {
@@ -186,9 +193,19 @@ describe("Generator name derivation", () => {
             expect(new FacadeNameProbe().derive("facade")).toBe("Facade");
         });
 
-        test("the invalid-name floor still holds with an empty suffix — empty and separator-only input is rejected", () => {
-            expect(() => new FacadeNameProbe().derive("")).toThrow(InvalidGeneratorNameError);
-            expect(() => new FacadeNameProbe().derive("--")).toThrow(InvalidGeneratorNameError);
+        test("the invalid-name floor still holds with an empty suffix — and the rejection comes from the identifier regex, not the suffix-only guard", () => {
+            // With an empty suffix, an empty name satisfies the
+            // suffix-only comparison too ("" === ""), but the identifier
+            // regex must reject first — pinned via the message, because
+            // the suffix-only branch would render nonsense guidance here
+            // ("nothing remains once the '' suffix is applied").
+            for (const rawName of ["", "--"])
+            {
+                const error = deriveExpectingInvalidNameError(rawName, new FacadeNameProbe());
+
+                expect(error.message).toContain(`Cannot derive a class name from '${rawName}'`);
+                expect(error.message).not.toContain("names only the artefact type");
+            }
         });
 
         test("deriveKebabName feeds the slot-key segment unchanged by the empty suffix", () => {
