@@ -121,13 +121,16 @@ export function registerCalendarRoutes(router: Router): void
     // injects; CalendarModule.boot() binds the instance before the server
     // accepts requests. A plain-function handler has no constructor to
     // inject into — exactly the call site facades exist for. viaFacade uses
-    // the static form, viaHelper the camelCase twin; both reach one bound
-    // service. See docs/core-concepts/facades-and-helpers.md:
-    //   curl .../calendar-facade-demo  -> { viaFacade: [...], viaHelper: [...] }
+    // the static form, viaCuratedStatic an argument-translating hand-typed
+    // static (the facade builds the GetEventsQuery), viaHelper the camelCase
+    // twin; all three reach one bound service. See
+    // docs/core-concepts/facades-and-helpers.md:
+    //   curl .../calendar-facade-demo  -> { viaFacade: [...], viaCuratedStatic: [...], viaHelper: [...] }
     router.get('/calendar-facade-demo', async (context) =>
     {
         return context.response.json({
             viaFacade: await Calendar.events(),
+            viaCuratedStatic: await Calendar.eventsBetween(new Date('2026-06-01'), new Date('2026-06-30')),
             viaHelper: await calendar().handle(new GetEventsQuery()),
         });
     });

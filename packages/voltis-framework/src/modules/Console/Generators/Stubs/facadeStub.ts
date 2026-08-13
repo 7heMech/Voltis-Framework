@@ -2,9 +2,11 @@
  * Stubs for `create:facade` — a slot-backed static facade mirroring the
  * framework's own `Hash` / `Lockbox` shape: a plain-named abstract
  * class whose typed statics delegate per call to a module-private
- * `GlobalServiceSlot`. The service type is a TODO alias so the file
- * compiles immediately after generation; swapping the alias for the
- * real import fixes every signature at once.
+ * slot built with `GlobalServiceSlot.forFacade` (which derives the
+ * slot key, service label, and boot hint from the two emitted names).
+ * The service type is a TODO alias so the file compiles immediately
+ * after generation; swapping the alias for the real import fixes
+ * every signature at once.
  *
  * The `--helper` variant is composed from the base stub plus a
  * file-local helper section, so the two can never drift apart.
@@ -30,10 +32,9 @@ export abstract class {{ className }}
 {
     public static readonly displayName: string = '{{ className }}';
 
-    private static readonly slot = new GlobalServiceSlot<{{ className }}Service>({
-        slotKey: '{{ slotKey }}',
-        serviceLabel: '{{ className }}.*',
-        bootHint: 'was used before its backing service was bound. Bind it in the owning module boot() with {{ className }}.bind(...).',
+    private static readonly slot = GlobalServiceSlot.forFacade<{{ className }}Service>({
+        facadeName: '{{ className }}',
+        module: '{{ slotModule }}',
     });
 
     /**

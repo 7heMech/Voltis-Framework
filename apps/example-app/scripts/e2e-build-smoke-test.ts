@@ -1295,7 +1295,9 @@ const directSmokeTests: readonly SmokeTest[] = [
                 return firstEvent["id"] === "stub-1" && firstEvent["title"] === "Stub Event A";
             };
 
-            return stubPayloadIsIntact(record["viaFacade"]) && stubPayloadIsIntact(record["viaHelper"]);
+            return stubPayloadIsIntact(record["viaFacade"])
+                && stubPayloadIsIntact(record["viaCuratedStatic"])
+                && stubPayloadIsIntact(record["viaHelper"]);
         },
     },
 

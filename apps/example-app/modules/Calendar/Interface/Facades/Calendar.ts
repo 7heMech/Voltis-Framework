@@ -25,10 +25,12 @@ export abstract class Calendar
 {
     public static readonly displayName: string = 'Calendar';
 
-    private static readonly slot = new GlobalServiceSlot<GetEventsHandler>({
-        slotKey: 'app.facades.calendar.calendar',
-        serviceLabel: 'Calendar.*',
-        bootHint: 'was used before its backing service was bound. Bind it in CalendarModule.boot() with Calendar.bind(...).',
+    // forFacade derives the slot key (app.facades.calendar.calendar), the
+    // service label (Calendar.*), and the standard bind-it-in-boot message
+    // from these two names — no raw wiring strings in userland code.
+    private static readonly slot = GlobalServiceSlot.forFacade<GetEventsHandler>({
+        facadeName: 'Calendar',
+        module: 'calendar',
     });
 
     /**
@@ -56,6 +58,16 @@ export abstract class Calendar
     public static async events(): Promise<CalendarEventDTO[]>
     {
         return Calendar.current().handle(new GetEventsQuery());
+    }
+
+    /**
+     * Hand-typed statics can also translate arguments — the facade
+     * absorbs the query-object construction so call sites never build
+     * a GetEventsQuery themselves.
+     */
+    public static async eventsBetween(fromDate: Date, toDate: Date): Promise<CalendarEventDTO[]>
+    {
+        return Calendar.current().handle(new GetEventsQuery(fromDate, toDate));
     }
 }
 

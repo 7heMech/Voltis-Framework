@@ -294,7 +294,13 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("import { GlobalServiceSlot } from 'voltis/container';");
             expect(generated).toContain("export abstract class Cart");
             expect(generated).toContain("public static readonly displayName: string = 'Cart';");
-            expect(generated).toContain("slotKey: 'app.facades.billing.cart'");
+            // forFacade derives the slot key / label / boot hint from the
+            // two emitted names — no raw wiring strings in userland code.
+            expect(generated).toContain("GlobalServiceSlot.forFacade<CartService>({");
+            expect(generated).toContain("facadeName: 'Cart'");
+            expect(generated).toContain("module: 'billing'");
+            expect(generated).not.toContain("slotKey:");
+            expect(generated).not.toContain("bootHint:");
             expect(generated).toContain("type CartService = unknown;");
             // Without --helper the file exports the class only.
             expect(generated).not.toContain("export function cart");
@@ -319,7 +325,7 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("export abstract class CartTotals");
             expect(generated).toContain("export function cartTotals(): CartTotalsService");
             expect(generated).toContain("return CartTotals.current();");
-            expect(generated).toContain("slotKey: 'app.facades.billing.cart-totals'");
+            expect(generated).toContain("facadeName: 'CartTotals'");
             expectValidTypeScript(generated);
         });
 
@@ -334,7 +340,7 @@ describe("create:* generator commands", () => {
             const generated = await readGeneratedFile("shared/Interface/Facades/Cart.ts");
 
             expect(generated).toContain("export abstract class Cart");
-            expect(generated).toContain("slotKey: 'app.facades.shared.cart'");
+            expect(generated).toContain("module: 'shared'");
             expectValidTypeScript(generated);
 
             expect(io.commandHints).toEqual([

@@ -24,7 +24,7 @@ The canonical trio to copy: `Hashing/Internal/GlobalHashManagerAccessor.ts` → 
 ## The slot contract (`GlobalServiceSlot`)
 
 - State lives on `globalThis` under `Symbol.for(slotKey)`. The cross-bundle rationale (the framework bundle and a dynamically-imported workspace copy must observe one binding) is documented ONCE, on `GlobalServiceSlot` itself — reference it from accessor docblocks, never repeat it.
-- `get()` fails loud with `GlobalServiceNotBoundError`; the message is `serviceLabel + " " + bootHint`, both explicit literals naming the consumer-facing surface and its boot precondition.
+- `get()` fails loud with `GlobalServiceNotBoundError`; the message is `serviceLabel + " " + bootHint`, both explicit literals naming the consumer-facing surface and its boot precondition. Framework accessors write all three options by hand (their messages are bespoke); userland facades use `GlobalServiceSlot.forFacade({ facadeName, module })`, which derives the key, label, and standard hint from the two names.
 - `tryGet()` is for consumers that own the "not bound yet" decision themselves (the Validation registry/resolver precedent) — never a way to soften a failure that should be loud.
 - `reset()` deletes the `globalThis` key. **Every new framework slot registers its reset in `Testing/Internal/System/FrameworkGlobalsReset.ts` in the same change** — that file is the ONE boot-isolation sweep, and a slot missing from it leaks state across test files.
 

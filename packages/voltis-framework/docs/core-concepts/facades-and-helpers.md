@@ -68,10 +68,12 @@ export abstract class Cart
 {
     public static readonly displayName: string = 'Cart';
 
-    private static readonly slot = new GlobalServiceSlot<CartService>({
-        slotKey: 'app.facades.billing.cart',
-        serviceLabel: 'Cart.*',
-        bootHint: 'was used before its backing service was bound. Bind it in the owning module boot() with Cart.bind(...).',
+    // forFacade derives the slot key (app.facades.billing.cart), the
+    // service label (Cart.*), and the standard bind-it-in-boot message
+    // from these two names — the only wiring detail you write.
+    private static readonly slot = GlobalServiceSlot.forFacade<CartService>({
+        facadeName: 'Cart',
+        module: 'Billing',
     });
 
     public static bind(service: CartService): void
@@ -102,7 +104,34 @@ export function cart(): CartService
 }
 ```
 
-Every method delegates through `current()` on each call, so a rebind (from a test, for example) is picked up immediately. The `slotKey` is namespaced `app.facades.<module>.<facade>`, mirroring the framework's own `voltis.framework.*` keys.
+Every method delegates through `current()` on each call, so a rebind (from a test, for example) is picked up immediately. The derived slot key is namespaced `app.facades.<module>.<facade>` (both segments kebab-cased), mirroring the framework's own `voltis.framework.*` keys — the module segment keeps two same-named facades in different modules on separate slots.
+
+## Hand-typed statics — curating the facade surface
+
+The generated facade ships with `bind` / `current` / `reset` and nothing else, on purpose: the real value of a facade is the **hand-typed statics you add**, each a one-line delegation through `current()`. The example-app's `Calendar` facade fronts a query handler:
+
+```ts
+// Illustrative — from the example-app's Calendar facade: the statics
+// absorb the query-object construction so call sites never build one.
+public static async events(): Promise<CalendarEventDTO[]>
+{
+    return Calendar.current().handle(new GetEventsQuery());
+}
+
+public static async eventsBetween(fromDate: Date, toDate: Date): Promise<CalendarEventDTO[]>
+{
+    return Calendar.current().handle(new GetEventsQuery(fromDate, toDate));
+}
+```
+
+Why this is worth doing:
+
+- **Call sites read like the domain.** `Calendar.events()` says *what* happens; `calendar().handle(new GetEventsQuery())` says *how*. The facade absorbs construction details — query objects, default arguments, option plumbing — once, instead of at every call site.
+- **The surface is curated.** A service might expose a dozen methods; the facade publishes the three the interface layer should actually use. That makes it a design tool: the facade is your module's public counter, not a pass-through.
+- **Types and autocomplete survive.** Every static carries its real signature — there is no proxy and no `unknown` in the chain, so go-to-definition and refactors keep working. This is exactly why Voltis facades are hand-typed rather than Laravel-style magic proxies.
+- **Rebinds stay live.** Delegating through `current()` on every call means a test that `bind`s a stub affects the very next call — never cache the service in a static field.
+
+Keep the statics thin: they delegate and translate arguments, nothing more. Business logic stays in the service, where constructor-injected consumers and tests reach it too.
 
 ## Binding at boot
 
@@ -145,7 +174,9 @@ The instance you bind in `boot()` is shared by every request for the lifetime of
 | `isBound()` | Whether anything is bound. |
 | `reset()` | Clears the slot entirely. |
 
-All three constructor options (`slotKey`, `serviceLabel`, `bootHint`) are explicit string literals — never derive them from `SomeClass.name`, which minified production builds mangle.
+Facades construct theirs through **`GlobalServiceSlot.forFacade({ facadeName, module })`**, which derives the raw constructor's three options — the `slotKey` (`app.facades.<module>.<facade>`), the `serviceLabel` (`<FacadeName>.*`), and the standard boot hint — from the two names. The raw `new GlobalServiceSlot({ slotKey, serviceLabel, bootHint })` form stays available when you need a bespoke key or message.
+
+Either way, every option string is an explicit literal — never derive one from `SomeClass.name`, which minified production builds mangle.
 
 ## Testing
 

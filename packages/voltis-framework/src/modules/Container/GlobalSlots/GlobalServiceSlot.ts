@@ -11,6 +11,14 @@ export type GlobalServiceSlotOptions = {
     readonly bootHint: string;
 };
 
+export type FacadeSlotOptions = {
+    /** The facade's plain class name as written in source, e.g. `"Cart"` — an explicit literal, never `SomeClass.name`. */
+    readonly facadeName: string;
+
+    /** The owning module's name (`"Billing"`); shared facades pass `"shared"`. Kebab-cased into the slot key. */
+    readonly module: string;
+};
+
 type SlotBox<ServiceType> = {
     boundService: ServiceType | null;
 };
@@ -73,6 +81,54 @@ export class GlobalServiceSlot<ServiceType>
         this.slotSymbol = Symbol.for(options.slotKey);
         this.serviceLabel = options.serviceLabel;
         this.bootHint = options.bootHint;
+    }
+
+    /**
+     * Construct the slot behind a userland facade, deriving the wiring
+     * detail the raw constructor asks for explicitly:
+     *
+     * - `slotKey` — `app.facades.<module>.<facade>` (both segments
+     *   kebab-cased), mirroring the framework's `voltis.framework.*`
+     *   slot-key namespace on the app side.
+     * - `serviceLabel` — `<FacadeName>.*`, the consumer-facing surface.
+     * - `bootHint` — the standard bind-it-in-the-module-boot message.
+     *
+     * Both option strings are explicit literals supplied by the caller
+     * (the `create:facade` generator writes them), so the derivation is
+     * minification-safe by construction. Facades needing a bespoke key
+     * or message use the raw constructor instead.
+     */
+    public static forFacade<ServiceType>(options: FacadeSlotOptions): GlobalServiceSlot<ServiceType>
+    {
+        const moduleSegment = GlobalServiceSlot.toKebabSegment(options.module);
+        const facadeSegment = GlobalServiceSlot.toKebabSegment(options.facadeName);
+
+        if (moduleSegment.length === 0 || facadeSegment.length === 0)
+        {
+            throw new Error(
+                "GlobalServiceSlot.forFacade requires facadeName and module literals that keep at least " +
+                "one alphanumeric character — they form the slot key and the not-bound error surface."
+            );
+        }
+
+        return new GlobalServiceSlot<ServiceType>({
+            slotKey: `app.facades.${moduleSegment}.${facadeSegment}`,
+            serviceLabel: `${options.facadeName}.*`,
+            bootHint:
+                "was used before its backing service was bound. " +
+                `Bind it in the owning module's boot() with ${options.facadeName}.bind(...).`,
+        });
+    }
+
+    /** `"CartTotals"` → `"cart-totals"`; non-alphanumeric runs collapse to single dashes; already-kebab input passes through. */
+    private static toKebabSegment(segment: string): string
+    {
+        return segment
+            .split(/[^A-Za-z0-9]+/)
+            .filter((part) => part.length > 0)
+            .map((part) => part.replace(/([a-z0-9])([A-Z])/g, "$1-$2"))
+            .join("-")
+            .toLowerCase();
     }
 
     public bind(service: ServiceType): void

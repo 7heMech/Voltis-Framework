@@ -7,7 +7,7 @@ export { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 // is part of that contract. Framework internals keep importing the deep
 // `@voltis/modules/Container/GlobalSlots/*` paths, never this barrel.
 export { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
-export type { GlobalServiceSlotOptions } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+export type { FacadeSlotOptions, GlobalServiceSlotOptions } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 export { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 export type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
 export type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";

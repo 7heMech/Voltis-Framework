@@ -53,6 +53,14 @@ function makeStubServiceSlot(slotKey: string): GlobalServiceSlot<StubService>
     });
 }
 
+function makeTrackedFacadeSlot(facadeName: string, moduleName: string): GlobalServiceSlot<StubService>
+{
+    const slot = GlobalServiceSlot.forFacade<StubService>({ facadeName: facadeName, module: moduleName });
+    slotResets.push(() => slot.reset());
+
+    return slot;
+}
+
 describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
 {
     afterEach(function resetEveryTrackedSlot()
@@ -253,6 +261,79 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
 
             const freshInstance = makeStubServiceSlot(slotKey);
             expect(freshInstance.isBound()).toBe(false);
+        });
+    });
+
+    describe("forFacade — the derived userland-facade constructor", () =>
+    {
+        test("derives the app.facades.<module>.<facade> slot key — observable at the expected Symbol.for key on globalThis", () =>
+        {
+            const slot = makeTrackedFacadeSlot("Cart", "Billing");
+            const service = new StubService("facade-backed");
+
+            slot.bind(service);
+
+            const box = (globalThis as Record<PropertyKey, unknown>)[
+                Symbol.for("app.facades.billing.cart")
+            ] as { boundService: StubService | null };
+
+            expect(box).toBeDefined();
+            expect(box.boundService).toBe(service);
+        });
+
+        test("kebab-cases multi-word names on both segments — CartTotals in Billing lands at app.facades.billing.cart-totals", () =>
+        {
+            const slot = makeTrackedFacadeSlot("CartTotals", "Billing");
+            slot.bind(new StubService("kebabbed"));
+
+            const box = (globalThis as Record<PropertyKey, unknown>)[
+                Symbol.for("app.facades.billing.cart-totals")
+            ] as { boundService: StubService | null } | undefined;
+
+            expect(box?.boundService).toBeInstanceOf(StubService);
+        });
+
+        test("already-kebab module input derives the same key as the PascalCase form — the two slots share one binding", () =>
+        {
+            // The create:facade generator emits the kebab form; hand-written
+            // facades may pass the module name as written. Both must land on
+            // one slot or the same facade could split its state.
+            const pascalCaseSlot = makeTrackedFacadeSlot("Cart", "Billing");
+            const kebabCaseSlot = makeTrackedFacadeSlot("Cart", "billing");
+            const service = new StubService("shared-across-spellings");
+
+            pascalCaseSlot.bind(service);
+
+            expect(kebabCaseSlot.get()).toBe(service);
+        });
+
+        test("the not-bound message is framework-derived: <FacadeName>.* plus the standard bind-it-in-boot hint", () =>
+        {
+            const slot = makeTrackedFacadeSlot("Cart", "Billing");
+
+            let thrown: unknown = null;
+            try
+            {
+                slot.get();
+            }
+            catch (getError)
+            {
+                thrown = getError;
+            }
+
+            expect(thrown).toBeInstanceOf(GlobalServiceNotBoundError);
+            expect((thrown as Error).message).toBe(
+                "Cart.* was used before its backing service was bound. " +
+                "Bind it in the owning module's boot() with Cart.bind(...)."
+            );
+        });
+
+        test("a facadeName or module that reduces to no alphanumeric characters is rejected before any slot is created", () =>
+        {
+            expect(() => GlobalServiceSlot.forFacade<StubService>({ facadeName: "", module: "Billing" }))
+                .toThrow("at least one alphanumeric character");
+            expect(() => GlobalServiceSlot.forFacade<StubService>({ facadeName: "Cart", module: "🙂" }))
+                .toThrow("at least one alphanumeric character");
         });
     });
 

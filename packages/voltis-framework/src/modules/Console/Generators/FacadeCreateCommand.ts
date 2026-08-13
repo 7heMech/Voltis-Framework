@@ -54,7 +54,7 @@ export class FacadeCreateCommand extends Generator
     {
         return {
             ...super.stubTokens(className, targetModuleName),
-            slotKey: this.deriveSlotKey(className, targetModuleName),
+            slotModule: this.deriveSlotModuleSegment(targetModuleName),
             helperName: this.deriveHelperName(className),
         };
     }
@@ -72,25 +72,24 @@ export class FacadeCreateCommand extends Generator
     }
 
     /**
-     * `app.facades.<module>.<facade>` — mirrors the framework's
-     * `voltis.framework.*` slot-key namespace on the app side. The
-     * module segment is sanitised to kebab characters because a
-     * directory name is not guaranteed to be a clean identifier;
-     * shared facades take the literal `shared` segment.
+     * The module segment baked into the emitted `forFacade` options —
+     * sanitised to kebab characters at generation time so the literal
+     * is always clean (a directory name is not guaranteed to be a
+     * quotable identifier; `forFacade` normalises again at runtime,
+     * harmlessly). Shared facades take the literal `shared` segment.
      */
-    private deriveSlotKey(className: string, targetModuleName: string | null): string
+    private deriveSlotModuleSegment(targetModuleName: string | null): string
     {
-        const facadeSegment = this.deriveKebabName(className);
+        if (targetModuleName === null)
+        {
+            return "shared";
+        }
 
-        const moduleSegment = targetModuleName === null
-            ? "shared"
-            : targetModuleName
-                .split(/[^A-Za-z0-9]+/)
-                .filter((part) => part.length > 0)
-                .join("-")
-                .toLowerCase();
-
-        return `app.facades.${moduleSegment}.${facadeSegment}`;
+        return targetModuleName
+            .split(/[^A-Za-z0-9]+/)
+            .filter((part) => part.length > 0)
+            .join("-")
+            .toLowerCase();
     }
 
     /**
