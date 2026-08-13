@@ -153,6 +153,8 @@ export class BillingModule extends Module
 }
 ```
 
+In plain terms, the two lines do two different jobs. `container.singleton(...)` in `register()` says *"exactly one instance exists, and the container builds it"* — but it hands the facade nothing. `Cart.bind(await container.resolve(...))` in `boot()` *connects the facade to that instance*: fetched from the container once, before the first request, and served from the slot on every call after that. Neither line replaces the other — without the registration, injections elsewhere quietly get their own copies; without the bind, the facade has nothing to serve and fails loud. The facade never resolves at call time: resolution is async and belongs to boot.
+
 Anything that runs after boot — every request, every command with an application tier — can then call `Cart.*` freely. Calling a facade *before* its bind fails loudly with `GlobalServiceNotBoundError`, whose message carries the boot hint you wrote into the slot.
 
 ## Facades front process-wide singletons only
