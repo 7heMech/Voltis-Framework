@@ -63,13 +63,17 @@ type SlotBox<ServiceType> = {
  *   `Testing/Internal/System/FrameworkGlobalsReset` — the ONE
  *   boot-isolation sweep.
  * - A slot holds exactly one non-null service; `null` is the unbound
- *   sentinel, so "bound to null" is unrepresentable by design.
+ *   sentinel, so "bound to null" is unrepresentable by design. The
+ *   generic enforces this at compile time (`ServiceType extends {}`
+ *   rejects nullable type arguments), and `bind()` fails loud at
+ *   runtime if a null or undefined value is forced past the types —
+ *   silently accepting either would invert `isBound()` / `get()`.
  *
  * Every option string is an explicit literal supplied by the owning
  * accessor — never derived from `constructor.name` or anything else a
  * minifier can mangle.
  */
-export class GlobalServiceSlot<ServiceType>
+export class GlobalServiceSlot<ServiceType extends {}>
 {
     public static readonly displayName: string = "GlobalServiceSlot";
 
@@ -99,7 +103,7 @@ export class GlobalServiceSlot<ServiceType>
      * minification-safe by construction. Facades needing a bespoke key
      * or message use the raw constructor instead.
      */
-    public static forFacade<ServiceType>(options: FacadeSlotOptions): GlobalServiceSlot<ServiceType>
+    public static forFacade<ServiceType extends {}>(options: FacadeSlotOptions): GlobalServiceSlot<ServiceType>
     {
         const moduleSegment = kebabCaseSlotSegment(options.module);
         const facadeSegment = kebabCaseSlotSegment(options.facadeName);
@@ -123,6 +127,20 @@ export class GlobalServiceSlot<ServiceType>
 
     public bind(service: ServiceType): void
     {
+        // The generic already rejects nullable service types; this guard
+        // holds the sentinel invariant against values forced past the
+        // types (casts, plain JavaScript callers). Binding null would
+        // read back as unbound; binding undefined would invert
+        // isBound() / get() because only null means unbound.
+        if (service === null || service === undefined)
+        {
+            throw new Error(
+                `GlobalServiceSlot.bind received ${service === null ? "null" : "undefined"} for ` +
+                `${this.serviceLabel} — a slot holds exactly one non-null service (null is the ` +
+                "unbound sentinel). Bind a real instance, or call reset() to unbind."
+            );
+        }
+
         this.readBox().boundService = service;
     }
 

@@ -36,7 +36,7 @@ const TEST_BOOT_HINT = "was used before the test bound a stub service. Bind one 
 
 const slotResets: Array<() => void> = [];
 
-function makeTrackedSlot<ServiceType>(options: GlobalServiceSlotOptions): GlobalServiceSlot<ServiceType>
+function makeTrackedSlot<ServiceType extends {}>(options: GlobalServiceSlotOptions): GlobalServiceSlot<ServiceType>
 {
     const slot = new GlobalServiceSlot<ServiceType>(options);
     slotResets.push(() => slot.reset());
@@ -370,6 +370,70 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
             expect(firstSlot.isBound()).toBe(true);
             expect(secondSlot.isBound()).toBe(false);
             expect(secondSlot.tryGet()).toBe(null);
+        });
+    });
+
+    describe("the non-nullable service contract", () =>
+    {
+        // The generic (`ServiceType extends {}`) rejects nullable service
+        // types at compile time; the runtime guard in bind() holds the
+        // same invariant against values forced past the types. Binding
+        // null would read back as unbound; binding undefined would invert
+        // isBound() / get().
+
+        test("bind(null) forced past the types fails loud and leaves the slot unbound — and the rejection names the slot's serviceLabel", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.nullBind");
+
+            // Deliberately adversarial: the generic correctly rejects
+            // null, so the invalid value is forced through unknown.
+            expect(() => slot.bind(null as unknown as StubService)).toThrow(
+                "GlobalServiceSlot.bind received null"
+            );
+            expect(() => slot.bind(null as unknown as StubService)).toThrow(TEST_SERVICE_LABEL);
+            expect(slot.isBound()).toBe(false);
+        });
+
+        test("bind(undefined) forced past the types fails loud and leaves the slot unbound", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.undefinedBind");
+
+            // Deliberately adversarial: undefined would satisfy neither
+            // the sentinel check (=== null) nor the caller's intent —
+            // isBound() would report true while get() handed back
+            // undefined.
+            expect(() => slot.bind(undefined as unknown as StubService)).toThrow(
+                "GlobalServiceSlot.bind received undefined"
+            );
+            expect(slot.isBound()).toBe(false);
+        });
+
+        test("a failed bind does not disturb an existing binding", () =>
+        {
+            const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.guardPreservesBinding");
+            const boundService = new StubService("survives-the-guard");
+            slot.bind(boundService);
+
+            // Deliberately adversarial cast, as above.
+            expect(() => slot.bind(null as unknown as StubService)).toThrow();
+            expect(slot.get()).toBe(boundService);
+        });
+
+        test("nullable and unconstrained service types are rejected at compile time", () =>
+        {
+            // Type-level assertions only — the aliases carry no runtime
+            // behaviour; tsc enforces each expected rejection.
+
+            // @ts-expect-error — a null-inclusive service type defeats the unbound sentinel.
+            type NullableServiceSlot = GlobalServiceSlot<StubService | null>;
+            // @ts-expect-error — an undefined-inclusive service type would invert isBound()/get().
+            type UndefinedServiceSlot = GlobalServiceSlot<StubService | undefined>;
+            // @ts-expect-error — unknown includes null and undefined, so it is rejected too.
+            type UnknownServiceSlot = GlobalServiceSlot<unknown>;
+
+            // Reference the aliases so they are not reported unused.
+            const compileTimeOnly: [NullableServiceSlot, UndefinedServiceSlot, UnknownServiceSlot] | null = null;
+            expect(compileTimeOnly).toBe(null);
         });
     });
 

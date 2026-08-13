@@ -178,6 +178,8 @@ Facades construct theirs through **`GlobalServiceSlot.forFacade({ facadeName, mo
 
 Either way, every option string is an explicit literal — never derive one from `SomeClass.name`, which minified production builds mangle.
 
+`ServiceType` is constrained non-nullable (`extends {}`): a nullable service type is rejected at compile time, and `bind(null)` / `bind(undefined)` fails loud at runtime — `null` stays reserved as the slot's internal unbound sentinel, so the freshly generated facade's `object` placeholder alias satisfies the constraint until you swap in the real service type.
+
 ## Testing
 
 Facades make test doubles one line: `bind` a stub, and `reset` the slot between tests so nothing leaks.

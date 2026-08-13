@@ -4,9 +4,10 @@
  * class whose typed statics delegate per call to a module-private
  * slot built with `GlobalServiceSlot.forFacade` (which derives the
  * slot key, service label, and boot hint from the two emitted names).
- * The service type is a TODO alias so the file compiles immediately
- * after generation; swapping the alias for the real import fixes
- * every signature at once.
+ * The service type is a TODO `object` alias — the widest type the
+ * slot's non-nullable `ServiceType` constraint accepts — so the file
+ * compiles immediately after generation; swapping the alias for the
+ * real import fixes every signature at once.
  *
  * The `--helper` variant is composed from the base stub plus a
  * file-local helper section, so the two can never drift apart.
@@ -15,7 +16,7 @@ export const facadeStub: string = `import { GlobalServiceSlot } from 'voltis/con
 
 // TODO: replace this alias with the concrete service this facade fronts, e.g.:
 // import { {{ className }}Service } from '@modules/...';
-type {{ className }}Service = unknown;
+type {{ className }}Service = object;
 
 /**
  * Static facade for the {{ className }} service. Bind the backing

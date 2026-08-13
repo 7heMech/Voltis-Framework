@@ -301,7 +301,9 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("module: 'billing'");
             expect(generated).not.toContain("slotKey:");
             expect(generated).not.toContain("bootHint:");
-            expect(generated).toContain("type CartService = unknown;");
+            // `object` is the widest placeholder the slot's non-nullable
+            // ServiceType constraint accepts — `unknown` would not compile.
+            expect(generated).toContain("type CartService = object;");
             // Without --helper the file exports the class only.
             expect(generated).not.toContain("export function cart");
             expectValidTypeScript(generated);
