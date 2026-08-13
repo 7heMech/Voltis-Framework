@@ -1,4 +1,5 @@
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { kebabCaseSlotSegment } from "@voltis/modules/Container/GlobalSlots/Helpers/kebabCaseSlotSegment";
 
 export type GlobalServiceSlotOptions = {
     /** The `Symbol.for(...)` registry key — an explicit literal, unique per slot. */
@@ -100,8 +101,8 @@ export class GlobalServiceSlot<ServiceType>
      */
     public static forFacade<ServiceType>(options: FacadeSlotOptions): GlobalServiceSlot<ServiceType>
     {
-        const moduleSegment = GlobalServiceSlot.toKebabSegment(options.module);
-        const facadeSegment = GlobalServiceSlot.toKebabSegment(options.facadeName);
+        const moduleSegment = kebabCaseSlotSegment(options.module);
+        const facadeSegment = kebabCaseSlotSegment(options.facadeName);
 
         if (moduleSegment.length === 0 || facadeSegment.length === 0)
         {
@@ -118,17 +119,6 @@ export class GlobalServiceSlot<ServiceType>
                 "was used before its backing service was bound. " +
                 `Bind it in the owning module's boot() with ${options.facadeName}.bind(...).`,
         });
-    }
-
-    /** `"CartTotals"` → `"cart-totals"`; non-alphanumeric runs collapse to single dashes; already-kebab input passes through. */
-    private static toKebabSegment(segment: string): string
-    {
-        return segment
-            .split(/[^A-Za-z0-9]+/)
-            .filter((part) => part.length > 0)
-            .map((part) => part.replace(/([a-z0-9])([A-Z])/g, "$1-$2"))
-            .join("-")
-            .toLowerCase();
     }
 
     public bind(service: ServiceType): void

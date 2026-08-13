@@ -1,3 +1,4 @@
+import { kebabCaseSlotSegment } from "@voltis/modules/Container/GlobalSlots/Helpers/kebabCaseSlotSegment";
 import { Generator } from "@voltis/modules/Console/Generators/Generator";
 import { facadeStub, facadeWithHelperStub } from "@voltis/modules/Console/Generators/Stubs/facadeStub";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
@@ -73,10 +74,13 @@ export class FacadeCreateCommand extends Generator
 
     /**
      * The module segment baked into the emitted `forFacade` options —
-     * sanitised to kebab characters at generation time so the literal
-     * is always clean (a directory name is not guaranteed to be a
-     * quotable identifier; `forFacade` normalises again at runtime,
-     * harmlessly). Shared facades take the literal `shared` segment.
+     * kebab-cased at generation time with the SAME algorithm `forFacade`
+     * applies at runtime (`kebabCaseSlotSegment`), so the pre-pass is
+     * genuinely idempotent and generated output derives the same slot
+     * key as the same names hand-written. The pre-pass exists so the
+     * emitted literal is always quotable (a directory name is not
+     * guaranteed to be a clean identifier). Shared facades take the
+     * literal `shared` segment.
      */
     private deriveSlotModuleSegment(targetModuleName: string | null): string
     {
@@ -85,11 +89,7 @@ export class FacadeCreateCommand extends Generator
             return "shared";
         }
 
-        return targetModuleName
-            .split(/[^A-Za-z0-9]+/)
-            .filter((part) => part.length > 0)
-            .join("-")
-            .toLowerCase();
+        return kebabCaseSlotSegment(targetModuleName);
     }
 
     /**

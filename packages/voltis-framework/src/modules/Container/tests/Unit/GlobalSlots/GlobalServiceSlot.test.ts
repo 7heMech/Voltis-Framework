@@ -307,6 +307,27 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
             expect(kebabCaseSlot.get()).toBe(service);
         });
 
+        test("multi-word module names hump-split in the key — hand-written 'UserAccounts' and the generator's pre-kebabbed 'user-accounts' share one slot", () =>
+        {
+            // Regression: a generation-time pre-pass that mashed humps
+            // ('useraccounts') would derive a different key than this
+            // hand-written form, silently splitting one facade's state
+            // across two slots.
+            const handWrittenSlot = makeTrackedFacadeSlot("Cart", "UserAccounts");
+            const generatorEmittedSlot = makeTrackedFacadeSlot("Cart", "user-accounts");
+            const service = new StubService("converged");
+
+            handWrittenSlot.bind(service);
+
+            expect(generatorEmittedSlot.get()).toBe(service);
+
+            const box = (globalThis as Record<PropertyKey, unknown>)[
+                Symbol.for("app.facades.user-accounts.cart")
+            ] as { boundService: StubService | null };
+
+            expect(box.boundService).toBe(service);
+        });
+
         test("the not-bound message is framework-derived: <FacadeName>.* plus the standard bind-it-in-boot hint", () =>
         {
             const slot = makeTrackedFacadeSlot("Cart", "Billing");

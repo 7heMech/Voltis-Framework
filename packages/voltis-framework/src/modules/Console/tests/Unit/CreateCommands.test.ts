@@ -329,6 +329,23 @@ describe("create:* generator commands", () => {
             expectValidTypeScript(generated);
         });
 
+        test("a multi-word module directory kebab-cases with forFacade's own algorithm — UserAccounts emits module: 'user-accounts'", async () => {
+            // Regression: the generation-time pre-pass once lowercased
+            // without splitting camelCase humps ('useraccounts'), landing
+            // generated facades on a different slot than the same names
+            // hand-written ('UserAccounts' → 'user-accounts').
+            await shapeAsVoltisApp(["UserAccounts"]);
+
+            const exitCode = await runGenerator(FacadeCreateCommand, { name: "cart", module: "UserAccounts" });
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("modules/UserAccounts/Interface/Facades/Cart.ts");
+
+            expect(generated).toContain("module: 'user-accounts'");
+            expectValidTypeScript(generated);
+        });
+
         test("--shared targets shared/Interface/Facades/ with the literal shared slot-key segment — even in an app with no modules", async () => {
             await shapeAsVoltisApp([]);
             const io = new FakeConsoleIo();
