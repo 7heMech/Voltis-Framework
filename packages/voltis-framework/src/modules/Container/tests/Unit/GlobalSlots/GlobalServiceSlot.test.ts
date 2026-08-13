@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
+import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import type { GlobalServiceSlotOptions } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 
@@ -349,12 +351,43 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
             );
         });
 
-        test("a facadeName or module that reduces to no alphanumeric characters is rejected before any slot is created", () =>
+        test("an empty facadeName is rejected with the typed error naming the field — and the rejection comes from the facadeName check, not the module check", () =>
         {
-            expect(() => GlobalServiceSlot.forFacade<StubService>({ facadeName: "", module: "Billing" }))
-                .toThrow("at least one alphanumeric character");
-            expect(() => GlobalServiceSlot.forFacade<StubService>({ facadeName: "Cart", module: "🙂" }))
-                .toThrow("at least one alphanumeric character");
+            let thrown: unknown = null;
+            try
+            {
+                GlobalServiceSlot.forFacade<StubService>({ facadeName: "", module: "Billing" });
+            }
+            catch (constructionError)
+            {
+                thrown = constructionError;
+            }
+
+            expect(thrown).toBeInstanceOf(InvalidFacadeSlotNameError);
+            expect((thrown as InvalidFacadeSlotNameError).fieldName).toBe("facadeName");
+            expect((thrown as InvalidFacadeSlotNameError).receivedValue).toBe("");
+            expect((thrown as Error).message).toContain("facadeName");
+            expect((thrown as Error).message).toContain('""');
+            expect(InvalidFacadeSlotNameError.displayName).toBe("InvalidFacadeSlotNameError");
+        });
+
+        test("a module with no alphanumeric characters is rejected with the typed error echoing the offending raw value", () =>
+        {
+            let thrown: unknown = null;
+            try
+            {
+                GlobalServiceSlot.forFacade<StubService>({ facadeName: "Cart", module: "🙂" });
+            }
+            catch (constructionError)
+            {
+                thrown = constructionError;
+            }
+
+            expect(thrown).toBeInstanceOf(InvalidFacadeSlotNameError);
+            expect((thrown as InvalidFacadeSlotNameError).fieldName).toBe("module");
+            expect((thrown as InvalidFacadeSlotNameError).receivedValue).toBe("🙂");
+            // The message identifies the caller's actual input, JSON-escaped.
+            expect((thrown as Error).message).toContain('"🙂"');
         });
     });
 
@@ -381,20 +414,31 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
         // null would read back as unbound; binding undefined would invert
         // isBound() / get().
 
-        test("bind(null) forced past the types fails loud and leaves the slot unbound — and the rejection names the slot's serviceLabel", () =>
+        test("bind(null) forced past the types fails loud with the typed error naming the slot's serviceLabel — and leaves the slot unbound", () =>
         {
             const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.nullBind");
 
             // Deliberately adversarial: the generic correctly rejects
             // null, so the invalid value is forced through unknown.
-            expect(() => slot.bind(null as unknown as StubService)).toThrow(
-                "GlobalServiceSlot.bind received null"
-            );
-            expect(() => slot.bind(null as unknown as StubService)).toThrow(TEST_SERVICE_LABEL);
+            let thrown: unknown = null;
+            try
+            {
+                slot.bind(null as unknown as StubService);
+            }
+            catch (bindError)
+            {
+                thrown = bindError;
+            }
+
+            expect(thrown).toBeInstanceOf(NullServiceBindError);
+            expect((thrown as NullServiceBindError).receivedValue).toBe("null");
+            expect((thrown as NullServiceBindError).serviceLabel).toBe(TEST_SERVICE_LABEL);
+            expect((thrown as Error).message).toContain("GlobalServiceSlot.bind received null");
+            expect(NullServiceBindError.displayName).toBe("NullServiceBindError");
             expect(slot.isBound()).toBe(false);
         });
 
-        test("bind(undefined) forced past the types fails loud and leaves the slot unbound", () =>
+        test("bind(undefined) forced past the types fails loud with the typed error and leaves the slot unbound", () =>
         {
             const slot = makeStubServiceSlot("voltis.test.globalServiceSlot.undefinedBind");
 
@@ -402,9 +446,18 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
             // the sentinel check (=== null) nor the caller's intent —
             // isBound() would report true while get() handed back
             // undefined.
-            expect(() => slot.bind(undefined as unknown as StubService)).toThrow(
-                "GlobalServiceSlot.bind received undefined"
-            );
+            let thrown: unknown = null;
+            try
+            {
+                slot.bind(undefined as unknown as StubService);
+            }
+            catch (bindError)
+            {
+                thrown = bindError;
+            }
+
+            expect(thrown).toBeInstanceOf(NullServiceBindError);
+            expect((thrown as NullServiceBindError).receivedValue).toBe("undefined");
             expect(slot.isBound()).toBe(false);
         });
 
@@ -415,7 +468,7 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
             slot.bind(boundService);
 
             // Deliberately adversarial cast, as above.
-            expect(() => slot.bind(null as unknown as StubService)).toThrow();
+            expect(() => slot.bind(null as unknown as StubService)).toThrow(NullServiceBindError);
             expect(slot.get()).toBe(boundService);
         });
 

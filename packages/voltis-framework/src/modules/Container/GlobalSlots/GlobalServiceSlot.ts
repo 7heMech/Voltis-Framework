@@ -1,4 +1,6 @@
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
+import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
+import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
 import { kebabCaseSlotSegment } from "@voltis/modules/Container/GlobalSlots/Helpers/kebabCaseSlotSegment";
 
 export type GlobalServiceSlotOptions = {
@@ -105,15 +107,18 @@ export class GlobalServiceSlot<ServiceType extends {}>
      */
     public static forFacade<ServiceType extends {}>(options: FacadeSlotOptions): GlobalServiceSlot<ServiceType>
     {
-        const moduleSegment = kebabCaseSlotSegment(options.module);
         const facadeSegment = kebabCaseSlotSegment(options.facadeName);
 
-        if (moduleSegment.length === 0 || facadeSegment.length === 0)
+        if (facadeSegment.length === 0)
         {
-            throw new Error(
-                "GlobalServiceSlot.forFacade requires facadeName and module literals that keep at least " +
-                "one alphanumeric character — they form the slot key and the not-bound error surface."
-            );
+            throw new InvalidFacadeSlotNameError({ fieldName: "facadeName", receivedValue: options.facadeName });
+        }
+
+        const moduleSegment = kebabCaseSlotSegment(options.module);
+
+        if (moduleSegment.length === 0)
+        {
+            throw new InvalidFacadeSlotNameError({ fieldName: "module", receivedValue: options.module });
         }
 
         return new GlobalServiceSlot<ServiceType>({
@@ -129,16 +134,13 @@ export class GlobalServiceSlot<ServiceType extends {}>
     {
         // The generic already rejects nullable service types; this guard
         // holds the sentinel invariant against values forced past the
-        // types (casts, plain JavaScript callers). Binding null would
-        // read back as unbound; binding undefined would invert
-        // isBound() / get() because only null means unbound.
+        // types (casts, plain JavaScript callers).
         if (service === null || service === undefined)
         {
-            throw new Error(
-                `GlobalServiceSlot.bind received ${service === null ? "null" : "undefined"} for ` +
-                `${this.serviceLabel} — a slot holds exactly one non-null service (null is the ` +
-                "unbound sentinel). Bind a real instance, or call reset() to unbind."
-            );
+            throw new NullServiceBindError({
+                serviceLabel: this.serviceLabel,
+                receivedValue: service === null ? "null" : "undefined",
+            });
         }
 
         this.readBox().boundService = service;

@@ -168,13 +168,13 @@ The instance you bind in `boot()` is shared by every request for the lifetime of
 
 | Method | Behaviour |
 | --- | --- |
-| `bind(service)` | Installs the service; rebinding replaces it. |
+| `bind(service)` | Installs the service; rebinding replaces it. A `null`/`undefined` forced past the types throws `NullServiceBindError`. |
 | `get()` | Returns the bound service, or throws `GlobalServiceNotBoundError` — the message joins your `serviceLabel` and `bootHint`. |
 | `tryGet()` | Returns the service or `null`, for callers that own the "not bound yet" decision. |
 | `isBound()` | Whether anything is bound. |
 | `reset()` | Clears the slot entirely. |
 
-Facades construct theirs through **`GlobalServiceSlot.forFacade({ facadeName, module })`**, which derives the raw constructor's three options — the `slotKey` (`app.facades.<module>.<facade>`), the `serviceLabel` (`<FacadeName>.*`), and the standard boot hint — from the two names. The raw `new GlobalServiceSlot({ slotKey, serviceLabel, bootHint })` form stays available when you need a bespoke key or message.
+Facades construct theirs through **`GlobalServiceSlot.forFacade({ facadeName, module })`**, which derives the raw constructor's three options — the `slotKey` (`app.facades.<module>.<facade>`), the `serviceLabel` (`<FacadeName>.*`), and the standard boot hint — from the two names. A name with no alphanumeric characters throws `InvalidFacadeSlotNameError`, naming the offending field and echoing its value. The raw `new GlobalServiceSlot({ slotKey, serviceLabel, bootHint })` form stays available when you need a bespoke key or message.
 
 Either way, every option string is an explicit literal — never derive one from `SomeClass.name`, which minified production builds mangle.
 
