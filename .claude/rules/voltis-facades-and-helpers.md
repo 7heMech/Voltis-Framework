@@ -1,0 +1,69 @@
+# Voltis Facades & App-Level Helpers
+
+Voltis exposes a small set of global access surfaces — `config()`, `log()`, `hash()`, `Hash.*`, `Lockbox.*`, `Clock.*` — for consumers with no DI wiring path. This rule defines their **anatomy**: the three layers, the naming, the slot contract, and the duties that come with adding one.
+
+**Whether a global may exist at all is decided elsewhere.** The global-accessor litmus test under *Hard rules* in [`voltis-di-system.md`](./voltis-di-system.md) owns that decision (*"if I deleted the global, could the consumer still get the dependency?"*). This rule applies only after a global has passed it.
+
+## The three layers
+
+Every global access surface is built from up to three pieces:
+
+1. **The global slot** (always) — `Global<X>Accessor.ts`, a thin exported-function wrapper over a module-private `GlobalServiceSlot` (`Container/GlobalSlots/GlobalServiceSlot.ts`) by default; see *The slot is the default, not a mandate* below for when hand-rolling is the right call. New accessors live in `<Module>/Internal/`; `Config/GlobalConfigAccessor.ts`, `Logging/GlobalLoggerAccessor.ts`, and `System/GlobalApplicationAccessor.ts` keep their historical module-root placement.
+2. **A helper function** (usually) — one camelCase function per file in `<Module>/Helpers/`, exported deliberately from the module's `main.ts` (`hash()`, `log()`, `app()`, `lockbox()`, `config()`).
+3. **A static facade** (when it earns it) — a suffix-less PascalCase `abstract class` of hand-typed static methods (`Hash`, `Lockbox`, `Clock`), each delegating **per call** to the slot's getter (never caching the service), with `public static readonly displayName`, a `bind(...)` for boot and test stubbing, and a `current()` escape hatch.
+
+The canonical trio to copy: `Hashing/Internal/GlobalHashManagerAccessor.ts` → `Hashing/Helpers/hash.ts` → `Hashing/Hash.ts`.
+
+## Naming
+
+- Helper functions: short camelCase nouns matching the facade or service (`hash()` ↔ `Hash`, `lockbox()` ↔ `Lockbox`); one function per lowercase file (`Helpers/hash.ts`).
+- Facades: the service's short name, **no `Facade` suffix** — `Hash`, never `HashFacade`.
+- Accessor functions: `setGlobal<X>`, `getGlobal<X>`, `hasGlobal<X>`, `resetGlobal<X>`.
+- Slot keys: `"voltis.framework.<AccessorFileName>.slot"` — an explicit string literal, never derived from `.name` or anything else a minifier can mangle.
+
+## The slot contract (`GlobalServiceSlot`)
+
+- State lives on `globalThis` under `Symbol.for(slotKey)`. The cross-bundle rationale (the framework bundle and a dynamically-imported workspace copy must observe one binding) is documented ONCE, on `GlobalServiceSlot` itself — reference it from accessor docblocks, never repeat it.
+- `get()` fails loud with `GlobalServiceNotBoundError`; the message is `serviceLabel + " " + bootHint`, both explicit literals naming the consumer-facing surface and its boot precondition. Framework accessors write all three options by hand (their messages are bespoke); userland facades use `GlobalServiceSlot.forFacade({ facadeName, module })`, which derives the key, label, and standard hint from the two names.
+- `tryGet()` is for consumers that own the "not bound yet" decision themselves (the Validation registry/resolver precedent) — never a way to soften a failure that should be loud.
+- `reset()` deletes the `globalThis` key. **Every new framework slot registers its reset in `Testing/Internal/System/FrameworkGlobalsReset.ts` in the same change** — that file is the ONE boot-isolation sweep, and a slot missing from it leaks state across test files.
+
+## Dual-surface guarantee
+
+A facade-backed service is ALWAYS also container-registered (`registerFramework*` with an explicit `typeName`), and both surfaces share the same instance — `Hash.make(...)` and a constructor-injected `HashManager` hit the same object. Publish the slot before the container registration inside `register()` (see the `register()` step list in [`voltis-module-pattern.md`](./voltis-module-pattern.md)) so later modules can use the facade without a container round-trip.
+
+## Pairing convention
+
+A facade implies a helper twin (`Hash` ⇒ `hash()`, `Lockbox` ⇒ `lockbox()`, `Clock` ⇒ `clock()`) so both call shapes exist; callers pick whichever reads better at the call site. A helper does NOT imply a facade — `log()`, `app()`, and `config()` stand alone, and they grow a facade only if the static-class form genuinely reads better for their API. Do not retrofit facades onto existing helpers without that justification.
+
+## Process-wide singletons only
+
+Facades and slots front **process-wide singletons** — never request-scoped services. A slot-bound instance is shared by every concurrent request, and resolving a request-scoped binding without a request store silently degrades it to per-call construction. Per-request state flows through `Context`, nothing else. `bind()` runs once from the owning module's `boot()` (or `register()` for framework accessors); rebinding is for tests only and never on a request path — enforced mechanically: `Application.run()` seals every slot's write surface once the server accepts requests (`bind`/`reset` throw `SlotSealedError`), `shutdown()`'s settle reopens it, and `FrameworkGlobalsReset` unseals FIRST so an abandoned served app can never wedge the test sweep. Shared is not leaked, but only while state stays in the right place: app-global state in a singleton's fields is fine (a store is a store); per-user or per-request context in a slot-bound service's fields is the leak — it travels as method arguments read from `Context`, or on request-scoped services that are never facade-backed.
+
+## A `Helpers/` directory does not mean "global helper"
+
+Most `Helpers/` directories hold internal pure functions (`Http/Cors/Helpers/`, `Http/Routing/Helpers/`, `Validation/Helpers/messageFormatter.ts`, `Validation/Helpers/wildcardMatcher.ts`, …) that are never exported from a `main.ts`. The slot-wired helper family is deliberately small; a new file in `Helpers/` is not implicitly userland API — the public-API export discipline in [`voltis-module-pattern.md`](./voltis-module-pattern.md) still applies.
+
+## The slot is the default, not a mandate
+
+`GlobalServiceSlot` is the default backing for every new accessor because its contract fits the overwhelmingly common case: **one nullable service, rebindable, fail-loud `get()`, reset-deletes-the-key, shared across bundle copies.** When the state a module needs genuinely contradicts a clause of that contract — a multi-field lifecycle, a reset that must preserve part of the state, write-once semantics, deliberately per-copy storage, a lazy default instead of fail-loud — **hand-roll the accessor instead**. Never bolt a single-consumer knob onto the primitive to absorb an outlier: a bespoke file with a stated reason is cheaper and clearer than another mode on the shared class.
+
+A hand-rolled accessor still conforms to everything else in this rule: Symbol-keyed `globalThis` storage wherever cross-copy sharing applies, an exported reset registered in `FrameworkGlobalsReset`, a header docblock naming the clause of the slot contract it departs from and why — so nobody "fixes" it onto the slot later — and the `Global<X>Accessor.ts` naming and placement, with one named carve-out: `System/CompiledArtefacts.ts` keeps its non-accessor filename because it is build-artefact installation state rather than a service accessor, and renaming it to the accessor family would suggest otherwise.
+
+### The current conforming exceptions — do not "fix" these onto the slot
+
+Three accessors stay hand-rolled, each for a stated reason (documented in their headers):
+
+- `Config/GlobalConfigAccessor.ts` — three values plus a loading-phase flag whose lifecycle is one unit; a single multi-field box models that more honestly than three coupled slots.
+- `DateTime/Internal/GlobalClockAccessor.ts` — a bound clock plus two self-registering factories, lazy memoisation, and a reset that deliberately preserves the factories.
+- `System/CompiledArtefacts.ts` — deliberately module-scoped and write-once; cross-copy sharing and rebindability would weaken its guarantees.
+
+Also, not every `Global*` class is a slot: `Http/ExceptionHandling/GlobalExceptionResolver` ("global" as in the app-global handler layer) and `Console`'s `GlobalFlagExtractor` / `GlobalOptionDefinitions` ("global" as in global CLI flags) are ordinary classes with no global state.
+
+## Related
+
+- [`voltis-di-system.md`](./voltis-di-system.md) — the litmus test for whether a global may exist at all.
+- [`voltis-module-pattern.md`](./voltis-module-pattern.md) — where slot publication sits in the `register()` workflow.
+- [`voltis-userland-app-structure.md`](./voltis-userland-app-structure.md) — the userland facade story: `Interface/Facades/`, the `create:facade` generator, and the boot-binding convention.
+- `packages/voltis-framework/docs/architecture/dependency-injection.md` — the contributor-facing write-up of the escape hatch beside the four resolution paths.
+- `packages/voltis-framework/docs/core-concepts/facades-and-helpers.md` — the userland-facing page: built-in inventory, `create:facade`, and the singleton-only rule.

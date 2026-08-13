@@ -1,12 +1,16 @@
 import type { ConfigRepository } from "@voltis/modules/Config/ConfigRepository";
 
 /**
- * Duplicate `@voltis/config` module instances can exist at runtime when the
- * framework is bundled but userland `config/*.ts` files are loaded via dynamic
- * `import()` from disk (those files resolve `voltis/config` against the
- * workspace/package graph rather than the inlined bundle). Module-scoped state
- * would diverge; storing globals on `globalThis` keeps a single binding across
- * every copy.
+ * Hand-rolled global slot for the Config module's boot state — see
+ * `GlobalServiceSlot` (`Container/GlobalSlots`) for the cross-bundle
+ * `Symbol.for` rationale every accessor shares.
+ *
+ * This accessor is a deliberate conforming exception to the
+ * slot-backed pattern: it stores three values behind one key (the
+ * repository, the validated env, and the config-file loading phase
+ * flag) whose lifecycle is a single unit — `resetGlobalConfigState()`
+ * clears them together. One multi-field box models that more honestly
+ * than three coupled single-service slots.
  */
 const GLOBAL_ACCESSOR_SLOT_KEY = Symbol.for("voltis.framework.GlobalConfigAccessor.slot");
 

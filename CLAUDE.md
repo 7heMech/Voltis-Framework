@@ -87,6 +87,9 @@ The following rule files are automatically loaded and apply to all work in this 
 **Example app policy** — Purpose, structure rules, and commit discipline for `apps/example-app/`.
 @.claude/rules/voltis-example-app-policy.md
 
+**Facades & app-level helpers** — The three-layer anatomy (helper / facade / global slot), naming and pairing conventions, the `GlobalServiceSlot` contract, and the reset-registration duty.
+@.claude/rules/voltis-facades-and-helpers.md
+
 **Framework general rules** — Imports, generics, naming conventions, exports, enums, TODOs, and Config usage.
 @.claude/rules/voltis-framework-general-rules.md
 

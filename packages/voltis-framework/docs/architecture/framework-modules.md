@@ -35,8 +35,10 @@ boot passes (see [Application boot](../system/application-boot.md) for the exact
 ordering, and [Loading sequence](../config/loading-sequence.md) for the config view).
 
 The canonical shape: validate required keys (fail loud), read the typed config
-namespace, construct services, publish any global accessor, then register on the
-container.
+namespace, construct services, publish any global accessor (a module-private
+`GlobalServiceSlot` behind a `Global<X>Accessor.ts` wrapper — see
+[Dependency injection](./dependency-injection.md#the-global-accessor-escape-hatch-globalserviceslot)),
+then register on the container.
 
 ### `boot()` — eager post-config work
 

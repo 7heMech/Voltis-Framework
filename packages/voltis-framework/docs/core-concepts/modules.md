@@ -254,7 +254,11 @@ modules/
         calendar.routes.ts
       Middleware/
         CalendarAuthMiddleware.ts
+      Facades/
+        Calendar.ts
 ```
+
+`Interface/Facades/` holds slot-backed static facades over the module's singleton services, bound in the module's `boot()` hook and scaffolded by `create:facade` — see [Facades & Helpers](./facades-and-helpers.md).
 
 ---
 

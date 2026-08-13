@@ -4,7 +4,9 @@ import type { ServiceContainer } from 'voltis/container';
 import type { MiddlewareRegistrationContext } from 'voltis/http';
 import { HttpGroup, Router } from 'voltis/http';
 import { CalendarServiceProvider } from '@modules/Calendar/Infrastructure/Providers/CalendarServiceProvider';
+import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { InMemoryCalendarEventRepository } from '@modules/Calendar/Infrastructure/Persistence/InMemoryCalendarEventRepository';
+import { Calendar } from '@modules/Calendar/Interface/Facades/Calendar';
 import { registerCalendarRoutes } from '@modules/Calendar/Interface/Routes/calendar.routes';
 import { registerCalendarApiRoutes } from '@modules/Calendar/Interface/Routes/calendar-api.routes';
 import { calendarConfig } from '@modules/Calendar/config/calendar';
@@ -28,6 +30,13 @@ export class CalendarModule extends Module
     {
         this.registerServiceProviders(container, [CalendarServiceProvider]);
         container.bind('CalendarEventRepositoryInterface', InMemoryCalendarEventRepository);
+
+        // The Calendar facade fronts this handler, so it must be a genuine
+        // singleton: an unregistered concrete resolves transient, and the
+        // facade's boot-bound instance would silently diverge from the
+        // controller's per-request injection — along with the repository
+        // state sitting behind it. One registration, one shared graph.
+        container.singleton(GetEventsHandler, GetEventsHandler);
     }
 
     public override middleware({ group, alias }: MiddlewareRegistrationContext): void
@@ -51,6 +60,12 @@ export class CalendarModule extends Module
     public override async boot(container: ServiceContainer): Promise<void>
     {
         await this.bootServiceProviders(container);
+
+        // Bind the Calendar facade's backing service eagerly — boot() runs
+        // after every module has registered and before the server accepts
+        // requests, so the facade is live for every handler.
+        Calendar.bind(await container.resolve(GetEventsHandler));
+
         const router = await container.resolve(Router);
         registerCalendarRoutes(router);
         registerCalendarApiRoutes(router);

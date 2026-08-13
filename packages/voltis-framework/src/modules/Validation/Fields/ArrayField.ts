@@ -7,7 +7,7 @@ import {
     resolveAttributeName,
 } from "@voltis/modules/Validation/FieldValidator";
 import type { InferFieldOutput } from "@voltis/modules/Validation/Types/InferSchema";
-import { getGlobalMaxArrayItems } from "@voltis/modules/Validation/Internal/ValidationConfigAccessor";
+import { getGlobalMaxArrayItems } from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
 import {
     BetweenLengthArrayRule,
     MaxLengthArrayRule,

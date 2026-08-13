@@ -1263,6 +1263,65 @@ const directSmokeTests: readonly SmokeTest[] = [
         },
     },
 
+    // Proves the slot-backed facade pattern survives minification end-to-end.
+    // `/calendar-facade-demo` reaches GetEventsHandler three ways — the
+    // Calendar facade's static `events()`, the argument-translating
+    // `eventsBetween()` curated static, and the `calendar()` helper twin —
+    // all delegating through a `GlobalServiceSlot` bound in
+    // CalendarModule.boot(). The slot key and labels are explicit string
+    // literals, so if the bundled Symbol.for slot broke under mangling (or
+    // the boot-time bind never ran in the compiled module graph), the facade
+    // would throw GlobalServiceNotBoundError and this request would 500
+    // instead of returning the handler's deterministic stub payload on
+    // every path.
+    {
+        description: "GET /calendar-facade-demo — slot-backed facade and helper twin reach the boot-bound service under minification",
+        method: "GET",
+        path: "/calendar-facade-demo",
+        expectedStatus: 200,
+        bodyCheck: (body) =>
+        {
+            if (typeof body !== "object" || body === null)
+            {
+                return false;
+            }
+            const record = body as Record<string, unknown>;
+
+            const stubPayloadIsIntact = (events: unknown): boolean =>
+            {
+                if (!Array.isArray(events) || events.length !== 2)
+                {
+                    return false;
+                }
+                const firstEvent = events[0] as Record<string, unknown>;
+                return firstEvent["id"] === "stub-1" && firstEvent["title"] === "Stub Event A";
+            };
+
+            // viaCuratedStaticNarrow pins the argument-translating static:
+            // eventsBetween('2026-06-02' →) reaches the handler as a real
+            // range filter, so exactly the second stub event returns — an
+            // eventsBetween that ignored its arguments (or a curated
+            // static quietly aliased to events()) would return both events
+            // and fail here.
+            const narrowedEvents = record["viaCuratedStaticNarrow"];
+            const narrowedToSecondEvent =
+                Array.isArray(narrowedEvents)
+                && narrowedEvents.length === 1
+                && (narrowedEvents[0] as Record<string, unknown>)["id"] === "stub-2";
+
+            // instanceShared is the singleton-registration pin: without
+            // container.singleton(GetEventsHandler, ...) the facade's
+            // bound instance and a container resolution silently diverge
+            // — invisible to every other assertion while the repository
+            // methods return stub data.
+            return stubPayloadIsIntact(record["viaFacade"])
+                && stubPayloadIsIntact(record["viaCuratedStatic"])
+                && stubPayloadIsIntact(record["viaHelper"])
+                && narrowedToSecondEvent
+                && record["instanceShared"] === true;
+        },
+    },
+
     // Proves content negotiation survives minification, end-to-end through the
     // bundled kernel. `GET /negotiated` registers a `context.respondTo({...})`
     // with json (first), html, then xml branches. Sending `Accept:

@@ -4,6 +4,7 @@ import { ConsoleError } from "@voltis/modules/Console/Errors/ConsoleError";
 import { InvalidGeneratorNameError } from "@voltis/modules/Console/Errors/InvalidGeneratorNameError";
 import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
 import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
+import { FacadeCreateCommand } from "@voltis/modules/Console/Generators/FacadeCreateCommand";
 import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
 import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
 
@@ -49,11 +50,31 @@ class RequestNameProbe extends RequestCreateCommand
     }
 }
 
-function deriveExpectingInvalidNameError(rawName: string): InvalidGeneratorNameError
+class FacadeNameProbe extends FacadeCreateCommand
+{
+    public derive(rawName: string): string
+    {
+        return this.deriveClassName(rawName);
+    }
+
+    public kebab(className: string): string
+    {
+        return this.deriveKebabName(className);
+    }
+}
+
+type ClassNameDerivationProbe = {
+    derive(rawName: string): string;
+};
+
+function deriveExpectingInvalidNameError(
+    rawName: string,
+    probe: ClassNameDerivationProbe = new CommandNameProbe()
+): InvalidGeneratorNameError
 {
     try
     {
-        new CommandNameProbe().derive(rawName);
+        probe.derive(rawName);
     }
     catch (error)
     {
@@ -153,6 +174,43 @@ describe("Generator name derivation", () => {
             // 'LinkController' handed to create:command is not "already
             // suffixed"; it gains the Command suffix like any other name.
             expect(new CommandNameProbe().derive("LinkController")).toBe("LinkControllerCommand");
+        });
+    });
+
+    describe("deriveClassName — the facade generator's empty suffix", () => {
+        test("facade names stay plain — no suffix is ever appended", () => {
+            expect(new FacadeNameProbe().derive("cart")).toBe("Cart");
+            expect(new FacadeNameProbe().derive("cart-totals")).toBe("CartTotals");
+        });
+
+        test("a name already ending in 'Facade' is kept verbatim — the empty suffix strips and doubles nothing", () => {
+            expect(new FacadeNameProbe().derive("CartFacade")).toBe("CartFacade");
+        });
+
+        test("'facade' is a legal facade name — the suffix-only rejection cannot fire for an empty suffix", () => {
+            // Deliberate: with no suffix there is no artefact word to
+            // collide with, and a class named Facade is valid TypeScript.
+            expect(new FacadeNameProbe().derive("facade")).toBe("Facade");
+        });
+
+        test("the invalid-name floor still holds with an empty suffix — and the rejection comes from the identifier regex, not the suffix-only guard", () => {
+            // With an empty suffix, an empty name satisfies the
+            // suffix-only comparison too ("" === ""), but the identifier
+            // regex must reject first — pinned via the message, because
+            // the suffix-only branch would render nonsense guidance here
+            // ("nothing remains once the '' suffix is applied").
+            for (const rawName of ["", "--"])
+            {
+                const error = deriveExpectingInvalidNameError(rawName, new FacadeNameProbe());
+
+                expect(error.message).toContain(`Cannot derive a class name from '${rawName}'`);
+                expect(error.message).not.toContain("names only the artefact type");
+            }
+        });
+
+        test("deriveKebabName feeds the slot-key segment unchanged by the empty suffix", () => {
+            expect(new FacadeNameProbe().kebab("Cart")).toBe("cart");
+            expect(new FacadeNameProbe().kebab("CartTotals")).toBe("cart-totals");
         });
     });
 

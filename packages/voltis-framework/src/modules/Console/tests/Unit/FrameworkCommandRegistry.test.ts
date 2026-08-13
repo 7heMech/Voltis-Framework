@@ -8,6 +8,7 @@ import { KeyRotateCommand } from "@voltis/modules/Console/Commands/KeyRotateComm
 import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
 import { CommandCreateCommand } from "@voltis/modules/Console/Generators/CommandCreateCommand";
 import { ControllerCreateCommand } from "@voltis/modules/Console/Generators/ControllerCreateCommand";
+import { FacadeCreateCommand } from "@voltis/modules/Console/Generators/FacadeCreateCommand";
 import { MiddlewareCreateCommand } from "@voltis/modules/Console/Generators/MiddlewareCreateCommand";
 import { RequestCreateCommand } from "@voltis/modules/Console/Generators/RequestCreateCommand";
 import {
@@ -38,6 +39,7 @@ const expectedTiersByCommandName: ReadonlyMap<string, FrameworkCommandTier> = ne
     ["key:rotate", FrameworkCommandTier.Bootless],
     ["create:command", FrameworkCommandTier.Bootless],
     ["create:controller", FrameworkCommandTier.Bootless],
+    ["create:facade", FrameworkCommandTier.Bootless],
     ["create:middleware", FrameworkCommandTier.Bootless],
     ["create:request", FrameworkCommandTier.Bootless],
 ]);
@@ -90,6 +92,7 @@ describe("FrameworkCommandRegistry", () => {
             expect(registry.find("key:rotate")?.commandClass).toBe(KeyRotateCommand);
             expect(registry.find("create:command")?.commandClass).toBe(CommandCreateCommand);
             expect(registry.find("create:controller")?.commandClass).toBe(ControllerCreateCommand);
+            expect(registry.find("create:facade")?.commandClass).toBe(FacadeCreateCommand);
             expect(registry.find("create:middleware")?.commandClass).toBe(MiddlewareCreateCommand);
             expect(registry.find("create:request")?.commandClass).toBe(RequestCreateCommand);
         });

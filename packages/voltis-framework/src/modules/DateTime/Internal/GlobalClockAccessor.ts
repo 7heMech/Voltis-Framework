@@ -2,12 +2,18 @@ import type { Clock } from "@voltis/modules/DateTime/Clock";
 import type { Instant } from "@voltis/modules/DateTime/Instant";
 
 /**
- * Global slot backing the static `Clock` facade and the DI-resolved
- * `Clock` instance. Storing on `globalThis` keeps a single binding
- * across duplicate `voltis/datetime` module copies (which can exist
- * at runtime when the framework is bundled but userland config files
- * dynamic-`import()` from disk against the workspace graph). This
- * mirrors `Config/GlobalConfigAccessor.ts`.
+ * Hand-rolled global slot backing the static `Clock` facade and the
+ * DI-resolved `Clock` instance — see `GlobalServiceSlot`
+ * (`Container/GlobalSlots`) for the cross-bundle `Symbol.for`
+ * rationale every accessor shares.
+ *
+ * This accessor is a deliberate conforming exception to the
+ * slot-backed pattern: it holds three coupled fields (the bound clock
+ * plus the default and frozen clock factories), lazily memoises the
+ * default factory's clock into the bound field, and `resetBoundClock()`
+ * deliberately preserves the factories — they self-register once at
+ * module load, so deleting the whole key would strand `Clock.freeze()`
+ * and `Clock.restore()` after the first test teardown.
  *
  * Factory registration:
  *  - `SystemClock` registers itself via `registerDefaultClockFactory`

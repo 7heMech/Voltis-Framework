@@ -8,6 +8,7 @@ import { NonInteractivePromptError } from "@voltis/modules/Console/Errors/NonInt
 import { StubRenderer } from "@voltis/modules/Console/Generators/StubRenderer";
 import { TargetPathResolver } from "@voltis/modules/Console/Generators/TargetPathResolver";
 import type { Input } from "@voltis/modules/Console/Input/Input";
+import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
 
 /**
  * Abstract base for every `create:*` scaffolding command — the
@@ -45,8 +46,13 @@ export abstract class Generator extends Command
     /** The Interface/ subdirectory the artefact lands in — "Commands", "Controllers", ... */
     protected abstract interfaceKind(): string;
 
-    /** The stub template constant to render. */
-    protected abstract stubTemplate(): string;
+    /**
+     * The stub template constant to render. Receives the invocation's
+     * parsed values so a generator whose flags select between stub
+     * variants reads them as a parameter, like every other hook —
+     * generators without such flags simply omit the parameter.
+     */
+    protected abstract stubTemplate(rawInputValues: ParsedArgumentValues): string;
 
     /**
      * Token map for the stub. The base supplies `className`; override
@@ -92,7 +98,7 @@ export abstract class Generator extends Command
 
         const targetRelativePath = pathResolver.relativeToBase(targetAbsolutePath);
         const renderedStub = this.stubRenderer.render(
-            this.stubTemplate(),
+            this.stubTemplate(rawValues),
             this.stubTokens(className, targetModuleName)
         );
 

@@ -5,7 +5,7 @@ import { v } from "@voltis/modules/Validation/Helpers/v";
 import {
     resetGlobalValidationConfig,
     setGlobalMaxArrayItems,
-} from "@voltis/modules/Validation/Internal/ValidationConfigAccessor";
+} from "@voltis/modules/Validation/Internal/GlobalValidationConfigAccessor";
 
 /**
  * Framework-level resource-safety guard on `v.array(...)` iteration.

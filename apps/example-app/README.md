@@ -22,6 +22,7 @@ The package scripts (`bun run dev`, `bun run start`) remain as thin wrappers ove
 The server starts on `http://localhost:80` by default. Test routes:
 
 - `GET /health`
+- `GET /calendar-facade-demo`
 - `GET /calendar`
 - `GET /calendar/:id`
 - `POST /calendar`
