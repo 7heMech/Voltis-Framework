@@ -206,8 +206,51 @@ log_timezone = 'UTC'
 max_connections = 200
 
 # Query introspection: SELECT * FROM pg_stat_statements ORDER BY total_exec_time DESC;
-shared_preload_libraries = 'pg_stat_statements'
+shared_preload_libraries = 'pg_stat_statements,auto_explain'
 pg_stat_statements.track = all
+
+# auto_explain logs the *plan* of a statement, not just its text — the
+# difference between seeing the SQL you emitted and seeing what the planner did
+# with it. Plans go to /var/log/postgresql/postgresql-${PG_MAJOR}-main.log.
+#
+# It is deliberately preloaded above but left resting here: a slow-query canary
+# at near-zero cost. Only statements over the threshold are logged, and their
+# plans are estimates rather than measurements.
+#
+# Preloading is what makes that cheap escalation possible — shared_preload_
+# libraries is the one setting that needs a full server restart, so having the
+# module already loaded means every adjustment below is a reload or a session
+# SET instead.
+#
+# WHY log_analyze IS OFF: it is not filtered by the threshold. With it on,
+# per-plan-node timing runs on EVERY statement executed, logged or not, which
+# the PostgreSQL manual describes as potentially having "an extremely negative
+# impact on performance". A threshold does not buy back that cost.
+auto_explain.log_min_duration = 100
+auto_explain.log_analyze = off
+auto_explain.log_nested_statements = on
+auto_explain.log_format = 'text'
+
+# Escalating to real measurements, when you are actually investigating:
+#
+#   Just your psql session — costs nothing elsewhere, needs no reload:
+#       SET auto_explain.log_min_duration = 0;
+#       SET auto_explain.log_analyze = on;
+#
+#   Cluster-wide, so Voltis's own connections are captured too:
+#       ALTER SYSTEM SET auto_explain.log_min_duration = 0;
+#       ALTER SYSTEM SET auto_explain.log_analyze = on;
+#       ALTER SYSTEM SET auto_explain.log_buffers = on;
+#       SELECT pg_reload_conf();
+#
+#   ...and back to resting afterwards:
+#       ALTER SYSTEM RESET auto_explain.log_min_duration;
+#       ALTER SYSTEM RESET auto_explain.log_analyze;
+#       ALTER SYSTEM RESET auto_explain.log_buffers;
+#       SELECT pg_reload_conf();
+#
+# log_timing = off is the middle setting: keeps real row counts while dropping
+# the per-node clock reads that are most of log_analyze's cost.
 
 # --- DEVELOPMENT ONLY ------------------------------------------------------
 # Trades crash-safety for speed. A hard kill of this container can leave the
@@ -222,14 +265,6 @@ full_page_writes = off
 # verifying the SQL a query builder actually emits, noisy the rest of the time.
 #log_statement = 'all'
 #log_min_duration_statement = 0
-
-# auto_explain logs the *plan* for every statement, not just its text — the
-# difference between seeing the SQL you emitted and seeing what the planner did
-# with it. To enable, add it to shared_preload_libraries above
-# (= 'pg_stat_statements,auto_explain'), uncomment these, and restart.
-#auto_explain.log_min_duration = 0
-#auto_explain.log_analyze = on
-#auto_explain.log_buffers = on
 CONF
 
 # Guarantee the drop-in directory is read regardless of packaging defaults.
@@ -273,16 +308,41 @@ SQL
 
 # No uuid-ossp: PostgreSQL ${PG_MAJOR} has gen_random_uuid() and uuidv7()
 # built in, so the extension is redundant.
+# Extensions are per-database, not cluster-wide, which is why this file is
+# applied to each database in turn rather than run once.
+#
+# Every one of these is a PostgreSQL contrib module bundled inside the
+# postgresql-${PG_MAJOR} package, except `vector`, which comes from
+# postgresql-${PG_MAJOR}-pgvector. Nothing here needs a further install.
 cat > /tmp/extensions.sql <<SQL
+-- Types and indexing --------------------------------------------------------
 CREATE EXTENSION IF NOT EXISTS pgcrypto;            -- digests, random bytes
 CREATE EXTENSION IF NOT EXISTS citext;              -- case-insensitive text
+CREATE EXTENSION IF NOT EXISTS hstore;              -- key/value type
+CREATE EXTENSION IF NOT EXISTS intarray;            -- fast integer-array operators
+CREATE EXTENSION IF NOT EXISTS ltree;               -- hierarchical label paths
+CREATE EXTENSION IF NOT EXISTS vector;              -- pgvector embeddings
 CREATE EXTENSION IF NOT EXISTS pg_trgm;             -- trigram / fuzzy matching
+CREATE EXTENSION IF NOT EXISTS unaccent;            -- accent-insensitive search
 CREATE EXTENSION IF NOT EXISTS btree_gin;           -- scalar columns in GIN indexes
 CREATE EXTENSION IF NOT EXISTS btree_gist;          -- scalar columns in GiST indexes
-CREATE EXTENSION IF NOT EXISTS unaccent;            -- accent-insensitive search
-CREATE EXTENSION IF NOT EXISTS hstore;              -- key/value type
-CREATE EXTENSION IF NOT EXISTS vector;              -- pgvector embeddings
+CREATE EXTENSION IF NOT EXISTS bloom;               -- bloom-filter index access method
+CREATE EXTENSION IF NOT EXISTS tablefunc;           -- crosstab() and friends
+
+-- Cross-database querying ---------------------------------------------------
+-- PostgreSQL cannot join across databases natively; these are the two ways
+-- round it. postgres_fdw presents a remote table as a local one, dblink issues
+-- ad-hoc remote queries. Both still need a SERVER and USER MAPPING defined
+-- before they do anything.
+CREATE EXTENSION IF NOT EXISTS postgres_fdw;
+CREATE EXTENSION IF NOT EXISTS dblink;
+
+-- Introspection and diagnostics ---------------------------------------------
+-- These expose superuser-only functions, which the voltis role has.
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;  -- query statistics
+CREATE EXTENSION IF NOT EXISTS amcheck;             -- index integrity verification
+CREATE EXTENSION IF NOT EXISTS pgstattuple;         -- table / index bloat measurement
+CREATE EXTENSION IF NOT EXISTS pageinspect;         -- raw page internals
 SQL
 
 chmod 0644 /tmp/bootstrap.sql /tmp/extensions.sql
