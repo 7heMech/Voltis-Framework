@@ -2,12 +2,25 @@
 # Voltis development environment
 # =============================================================================
 #
-#   cp .env.example .env      # then edit if your paths or ports differ
-#   docker compose up -d      # build and start
-#   docker compose stop       # stop  (database preserved)
-#   docker compose start      # start again
+#   cp .env.example.docker .env.docker      # then edit paths or ports to taste
+#
+#   docker compose --env-file .env.docker up -d       # build and start
+#   docker compose --env-file .env.docker stop        # stop  (database preserved)
+#   docker compose --env-file .env.docker start       # start again
 #
 #   docker exec -it Voltis-Dev bash
+#
+# THE --env-file FLAG IS NOT OPTIONAL
+#
+# Compose auto-loads a file named exactly `.env` and nothing else. Because ours
+# is `.env.docker`, omitting the flag silently falls back to the defaults baked
+# into this file — your overrides are ignored without any warning. Every
+# variable below has a sane default, so the wrong command still *works*, which
+# is precisely what makes the mistake hard to spot.
+#
+# To lose the repetition, add a shell alias:
+#
+#   alias voltis-compose='docker compose --env-file .env.docker'
 #
 # WHAT PRESERVES THE DATABASE, AND WHAT DOES NOT
 #

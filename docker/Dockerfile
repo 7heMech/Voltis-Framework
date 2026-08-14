@@ -170,7 +170,11 @@ rm -f /usr/sbin/policy-rc.d
 EOF
 
 # -----------------------------------------------------------------------------
-# PostgreSQL cluster: recreate, configure, provision
+# PostgreSQL cluster: recreate with a known encoding, then configure it
+# -----------------------------------------------------------------------------
+# Replaces the cluster the package auto-created, writes the server tuning
+# drop-in, and opens TCP password authentication. No data is created here —
+# that is the next block's job.
 # -----------------------------------------------------------------------------
 RUN <<'EOF'
 set -eux
@@ -218,6 +222,14 @@ full_page_writes = off
 # verifying the SQL a query builder actually emits, noisy the rest of the time.
 #log_statement = 'all'
 #log_min_duration_statement = 0
+
+# auto_explain logs the *plan* for every statement, not just its text — the
+# difference between seeing the SQL you emitted and seeing what the planner did
+# with it. To enable, add it to shared_preload_libraries above
+# (= 'pg_stat_statements,auto_explain'), uncomment these, and restart.
+#auto_explain.log_min_duration = 0
+#auto_explain.log_analyze = on
+#auto_explain.log_buffers = on
 CONF
 
 # Guarantee the drop-in directory is read regardless of packaging defaults.
@@ -233,6 +245,14 @@ host    all             all             ::/0                    scram-sha-256
 HBA
 EOF
 
+# -----------------------------------------------------------------------------
+# PostgreSQL provisioning: role, databases and extensions
+# -----------------------------------------------------------------------------
+# Starts the cluster just long enough to create the voltis role, the dev and
+# test databases and their extensions, verifies the encoding came out as UTF8,
+# then shuts it back down. Everything created here is baked into the image, so
+# a fresh container always starts fully provisioned with no first-run setup.
+# -----------------------------------------------------------------------------
 RUN <<'EOF'
 set -eux
 

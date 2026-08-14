@@ -19,3 +19,7 @@ packages/voltis-framework/dist/
 .env
 .env.local
 .env.*.local
+
+# Local Docker development settings. The committed template is
+# .env.example.docker, which must stay tracked.
+.env.docker
