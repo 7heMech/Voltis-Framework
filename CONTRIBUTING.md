@@ -4,6 +4,8 @@ Thanks for your interest in contributing to Voltis.
 
 > **Runtime requirement:** Voltis is Bun-only. Node.js is not supported. Install [Bun](https://bun.sh) before working in this repository.
 
+> **Development environment:** A ready-made containerised environment — Bun, Node and PostgreSQL 18 already configured — is the fastest way to get started, and saves installing any of it locally. See **[docker/README.md](./docker/README.md)**.
+
 This document covers how the repository is structured and the conventions you should follow when working in it.
 
 ---
@@ -20,6 +22,8 @@ packages/
 
 apps/
   example-app/          — working showcase + development sandbox application
+
+docker/                 — containerised development environment (see docker/README.md)
 ```
 
 ---
