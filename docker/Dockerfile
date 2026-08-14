@@ -388,6 +388,10 @@ EOF
 
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 
+# Installed without its extension because it is a command you type, not a
+# script you run: `pglog status`, `pglog plans on`, `pglog off`.
+COPY --chmod=0755 pglog.sh /usr/local/bin/pglog
+
 # Container-side ports. Host mappings live in docker-compose.yml.
 EXPOSE 80 443 5173 5174 5432
 
