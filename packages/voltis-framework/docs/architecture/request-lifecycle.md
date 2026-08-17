@@ -144,7 +144,18 @@ The request-scoped instance store opened in step 1 is the lifetime boundary for
 request-scoped services: each request gets its own instances, and they are
 disposed when the request ends. This is why request-scoped state never bleeds
 between concurrent requests, and why the dispose in step 10 is unconditional.
-The four resolution paths and how request scope fits them are covered in
+
+The kernel also publishes the store **ambiently** for the whole dispatch: it
+wraps every request in a request-scope frame (`AsyncLocalStorage`) carrying the
+store and the request's `Context`, so middleware, plain route closures, and
+every exception-handling layer observe the same scope without it being threaded
+by parameter — the mechanism behind
+[request-scoped facades](../core-concepts/facades-and-helpers.md#request-scoped-facades).
+The unconditional dispose is what ends the scope's validity: async work that
+outlives the handler (a streaming producer, a deferred callback) still sees the
+frame, but a request-scoped read there fails loud with `RequestScopeEndedError`
+— the scope is valid until the handler returns, never silently longer. The four
+resolution paths and how request scope fits them are covered in
 [Dependency injection](./dependency-injection.md).
 
 ---
@@ -157,3 +168,4 @@ The four resolution paths and how request scope fits them are covered in
 - [Content negotiation](../core-concepts/http/content-negotiation.md) — the `Accept` handling behind the produces gate and `respondTo`.
 - [Request size limits](../core-concepts/http/request-size-limits.md) — the `http.maxBodySize` cap and per-route overrides behind the transport ceiling.
 - [Dependency injection](./dependency-injection.md) — the per-request scope and the four resolution paths.
+- [Facades & Helpers — request-scoped facades](../core-concepts/facades-and-helpers.md#request-scoped-facades) — the userland surface built on the request-scope frame this page describes.

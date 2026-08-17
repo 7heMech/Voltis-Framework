@@ -137,13 +137,15 @@ Use singletons for expensive shared resources like database connections, configu
 
 ### `container.requestScoped()` — Request-Scoped
 
-One instance per HTTP request. All classes resolved during the same request share the same instance. Instances are disposed when the request finishes.
+One instance per HTTP request. All classes resolved during the same request share the same instance. Instances are disposed when the request finishes. The console channel has the same shape: one command invocation is the console channel's "request", with its own per-invocation instances.
 
 ```typescript
 container.requestScoped("UnitOfWork", UnitOfWork);
 ```
 
 Use request-scoped for objects that hold per-request state (e.g. a unit of work tracking database changes within a single request).
+
+Beyond constructor injection, request-scoped services are also reachable **ambiently**: the kernel opens a request scope (an `AsyncLocalStorage` frame carrying the request's per-request store) around every dispatch, which is what lets a [request-scoped facade](./facades-and-helpers.md#request-scoped-facades) resolve the current request's instance from a static call site — a plain route closure included — without any store being threaded to it. Explicit threading (`container.resolve(token, store)`) and the ambient scope hit the same store, so both access paths observe one instance per request.
 
 ---
 
@@ -458,6 +460,20 @@ container.has(EmailService);                   // constructor token check
 
 Returns `true` if the service has been registered, either as an explicit binding or as a framework-registered instance. Factory bindings are treated identically to class bindings for this check — `has()` does not distinguish between them.
 
+### Inspecting a registration's lifetime
+
+`findRegisteredLifetime()` reports *how* a token is registered — the declared `Lifetime` of its registration, or `null` when the container holds no registration for it:
+
+```typescript
+import { Lifetime } from 'voltis/container';
+
+container.findRegisteredLifetime("UnitOfWork");   // "request-scoped"
+container.findRegisteredLifetime(EmailService);   // "singleton" | "transient" | "request-scoped"
+container.findRegisteredLifetime("NotBound");     // null
+```
+
+This is registration introspection, not resolution — nothing is constructed. The walk mirrors `has()`'s precedence (framework instances are singleton by definition, then framework factories, then userland bindings). Two edges worth knowing: `null` means "no explicit registration", not "unresolvable" — an unregistered concrete class still resolves through the dependency-map fallback, transiently, but has no *declared* lifetime to report; and the answer covers direct `resolve(token)` calls, while constructor auto-injection can honour a different binding on the concrete class. The canonical consumer is the request-scoped facade slot, whose `bind` fails loud at boot unless its token reports `Lifetime.REQUEST_SCOPED`.
+
 ---
 
 ## Boot-Time Dependency Graph Validation
@@ -626,6 +642,6 @@ No explicit `container.bind(...)` is needed in your module's `register()` method
 
 ## Related
 
-- [Facades & Helpers](./facades-and-helpers.md) — the global-access complement to injection: the built-in helper/facade surface, and slot-backed userland facades over container-resolved singletons.
+- [Facades & Helpers](./facades-and-helpers.md) — the global-access complement to injection: the built-in helper/facade surface, and slot-backed userland facades in both lifetimes — over container-resolved singletons, and over request-scoped services via the ambient request scope.
 - [Service Providers](./service-providers.md) — composition-root wiring for a module's interface-to-concrete bindings.
 - [Modules](./modules.md) — where `register()` and `boot()` sit in the boot sequence.

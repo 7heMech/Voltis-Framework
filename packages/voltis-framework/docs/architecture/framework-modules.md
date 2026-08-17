@@ -36,7 +36,9 @@ ordering, and [Loading sequence](../config/loading-sequence.md) for the config v
 
 The canonical shape: validate required keys (fail loud), read the typed config
 namespace, construct services, publish any global accessor (a module-private
-`GlobalServiceSlot` behind a `Global<X>Accessor.ts` wrapper — see
+`GlobalServiceSlot` behind a `Global<X>Accessor.ts` wrapper — or its
+request-scoped sibling `RequestScopedServiceSlot`, bound a token/container
+recipe rather than an instance — see
 [Dependency injection](./dependency-injection.md#the-global-accessor-escape-hatch-globalserviceslot)),
 then register on the container.
 

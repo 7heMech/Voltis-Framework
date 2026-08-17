@@ -2,6 +2,8 @@
 
 Voltis ships a small family of global access surfaces: **app-level helpers** — plain functions like `config()`, `log()`, and `app()` — and **static facades** — classes of static methods like `Hash`, `Lockbox`, and `Clock`. Both hand you a framework service without wiring it through the container, and both sit on the same mechanism underneath: a global slot bound once at boot.
 
+Facades come in two lifetimes. The **singleton** family (the default, and everything up to [Request-scoped facades](#request-scoped-facades) on this page) fronts one process-wide service instance. The **request-scoped** family fronts a service that lives for one request or console command, resolved per call through the ambient request scope — for state that must never be shared across concurrent requests.
+
 This page covers what ships built in, when to reach for one instead of constructor injection, and how to add your own facades with `create:facade`.
 
 ## The built-in surface
@@ -54,6 +56,7 @@ bun voltis create:facade Cart -m Billing --helper
 | `--module`, `-m` | Target module — the file lands in `modules/<Module>/Interface/Facades/<Name>.ts`. |
 | `--shared` | Target `shared/Interface/Facades/` for an app-wide facade instead. |
 | `--helper` | Also emit the camelCase helper twin (`cart()`) from the same file. |
+| `--request-scoped` | Emit the request-scoped family instead — a recipe-bound facade whose reads resolve per request. See [Request-scoped facades](#request-scoped-facades). |
 | `--force` | Overwrite an existing file. |
 
 The generated file is a slot-backed abstract class with a TODO service alias. Two steps make it live — replace the alias with your real service import, then bind the service in your module's `boot()` hook. Fully wired, a facade looks like this:
@@ -61,12 +64,16 @@ The generated file is a slot-backed abstract class with a TODO service alias. Tw
 ```ts
 // Illustrative — modules/Billing/Interface/Facades/Cart.ts after wiring
 // up a userland CartService with a total() method.
-import { GlobalServiceSlot } from 'voltis/container';
+import { GlobalServiceSlot, Lifetime } from 'voltis/container';
 import { CartService } from '@modules/Billing/Domain/Services/CartService';
 
 export abstract class Cart
 {
     public static readonly displayName: string = 'Cart';
+
+    // The declared lifetime — fed into forFacade below, which validates
+    // it against the slot primitive so the two can never drift apart.
+    public static readonly lifetime = Lifetime.SINGLETON;
 
     // forFacade derives the slot key (app.facades.billing.cart), the
     // service label (Cart.*), and the standard bind-it-in-boot message
@@ -74,6 +81,7 @@ export abstract class Cart
     private static readonly slot = GlobalServiceSlot.forFacade<CartService>({
         facadeName: 'Cart',
         module: 'Billing',
+        lifetime: Cart.lifetime,
     });
 
     public static bind(service: CartService): void
@@ -157,13 +165,13 @@ In plain terms, the two lines do two different jobs. `container.singleton(...)` 
 
 Anything that runs after boot — every request, every command with an application tier — can then call `Cart.*` freely. Calling a facade *before* its bind fails loudly with `GlobalServiceNotBoundError`, whose message carries the boot hint you wrote into the slot.
 
-## Facades front process-wide singletons only
+## A singleton facade fronts one process-wide instance
 
-The instance you bind in `boot()` is shared by every request for the lifetime of the process. Two consequences:
+The instance you bind in `boot()` is shared by every request for the lifetime of the process. Three consequences:
 
 - **Make the backing service a genuine singleton.** An unregistered concrete class resolves as *transient* — a fresh instance per `resolve()` call — so the facade's boot-resolved instance and anything resolved elsewhere silently diverge. Register the class with `container.singleton(...)` and the facade, constructor injection, and direct resolution all share one instance. Statelessness of the service's *own fields* is not enough to skip this: resolving pins the whole dependency graph, and state anywhere in it — an in-memory repository, a cache, a connection — splits between the facade's copy and everyone else's.
-- **Never front a request-scoped service.** A facade holds one instance for all requests, and resolving a request-scoped binding outside a request silently degrades it to per-call construction — no error, just quietly wrong. Per-request state belongs on the [`Context`](./http/context.md), not behind a facade. See [service lifetimes](./service-container.md#containerrequestscoped--request-scoped).
-- **Bind once, at boot — enforced while serving.** `bind()` belongs in the owning module's `boot()` hook and in tests; it is never a request-path operation. Once `run()` has the server accepting requests, every slot's write surface seals: `bind` and `reset` throw `SlotSealedError` until `shutdown()` settles, so a mid-serve swap is impossible rather than merely discouraged. Reads are unaffected.
+- **Never front a request-scoped service with a `GlobalServiceSlot` facade.** A singleton facade holds one instance for all requests, and resolving a request-scoped binding without a per-request store silently degrades it to per-call construction — no error, just quietly wrong. When the backing state is genuinely per-request, use the request-scoped family instead: [Request-scoped facades](#request-scoped-facades). For small computed values, the [`Context`](./http/context.md) state map remains the simplest carrier.
+- **Bind once, at boot — enforced while serving.** `bind()` belongs in the owning module's `boot()` hook and in tests; it is never a request-path operation. Once `run()` has the server accepting requests, every slot's write surface seals: `bind` and `reset` throw `SlotSealedError` until `shutdown()` settles, so a mid-serve swap is impossible rather than merely discouraged. Reads are unaffected — and the seal covers both facade families.
 
 ### Shared is not leaked — where state lives decides
 
@@ -176,8 +184,136 @@ The leak begins the moment *per-user or per-request* context lands in a singleto
 
 Looking ahead, two concerns to hold onto as the framework grows:
 
-- **Session and authentication** (future modules) will carry the current user's identity *into* singletons as method arguments read from `Context`, or on request-scoped services — the singleton-only rule exists precisely so neither is ever put behind a facade.
+- **Session and authentication** (future modules) will carry the current user's identity on request-scoped services behind request-scoped facades, or into singletons as method arguments read from `Context` — never in a singleton's fields.
 - **Concurrent mutation of shared app-global state** (two requests racing writes on one store) is a data-integrity question for the database layer's transactions rather than a facade question — but worth remembering when an in-memory store graduates to real persistence.
+
+## Request-scoped facades
+
+Some services are honestly **per-request**: a database session carrying this request's transaction, the current visit, later the authenticated user. Sharing one instance across concurrent requests would leak state between them — so these get the second facade family:
+
+```bash
+bun voltis create:facade Visit -m Calendar --request-scoped --helper
+```
+
+The generated file differs from the singleton family in three visible ways. Fully wired — this is the example-app's `Visit` facade over a per-request `CalendarVisit` service — it looks like this:
+
+```ts
+// Illustrative — modules/Calendar/Interface/Facades/Visit.ts after wiring
+// up a userland CalendarVisit service with a token() method.
+import { Lifetime, RequestScopedServiceSlot } from 'voltis/container';
+import type { ServiceContainer, ServiceToken } from 'voltis/container';
+import { CalendarVisit } from '@modules/Calendar/Application/Services/CalendarVisit';
+
+export abstract class Visit
+{
+    public static readonly displayName: string = 'Visit';
+
+    public static readonly lifetime = Lifetime.REQUEST_SCOPED;
+
+    private static readonly slot = RequestScopedServiceSlot.forFacade<CalendarVisit>({
+        facadeName: 'Visit',
+        module: 'Calendar',
+        lifetime: Visit.lifetime,
+    });
+
+    public static bind(serviceToken: ServiceToken<CalendarVisit>, container: ServiceContainer): void
+    {
+        Visit.slot.bind(serviceToken, container);
+    }
+
+    public static async current(): Promise<CalendarVisit>
+    {
+        return Visit.slot.get();
+    }
+
+    public static reset(): void
+    {
+        Visit.slot.reset();
+    }
+}
+```
+
+- **The lifetime is declared on the class and validated.** `lifetime = Lifetime.REQUEST_SCOPED` is fed into `forFacade`, whose option type only admits the matching literal — a mismatched marker is a compile error, and a value forced past the types fails loud at class-definition time with `FacadeLifetimeMismatchError`. The declaration and the slot primitive can never drift apart.
+- **`bind()` installs a recipe, not an instance.** There is no single instance to bind at boot — the slot stores *which token to resolve and which container to resolve it through*, and every read resolves per request. The recipe's token must be registered request-scoped (`container.requestScoped(...)` or `bindFactoryRequestScoped(...)`) — `bind` verifies this and throws `RequestScopedLifetimeMismatchError` at boot otherwise, because any other lifetime would silently hand out a fresh instance per call instead of one per request.
+- **Reads are async.** `current()` and every delegating static return promises, because container resolution is async. Within one request the resolution is memoised: the first read constructs the instance, every later read — from middleware, the handler, or an exception handler — returns the same one.
+
+Registration and binding live in the owning module, exactly like the singleton family but with the recipe shape:
+
+```ts
+// Illustrative — the two hooks in modules/Calendar/CalendarModule.ts.
+public register(container: ServiceContainer): void
+{
+    container.requestScoped(CalendarVisit, CalendarVisit);
+}
+
+public override async boot(container: ServiceContainer): Promise<void>
+{
+    Visit.bind(CalendarVisit, container);
+}
+```
+
+### The request scope
+
+The per-request instance lives in the **request scope**: an ambient frame the HTTP kernel opens around every request dispatch, carrying that request's per-request instance store and its `Context`. The frame follows the request's async work automatically — middleware, route handlers (plain closures included — nothing threads a store into them), and every exception-handling layer all observe the same scope, so every read within one request lands on one instance.
+
+The console channel has the same shape: one command invocation is the console channel's "request", with its own scope carrying the invocation's store and `CommandContext`. A request-scoped facade works identically inside a command handler.
+
+### The validity window — fail loud, never leak
+
+A request-scoped read has three ways to be unavailable, and each fails loud with its own error rather than quietly resolving something shared:
+
+- **No recipe bound** — `GlobalServiceNotBoundError`, exactly like an unbound singleton facade.
+- **No active scope** — `NoActiveRequestScopeError`. Code running outside any request or command (module boot, a detached callback invoked later) has no per-request store to resolve against. Out-of-band work opens its own scope — see below.
+- **The scope has ended** — `RequestScopeEndedError`. The scope is valid **until the handler returns**; the kernel then disposes the request's store. Async work started inside the request that outlives the handler — a streaming (SSE) producer is the typical case — still observes the frame, but its store is gone, and the read explains exactly that. Resolve what a streamed response needs *before* returning it and close over the values.
+
+`tryGet()` is the soft read: `null` across all three modes, for callers that own the "not available" decision themselves.
+
+### Out-of-band work: `RequestScope.run`
+
+Tests, queue jobs, and scheduled work run outside any kernel-opened scope. `RequestScope` (exported from `voltis/container`) lets them open their own frame around a unit of work:
+
+```ts
+// Illustrative — a test (or job) opening its own request scope. `container`
+// is the app's ServiceContainer; the store comes from its factory.
+import { RequestScope, RequestScopeChannel } from 'voltis/container';
+
+await RequestScope.run(
+    {
+        requestScopedInstanceStore: container.createRequestScopedInstanceStore(),
+        channel: RequestScopeChannel.TEST,
+        channelContext: {},
+    },
+    async () => {
+        // Visit.current() resolves against this frame's store; two reads
+        // here return the same instance, and nothing leaks outside run().
+    }
+);
+```
+
+`RequestScope.currentFrame()` returns the active frame (or `null`), and `RequestScope.hasActiveFrame()` reports whether one is open — the reads the hybrid pattern below is built on.
+
+### Hybrid facades — a singleton that consults the scope
+
+The two families compose. A database facade's connection pool is honestly process-wide (singleton), while its transaction state is per-request — so the singleton facade's *implementation* consults the current frame and behaves per-request only when a scope is active:
+
+```ts
+// Illustrative — inside a singleton-backed service that adapts to the
+// active request when one exists.
+import { RequestScope, RequestScopeChannel } from 'voltis/container';
+import type { Context } from 'voltis/http';
+
+const frame = RequestScope.currentFrame();
+
+if (frame !== null && frame.channel === RequestScopeChannel.HTTP)
+{
+    const context = frame.channelContext as Context;
+    // Per-request behaviour: read request facts, stash results on
+    // context.state, resolve request-scoped collaborators through
+    // frame.requestScopedInstanceStore.
+}
+```
+
+Narrow `channelContext` by checking `frame.channel` first and casting — `RequestScopeChannel.HTTP` means the HTTP `Context`, `RequestScopeChannel.CONSOLE` the console `CommandContext`. Never narrow with `instanceof`: production bundles can carry more than one physical copy of a class, so class identity is not a reliable discriminant — the channel string is.
 
 ## The slot behind it
 
@@ -191,11 +327,21 @@ Looking ahead, two concerns to hold onto as the framework grows:
 | `isBound()` | Whether anything is bound. |
 | `reset()` | Clears the slot entirely; sealed while serving (`SlotSealedError`). |
 
-Facades construct theirs through **`GlobalServiceSlot.forFacade({ facadeName, module })`**, which derives the raw constructor's three options — the `slotKey` (`app.facades.<module>.<facade>`), the `serviceLabel` (`<FacadeName>.*`), and the standard boot hint — from the two names. A name with no alphanumeric characters throws `InvalidFacadeSlotNameError`, naming the offending field and echoing its value. The raw `new GlobalServiceSlot({ slotKey, serviceLabel, bootHint })` form stays available when you need a bespoke key or message.
+Request-scoped facades use the sibling primitive, **`RequestScopedServiceSlot`** (also exported from `voltis/container`), whose bound value is the recipe rather than an instance:
+
+| Method | Behaviour |
+| --- | --- |
+| `bind(token, container)` | Installs the recipe. Fails loud at bind time when the token's registration is not request-scoped (`RequestScopedLifetimeMismatchError`); nullish arguments forced past the types throw `NullServiceBindError`; sealed while serving (`SlotSealedError`). |
+| `get()` | Async — resolves the token through the active scope's per-request store. Throws `GlobalServiceNotBoundError` (no recipe), `NoActiveRequestScopeError` (no scope), or `RequestScopeEndedError` (the handler already returned). |
+| `tryGet()` | Async — the instance, or `null` across all three unavailability modes. |
+| `isBound()` | Whether a recipe is installed — bind-state, deliberately independent of whether a scope is active. |
+| `reset()` | Clears the recipe; sealed while serving (`SlotSealedError`). |
+
+Both primitives construct facade slots through **`forFacade({ facadeName, module, lifetime? })`**, which derives the raw constructor's three options — the `slotKey` (`app.facades.<module>.<facade>`), the `serviceLabel` (`<FacadeName>.*`), and the standard boot hint — from the two names. One facade name owns one slot key regardless of lifetime. A name with no alphanumeric characters throws `InvalidFacadeSlotNameError`, naming the offending field and echoing its value; a `lifetime` marker that does not match the primitive (each accepts only its own — `Lifetime.SINGLETON` for `GlobalServiceSlot`, `Lifetime.REQUEST_SCOPED` for `RequestScopedServiceSlot`) throws `FacadeLifetimeMismatchError`. The raw `new GlobalServiceSlot({ slotKey, serviceLabel, bootHint })` form (and its request-scoped counterpart) stays available when you need a bespoke key or message.
 
 Either way, every option string is an explicit literal — never derive one from `SomeClass.name`, which minified production builds mangle.
 
-`ServiceType` is constrained non-nullable (`extends {}`): a nullable service type is rejected at compile time, and `bind(null)` / `bind(undefined)` fails loud at runtime — `null` stays reserved as the slot's internal unbound sentinel, so the freshly generated facade's `object` placeholder alias satisfies the constraint until you swap in the real service type.
+`ServiceType` is constrained non-nullable (`extends {}`): a nullable service type is rejected at compile time, and `bind(null)` / `bind(undefined)` fails loud at runtime — `null` stays reserved as the slot's internal unbound sentinel, so the freshly generated facade's `object` placeholder alias satisfies the constraint until you swap in the real service type. The serve-time write seal is one process-wide flag shared by both slot kinds.
 
 ## Testing
 
@@ -218,13 +364,16 @@ test('checkout totals the cart', async () => {
 
 The generated facade ships all three: `bind()` for stubbing, `reset()` for teardown, and `current()` for asserting against the bound service directly. While an app is *serving*, slots are sealed — stub before `run()` or after `shutdown()` settles; plain unit tests never serve, so they are unaffected.
 
+Request-scoped facades test the same way, with one addition: reads only succeed inside an active scope, so wrap the assertion in `RequestScope.run(...)` (the [out-of-band pattern above](#out-of-band-work-requestscoperun)) — a read outside one failing loud is the contract, not a test problem.
+
 ---
 
 ## Related
 
-- [Service Container](./service-container.md) — the first-class wiring path facades complement, and the lifetime semantics the singleton-only rule rests on.
+- [Service Container](./service-container.md) — the first-class wiring path facades complement, and the lifetime semantics both facade families rest on.
+- [Request lifecycle](../architecture/request-lifecycle.md) — where the kernel opens the request scope around each dispatch, and when it ends.
 - [Modules](./modules.md) — the `register()` / `boot()` hooks and where `Interface/Facades/` sits in the module layout.
 - [Generators](../console/generators.md) — `create:facade` alongside the other `create:*` scaffolding commands.
-- [Password hashing](../hashing/passwords.md) — the `Hash` facade in depth, the pattern yours mirror.
+- [Password hashing](../hashing/passwords.md) — the `Hash` facade in depth, the pattern singleton facades mirror.
 - [The Lockbox facade](../encryption/lockbox.md) — the richest built-in facade surface.
 - [Clock and testing](../datetime/clock-and-testing.md) — the `Clock` facade's freeze / travel / restore story.
