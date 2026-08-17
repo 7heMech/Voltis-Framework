@@ -20,8 +20,10 @@ import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/Calend
  * every request built a fresh one — `/calendar` and `/calendar-facade-demo`
  * would read different data.
  *
- * Facades front process-wide singletons only — never request-scoped
- * services; per-request state belongs on the Context. See
+ * A GlobalServiceSlot facade fronts a process-wide singleton — never a
+ * request-scoped service. For per-request state, use the request-scoped
+ * family instead (`create:facade --request-scoped`): the `Visit` facade
+ * beside this one is the worked example. See
  * docs/core-concepts/facades-and-helpers.md.
  */
 export abstract class Calendar

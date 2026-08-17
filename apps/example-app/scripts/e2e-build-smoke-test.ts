@@ -100,6 +100,16 @@
  *      exit code. The detached child is session-independent — NOT a child of
  *      this script — so the survivor safety net tracks it by pid from the
  *      lock file and reaps it (SIGKILL + instance-file sweep) on any abort.
+ *  16. The ambient request scope survives minification — /calendar-request-scope
+ *      reads the request-scoped Visit facade three ways (curated static,
+ *      current(), helper twin) from a plain closure the kernel threads no
+ *      store into: resolution rides the AsyncLocalStorage frame the kernel
+ *      opens per request, the Symbol.for slot key, and the recipe's
+ *      constructor-identity registration — none of which may be
+ *      `.name`-derived. Within one response all three tokens must match
+ *      (per-request memoisation through the recipe slot); across two
+ *      sequential requests the tokens must differ (no cross-request leakage
+ *      through the process-wide slot).
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
@@ -891,6 +901,75 @@ async function runFormValidationChecks(port: number): Promise<boolean>
  * the script with the booted servers still listening on their fixed
  * ports, poisoning the next run.
  */
+/**
+ * Request-scoped facade isolation against the minified bundle — scenario 16.
+ * Two sequential GETs to /calendar-request-scope: each response's three
+ * tokens (curated static, current(), helper twin) must agree — one
+ * CalendarVisit per request, memoised in the per-request store the kernel's
+ * ambient frame carries — and the two responses' tokens must differ,
+ * proving nothing leaked across requests through the process-wide slot.
+ */
+async function runRequestScopedFacadeCheck(port: number): Promise<boolean>
+{
+    log("Step 3e — request-scoped facade isolation (ambient request scope)");
+
+    type VisitTokensBody = { firstToken?: unknown; secondToken?: unknown; helperToken?: unknown };
+
+    const readVisitTokens = async (requestLabel: string): Promise<string | null> =>
+    {
+        const { status, body } = await httpRequest(port, "GET", "/calendar-request-scope");
+
+        if (status !== 200)
+        {
+            console.error(`  FAIL [${requestLabel}]: expected status 200, got ${status}. Body: ${JSON.stringify(body)}`);
+            return null;
+        }
+
+        const tokens = body as VisitTokensBody;
+
+        if (typeof tokens.firstToken !== "string" || tokens.firstToken.length === 0)
+        {
+            console.error(`  FAIL [${requestLabel}]: no visit token produced. Body: ${JSON.stringify(body)}`);
+            return null;
+        }
+
+        if (tokens.secondToken !== tokens.firstToken || tokens.helperToken !== tokens.firstToken)
+        {
+            console.error(
+                `  FAIL [${requestLabel}]: the three access paths disagreed within one request — ` +
+                `per-request memoisation broke. Body: ${JSON.stringify(body)}`
+            );
+            return null;
+        }
+
+        return tokens.firstToken;
+    };
+
+    const firstRequestToken = await readVisitTokens("first request — three access paths, one instance");
+    const secondRequestToken = await readVisitTokens("second request — three access paths, one instance");
+
+    if (firstRequestToken === null || secondRequestToken === null)
+    {
+        return false;
+    }
+
+    log("  PASS — within each request, curated static, current() and helper twin share one visit token");
+
+    if (firstRequestToken === secondRequestToken)
+    {
+        console.error(
+            "  FAIL [cross-request isolation]: two requests observed the SAME visit token — " +
+            "request-scoped state leaked through the process-wide slot."
+        );
+
+        return false;
+    }
+
+    log("  PASS — two sequential requests observed distinct visit tokens (no cross-request leakage)");
+
+    return true;
+}
+
 async function runCheckSafely(checkLabel: string, check: () => Promise<boolean>): Promise<boolean>
 {
     try
@@ -1742,7 +1821,13 @@ const inputExpansionPassed = await runCheckSafely("input expansion", () => runIn
 
 const formValidationPassed = await runCheckSafely("form validation", () => runFormValidationChecks(directPort));
 
-const directPassed = directBatchPassed && signedRoundTripPassed && inputExpansionPassed && formValidationPassed;
+const requestScopePassed = await runCheckSafely(
+    "request-scoped facade isolation",
+    () => runRequestScopedFacadeCheck(directPort)
+);
+
+const directPassed = directBatchPassed && signedRoundTripPassed && inputExpansionPassed && formValidationPassed
+    && requestScopePassed;
 
 const directShutdownPassed = await stopBundleGracefully(
     "Stopping direct server — SIGTERM must complete a graceful, exit-0 shutdown",
