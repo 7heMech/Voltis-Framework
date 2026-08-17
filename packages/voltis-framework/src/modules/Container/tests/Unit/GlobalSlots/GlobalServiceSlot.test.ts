@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { FacadeLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
 import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
 import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import type { GlobalServiceSlotOptions } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 
 /**
  * `GlobalServiceSlot` is the storage primitive behind every framework
@@ -439,6 +441,65 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
             expect((thrown as InvalidFacadeSlotNameError).receivedValue).toBe("🙂");
             // The message identifies the caller's actual input, JSON-escaped.
             expect((thrown as Error).message).toContain('"🙂"');
+        });
+    });
+
+    describe("forFacade — the declared-lifetime marker", () =>
+    {
+        // Generated facades carry `public static readonly lifetime = Lifetime.…`
+        // and pass it into forFacade, so the marker and the slot primitive are
+        // two spellings of ONE declaration. The literal option type rejects a
+        // mismatch at compile time; these cases pin the runtime guard that
+        // catches plain-JavaScript callers and values forced past a cast.
+
+        test("a matching Lifetime.SINGLETON marker changes nothing — the derived key is identical to an unmarked call", () =>
+        {
+            const markedSlot = GlobalServiceSlot.forFacade<StubService>({
+                facadeName: "MarkedCart",
+                module: "Billing",
+                lifetime: Lifetime.SINGLETON,
+            });
+            slotResets.push(() => markedSlot.reset());
+
+            const boundService = new StubService("marked");
+            markedSlot.bind(boundService);
+
+            // An unmarked slot for the same facade/module names reads the
+            // same binding — proving the marker is validation only, never
+            // part of the key derivation.
+            const unmarkedTwin = makeTrackedFacadeSlot("MarkedCart", "Billing");
+            expect(unmarkedTwin.get()).toBe(boundService);
+        });
+
+        test("a request-scoped marker forced past the literal types is rejected with FacadeLifetimeMismatchError naming both sides", () =>
+        {
+            let thrown: unknown = null;
+
+            try
+            {
+                GlobalServiceSlot.forFacade<StubService>({
+                    facadeName: "Cart",
+                    module: "Billing",
+                    // @ts-expect-error — the option type only admits Lifetime.SINGLETON;
+                    // forcing the request-scoped literal past it proves the runtime guard.
+                    lifetime: Lifetime.REQUEST_SCOPED,
+                });
+            }
+            catch (constructionError)
+            {
+                thrown = constructionError;
+            }
+
+            expect(thrown).toBeInstanceOf(FacadeLifetimeMismatchError);
+
+            const mismatchError = thrown as FacadeLifetimeMismatchError;
+            expect(mismatchError.facadeName).toBe("Cart");
+            expect(mismatchError.slotKind).toBe("GlobalServiceSlot");
+            expect(mismatchError.expectedLifetime).toBe(Lifetime.SINGLETON);
+            expect(mismatchError.declaredLifetime).toBe(Lifetime.REQUEST_SCOPED);
+            // The rejection comes from the marker guard, not the name checks.
+            expect(mismatchError.message).toContain("pairs with the 'singleton' lifetime");
+            expect(mismatchError.message).toContain("GlobalServiceSlot.forFacade");
         });
     });
 

@@ -44,4 +44,38 @@ describe("HTTP request-scoped DI isolation (feature)", () => {
         // the first request's instance.
         expect(firstToken).not.toBe(secondToken);
     });
+
+    test("two concurrent GET /facade-token requests read a request-scoped facade without cross-request leakage", async () => {
+        // The assembled-surface case module-local fakes cannot reach: two
+        // requests over the real socket, interleaving through Bun's accept
+        // loop, each reading the request-scoped Scope facade twice around a
+        // deliberate mid-handler pause — from a plain closure that nothing
+        // threads the store into. Stable tokens within each response prove
+        // the facade stayed on its own request's instance across the
+        // interleaving; distinct tokens across responses prove no sharing.
+        const featureApp = await LifecycleAppFixture.serve();
+
+        type FacadeTokenBody = { firstToken: string; secondToken: string };
+
+        const [slowResponse, fastResponse] = await Promise.all([
+            featureApp.fetch("/facade-token?delay=30"),
+            featureApp.fetch("/facade-token?delay=5"),
+        ]);
+
+        expect(slowResponse.status).toBe(200);
+        expect(fastResponse.status).toBe(200);
+
+        const slowBody = await slowResponse.json() as FacadeTokenBody;
+        const fastBody = await fastResponse.json() as FacadeTokenBody;
+
+        // Real tokens first — two missing values would also compare "stable".
+        expect(typeof slowBody.firstToken).toBe("string");
+        expect(slowBody.firstToken.length).toBeGreaterThan(0);
+        expect(typeof fastBody.firstToken).toBe("string");
+        expect(fastBody.firstToken.length).toBeGreaterThan(0);
+
+        expect(slowBody.secondToken).toBe(slowBody.firstToken);
+        expect(fastBody.secondToken).toBe(fastBody.firstToken);
+        expect(slowBody.firstToken).not.toBe(fastBody.firstToken);
+    });
 });

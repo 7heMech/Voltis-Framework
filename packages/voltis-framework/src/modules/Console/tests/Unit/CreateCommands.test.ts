@@ -294,6 +294,10 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("import { GlobalServiceSlot, Lifetime } from 'voltis/container';");
             expect(generated).toContain("export abstract class Cart");
             expect(generated).toContain("public static readonly displayName: string = 'Cart';");
+            // The declared-lifetime marker is the single source of truth,
+            // fed into forFacade so marker and slot kind can never drift.
+            expect(generated).toContain("public static readonly lifetime = Lifetime.SINGLETON;");
+            expect(generated).toContain("lifetime: Cart.lifetime,");
             // forFacade derives the slot key / label / boot hint from the
             // two emitted names — no raw wiring strings in userland code.
             expect(generated).toContain("GlobalServiceSlot.forFacade<CartService>({");
@@ -384,6 +388,92 @@ describe("create:* generator commands", () => {
             expect(io.commandHints).toEqual([
                 "Replace the CartService TODO alias with your real service import",
                 "Bind it in a module's boot() (e.g. shared/SharedModule.ts): Cart.bind(await container.resolve(...))",
+            ]);
+        });
+
+        test("--request-scoped emits the recipe facade — RequestScopedServiceSlot, the validated marker, the two-argument bind, and an async current()", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(
+                FacadeCreateCommand,
+                { name: "cart", module: "Billing", "request-scoped": true },
+                io
+            );
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("modules/Billing/Interface/Facades/Cart.ts");
+
+            expect(generated).toContain("import { Lifetime, RequestScopedServiceSlot } from 'voltis/container';");
+            expect(generated).toContain("import type { ServiceContainer, ServiceToken } from 'voltis/container';");
+            expect(generated).toContain("export abstract class Cart");
+            expect(generated).toContain("public static readonly lifetime = Lifetime.REQUEST_SCOPED;");
+            expect(generated).toContain("RequestScopedServiceSlot.forFacade<CartService>({");
+            expect(generated).toContain("lifetime: Cart.lifetime,");
+            // The recipe bind: a token plus the container to resolve it
+            // through — never a pre-built instance.
+            expect(generated).toContain(
+                "public static bind(serviceToken: ServiceToken<CartService>, container: ServiceContainer): void"
+            );
+            // Resolution is per call through the active frame, so the read
+            // surface is async by nature.
+            expect(generated).toContain("public static async current(): Promise<CartService>");
+            expect(generated).not.toContain("GlobalServiceSlot");
+            expect(generated).not.toContain("slotKey:");
+            expect(generated).not.toContain("bootHint:");
+            expect(generated).not.toContain("export function cart");
+            expectValidTypeScript(generated);
+
+            expect(io.commandHints).toEqual([
+                "Replace the CartService TODO alias with your real service import",
+                "Register it request-scoped in modules/Billing/BillingModule.ts register(): container.requestScoped(CartService, CartService)",
+                "Bind the facade in modules/Billing/BillingModule.ts boot(): Cart.bind(CartService, container)",
+            ]);
+        });
+
+        test("--request-scoped --helper emits the async helper twin delegating through current()", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            const exitCode = await runGenerator(FacadeCreateCommand, {
+                name: "cart-totals",
+                module: "Billing",
+                "request-scoped": true,
+                helper: true,
+            });
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("modules/Billing/Interface/Facades/CartTotals.ts");
+
+            expect(generated).toContain("export abstract class CartTotals");
+            expect(generated).toContain("export async function cartTotals(): Promise<CartTotalsService>");
+            expect(generated).toContain("return CartTotals.current();");
+            expectValidTypeScript(generated);
+        });
+
+        test("--shared --request-scoped combines both branches — shared slot segment and shared-tree wording in all three hints", async () => {
+            await shapeAsVoltisApp([]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(
+                FacadeCreateCommand,
+                { name: "cart", shared: true, "request-scoped": true },
+                io
+            );
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("shared/Interface/Facades/Cart.ts");
+
+            expect(generated).toContain("module: 'shared'");
+            expect(generated).toContain("public static readonly lifetime = Lifetime.REQUEST_SCOPED;");
+            expectValidTypeScript(generated);
+
+            expect(io.commandHints).toEqual([
+                "Replace the CartService TODO alias with your real service import",
+                "Register it request-scoped in the owning module's register() (e.g. shared/SharedModule.ts): container.requestScoped(CartService, CartService)",
+                "Bind the facade in a module's boot() (e.g. shared/SharedModule.ts): Cart.bind(CartService, container)",
             ]);
         });
     });
