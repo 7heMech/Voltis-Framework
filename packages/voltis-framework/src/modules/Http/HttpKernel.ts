@@ -1,5 +1,7 @@
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import { Clock } from "@voltis/modules/DateTime/Clock";
 import { Context } from "@voltis/modules/Http/Context";
 import { ControllerActionInvoker } from "@voltis/modules/Http/Controllers/ControllerActionInvoker";
@@ -140,10 +142,42 @@ export class HttpKernel
         this.securityHeaderStamper = options.securityHeaderStamper ?? SecurityHeaderStamper.withDefaultPolicy();
     }
 
+    /**
+     * Handle one request: create its per-request store, open the ambient
+     * request scope around the whole dispatch, and hand back the final
+     * native response. Everything downstream — middleware, input
+     * transforms, route handlers, every exception layer, response
+     * finalisation — runs inside the frame, so request-scoped facades
+     * and `RequestScope.currentFrame()` observe this request's store and
+     * `Context` without either being threaded by parameter.
+     */
     public async handle(context: Context): Promise<Response>
     {
         const requestScopedInstanceStore = this.serviceContainer.createRequestScopedInstanceStore();
 
+        return await RequestScope.run(
+            {
+                requestScopedInstanceStore: requestScopedInstanceStore,
+                channel: RequestScopeChannel.HTTP,
+                channelContext: context,
+            },
+            () => this.dispatchWithinRequestScope(context, requestScopedInstanceStore)
+        );
+    }
+
+    /**
+     * The body of {@link handle}, running inside the request-scope
+     * frame. Disposing the store in the `finally` is what ends the
+     * scope's validity: the frame itself lives on in any async work that
+     * outlives the handler (e.g. a streaming producer), where the
+     * disposed store makes request-scoped reads fail loud rather than
+     * silently span invocations.
+     */
+    private async dispatchWithinRequestScope(
+        context: Context,
+        requestScopedInstanceStore: RequestScopedInstanceStore
+    ): Promise<Response>
+    {
         try
         {
             // A request already known-dead at dispatch (the client vanished

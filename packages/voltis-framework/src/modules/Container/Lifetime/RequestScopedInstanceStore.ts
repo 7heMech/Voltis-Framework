@@ -33,6 +33,16 @@ export class RequestScopedInstanceStore
         this.instancesByKey.set(resolutionKey, instance);
     }
 
+    /**
+     * Whether {@link dispose} has run. Read by the request-scope layer to
+     * distinguish an ended scope (the handler already returned) from a
+     * missing one, so each failure surfaces with its own explanation.
+     */
+    public get isDisposed(): boolean
+    {
+        return this.disposed;
+    }
+
     public dispose(): void
     {
         this.instancesByKey.clear();

@@ -70,8 +70,17 @@ export abstract class Generator extends Command
         return false;
     }
 
-    /** Follow-up shell commands rendered via `io.commandHint()` after generation. */
-    protected nextSteps(_className: string, _targetModuleName: string | null): readonly string[]
+    /**
+     * Follow-up shell commands rendered via `io.commandHint()` after
+     * generation. Receives the parsed input so a generator whose hints
+     * vary by flag (e.g. `create:facade --request-scoped`) can branch;
+     * overrides that need neither value may declare fewer parameters.
+     */
+    protected nextSteps(
+        _className: string,
+        _targetModuleName: string | null,
+        _rawInputValues: ParsedArgumentValues
+    ): readonly string[]
     {
         return [];
     }
@@ -138,7 +147,7 @@ export abstract class Generator extends Command
 
         this.io.success(`${this.artefactLabel()} created: ${targetRelativePath}`);
 
-        const nextStepCommands = this.nextSteps(className, targetModuleName);
+        const nextStepCommands = this.nextSteps(className, targetModuleName, rawValues);
 
         if (nextStepCommands.length > 0)
         {

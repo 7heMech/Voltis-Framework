@@ -1,8 +1,10 @@
+import { FacadeLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
 import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
 import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
 import { kebabCaseSlotSegment } from "@voltis/modules/Container/GlobalSlots/Helpers/kebabCaseSlotSegment";
+import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 
 export type GlobalServiceSlotOptions = {
     /** The `Symbol.for(...)` registry key — an explicit literal, unique per slot. */
@@ -120,8 +122,18 @@ export class GlobalServiceSlot<ServiceType extends {}>
      * (the `create:facade` generator writes them), so the derivation is
      * minification-safe by construction. Facades needing a bespoke key
      * or message use the raw constructor instead.
+     *
+     * The optional `lifetime` is the facade's declared-lifetime marker
+     * passed through for validation: this primitive pairs with
+     * `Lifetime.SINGLETON` only, so a facade whose marker says anything
+     * else fails loud at class-definition time instead of advertising
+     * one lifetime while delivering another. Generated facades pass
+     * their class marker (`lifetime: Cart.lifetime`) so the two
+     * spellings can never drift.
      */
-    public static forFacade<ServiceType extends {}>(options: FacadeSlotOptions): GlobalServiceSlot<ServiceType>
+    public static forFacade<ServiceType extends {}>(
+        options: FacadeSlotOptions & { readonly lifetime?: typeof Lifetime.SINGLETON }
+    ): GlobalServiceSlot<ServiceType>
     {
         const facadeSegment = kebabCaseSlotSegment(options.facadeName);
 
@@ -135,6 +147,21 @@ export class GlobalServiceSlot<ServiceType extends {}>
         if (moduleSegment.length === 0)
         {
             throw new InvalidFacadeSlotNameError({ fieldName: "module", receivedValue: options.module });
+        }
+
+        // The literal option type already rejects a mismatched marker at
+        // compile time; this guard holds the declaration against plain
+        // JavaScript callers and values forced past a cast.
+        const declaredLifetime: string | undefined = options.lifetime;
+
+        if (declaredLifetime !== undefined && declaredLifetime !== Lifetime.SINGLETON)
+        {
+            throw new FacadeLifetimeMismatchError({
+                facadeName: options.facadeName,
+                slotKind: "GlobalServiceSlot",
+                expectedLifetime: Lifetime.SINGLETON,
+                declaredLifetime: declaredLifetime,
+            });
         }
 
         return new GlobalServiceSlot<ServiceType>({

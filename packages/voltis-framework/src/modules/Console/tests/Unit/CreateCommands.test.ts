@@ -291,7 +291,7 @@ describe("create:* generator commands", () => {
 
             const generated = await readGeneratedFile("modules/Billing/Interface/Facades/Cart.ts");
 
-            expect(generated).toContain("import { GlobalServiceSlot } from 'voltis/container';");
+            expect(generated).toContain("import { GlobalServiceSlot, Lifetime } from 'voltis/container';");
             expect(generated).toContain("export abstract class Cart");
             expect(generated).toContain("public static readonly displayName: string = 'Cart';");
             // forFacade derives the slot key / label / boot hint from the

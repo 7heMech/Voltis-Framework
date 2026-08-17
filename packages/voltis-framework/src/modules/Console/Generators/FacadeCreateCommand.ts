@@ -1,5 +1,10 @@
 import { Generator } from "@voltis/modules/Console/Generators/Generator";
-import { facadeStub, facadeWithHelperStub } from "@voltis/modules/Console/Generators/Stubs/facadeStub";
+import {
+    facadeStub,
+    facadeWithHelperStub,
+    requestScopedFacadeStub,
+    requestScopedFacadeWithHelperStub,
+} from "@voltis/modules/Console/Generators/Stubs/facadeStub";
 import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 
@@ -9,7 +14,9 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  * `--shared`). Facade names are plain (`Cart`, never `CartFacade`),
  * matching the framework's own `Hash` / `Lockbox` / `Clock`, so the
  * class-name suffix is deliberately empty. `--helper` co-exports the
- * camelCase helper twin from the same file.
+ * camelCase helper twin from the same file; `--request-scoped` emits
+ * the per-request family (a `RequestScopedServiceSlot` recipe facade)
+ * instead of the singleton one.
  */
 export class FacadeCreateCommand extends Generator
 {
@@ -20,6 +27,7 @@ export class FacadeCreateCommand extends Generator
         .option("module", { shortcut: "m", description: "Target module (prompted when omitted)" })
         .flag("shared", { description: "Target shared/Interface/Facades/ instead of a module" })
         .flag("helper", { description: "Also emit a camelCase helper function returning the bound service" })
+        .flag("request-scoped", { description: "Emit a request-scoped facade — reads resolve through the active request scope" })
         .flag("force", { description: "Overwrite the file if it already exists" });
 
     public static readonly description = "Generate a slot-backed static facade class.";
@@ -43,7 +51,15 @@ export class FacadeCreateCommand extends Generator
 
     protected stubTemplate(rawInputValues: ParsedArgumentValues): string
     {
-        return rawInputValues.helper === true ? facadeWithHelperStub : facadeStub;
+        const wantsRequestScoped = rawInputValues["request-scoped"] === true;
+        const wantsHelper = rawInputValues.helper === true;
+
+        if (wantsRequestScoped)
+        {
+            return wantsHelper ? requestScopedFacadeWithHelperStub : requestScopedFacadeStub;
+        }
+
+        return wantsHelper ? facadeWithHelperStub : facadeStub;
     }
 
     protected override supportsSharedTarget(): boolean
@@ -60,11 +76,28 @@ export class FacadeCreateCommand extends Generator
         };
     }
 
-    protected override nextSteps(className: string, targetModuleName: string | null): readonly string[]
+    protected override nextSteps(
+        className: string,
+        targetModuleName: string | null,
+        rawInputValues: ParsedArgumentValues
+    ): readonly string[]
     {
         const bootLocation = targetModuleName === null
             ? "a module's boot() (e.g. shared/SharedModule.ts)"
             : `modules/${targetModuleName}/${targetModuleName}Module.ts boot()`;
+
+        if (rawInputValues["request-scoped"] === true)
+        {
+            const registerLocation = targetModuleName === null
+                ? "the owning module's register() (e.g. shared/SharedModule.ts)"
+                : `modules/${targetModuleName}/${targetModuleName}Module.ts register()`;
+
+            return [
+                `Replace the ${className}Service TODO alias with your real service import`,
+                `Register it request-scoped in ${registerLocation}: container.requestScoped(${className}Service, ${className}Service)`,
+                `Bind the facade in ${bootLocation}: ${className}.bind(${className}Service, container)`,
+            ];
+        }
 
         return [
             `Replace the ${className}Service TODO alias with your real service import`,
