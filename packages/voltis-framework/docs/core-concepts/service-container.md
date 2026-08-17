@@ -207,14 +207,16 @@ Every factory binding method also calls the same token-collision guard that the 
 Like class bindings (`container.bind`, `container.singleton`, `container.requestScoped`), every factory binding method accepts either a **string token** or a **class constructor** as its first argument:
 
 ```typescript
-// String token — for interfaces, which TypeScript erases at runtime
+// String token — for interfaces, which TypeScript erases at runtime.
+// The URL is declared in env.schema.ts and surfaced through
+// config/database.ts — factories read config(), never process.env.
 container.bindFactorySingleton("DatabaseConnectionInterface", async (context) => {
-    return new PostgresConnection(process.env.DATABASE_URL ?? "");
+    return new PostgresConnection(config.getOrFail<string>("database.url"));
 });
 
 // Constructor token — preferred for concrete classes (type-safe, refactor-safe)
 container.bindFactorySingleton(PostgresConnection, async (context) => {
-    return new PostgresConnection(process.env.DATABASE_URL ?? "");
+    return new PostgresConnection(config.getOrFail<string>("database.url"));
 });
 ```
 
@@ -287,7 +289,7 @@ This means a transient failure (e.g. a one-off network error during async setup)
 container.bindFactorySingleton("DatabaseConnection", async (context) => {
     // If this rejects, the singleton cache is not populated and the next
     // container.resolve("DatabaseConnection") will retry the whole factory.
-    return await DatabaseConnection.open(process.env.DATABASE_URL ?? "");
+    return await DatabaseConnection.open(config.getOrFail<string>("database.url"));
 });
 ```
 
@@ -309,7 +311,7 @@ export class BillingModule extends Module
     {
         container.bindFactorySingleton(StripeBillingClient, async (context) => {
             const httpClient = await context.resolve<HttpClientInterface>("HttpClientInterface");
-            return new StripeBillingClient(httpClient, process.env.STRIPE_API_KEY ?? "", "live");
+            return new StripeBillingClient(httpClient, config.getOrFail<string>("services.stripe.apiKey"), "live");
         });
     }
 }
@@ -353,13 +355,16 @@ Most third-party SDKs (Stripe, database drivers, HTTP clients, mailers, etc.) ne
 
 ```typescript
 import Stripe from "stripe";
+import { config } from "voltis/config";
 
 export class BillingModule extends Module
 {
     public register(container: ServiceContainer): void
     {
+        // The key is declared in env.schema.ts and surfaced through a
+        // config/services.ts file — read via config(), never process.env.
         container.bindFactorySingleton(Stripe, () => {
-            return new Stripe(process.env.STRIPE_API_KEY ?? "", { apiVersion: "2023-10-16" });
+            return new Stripe(config.getOrFail<string>("services.stripe.apiKey"), { apiVersion: "2023-10-16" });
         });
     }
 }
@@ -372,6 +377,7 @@ When you want to keep your domain code independent of a specific npm package, de
 ```typescript
 import type { MailerInterface } from "@shared/Mailer/MailerInterface";
 import { Resend } from "resend";
+import { config } from "voltis/config";
 
 class ResendMailerAdapter implements MailerInterface
 {
@@ -388,7 +394,7 @@ export class MailModule extends Module
     public register(container: ServiceContainer): void
     {
         container.bindFactorySingleton("MailerInterface", () => {
-            return new ResendMailerAdapter(new Resend(process.env.RESEND_API_KEY ?? ""));
+            return new ResendMailerAdapter(new Resend(config.getOrFail<string>("services.resend.apiKey")));
         });
     }
 }
