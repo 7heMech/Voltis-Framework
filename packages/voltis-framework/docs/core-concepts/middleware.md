@@ -604,7 +604,9 @@ See [Middleware Groups and Aliases](./middleware-groups.md) for the full guide.
 
 Middleware can accept typed per-registration parameters via `Middleware.with(...)`, and can declare constructor dependencies that are injected automatically from the service container.
 
-See [Middleware Parameters](./middleware-params.md) for the full guide.
+Middleware resolution runs against the current request's per-request store, so a constructor-injected **request-scoped** dependency is the same instance the route handler, the exception layers, and any [request-scoped facade](./facades-and-helpers.md#request-scoped-facades) read within that request — middleware is a full participant in the request scope, on both the global and route-level stacks.
+
+See [Middleware Parameters](./middleware-params.md) for the full guide, including [request-scoped dependencies in middleware](./middleware-params.md#request-scoped-dependencies-in-middleware) — the worked example, the facade alternative, and why a middleware injecting request-scoped services must not itself be registered as a singleton.
 
 ---
 

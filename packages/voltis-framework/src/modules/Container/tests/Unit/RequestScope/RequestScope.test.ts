@@ -72,6 +72,24 @@ describe("RequestScope (ambient per-invocation frame carrier)", () => {
             expect(RequestScope.hasActiveFrame()).toBe(false);
         });
 
+        test("hasActiveFrame reports false once the frame's store is disposed — a present frame is not a live scope", () => {
+            // Work that outlives its invocation still inherits the frame,
+            // but the kernel has disposed the store; the liveness read must
+            // say the scope is over while the raw reads keep surfacing the
+            // frame for consumers that need to know where they came from.
+            const frame = createTestFrame();
+
+            RequestScope.run(frame, () => {
+                expect(RequestScope.hasActiveFrame()).toBe(true);
+
+                frame.requestScopedInstanceStore.dispose();
+
+                expect(RequestScope.hasActiveFrame()).toBe(false);
+                expect(RequestScope.currentFrame()).toBe(frame);
+                expect(RequestScope.requireFrame()).toBe(frame);
+            });
+        });
+
         test("a thrown error propagates out of run unaltered — the same error instance, not a wrapper", () => {
             const original = new Error("handler exploded");
 

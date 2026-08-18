@@ -253,6 +253,9 @@ export class HttpKernel
             // the chain, so we can simply await the result. For matched routes the
             // response comes from the route handler (via executeMatchedRoute); for
             // non-matched routes we mutate `context.response` directly and return it.
+            // The request's store rides along so middleware constructor injection
+            // shares the same per-request instances as the handler and exception
+            // layers.
             const finalResponse = await this.middlewareRunner.run(context, globalMiddlewareStack, async () => {
 
                 if (routeResolveResult.status === "matched")
@@ -262,13 +265,14 @@ export class HttpKernel
                     return this.router.executeMatchedRoute(
                         context,
                         routeResolveResult.handle,
-                        this.createRouteHandlerInvoker(requestScopedInstanceStore)
+                        this.createRouteHandlerInvoker(requestScopedInstanceStore),
+                        requestScopedInstanceStore
                     );
                 }
 
                 this.applyNonMatchedRouteResult(context, routeResolveResult);
                 return context.response;
-            });
+            }, requestScopedInstanceStore);
 
             return await this.finaliseResponse(context, finalResponse);
         }

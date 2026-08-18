@@ -118,6 +118,7 @@ Beyond `signature` and `description`, a command may declare:
 | `promptText = { user: 'Which user id?' }` | Per-argument question text for auto-prompt. |
 | `validation = SendEmailsValidation` | A [`CommandValidation`](./input-and-validation.md#commandvalidation) class run before `handle()`. |
 | `exceptionHandler = RetryAdviceHandler` | A per-command [exception handler](./exception-handling.md#per-command-handlers). |
+| `runsInRequestScope = false` | Opt out of the per-invocation [request scope](../core-concepts/facades-and-helpers.md#the-request-scope). On by default — one invocation is the console channel's "request". Declare `false` only for long-running hosts whose `handle()` deliberately never settles (the framework's `serve` does): a scope around a never-returning handler would stay active for the whole process. A frameless command runs without a per-invocation store, and request-scoped reads inside it fail loud. |
 
 ## Trapping signals
 

@@ -2,6 +2,7 @@ import { FacadeLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlo
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
 import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
+import { SlotKindCollisionError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
 import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
 import { kebabCaseSlotSegment } from "@voltis/modules/Container/GlobalSlots/Helpers/kebabCaseSlotSegment";
 import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
@@ -26,6 +27,12 @@ export type FacadeSlotOptions = {
 };
 
 type SlotBox<ServiceType> = {
+    /**
+     * Stamped at box creation so a key collision with the OTHER slot
+     * kind (a facade name backing both lifetimes) fails loud on first
+     * access instead of surfacing as an undefined-property read.
+     */
+    readonly slotKind: "GlobalServiceSlot";
     boundService: ServiceType | null;
 };
 
@@ -88,6 +95,10 @@ type BindsSealedFlag = {
  *   rejects nullable type arguments), and `bind()` fails loud at
  *   runtime if a null or undefined value is forced past the types —
  *   silently accepting either would invert `isBound()` / `get()`.
+ * - Every box is stamped with its slot kind, and any access to a key
+ *   holding the request-scoped sibling's state fails loud with
+ *   `SlotKindCollisionError` — a facade name backing both lifetimes is
+ *   a wiring bug surfaced at first access, never a degraded read.
  *
  * Every option string is an explicit literal supplied by the owning
  * accessor — never derived from `constructor.name` or anything else a
@@ -280,10 +291,23 @@ export class GlobalServiceSlot<ServiceType extends {}>
 
         if (existingBox !== undefined)
         {
+            // A box of the other slot kind at this key means one facade
+            // name is backing two lifetimes — a wiring bug that must fail
+            // loud on every access, never read across incompatible shapes.
+            if (existingBox.slotKind !== "GlobalServiceSlot")
+            {
+                throw new SlotKindCollisionError({
+                    serviceLabel: this.serviceLabel,
+                    expectedSlotKind: "GlobalServiceSlot",
+                    foundSlotKind: String((existingBox as { slotKind?: unknown }).slotKind ?? "unknown"),
+                });
+            }
+
             return existingBox;
         }
 
         const freshBox: SlotBox<ServiceType> = {
+            slotKind: "GlobalServiceSlot",
             boundService: null,
         };
 

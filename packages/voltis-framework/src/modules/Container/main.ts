@@ -23,6 +23,7 @@ export { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/Sl
 export { RequestScopedServiceSlot } from "@voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
 export { FacadeLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
 export { RequestScopedLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/RequestScopedLifetimeMismatchError";
+export { SlotKindCollisionError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
 export { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 export { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 export type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";

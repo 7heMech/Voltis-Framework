@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "@voltis/modules/Console/Command";
 import { CommandContext } from "@voltis/modules/Console/CommandContext";
+import { ServeCommand } from "@voltis/modules/Console/Commands/ServeCommand";
 import { defaultConsoleConfig } from "@voltis/modules/Console/Config/ConsoleConfig";
 import { ConsoleKernel, type ConsoleKernelOptions } from "@voltis/modules/Console/ConsoleKernel";
 import { ConsoleExceptionHandler } from "@voltis/modules/Console/ExceptionHandling/ConsoleExceptionHandler";
@@ -80,6 +81,24 @@ class ClosureCapturingCommand extends Command
     public handle(): void
     {
         ClosureCapturingCommand.capturedRead = () => sessionSlot.get();
+    }
+}
+
+class LongRunningProbeCommand extends Command
+{
+    public static readonly signature = defineSignature("scope:long-running");
+
+    // The serve-shaped opt-out: this command declares that no request
+    // scope should be opened around its invocation.
+    public static override readonly runsInRequestScope: boolean = false;
+
+    public static observedFrames: Array<RequestScopeFrame | null> = [];
+    public static observedLiveScopes: boolean[] = [];
+
+    public handle(): void
+    {
+        LongRunningProbeCommand.observedFrames.push(RequestScope.currentFrame());
+        LongRunningProbeCommand.observedLiveScopes.push(RequestScope.hasActiveFrame());
     }
 }
 
@@ -194,6 +213,8 @@ describe("ConsoleKernel request scope (integration)", () => {
         ScopeProbeCommand.storeWasLiveDuringHandle = [];
         SessionReadingCommand.observedSessions = [];
         ClosureCapturingCommand.capturedRead = null;
+        LongRunningProbeCommand.observedFrames = [];
+        LongRunningProbeCommand.observedLiveScopes = [];
         frameSeenByExceptionHandler = null;
     });
 
@@ -305,6 +326,32 @@ describe("ConsoleKernel request scope (integration)", () => {
         expect(exitCode).toBe(1);
         expect(captured.stderr()).toContain("needs a booted Voltis application");
         expect(ScopeProbeCommand.observedFrames).toHaveLength(0);
+    });
+
+    test("a command declaring runsInRequestScope false runs frameless even on the application tier", async () => {
+        // The serve-shaped contract: a long-running host whose handle()
+        // never settles must not sit inside a scope that would stay active
+        // — its store never disposed — for the whole process. The opt-out
+        // skips the store and the frame entirely.
+        const captured = createCapturedStreams();
+        const kernel = createKernelWith(captured.streams, {
+            serviceContainer: createTestServiceContainer(),
+            explicitCommands: [LongRunningProbeCommand],
+        });
+
+        const exitCode = await kernel.handle(["scope:long-running"]);
+
+        expect(exitCode).toBe(0);
+        expect(LongRunningProbeCommand.observedFrames).toEqual([null]);
+        expect(LongRunningProbeCommand.observedLiveScopes).toEqual([false]);
+    });
+
+    test("ServeCommand declares itself outside the request scope — the long-running host never opens one", () => {
+        // Serve hosts the process: each HTTP request gets its own frame
+        // from HttpKernel, and a command-level scope around the
+        // never-settling serve handler would report an invocation that
+        // never ends.
+        expect(ServeCommand.runsInRequestScope).toBe(false);
     });
 
     test("a disposed container fails loud at scope creation — the store comes from the container factory, as on HTTP", async () => {

@@ -59,24 +59,42 @@ export abstract class RequestScope
     }
 
     /**
-     * The active frame, or `null` outside any scope. The soft read —
-     * callers that must have a frame use {@link requireFrame} instead.
+     * The frame this async work inherited, or `null` outside any scope.
+     * A RAW read: it returns the frame even after its scope has ended
+     * (the kernel disposed the store when the handler returned), so
+     * work that outlives its invocation still sees where it came from.
+     * Pair with {@link hasActiveFrame} — or the store's own
+     * `isDisposed` — when liveness matters; callers that must have a
+     * frame use {@link requireFrame} instead.
      */
     public static currentFrame(): RequestScopeFrame | null
     {
         return RequestScope.readStorage().getStore() ?? null;
     }
 
+    /**
+     * Whether this async work is inside a LIVE request scope: a frame
+     * is present and its store has not been disposed. This is the read
+     * hybrid consumers branch on — a frame inherited past the end of
+     * its invocation (a producer outliving the handler) reports
+     * `false` here even though {@link currentFrame} still returns it.
+     */
     public static hasActiveFrame(): boolean
     {
-        return RequestScope.readStorage().getStore() !== undefined;
+        const activeFrame = RequestScope.readStorage().getStore();
+
+        return activeFrame !== undefined && activeFrame.requestScopedInstanceStore.isDisposed === false;
     }
 
     /**
-     * The active frame, failing loud outside any scope. Callers pass
-     * their consumer-facing surface as `accessDescription` (a facade
-     * passes its service label) so the error names what was actually
-     * invoked rather than this internal accessor.
+     * The inherited frame, failing loud when none is present. Like
+     * {@link currentFrame} this is a presence read, not a liveness
+     * read — an ended scope still returns its frame, so consumers that
+     * distinguish "ended" from "missing" (the request-scoped slot does,
+     * with its own tailored error) can layer that check themselves.
+     * Callers pass their consumer-facing surface as `accessDescription`
+     * (a facade passes its service label) so the error names what was
+     * actually invoked rather than this internal accessor.
      */
     public static requireFrame(options?: { readonly accessDescription?: string }): RequestScopeFrame
     {

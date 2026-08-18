@@ -260,10 +260,17 @@ export class ConsoleKernel
             signalTrapRegistry: new SignalTrapRegistry(),
         });
 
+        // A command that declares itself outside the request scope (a
+        // long-running host like `serve`, whose handle() never settles)
+        // gets no store and no frame at all — a scope opened around a
+        // never-returning handler would stay active, its store never
+        // disposed, for the entire process.
+        const commandRunsInRequestScope = resolvedCommand.commandClass.runsInRequestScope !== false;
+
         // The container factory (not a direct construction) so a disposed
         // container fails loud here, at scope creation, exactly as it does
         // on the HTTP channel.
-        const requestScopedInstanceStore = this.serviceContainer !== null
+        const requestScopedInstanceStore = this.serviceContainer !== null && commandRunsInRequestScope
             ? this.serviceContainer.createRequestScopedInstanceStore()
             : null;
 
@@ -289,9 +296,11 @@ export class ConsoleKernel
             }
         };
 
-        // The bootless tier has no container and therefore no store — the
-        // invocation runs without a request scope, and request-scoped reads
-        // inside it fail loud with their no-active-scope error.
+        // No store means no scope, for either reason — the bootless tier
+        // has no container, and a command declaring runsInRequestScope
+        // false opts out. The invocation runs frameless, and
+        // request-scoped reads inside it fail loud with their
+        // no-active-scope error.
         if (requestScopedInstanceStore === null)
         {
             return await invokeResolvedCommand();

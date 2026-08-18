@@ -148,7 +148,10 @@ import type { Context, HttpResponse, MiddlewareNext } from 'voltis/http';
 
 export class ThrottleMiddleware extends Middleware
 {
-    public constructor(private readonly rateLimiter: RateLimiterService) {}
+    public constructor(private readonly rateLimiter: RateLimiterService)
+    {
+        super();
+    }
 
     public async handle(
         context: Context,
@@ -169,9 +172,9 @@ export class ThrottleMiddleware extends Middleware
 }
 ```
 
-The `RateLimiterService` is injected via the constructor — the framework resolves it from the container the same way it resolves controller dependencies.
+The `RateLimiterService` is injected via the constructor — the framework resolves it from the container the same way it resolves controller dependencies, per dispatch, against the current request.
 
-**Important:** constructor injection is for long-lived dependencies (services, repositories, clients). Per-call configuration belongs in `handle()` parameters via `with()`. Never pass per-request configuration through the constructor.
+**Important:** constructor injection is for service dependencies — process-wide (services, repositories, clients) or [request-scoped](#request-scoped-dependencies-in-middleware) alike. Per-registration *configuration* (a limit, a window, a role name) belongs in `handle()` parameters via `with()`, never in the constructor.
 
 ### Registering for Constructor Injection
 
@@ -191,6 +194,43 @@ public register(container: ServiceContainer): void
 
 See [Service Container](./service-container.md) for full details on bindings and lifetimes.
 
+## Request-scoped dependencies in middleware
+
+Middleware is a full participant in the [request scope](./facades-and-helpers.md#the-request-scope): resolution runs against the current request's per-request instance store, on both the global and route-level stacks. A constructor-injected **request-scoped** dependency is therefore the *same instance* the route handler, the exception layers, and any request-scoped facade observe within that request — and a fresh one on the next request.
+
+```typescript
+// Illustrative — a per-request unit of work shared across the whole
+// request. Registered request-scoped in a module's register() hook:
+//
+//   container.requestScoped(UnitOfWork, UnitOfWork);
+//
+import { Middleware } from 'voltis/http';
+import type { Context, HttpResponse, MiddlewareNext } from 'voltis/http';
+import { UnitOfWork } from '@modules/Billing/Application/Services/UnitOfWork';
+
+export class TrackChangesMiddleware extends Middleware
+{
+    public constructor(private readonly unitOfWork: UnitOfWork)
+    {
+        super();
+    }
+
+    public override async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>
+    {
+        // The SAME UnitOfWork the controller and any facade read resolve
+        // in this request — writes recorded here are visible downstream.
+        this.unitOfWork.beginTracking(context.request.path);
+
+        return next();
+    }
+}
+```
+
+Two rules keep this correct:
+
+- **Leave the middleware class itself unregistered (the default), or transient.** An unregistered middleware constructs per dispatch, so each request's construction receives that request's instances. Registering the middleware class as a `singleton` freezes it — it is constructed once, pinning its *first* request's request-scoped dependencies for every request after, which is exactly the cross-request leak the scope exists to prevent.
+- **Request-scoped facades work in `handle()` too.** Middleware runs inside the request's scope, so `await Visit.current()` (or a helper twin) resolves the same per-request instance as constructor injection — the natural path when a middleware only occasionally needs the service. Advanced glue can read the frame itself via `RequestScope.currentFrame()`; see [Facades & Helpers](./facades-and-helpers.md#request-scoped-facades).
+
 ---
 
 ## Parameters vs Constructor Injection
@@ -198,14 +238,17 @@ See [Service Container](./service-container.md) for full details on bindings and
 | Concern | Use |
 |---------|-----|
 | Per-registration configuration (limit, window, role name, etc.) | `handle()` params via `with()` |
-| Long-lived dependencies (services, repositories, clients) | Constructor injection |
+| Service dependencies — process-wide or [request-scoped](#request-scoped-dependencies-in-middleware) | Constructor injection |
 
 The two are independent. A middleware can have both:
 
 ```typescript
 export class ThrottleMiddleware extends Middleware
 {
-    public constructor(private readonly rateLimiter: RateLimiterService) {}
+    public constructor(private readonly rateLimiter: RateLimiterService)
+    {
+        super();
+    }
 
     public async handle(
         context: Context,
@@ -214,7 +257,7 @@ export class ThrottleMiddleware extends Middleware
         window: string = '1m',
     ): Promise<HttpResponse>
     {
-        // rateLimiter — injected at boot time
+        // rateLimiter — resolved from the container at dispatch
         // limit, window — supplied per-registration via with()
         const key = `throttle:${context.request.clientIp()}`;
 
@@ -239,3 +282,11 @@ ThrottleMiddleware.with(60, '1m')
 |--------|------|---------|
 | `Middleware.with(...params)` | static method | Create a `BoundMiddlewareReference` carrying this class and its params |
 | `BoundMiddlewareReference` | type | The object produced by `with()` — holds `middlewareClass` and `params` |
+
+---
+
+## Related
+
+- [Middleware](./middleware.md) — the pipeline itself: global, route, and group registration, exclusions, and the onion model.
+- [Service Container](./service-container.md) — bindings, the three lifetimes, and factory registrations behind constructor injection.
+- [Facades & Helpers — request-scoped facades](./facades-and-helpers.md#request-scoped-facades) — the ambient access path middleware shares one request scope with.

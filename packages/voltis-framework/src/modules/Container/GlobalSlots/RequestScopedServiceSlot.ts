@@ -3,6 +3,7 @@ import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlot
 import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
 import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
 import { RequestScopedLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/RequestScopedLifetimeMismatchError";
+import { SlotKindCollisionError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
 import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
 import type { FacadeSlotOptions, GlobalServiceSlotOptions } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
@@ -19,6 +20,12 @@ type ServiceRecipe<ServiceType extends {}> = {
 };
 
 type RecipeBox<ServiceType extends {}> = {
+    /**
+     * Stamped at box creation so a key collision with the OTHER slot
+     * kind (a facade name backing both lifetimes) fails loud on first
+     * access instead of surfacing as an undefined-property read.
+     */
+    readonly slotKind: "RequestScopedServiceSlot";
     boundRecipe: ServiceRecipe<ServiceType> | null;
 };
 
@@ -62,10 +69,11 @@ type RecipeBox<ServiceType extends {}> = {
  *   `GlobalServiceSlot.sealBinds()` / `unsealBinds()` — one process-wide
  *   flag for both slot kinds, so `Application.run()`, `shutdown()`, and
  *   the test sweep need no slot-kind awareness.
- * - `readBox()` tolerates a box of foreign shape: if a facade name ever
- *   backs both slot kinds (a userland bug — one facade name means one
- *   slot), the missing `boundRecipe` property reads as unbound and
- *   surfaces as a clean not-bound error rather than a property crash.
+ * - Every box is stamped with its slot kind, and both primitives fail
+ *   loud with {@link SlotKindCollisionError} on any access to a key
+ *   holding the other kind's state: a facade name backing both
+ *   lifetimes is a wiring bug surfaced at class-definition or boot
+ *   time, never a degraded read.
  */
 export class RequestScopedServiceSlot<ServiceType extends {}>
 {
@@ -200,7 +208,7 @@ export class RequestScopedServiceSlot<ServiceType extends {}>
 
     public async get(): Promise<ServiceType>
     {
-        const boundRecipe = this.readBox().boundRecipe ?? null;
+        const boundRecipe = this.readBox().boundRecipe;
 
         if (boundRecipe === null)
         {
@@ -225,7 +233,7 @@ export class RequestScopedServiceSlot<ServiceType extends {}>
 
     public async tryGet(): Promise<ServiceType | null>
     {
-        const boundRecipe = this.readBox().boundRecipe ?? null;
+        const boundRecipe = this.readBox().boundRecipe;
 
         if (boundRecipe === null)
         {
@@ -252,7 +260,7 @@ export class RequestScopedServiceSlot<ServiceType extends {}>
 
     public isBound(): boolean
     {
-        return (this.readBox().boundRecipe ?? null) !== null;
+        return this.readBox().boundRecipe !== null;
     }
 
     public reset(): void
@@ -278,10 +286,23 @@ export class RequestScopedServiceSlot<ServiceType extends {}>
 
         if (existingBox !== undefined)
         {
+            // A box of the other slot kind at this key means one facade
+            // name is backing two lifetimes — a wiring bug that must fail
+            // loud on every access, never read across incompatible shapes.
+            if (existingBox.slotKind !== "RequestScopedServiceSlot")
+            {
+                throw new SlotKindCollisionError({
+                    serviceLabel: this.serviceLabel,
+                    expectedSlotKind: "RequestScopedServiceSlot",
+                    foundSlotKind: String((existingBox as { slotKind?: unknown }).slotKind ?? "unknown"),
+                });
+            }
+
             return existingBox;
         }
 
         const freshBox: RecipeBox<ServiceType> = {
+            slotKind: "RequestScopedServiceSlot",
             boundRecipe: null,
         };
 

@@ -9,6 +9,7 @@ import {
     type MiddlewareClass,
     type MiddlewareReference,
 } from "@voltis/modules/Http/Middleware/Types/MiddlewareReference";
+import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 
 export class MiddlewareResolver
@@ -24,11 +25,25 @@ export class MiddlewareResolver
         this.serviceContainer = serviceContainer;
     }
 
-    public async resolve(middlewareReference: MiddlewareReference): Promise<MiddlewareContract>
+    /**
+     * Resolve a middleware reference to a runnable contract. The
+     * caller's per-request store is threaded into the resolution so a
+     * middleware's constructor-injected request-scoped dependencies
+     * land on the SAME per-request instances the route handler and the
+     * exception layers share — middleware is a full participant in the
+     * request scope, not a carve-out.
+     */
+    public async resolve(
+        middlewareReference: MiddlewareReference,
+        requestScopedInstanceStore?: RequestScopedInstanceStore
+    ): Promise<MiddlewareContract>
     {
         if (isBoundMiddlewareReference(middlewareReference))
         {
-            const instance = await this.instantiateMiddlewareClass(middlewareReference.middlewareClass);
+            const instance = await this.instantiateMiddlewareClass(
+                middlewareReference.middlewareClass,
+                requestScopedInstanceStore
+            );
             const boundParams = middlewareReference.params;
 
             return {
@@ -41,7 +56,7 @@ export class MiddlewareResolver
 
         if (isMiddlewareClass(middlewareReference))
         {
-            return this.instantiateMiddlewareClass(middlewareReference);
+            return this.instantiateMiddlewareClass(middlewareReference, requestScopedInstanceStore);
         }
 
         if (
@@ -58,11 +73,14 @@ export class MiddlewareResolver
         return middlewareReference;
     }
 
-    private async instantiateMiddlewareClass(middlewareClass: MiddlewareClass): Promise<MiddlewareContract>
+    private async instantiateMiddlewareClass(
+        middlewareClass: MiddlewareClass,
+        requestScopedInstanceStore?: RequestScopedInstanceStore
+    ): Promise<MiddlewareContract>
     {
         // MiddlewareClass IS the container's token shape (`ServiceConstructor`), so the
         // reference resolves as-is — constructor-injected dependencies are satisfied by
         // the container, which also direct-constructs unbound zero-dependency classes.
-        return this.serviceContainer.resolve(middlewareClass);
+        return this.serviceContainer.resolve(middlewareClass, requestScopedInstanceStore);
     }
 }

@@ -5,6 +5,7 @@ import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlot
 import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
 import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
 import { RequestScopedLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/RequestScopedLifetimeMismatchError";
+import { SlotKindCollisionError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
 import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import { RequestScopedServiceSlot } from "@voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
@@ -157,12 +158,12 @@ describe("RequestScopedServiceSlot (request-scoped facade primitive)", () => {
             );
         });
 
-        test("a facade name already occupied by a singleton slot degrades to a clean not-bound read — never a shape crash", async () => {
-            // One facade name owns one slot key regardless of lifetime, so
-            // backing the same name with both primitives is a userland bug.
-            // The recipe box tolerates the foreign shape: the singleton
-            // slot's box has no boundRecipe property, which must read as
-            // unbound rather than crash on a missing-property access.
+        test("a facade name already claimed by the singleton slot kind fails loud on every access — never a cross-shape read", async () => {
+            // One facade name owns one slot key and one lifetime. Backing
+            // the same name with both primitives is a wiring bug, and the
+            // two box shapes are incompatible — so any access through the
+            // second claimant surfaces the collision as a typed error
+            // rather than reading across shapes.
             const singletonTwin = GlobalServiceSlot.forFacade<ScopedSession>({
                 facadeName: "Collide",
                 module: "Billing",
@@ -170,15 +171,33 @@ describe("RequestScopedServiceSlot (request-scoped facade primitive)", () => {
             slotResets.push(() => singletonTwin.reset());
             singletonTwin.bind(new ScopedSession());
 
-            const requestScopedTwin = makeTrackedFacadeSlot<ScopedSession>("Collide", "Billing");
+            const requestScopedTwin = RequestScopedServiceSlot.forFacade<ScopedSession>({
+                facadeName: "Collide",
+                module: "Billing",
+            });
 
-            expect(requestScopedTwin.isBound()).toBe(false);
+            let thrown: unknown = null;
 
-            const thrown = await captureRejection(
-                runInTestRequestScope(async () => requestScopedTwin.get())
-            );
+            try
+            {
+                requestScopedTwin.isBound();
+            }
+            catch (collisionThrown)
+            {
+                thrown = collisionThrown;
+            }
 
-            expect(thrown).toBeInstanceOf(GlobalServiceNotBoundError);
+            expect(thrown).toBeInstanceOf(SlotKindCollisionError);
+
+            const collisionError = thrown as SlotKindCollisionError;
+            expect(collisionError.expectedSlotKind).toBe("RequestScopedServiceSlot");
+            expect(collisionError.foundSlotKind).toBe("GlobalServiceSlot");
+            expect(collisionError.message).toContain("one facade name owns one slot key and one lifetime");
+
+            // get() surfaces the same collision — it beats the not-bound
+            // read, because the key's state belongs to the other kind.
+            const thrownFromGet = await captureRejection(requestScopedTwin.get());
+            expect(thrownFromGet).toBeInstanceOf(SlotKindCollisionError);
         });
     });
 

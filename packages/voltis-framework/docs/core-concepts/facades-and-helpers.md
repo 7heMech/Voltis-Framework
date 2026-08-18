@@ -256,7 +256,7 @@ public override async boot(container: ServiceContainer): Promise<void>
 
 The per-request instance lives in the **request scope**: an ambient frame the HTTP kernel opens around every request dispatch, carrying that request's per-request instance store and its `Context`. The frame follows the request's async work automatically — middleware, route handlers (plain closures included — nothing threads a store into them), and every exception-handling layer all observe the same scope, so every read within one request lands on one instance.
 
-The console channel has the same shape: one command invocation is the console channel's "request", with its own scope carrying the invocation's store and `CommandContext`. A request-scoped facade works identically inside a command handler.
+The console channel has the same shape: one command invocation is the console channel's "request", with its own scope carrying the invocation's store and `CommandContext`. A request-scoped facade works identically inside a command handler. The one carve-out is long-running hosts: a command declaring `runsInRequestScope = false` (the framework's `serve` does — its handler deliberately never settles) runs with no scope at all, because a scope around a never-returning handler would stay active for the whole process. Inside a served process, each HTTP request still gets its own frame from the HTTP kernel.
 
 ### The validity window — fail loud, never leak
 
@@ -290,11 +290,11 @@ await RequestScope.run(
 );
 ```
 
-`RequestScope.currentFrame()` returns the active frame (or `null`), and `RequestScope.hasActiveFrame()` reports whether one is open — the reads the hybrid pattern below is built on.
+The two reads differ deliberately: `RequestScope.hasActiveFrame()` reports whether this code is inside a **live** scope (a frame is present *and* its store has not been disposed), while `RequestScope.currentFrame()` is a raw read that returns the frame even after its scope has ended — async work that outlives the handler still sees where it came from. Branch on `hasActiveFrame()`; inspect with `currentFrame()`.
 
 ### Hybrid facades — a singleton that consults the scope
 
-The two families compose. A database facade's connection pool is honestly process-wide (singleton), while its transaction state is per-request — so the singleton facade's *implementation* consults the current frame and behaves per-request only when a scope is active:
+The two families compose. A database facade's connection pool is honestly process-wide (singleton), while its transaction state is per-request — so the singleton facade's *implementation* consults the scope and behaves per-request only when a live one is active:
 
 ```ts
 // Illustrative — inside a singleton-backed service that adapts to the
@@ -302,16 +302,21 @@ The two families compose. A database facade's connection pool is honestly proces
 import { RequestScope, RequestScopeChannel } from 'voltis/container';
 import type { Context } from 'voltis/http';
 
-const frame = RequestScope.currentFrame();
-
-if (frame !== null && frame.channel === RequestScopeChannel.HTTP)
+if (RequestScope.hasActiveFrame())
 {
-    const context = frame.channelContext as Context;
-    // Per-request behaviour: read request facts, stash results on
-    // context.state, resolve request-scoped collaborators through
-    // frame.requestScopedInstanceStore.
+    const frame = RequestScope.requireFrame();
+
+    if (frame.channel === RequestScopeChannel.HTTP)
+    {
+        const context = frame.channelContext as Context;
+        // Per-request behaviour: read request facts, stash results on
+        // context.state, resolve request-scoped collaborators through
+        // frame.requestScopedInstanceStore.
+    }
 }
 ```
+
+`hasActiveFrame()` is the load-bearing guard: it is `false` both outside any scope *and* inside a frame whose invocation is already over (a producer outliving its handler), so the hybrid never touches a disposed store.
 
 Narrow `channelContext` by checking `frame.channel` first and casting — `RequestScopeChannel.HTTP` means the HTTP `Context`, `RequestScopeChannel.CONSOLE` the console `CommandContext`. Never narrow with `instanceof`: production bundles can carry more than one physical copy of a class, so class identity is not a reliable discriminant — the channel string is.
 
@@ -337,7 +342,7 @@ Request-scoped facades use the sibling primitive, **`RequestScopedServiceSlot`**
 | `isBound()` | Whether a recipe is installed — bind-state, deliberately independent of whether a scope is active. |
 | `reset()` | Clears the recipe; sealed while serving (`SlotSealedError`). |
 
-Both primitives construct facade slots through **`forFacade({ facadeName, module, lifetime? })`**, which derives the raw constructor's three options — the `slotKey` (`app.facades.<module>.<facade>`), the `serviceLabel` (`<FacadeName>.*`), and the standard boot hint — from the two names. One facade name owns one slot key regardless of lifetime. A name with no alphanumeric characters throws `InvalidFacadeSlotNameError`, naming the offending field and echoing its value; a `lifetime` marker that does not match the primitive (each accepts only its own — `Lifetime.SINGLETON` for `GlobalServiceSlot`, `Lifetime.REQUEST_SCOPED` for `RequestScopedServiceSlot`) throws `FacadeLifetimeMismatchError`. The raw `new GlobalServiceSlot({ slotKey, serviceLabel, bootHint })` form (and its request-scoped counterpart) stays available when you need a bespoke key or message.
+Both primitives construct facade slots through **`forFacade({ facadeName, module, lifetime? })`**, which derives the raw constructor's three options — the `slotKey` (`app.facades.<module>.<facade>`), the `serviceLabel` (`<FacadeName>.*`), and the standard boot hint — from the two names. One facade name owns one slot key **and one lifetime**: every slot box is stamped with its kind, and giving the same name to both primitives fails loud with `SlotKindCollisionError` on the first access from either side — never a degraded read across the two box shapes. A name with no alphanumeric characters throws `InvalidFacadeSlotNameError`, naming the offending field and echoing its value; a `lifetime` marker that does not match the primitive (each accepts only its own — `Lifetime.SINGLETON` for `GlobalServiceSlot`, `Lifetime.REQUEST_SCOPED` for `RequestScopedServiceSlot`) throws `FacadeLifetimeMismatchError`. The raw `new GlobalServiceSlot({ slotKey, serviceLabel, bootHint })` form (and its request-scoped counterpart) stays available when you need a bespoke key or message.
 
 Either way, every option string is an explicit literal — never derive one from `SomeClass.name`, which minified production builds mangle.
 

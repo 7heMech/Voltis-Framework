@@ -7,6 +7,7 @@ import { MiddlewareRunner } from "@voltis/modules/Http/Middleware/MiddlewareRunn
 import { MiddlewareStackBuilder } from "@voltis/modules/Http/Middleware/MiddlewareStackBuilder";
 import { MiddlewareGroupRegistry } from "@voltis/modules/Http/Middleware/MiddlewareGroupRegistry";
 import { MiddlewareAliasRegistry } from "@voltis/modules/Http/Middleware/MiddlewareAliasRegistry";
+import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { createInheritedRouteCorsDefinition } from "@voltis/modules/Http/Cors/Helpers/createInheritedRouteCorsDefinition";
 import { createInheritedRouteSecurityHeadersDefinition } from "@voltis/modules/Http/SecurityHeaders/Helpers/createInheritedRouteSecurityHeadersDefinition";
@@ -414,7 +415,8 @@ export class Router
     public async executeMatchedRoute(
         context: Context,
         handle: MatchedRouteHandle,
-        invokeHandler: RouteHandlerInvoker = Router.defaultPlainHandlerInvoker
+        invokeHandler: RouteHandlerInvoker = Router.defaultPlainHandlerInvoker,
+        requestScopedInstanceStore?: RequestScopedInstanceStore
     ): Promise<HttpResponse>
     {
         // The invoker default mirrors `dispatch` so the two public methods have
@@ -440,10 +442,12 @@ export class Router
 
         // The middleware runner returns the HttpResponse produced at the end of the
         // chain (either the handler's own response or a short-circuit response from
-        // upstream middleware), so we can surface it directly to the caller.
+        // upstream middleware), so we can surface it directly to the caller. The
+        // caller's per-request store rides along so route-level middleware shares
+        // the request's instances exactly as the global stack does.
         return await this.middlewareRunner.run(context, routeMiddlewareStack, async () => {
             return await invokeHandler(handle.definition.handler, context);
-        });
+        }, requestScopedInstanceStore);
     }
 
     public async dispatch(

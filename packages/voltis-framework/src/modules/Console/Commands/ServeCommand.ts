@@ -30,6 +30,13 @@ export class ServeCommand extends Command
 
     public static readonly description = "Boot the application and start the HTTP server.";
 
+    // handle() deliberately never settles — the process lives inside this
+    // invocation until a shutdown signal exits it. No request scope is
+    // opened for it: each HTTP request the server dispatches gets its own
+    // frame from HttpKernel, and a command-level scope here would stay
+    // active (store undisposed) for the whole process.
+    public static override readonly runsInRequestScope: boolean = false;
+
     public async handle(input: Input<typeof ServeCommand.signature>): Promise<number>
     {
         const application = this.context.application;
