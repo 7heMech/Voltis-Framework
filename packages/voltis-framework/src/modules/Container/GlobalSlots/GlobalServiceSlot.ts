@@ -150,14 +150,22 @@ export class GlobalServiceSlot<ServiceType extends {}>
 
         if (facadeSegment.length === 0)
         {
-            throw new InvalidFacadeSlotNameError({ fieldName: "facadeName", receivedValue: options.facadeName });
+            throw new InvalidFacadeSlotNameError({
+                fieldName: "facadeName",
+                receivedValue: options.facadeName,
+                slotKind: "GlobalServiceSlot",
+            });
         }
 
         const moduleSegment = kebabCaseSlotSegment(options.module);
 
         if (moduleSegment.length === 0)
         {
-            throw new InvalidFacadeSlotNameError({ fieldName: "module", receivedValue: options.module });
+            throw new InvalidFacadeSlotNameError({
+                fieldName: "module",
+                receivedValue: options.module,
+                slotKind: "GlobalServiceSlot",
+            });
         }
 
         // The literal option type already rejects a mismatched marker at
@@ -230,7 +238,11 @@ export class GlobalServiceSlot<ServiceType extends {}>
     {
         if (GlobalServiceSlot.areBindsSealed())
         {
-            throw new SlotSealedError({ serviceLabel: this.serviceLabel, attemptedAction: "bind" });
+            throw new SlotSealedError({
+                serviceLabel: this.serviceLabel,
+                attemptedAction: "bind",
+                slotKind: "GlobalServiceSlot",
+            });
         }
 
         // The generic already rejects nullable service types; this guard
@@ -241,6 +253,7 @@ export class GlobalServiceSlot<ServiceType extends {}>
             throw new NullServiceBindError({
                 serviceLabel: this.serviceLabel,
                 receivedValue: service === null ? "null" : "undefined",
+                slotKind: "GlobalServiceSlot",
             });
         }
 
@@ -276,7 +289,11 @@ export class GlobalServiceSlot<ServiceType extends {}>
     {
         if (GlobalServiceSlot.areBindsSealed())
         {
-            throw new SlotSealedError({ serviceLabel: this.serviceLabel, attemptedAction: "reset" });
+            throw new SlotSealedError({
+                serviceLabel: this.serviceLabel,
+                attemptedAction: "reset",
+                slotKind: "GlobalServiceSlot",
+            });
         }
 
         const globalRecord = globalThis as Record<PropertyKey, unknown>;

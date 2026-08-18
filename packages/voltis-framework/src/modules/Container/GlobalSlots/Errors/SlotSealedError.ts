@@ -21,10 +21,10 @@ export class SlotSealedError extends Error
     public constructor(options: {
         readonly serviceLabel: string;
         readonly attemptedAction: "bind" | "reset";
-        readonly slotKind?: "GlobalServiceSlot" | "RequestScopedServiceSlot";
+        readonly slotKind: "GlobalServiceSlot" | "RequestScopedServiceSlot";
     })
     {
-        const slotKind = options.slotKind ?? "GlobalServiceSlot";
+        const slotKind = options.slotKind;
 
         super(
             `${slotKind}.${options.attemptedAction} was called for ${options.serviceLabel} while the ` +

@@ -93,6 +93,8 @@ Expected outcomes — bad input, a deliberate `fail()`, a cancelled prompt, a pr
 
 Everything the default handler prints is defanged before it reaches the terminal: control characters (the ANSI/CSI/OSC escape introducers) are stripped from error messages and stack traces, so an exception that embeds untrusted input cannot inject escape sequences. Genuine newlines and tab alignment in multi-line messages are preserved. Handlers you write yourself should do the same with [`io.sanitise()`](./output.md#echoing-untrusted-input) when a message embeds input the command did not author.
 
+One failure renders here **without** consulting your handlers, by design: dispatching a command against a **disposed service container** (typically `Application.callCommand` after `shutdown()` has settled). The invocation fails loud at scope creation — `Cannot open a request scope on a disposed service container`, exit `1` — before any userland handler is considered, because handlers are themselves resolved through the container and none could be constructed against a disposed one. If a handler you expected to run did not, and the message above is in the output, the command was dispatched after the application shut down — fix the call ordering rather than the handler.
+
 ---
 
 ## Related

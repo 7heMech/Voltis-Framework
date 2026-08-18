@@ -304,34 +304,18 @@ export class ServiceContainer
         return this.registerFactoryBinding(token, factory, Lifetime.REQUEST_SCOPED);
     }
 
+    /**
+     * Whether the container holds any explicit registration for the
+     * token. Derived from {@link findRegisteredLifetime} — every
+     * registration declares a lifetime, so "registered" and "has a
+     * registered lifetime" are the same fact, and deriving one from the
+     * other keeps the resolution-precedence walk in exactly one place: a
+     * registry added to that walk is automatically visible here, and
+     * drift between the two answers is unrepresentable.
+     */
     public has(token: ServiceToken): boolean
     {
-        if (typeof token === "string")
-        {
-            if (this.frameworkInstanceRegistry.hasTypeName(token))
-            {
-                return true;
-            }
-
-            if (this.frameworkFactoryRegistrationBook.hasTypeName(token))
-            {
-                return true;
-            }
-
-            return this.bindingRegistry.has(token);
-        }
-
-        if (this.frameworkInstanceRegistry.hasConstructor(token))
-        {
-            return true;
-        }
-
-        if (this.frameworkFactoryRegistrationBook.hasConstructor(token))
-        {
-            return true;
-        }
-
-        return this.bindingRegistry.has(token);
+        return this.findRegisteredLifetime(token) !== null;
     }
 
     /**
@@ -344,11 +328,12 @@ export class ServiceContainer
      *
      * This is registration introspection, not resolution: nothing is
      * constructed, and the answer comes purely from which registry owns
-     * the token. The walk mirrors {@link has} in resolution-precedence
-     * order — framework instance registry (pre-built instances, singleton
-     * by definition; that registry stores no lifetime field), then the
+     * the token. This method owns the ONE resolution-precedence walk —
+     * framework instance registry (pre-built instances, singleton by
+     * definition; that registry stores no lifetime field), then the
      * framework factory book, then userland bindings — returning the
      * lifetime declared by the first registration that owns the token.
+     * {@link has} derives from it.
      *
      * `RequestScopedServiceSlot.bind` is the canonical consumer: it fails
      * loud at boot unless a facade's backing service is genuinely

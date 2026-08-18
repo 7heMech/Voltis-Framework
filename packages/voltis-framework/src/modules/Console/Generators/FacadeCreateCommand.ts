@@ -76,20 +76,33 @@ export class FacadeCreateCommand extends Generator
         };
     }
 
+    /**
+     * The facade's next steps are wiring instructions, never runnable
+     * shell commands — the lead must not invite pasting
+     * `container.requestScoped(...)` into a terminal.
+     */
+    protected override nextStepsLead(): string
+    {
+        return "Next steps:";
+    }
+
     protected override nextSteps(
         className: string,
         targetModuleName: string | null,
         rawInputValues: ParsedArgumentValues
     ): readonly string[]
     {
+        // One location grammar for both flags: the shared tree names its
+        // module file directly, so the register/boot pair reads as one
+        // instruction about one file.
         const bootLocation = targetModuleName === null
-            ? "a module's boot() (e.g. shared/SharedModule.ts)"
+            ? "shared/SharedModule.ts boot()"
             : `modules/${targetModuleName}/${targetModuleName}Module.ts boot()`;
 
         if (rawInputValues["request-scoped"] === true)
         {
             const registerLocation = targetModuleName === null
-                ? "the owning module's register() (e.g. shared/SharedModule.ts)"
+                ? "shared/SharedModule.ts register()"
                 : `modules/${targetModuleName}/${targetModuleName}Module.ts register()`;
 
             return [

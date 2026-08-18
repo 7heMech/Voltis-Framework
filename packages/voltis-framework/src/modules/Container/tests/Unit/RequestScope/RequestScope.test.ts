@@ -296,4 +296,19 @@ describe("RequestScope (ambient per-invocation frame carrier)", () => {
             });
         });
     });
+
+    describe("channel literals", () => {
+        test("the four channel values are stable wire literals — consumers narrow on these exact strings", () => {
+            // Hybrid facades and channel-conditional logic compare against
+            // these strings (never instanceof — class identity diverges
+            // across bundle copies), so renaming a value is a breaking
+            // change for every consumer that narrows on it.
+            expect(RequestScopeChannel).toEqual({
+                HTTP: "http",
+                CONSOLE: "console",
+                OUT_OF_BAND: "out-of-band",
+                TEST: "test",
+            });
+        });
+    });
 });

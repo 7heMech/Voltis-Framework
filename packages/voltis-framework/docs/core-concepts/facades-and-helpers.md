@@ -275,14 +275,14 @@ A request-scoped read has three ways to be unavailable, and each fails loud with
 Tests, queue jobs, and scheduled work run outside any kernel-opened scope. `RequestScope` (exported from `voltis/container`) lets them open their own frame around a unit of work:
 
 ```ts
-// Illustrative — a test (or job) opening its own request scope. `container`
+// Illustrative — a queue job opening its own request scope. `container`
 // is the app's ServiceContainer; the store comes from its factory.
 import { RequestScope, RequestScopeChannel } from 'voltis/container';
 
 await RequestScope.run(
     {
         requestScopedInstanceStore: container.createRequestScopedInstanceStore(),
-        channel: RequestScopeChannel.TEST,
+        channel: RequestScopeChannel.OUT_OF_BAND,
         channelContext: {},
     },
     async () => {
@@ -291,6 +291,8 @@ await RequestScope.run(
     }
 );
 ```
+
+Pick the channel by who is opening the frame: **`OUT_OF_BAND`** for real work outside any kernel — queue jobs, scheduled tasks, warm-up scripts — and **`TEST`** strictly for test code (as in the [testing recipe below](#testing)). The two exist separately because consumers narrow behaviour on the channel string, and a production job identifying as a test would misdirect any channel-conditional logic or diagnostics.
 
 The two reads differ deliberately: `RequestScope.hasActiveFrame()` reports whether this code is inside a **live** scope (a frame is present *and* its store has not been disposed), while `RequestScope.currentFrame()` is a raw read that returns the frame even after its scope has ended — async work that outlives the settled request still sees where it came from. Branch on `hasActiveFrame()`; inspect with `currentFrame()`.
 

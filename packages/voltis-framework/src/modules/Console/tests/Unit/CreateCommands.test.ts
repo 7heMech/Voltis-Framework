@@ -47,6 +47,7 @@ class FakeConsoleIo
     public readonly successLines: string[] = [];
     public readonly commentLines: string[] = [];
     public readonly commandHints: string[] = [];
+    public readonly commandHintLeads: Array<string | undefined> = [];
     public readonly suggestCalls: SuggestCall[] = [];
 
     /** Mirrors TaskList silent-mode semantics: steps run in declared order and the first failure propagates unchanged. */
@@ -69,10 +70,11 @@ class FakeConsoleIo
         this.commentLines.push(message);
     }
 
-    public commandHint(command: string | readonly string[]): void
+    public commandHint(command: string | readonly string[], options?: { readonly lead?: string }): void
     {
         const commands = typeof command === "string" ? [command] : command;
         this.commandHints.push(...commands);
+        this.commandHintLeads.push(options?.lead);
     }
 
     public async suggest(question: string, suggestions: readonly string[]): Promise<string>
@@ -398,8 +400,11 @@ describe("create:* generator commands", () => {
 
             expect(io.commandHints).toEqual([
                 "Replace the CartService TODO alias with your real service import",
-                "Bind it in a module's boot() (e.g. shared/SharedModule.ts): Cart.bind(await container.resolve(...))",
+                "Bind it in shared/SharedModule.ts boot(): Cart.bind(await container.resolve(...))",
             ]);
+            // Wiring instructions, not runnable commands — the lead must
+            // never read as an invitation to paste them into a shell.
+            expect(io.commandHintLeads).toEqual(["Next steps:"]);
         });
 
         test("--request-scoped emits the recipe facade — RequestScopedServiceSlot, the validated marker, the two-argument bind, and an async current()", async () => {
@@ -483,8 +488,8 @@ describe("create:* generator commands", () => {
 
             expect(io.commandHints).toEqual([
                 "Replace the CartService TODO alias with your real service import",
-                "Register it request-scoped in the owning module's register() (e.g. shared/SharedModule.ts): container.requestScoped(CartService, CartService)",
-                "Bind the facade in a module's boot() (e.g. shared/SharedModule.ts): Cart.bind(CartService, container)",
+                "Register it request-scoped in shared/SharedModule.ts register(): container.requestScoped(CartService, CartService)",
+                "Bind the facade in shared/SharedModule.ts boot(): Cart.bind(CartService, container)",
             ]);
         });
     });

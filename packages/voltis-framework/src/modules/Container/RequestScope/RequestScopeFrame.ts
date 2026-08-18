@@ -2,12 +2,19 @@ import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifet
 
 /**
  * The channel whose kernel opened the current request scope. `HTTP`
- * frames wrap one request, `CONSOLE` frames wrap one command
- * invocation, and `TEST` marks frames opened directly by test code.
+ * frames wrap one request and `CONSOLE` frames wrap one command
+ * invocation — the two kernel-opened values. The other two mark frames
+ * opened directly with `RequestScope.run(...)`: `OUT_OF_BAND` for real
+ * work outside any kernel (queue jobs, scheduled tasks, warm-up
+ * scripts), `TEST` strictly for test code. Keep them apart — consumers
+ * narrow behaviour on this string, and a production job identifying as
+ * a test would misdirect any channel-conditional logic or diagnostic
+ * that echoes the channel.
  */
 export const RequestScopeChannel = {
     HTTP: "http",
     CONSOLE: "console",
+    OUT_OF_BAND: "out-of-band",
     TEST: "test",
 } as const;
 

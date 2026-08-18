@@ -20,10 +20,10 @@ export class NullServiceBindError extends Error
     public constructor(options: {
         readonly serviceLabel: string;
         readonly receivedValue: "null" | "undefined";
-        readonly slotKind?: "GlobalServiceSlot" | "RequestScopedServiceSlot";
+        readonly slotKind: "GlobalServiceSlot" | "RequestScopedServiceSlot";
     })
     {
-        const slotKind = options.slotKind ?? "GlobalServiceSlot";
+        const slotKind = options.slotKind;
 
         super(
             `${slotKind}.bind received ${options.receivedValue} for ${options.serviceLabel} — ` +

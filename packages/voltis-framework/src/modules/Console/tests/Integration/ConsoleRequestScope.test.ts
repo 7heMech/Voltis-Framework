@@ -514,6 +514,35 @@ describe("ConsoleKernel request scope (integration)", () => {
         expect(ScopeProbeCommand.observedFrames).toHaveLength(0);
     });
 
+    test("a disposed container bypasses userland exception handlers deliberately — they are container-resolved, so none could run", async () => {
+        // The bypass is the contract, not an accident: userland console
+        // handlers are resolved THROUGH the container (they may declare DI
+        // dependencies), so with the container disposed no handler can be
+        // constructed — routing the failure into the chain would only
+        // cascade the same ContainerDisposedError one layer later. The
+        // scope-creation guard fails first instead, rendering through the
+        // framework default with the clear message, exactly as a disposed
+        // container bypasses every HTTP exception layer on that channel.
+        const container = createTestServiceContainer();
+        container.dispose();
+
+        const captured = createCapturedStreams();
+        const kernel = createKernelWith(captured.streams, {
+            serviceContainer: container,
+            explicitCommands: [ExplodingScopedCommand],
+            exceptionHandlers: [{ exceptions: [Error], handler: FrameObservingHandler }],
+        });
+
+        const exitCode = await kernel.handle(["scope:explode"]);
+
+        // The framework default rendered (exit 1) — never the handler's 42 —
+        // and the handler recorded nothing: it was never constructed.
+        expect(exitCode).toBe(1);
+        expect(captured.stderr()).toContain("Cannot open a request scope on a disposed service container");
+        expect(frameSeenByExceptionHandler).toBeNull();
+        expect(sessionsSeenByExceptionHandler).toHaveLength(0);
+    });
+
     test("a console frame nested inside an http-shaped frame shadows it for the command and restores it afterwards", async () => {
         // The Application.callCommand shape: an HTTP handler dispatches a
         // console command mid-request. The command's async graph sees the

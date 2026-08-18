@@ -274,28 +274,6 @@ export class ConsoleKernel
             ? this.serviceContainer.createRequestScopedInstanceStore()
             : null;
 
-        const invokeResolvedCommand = async (): Promise<number> => {
-            try
-            {
-                return await this.invoker.invoke({
-                    commandClass: resolvedCommand.commandClass,
-                    createInstance: resolvedCommand.createInstance,
-                    input: input,
-                    context: context,
-                    serviceContainer: this.serviceContainer,
-                    requestScopedInstanceStore: requestScopedInstanceStore,
-                });
-            }
-            catch (thrown)
-            {
-                return await this.runExceptionChain(thrown, context, requestScopedInstanceStore);
-            }
-            finally
-            {
-                requestScopedInstanceStore?.dispose();
-            }
-        };
-
         // No store means no scope, for either reason — the bootless tier
         // has no container, and a command declaring runsInRequestScope
         // false opts out. The invocation runs frameless, and
@@ -303,7 +281,7 @@ export class ConsoleKernel
         // no-active-scope error.
         if (requestScopedInstanceStore === null)
         {
-            return await invokeResolvedCommand();
+            return await this.invokeWithinRequestScope(resolvedCommand, input, context, null);
         }
 
         // One command invocation is the console channel's "request": the
@@ -316,8 +294,47 @@ export class ConsoleKernel
                 channel: RequestScopeChannel.CONSOLE,
                 channelContext: context,
             },
-            invokeResolvedCommand
+            () => this.invokeWithinRequestScope(resolvedCommand, input, context, requestScopedInstanceStore)
         );
+    }
+
+    /**
+     * The invocation body of {@link dispatch} — the console mirror of
+     * `HttpKernel.dispatchWithinRequestScope`. Runs inside the
+     * invocation's frame on the application tier (and frameless, with a
+     * `null` store, for the bootless tier and `runsInRequestScope`
+     * opt-outs). Disposing the store in the `finally` is what ends the
+     * scope's validity — on every path, a thrown exception chain
+     * included — so a callback that outlives the invocation meets a
+     * disposed store and fails loud rather than silently spanning
+     * invocations.
+     */
+    private async invokeWithinRequestScope(
+        resolvedCommand: ResolvedCommand,
+        input: Input,
+        context: CommandContext,
+        requestScopedInstanceStore: RequestScopedInstanceStore | null
+    ): Promise<number>
+    {
+        try
+        {
+            return await this.invoker.invoke({
+                commandClass: resolvedCommand.commandClass,
+                createInstance: resolvedCommand.createInstance,
+                input: input,
+                context: context,
+                serviceContainer: this.serviceContainer,
+                requestScopedInstanceStore: requestScopedInstanceStore,
+            });
+        }
+        catch (thrown)
+        {
+            return await this.runExceptionChain(thrown, context, requestScopedInstanceStore);
+        }
+        finally
+        {
+            requestScopedInstanceStore?.dispose();
+        }
     }
 
     /**

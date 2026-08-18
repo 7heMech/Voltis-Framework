@@ -20,10 +20,10 @@ export class InvalidFacadeSlotNameError extends Error
     public constructor(options: {
         readonly fieldName: "facadeName" | "module";
         readonly receivedValue: string;
-        readonly slotKind?: "GlobalServiceSlot" | "RequestScopedServiceSlot";
+        readonly slotKind: "GlobalServiceSlot" | "RequestScopedServiceSlot";
     })
     {
-        const slotKind = options.slotKind ?? "GlobalServiceSlot";
+        const slotKind = options.slotKind;
 
         super(
             `${slotKind}.forFacade received a ${options.fieldName} that reduces to no alphanumeric ` +

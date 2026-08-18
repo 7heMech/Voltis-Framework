@@ -85,6 +85,18 @@ export abstract class Generator extends Command
         return [];
     }
 
+    /**
+     * The lead line rendered above the next steps. The default suits
+     * runnable shell commands; a generator whose steps are wiring
+     * INSTRUCTIONS rather than commands (create:facade's register/bind
+     * steps) overrides this so the output never invites pasting an
+     * instruction into a shell.
+     */
+    protected nextStepsLead(): string
+    {
+        return "Next, run:";
+    }
+
     public async handle(input: Input): Promise<number>
     {
         const pathResolver = new TargetPathResolver(this.context.basePath);
@@ -151,7 +163,7 @@ export abstract class Generator extends Command
 
         if (nextStepCommands.length > 0)
         {
-            this.io.commandHint(nextStepCommands);
+            this.io.commandHint(nextStepCommands, { lead: this.nextStepsLead() });
         }
 
         return Command.SUCCESS;
