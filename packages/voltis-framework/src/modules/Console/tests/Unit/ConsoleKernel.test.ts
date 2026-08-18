@@ -10,6 +10,7 @@ import { CommandManifest } from "@voltis/modules/Console/Manifest/CommandManifes
 import { FrameworkCommandRegistry } from "@voltis/modules/Console/Registry/FrameworkCommandRegistry";
 import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignature";
 import { ArgumentKind } from "@voltis/modules/Console/Signature/SignatureDefinitions";
+import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { ClassExportKind } from "@voltis/modules/Container/Types/ClassMetadata";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
@@ -104,6 +105,14 @@ class FakeServiceContainer
     public findClassMetadataByConstructor(): null
     {
         return null;
+    }
+
+    // The kernel opens each invocation's request scope through the
+    // container, so the fake honours that part of the contract with
+    // real stores.
+    public createRequestScopedInstanceStore(): RequestScopedInstanceStore
+    {
+        return new RequestScopedInstanceStore();
     }
 }
 

@@ -65,7 +65,7 @@ This documentation covers how to use the framework, understand its architecture,
 - [Modules](./core-concepts/modules.md)
 - [Service Container](./core-concepts/service-container.md)
 - [Service Providers](./core-concepts/service-providers.md)
-- [Facades & Helpers](./core-concepts/facades-and-helpers.md) — the built-in helper/facade surface (`config()`, `log()`, `Hash`, `Lockbox`, …), when to use one instead of constructor injection, `create:facade` for your own, and the singleton-only rule
+- [Facades & Helpers](./core-concepts/facades-and-helpers.md) — the built-in helper/facade surface (`config()`, `log()`, `Hash`, `Lockbox`, …), when to use one instead of constructor injection, `create:facade` for your own, and the two facade lifetimes: process-wide singleton and request-scoped
 
 ---
 

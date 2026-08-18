@@ -7,6 +7,7 @@ import {
 } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
 import { buildFixtureDependencyMap, fixtureUserlandBasePath } from "@voltis/modules/Testing/Internal/Container/FixtureUserlandHelpers";
 import { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
+import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 import type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 
 class ServiceExample
@@ -88,6 +89,96 @@ describe("ServiceContainer integration", () => {
             expect(container.has("UserlandInterface")).toBe(true);
             expect(container.has("NotRegisteredAnywhere")).toBe(false);
             expect(container.has(AlternateExample)).toBe(false);
+        });
+    });
+
+    describe("findRegisteredLifetime() — registration introspection", () => {
+        class SingletonFactoryExample
+        {
+        }
+
+        class TransientFactoryExample
+        {
+        }
+
+        class RequestScopedFactoryExample
+        {
+        }
+
+        test("a framework singleton instance reports 'singleton' for both its constructor and its type-name token", () => {
+            const container = createTestServiceContainer();
+            container.registerFrameworkSingleton(FrameworkSingletonExample, new FrameworkSingletonExample());
+
+            expect(container.findRegisteredLifetime(FrameworkSingletonExample)).toBe(Lifetime.SINGLETON);
+            expect(container.findRegisteredLifetime("FrameworkSingletonExample")).toBe(Lifetime.SINGLETON);
+        });
+
+        test("framework factories report the lifetime they registered with — all three, by type name and constructor", () => {
+            const container = createTestServiceContainer();
+            container.registerFrameworkSingletonFactory(
+                SingletonFactoryExample,
+                () => new SingletonFactoryExample(),
+                "SingletonFactoryExample"
+            );
+            container.registerFrameworkTransientFactory(
+                TransientFactoryExample,
+                () => new TransientFactoryExample(),
+                "TransientFactoryExample"
+            );
+            container.registerFrameworkRequestScopedFactory(
+                RequestScopedFactoryExample,
+                () => new RequestScopedFactoryExample(),
+                "RequestScopedFactoryExample"
+            );
+
+            expect(container.findRegisteredLifetime("SingletonFactoryExample")).toBe(Lifetime.SINGLETON);
+            expect(container.findRegisteredLifetime("TransientFactoryExample")).toBe(Lifetime.TRANSIENT);
+            expect(container.findRegisteredLifetime("RequestScopedFactoryExample")).toBe(Lifetime.REQUEST_SCOPED);
+            expect(container.findRegisteredLifetime(RequestScopedFactoryExample)).toBe(Lifetime.REQUEST_SCOPED);
+        });
+
+        test("userland class bindings report the lifetime of their registration verb", () => {
+            const container = createTestServiceContainer();
+            container.bind("TransientInterface", ServiceExample);
+            container.singleton("SingletonInterface", ServiceExample);
+            container.requestScoped("RequestScopedInterface", ServiceExample);
+
+            expect(container.findRegisteredLifetime("TransientInterface")).toBe(Lifetime.TRANSIENT);
+            expect(container.findRegisteredLifetime("SingletonInterface")).toBe(Lifetime.SINGLETON);
+            expect(container.findRegisteredLifetime("RequestScopedInterface")).toBe(Lifetime.REQUEST_SCOPED);
+        });
+
+        test("userland factory bindings report their lifetime too", () => {
+            const container = createTestServiceContainer();
+            container.bindFactory("TransientByFactory", () => new ServiceExample());
+            container.bindFactorySingleton("SingletonByFactory", () => new ServiceExample());
+            container.bindFactoryRequestScoped("RequestScopedByFactory", () => new ServiceExample());
+
+            expect(container.findRegisteredLifetime("TransientByFactory")).toBe(Lifetime.TRANSIENT);
+            expect(container.findRegisteredLifetime("SingletonByFactory")).toBe(Lifetime.SINGLETON);
+            expect(container.findRegisteredLifetime("RequestScopedByFactory")).toBe(Lifetime.REQUEST_SCOPED);
+        });
+
+        test("an unregistered token reports null — no explicit registration, not 'unresolvable'", () => {
+            // An unregistered concrete class still resolves through the
+            // dependency-map fallback (transiently), but it has no declared
+            // lifetime to report; inventing one would let a mis-registered
+            // service slip past the request-scoped slot's bind guard.
+            const container = createTestServiceContainer();
+
+            expect(container.findRegisteredLifetime("NotRegisteredAnywhere")).toBeNull();
+            expect(container.findRegisteredLifetime(AlternateExample)).toBeNull();
+        });
+
+        test("a framework registration shadowing a userland binding of the same string token wins — mirroring resolution precedence", () => {
+            // has() and resolution both consult framework registries before
+            // userland bindings; the lifetime query must agree with what a
+            // resolve of this token would actually honour.
+            const container = createTestServiceContainer();
+            container.bind("ShadowedToken", ServiceExample);
+            container.registerFrameworkSingleton(FrameworkSingletonExample, new FrameworkSingletonExample(), "ShadowedToken");
+
+            expect(container.findRegisteredLifetime("ShadowedToken")).toBe(Lifetime.SINGLETON);
         });
     });
 

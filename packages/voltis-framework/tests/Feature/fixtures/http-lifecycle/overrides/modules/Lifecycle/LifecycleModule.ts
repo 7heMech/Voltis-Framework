@@ -3,6 +3,7 @@ import { Router } from "@voltis/modules/Http/main";
 import { Module } from "@voltis/modules/System/ModuleRegistry/Module";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { RequestScopeToken } from "./Application/Services/RequestScopeToken";
+import { Scope } from "./Interface/Facades/Scope";
 import { registerLifecycleRoutes } from "./Interface/Routes/lifecycle.routes";
 
 export class LifecycleModule extends Module
@@ -18,5 +19,9 @@ export class LifecycleModule extends Module
     {
         const router = await container.resolve(Router);
         registerLifecycleRoutes(router);
+
+        // The request-scoped facade's recipe: reads resolve per request
+        // through the active request scope.
+        Scope.bind(RequestScopeToken, container);
     }
 }

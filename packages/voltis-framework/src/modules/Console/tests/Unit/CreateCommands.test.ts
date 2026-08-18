@@ -21,6 +21,10 @@ import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
 import type { ConsoleTask } from "@voltis/modules/Console/Io/TaskList";
 import type { ParsedArgumentValues } from "@voltis/modules/Console/Parsing/ParsedArgumentValues";
 import type { AnyCommandSignature } from "@voltis/modules/Console/Signature/CommandSignature";
+import { slowTestsEnabled } from "@voltis/modules/Testing/Internal/SlowTestGate";
+import { GeneratedStubTypeChecker } from "@voltis/modules/Testing/Internal/TypeScript/GeneratedStubTypeChecker";
+
+const slowTest = test.skipIf(slowTestsEnabled() === false);
 
 type GeneratorClass = (new () => Generator) & { readonly signature: AnyCommandSignature };
 
@@ -43,6 +47,7 @@ class FakeConsoleIo
     public readonly successLines: string[] = [];
     public readonly commentLines: string[] = [];
     public readonly commandHints: string[] = [];
+    public readonly commandHintLeads: Array<string | undefined> = [];
     public readonly suggestCalls: SuggestCall[] = [];
 
     /** Mirrors TaskList silent-mode semantics: steps run in declared order and the first failure propagates unchanged. */
@@ -65,10 +70,11 @@ class FakeConsoleIo
         this.commentLines.push(message);
     }
 
-    public commandHint(command: string | readonly string[]): void
+    public commandHint(command: string | readonly string[], options?: { readonly lead?: string }): void
     {
         const commands = typeof command === "string" ? [command] : command;
         this.commandHints.push(...commands);
+        this.commandHintLeads.push(options?.lead);
     }
 
     public async suggest(question: string, suggestions: readonly string[]): Promise<string>
@@ -165,8 +171,15 @@ async function readGeneratedFile(relativePath: string): Promise<string>
     return readFile(joinPath(tempBasePath, relativePath), "utf-8");
 }
 
-/** A generated file must parse as TypeScript — a stub that does not compile is a generator bug. */
-function expectValidTypeScript(source: string): void
+/**
+ * A generated file must PARSE as TypeScript — the fast per-case syntax
+ * guard. This is deliberately not a type check (`Bun.Transpiler` strips
+ * types without validating them): the type-level contracts every stub
+ * rests on are pinned by the slow-gated compile suite at the bottom of
+ * this file, which runs the real `tsc` through
+ * {@link GeneratedStubTypeChecker}.
+ */
+function expectParsesAsTypeScript(source: string): void
 {
     const transpiler = new Bun.Transpiler({ loader: "ts" });
 
@@ -190,7 +203,7 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("import { defineSignature, type Input } from 'voltis/console';");
             expect(generated).toContain("defineSignature('billing:send-emails')");
             expect(generated).toContain("public async handle(input: Input<typeof SendEmailsCommand.signature>): Promise<number>");
-            expectValidTypeScript(generated);
+            expectParsesAsTypeScript(generated);
 
             expect(io.successLines.some((line) => line.includes("modules/Billing/Interface/Commands/SendEmailsCommand.ts"))).toBe(true);
             expect(io.commandHints).toEqual(["bun voltis billing:send-emails"]);
@@ -208,7 +221,7 @@ describe("create:* generator commands", () => {
 
             expect(generated).toContain("export class AuditLogCommand extends ConsoleCommand");
             expect(generated).toContain("defineSignature('audit-log')");
-            expectValidTypeScript(generated);
+            expectParsesAsTypeScript(generated);
 
             expect(io.commandHints).toEqual(["bun voltis audit-log"]);
         });
@@ -228,7 +241,7 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("import { Context, Controller, HttpResponse, bindController } from 'voltis/http';");
             expect(generated).toContain("export class LinkControllerDefinition extends Controller");
             expect(generated).toContain("export const LinkController = bindController(LinkControllerDefinition);");
-            expectValidTypeScript(generated);
+            expectParsesAsTypeScript(generated);
 
             expect(io.commandHints).toEqual(["Register a route for LinkController in modules/Billing/Interface/Routes/"]);
         });
@@ -257,7 +270,7 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("import { Middleware } from 'voltis/http';");
             expect(generated).toContain("export class AuditMiddleware extends Middleware");
             expect(generated).toContain("public async handle(context: Context, next: MiddlewareNext): Promise<HttpResponse>");
-            expectValidTypeScript(generated);
+            expectParsesAsTypeScript(generated);
 
             expect(io.commandHints).toEqual([]);
         });
@@ -276,7 +289,7 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("import { RequestValidation, v } from 'voltis/validation';");
             expect(generated).toContain("export class CreateUserRequest extends RequestValidation");
             expect(generated).toContain("return v.schema({");
-            expectValidTypeScript(generated);
+            expectParsesAsTypeScript(generated);
         });
     });
 
@@ -291,9 +304,13 @@ describe("create:* generator commands", () => {
 
             const generated = await readGeneratedFile("modules/Billing/Interface/Facades/Cart.ts");
 
-            expect(generated).toContain("import { GlobalServiceSlot } from 'voltis/container';");
+            expect(generated).toContain("import { GlobalServiceSlot, Lifetime } from 'voltis/container';");
             expect(generated).toContain("export abstract class Cart");
             expect(generated).toContain("public static readonly displayName: string = 'Cart';");
+            // The declared-lifetime marker is the single source of truth,
+            // fed into forFacade so marker and slot kind can never drift.
+            expect(generated).toContain("public static readonly lifetime = Lifetime.SINGLETON;");
+            expect(generated).toContain("lifetime: Cart.lifetime,");
             // forFacade derives the slot key / label / boot hint from the
             // two emitted names — no raw wiring strings in userland code.
             expect(generated).toContain("GlobalServiceSlot.forFacade<CartService>({");
@@ -306,7 +323,7 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("type CartService = object;");
             // Without --helper the file exports the class only.
             expect(generated).not.toContain("export function cart");
-            expectValidTypeScript(generated);
+            expectParsesAsTypeScript(generated);
 
             expect(io.successLines.some((line) => line.includes("modules/Billing/Interface/Facades/Cart.ts"))).toBe(true);
             expect(io.commandHints).toEqual([
@@ -328,7 +345,7 @@ describe("create:* generator commands", () => {
             expect(generated).toContain("export function cartTotals(): CartTotalsService");
             expect(generated).toContain("return CartTotals.current();");
             expect(generated).toContain("facadeName: 'CartTotals'");
-            expectValidTypeScript(generated);
+            expectParsesAsTypeScript(generated);
         });
 
         test("the emitted module literal is the module directory's name verbatim — PascalCase in, PascalCase out, normalisation left to forFacade", async () => {
@@ -349,7 +366,7 @@ describe("create:* generator commands", () => {
 
             expect(generated).toContain("module: 'UserAccounts'");
             expect(generated).not.toContain("module: 'user-accounts'");
-            expectValidTypeScript(generated);
+            expectParsesAsTypeScript(generated);
         });
 
         test("a module directory containing a single quote is escaped so the emitted literal still parses", async () => {
@@ -364,7 +381,7 @@ describe("create:* generator commands", () => {
             const generated = await readGeneratedFile("modules/O'Brien/Interface/Facades/Cart.ts");
 
             expect(generated).toContain("module: 'O\\'Brien'");
-            expectValidTypeScript(generated);
+            expectParsesAsTypeScript(generated);
         });
 
         test("--shared targets shared/Interface/Facades/ with the literal shared slot-key segment — even in an app with no modules", async () => {
@@ -379,11 +396,100 @@ describe("create:* generator commands", () => {
 
             expect(generated).toContain("export abstract class Cart");
             expect(generated).toContain("module: 'shared'");
-            expectValidTypeScript(generated);
+            expectParsesAsTypeScript(generated);
 
             expect(io.commandHints).toEqual([
                 "Replace the CartService TODO alias with your real service import",
-                "Bind it in a module's boot() (e.g. shared/SharedModule.ts): Cart.bind(await container.resolve(...))",
+                "Bind it in shared/SharedModule.ts boot(): Cart.bind(await container.resolve(...))",
+            ]);
+            // Wiring instructions, not runnable commands — the lead must
+            // never read as an invitation to paste them into a shell.
+            expect(io.commandHintLeads).toEqual(["Next steps:"]);
+        });
+
+        test("--request-scoped emits the recipe facade — RequestScopedServiceSlot, the validated marker, the two-argument bind, and an async current()", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(
+                FacadeCreateCommand,
+                { name: "cart", module: "Billing", "request-scoped": true },
+                io
+            );
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("modules/Billing/Interface/Facades/Cart.ts");
+
+            expect(generated).toContain("import { Lifetime, RequestScopedServiceSlot } from 'voltis/container';");
+            expect(generated).toContain("import type { ServiceContainer, ServiceToken } from 'voltis/container';");
+            expect(generated).toContain("export abstract class Cart");
+            expect(generated).toContain("public static readonly lifetime = Lifetime.REQUEST_SCOPED;");
+            expect(generated).toContain("RequestScopedServiceSlot.forFacade<CartService>({");
+            expect(generated).toContain("lifetime: Cart.lifetime,");
+            // The recipe bind: a token plus the container to resolve it
+            // through — never a pre-built instance.
+            expect(generated).toContain(
+                "public static bind(serviceToken: ServiceToken<CartService>, container: ServiceContainer): void"
+            );
+            // Resolution is per call through the active frame, so the read
+            // surface is async by nature.
+            expect(generated).toContain("public static async current(): Promise<CartService>");
+            expect(generated).not.toContain("GlobalServiceSlot");
+            expect(generated).not.toContain("slotKey:");
+            expect(generated).not.toContain("bootHint:");
+            expect(generated).not.toContain("export function cart");
+            expectParsesAsTypeScript(generated);
+
+            expect(io.commandHints).toEqual([
+                "Replace the CartService TODO alias with your real service import",
+                "Register it request-scoped in modules/Billing/BillingModule.ts register(): container.requestScoped(CartService, CartService)",
+                "Bind the facade in modules/Billing/BillingModule.ts boot(): Cart.bind(CartService, container)",
+            ]);
+        });
+
+        test("--request-scoped --helper emits the async helper twin delegating through current()", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            const exitCode = await runGenerator(FacadeCreateCommand, {
+                name: "cart-totals",
+                module: "Billing",
+                "request-scoped": true,
+                helper: true,
+            });
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("modules/Billing/Interface/Facades/CartTotals.ts");
+
+            expect(generated).toContain("export abstract class CartTotals");
+            expect(generated).toContain("export async function cartTotals(): Promise<CartTotalsService>");
+            expect(generated).toContain("return CartTotals.current();");
+            expectParsesAsTypeScript(generated);
+        });
+
+        test("--shared --request-scoped combines both branches — shared slot segment and shared-tree wording in all three hints", async () => {
+            await shapeAsVoltisApp([]);
+            const io = new FakeConsoleIo();
+
+            const exitCode = await runGenerator(
+                FacadeCreateCommand,
+                { name: "cart", shared: true, "request-scoped": true },
+                io
+            );
+
+            expect(exitCode).toBe(0);
+
+            const generated = await readGeneratedFile("shared/Interface/Facades/Cart.ts");
+
+            expect(generated).toContain("module: 'shared'");
+            expect(generated).toContain("public static readonly lifetime = Lifetime.REQUEST_SCOPED;");
+            expectParsesAsTypeScript(generated);
+
+            expect(io.commandHints).toEqual([
+                "Replace the CartService TODO alias with your real service import",
+                "Register it request-scoped in shared/SharedModule.ts register(): container.requestScoped(CartService, CartService)",
+                "Bind the facade in shared/SharedModule.ts boot(): Cart.bind(CartService, container)",
             ]);
         });
     });
@@ -594,5 +700,80 @@ describe("create:* generator commands", () => {
 
             expect(error.message).toContain("Cannot derive a class name from ''");
         });
+    });
+
+    describe("generated stubs type-check against the real framework surface", () => {
+        // The parse checks above cannot see the type-level contracts the
+        // stubs rest on — `type CartService = object;` satisfying the slot's
+        // `ServiceType extends {}`, the `lifetime` marker inferring its
+        // LITERAL so `forFacade`'s per-primitive option accepts it, every
+        // import actually existing on `voltis/container`. One real `tsc`
+        // run over a rendered stub per facade family pins all of it: break
+        // any of those contracts and this case shows the compiler's own
+        // diagnostics. Slow-gated for its real-compiler wall clock; CI's
+        // `:slow` suites always run it.
+        slowTest("every facade stub family compiles clean under the userland compiler settings", async () => {
+            await shapeAsVoltisApp(["Billing"]);
+
+            const facadeVariants = [
+                { values: { name: "cart", module: "Billing" }, file: "Cart.ts" },
+                { values: { name: "wallet", module: "Billing", helper: true }, file: "Wallet.ts" },
+                { values: { name: "visit", module: "Billing", "request-scoped": true }, file: "Visit.ts" },
+                { values: { name: "trace", module: "Billing", "request-scoped": true, helper: true }, file: "Trace.ts" },
+            ] as const;
+
+            const stubFilesByRelativePath: Record<string, string> = {};
+
+            for (const facadeVariant of facadeVariants)
+            {
+                expect(await runGenerator(FacadeCreateCommand, facadeVariant.values)).toBe(0);
+
+                const relativePath = `modules/Billing/Interface/Facades/${facadeVariant.file}`;
+                stubFilesByRelativePath[relativePath] = await readGeneratedFile(relativePath);
+            }
+
+            const checkResult = await new GeneratedStubTypeChecker().check(stubFilesByRelativePath);
+
+            if (checkResult.outcome === "failed")
+            {
+                throw new Error(`Generated facade stubs failed to type-check:\n${checkResult.diagnostics}`);
+            }
+
+            expect(checkResult.outcome).toBe("clean");
+        }, 180_000);
+
+        slowTest("the checker itself fails loud on a type-broken stub — the compile run really covers the stub sources", async () => {
+            // The clean case above is only trustworthy if this harness CAN
+            // fail: a misconfigured temp project that compiled nothing
+            // would report every stub clean forever. Recreate the exact
+            // drift the parse check cannot see — the placeholder alias
+            // widened to `unknown`, which no longer satisfies the slot's
+            // `ServiceType extends {}` — and require the compiler to
+            // attribute the error to the stub file.
+            await shapeAsVoltisApp(["Billing"]);
+
+            expect(await runGenerator(FacadeCreateCommand, { name: "cart", module: "Billing" })).toBe(0);
+
+            const generated = await readGeneratedFile("modules/Billing/Interface/Facades/Cart.ts");
+
+            expect(generated).toContain("type CartService = object;");
+
+            const brokenStub = generated.replace("type CartService = object;", "type CartService = unknown;");
+            const checkResult = await new GeneratedStubTypeChecker().check({
+                "modules/Billing/Interface/Facades/Cart.ts": brokenStub,
+            });
+
+            if (checkResult.outcome !== "failed")
+            {
+                throw new Error("Expected the type-broken stub to fail the compile, but the checker reported clean.");
+            }
+
+            // The compiler attributes the failure to the stub file, and the
+            // error is the constraint violation itself (TS2344: 'unknown'
+            // does not satisfy '{}') — not a config or resolution error
+            // masquerading as coverage.
+            expect(checkResult.diagnostics).toContain("Cart.ts");
+            expect(checkResult.diagnostics).toContain("error TS2344");
+        }, 180_000);
     });
 });

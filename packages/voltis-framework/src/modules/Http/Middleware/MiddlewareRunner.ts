@@ -1,3 +1,4 @@
+import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 import type { Context } from "@voltis/modules/Http/Context";
 import { HttpResponse } from "@voltis/modules/Http/HttpResponse";
 import { MiddlewareResolver } from "@voltis/modules/Http/Middleware/MiddlewareResolver";
@@ -16,7 +17,8 @@ export class MiddlewareRunner
     public async run(
         context: Context,
         middlewareReferences: readonly MiddlewareReference[],
-        destination: MiddlewareNext
+        destination: MiddlewareNext,
+        requestScopedInstanceStore?: RequestScopedInstanceStore
     ): Promise<HttpResponse>
     {
         // Skip the pipeline entirely when there is no middleware to run.
@@ -51,7 +53,10 @@ export class MiddlewareRunner
                 return await destination();
             }
 
-            const resolvedMiddleware = await this.middlewareResolver.resolve(middlewareReferences[middlewareIndex]!);
+            const resolvedMiddleware = await this.middlewareResolver.resolve(
+                middlewareReferences[middlewareIndex]!,
+                requestScopedInstanceStore
+            );
 
             const result = await resolvedMiddleware.handle(context, async () => {
                 return await invokeMiddleware(middlewareIndex + 1);

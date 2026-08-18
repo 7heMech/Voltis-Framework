@@ -76,6 +76,21 @@ export abstract class Command
      */
     public static readonly validation: CommandValidationClass | null = null;
 
+    /**
+     * Whether the kernel opens a request scope (and its per-invocation
+     * store) around this command — on by default: one command
+     * invocation is the console channel's "request". Declare `false`
+     * for commands whose `handle()` deliberately never settles
+     * (long-running hosts like `serve`): a scope opened around a
+     * never-returning handler would stay active — its store never
+     * disposed — for the entire process, making every ambient read
+     * report an invocation that never ends. A frameless command runs
+     * with no per-invocation store, and request-scoped reads inside it
+     * fail loud with `NoActiveRequestScopeError`, exactly as on the
+     * bootless tier.
+     */
+    public static readonly runsInRequestScope: boolean = true;
+
     // Assigned by ConsoleCommandInvoker immediately after construction,
     // before validation or handle() — always set by the time any
     // userland code on this class runs.

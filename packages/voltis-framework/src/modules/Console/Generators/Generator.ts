@@ -70,10 +70,31 @@ export abstract class Generator extends Command
         return false;
     }
 
-    /** Follow-up shell commands rendered via `io.commandHint()` after generation. */
-    protected nextSteps(_className: string, _targetModuleName: string | null): readonly string[]
+    /**
+     * Follow-up shell commands rendered via `io.commandHint()` after
+     * generation. Receives the parsed input so a generator whose hints
+     * vary by flag (e.g. `create:facade --request-scoped`) can branch;
+     * overrides that need neither value may declare fewer parameters.
+     */
+    protected nextSteps(
+        _className: string,
+        _targetModuleName: string | null,
+        _rawInputValues: ParsedArgumentValues
+    ): readonly string[]
     {
         return [];
+    }
+
+    /**
+     * The lead line rendered above the next steps. The default suits
+     * runnable shell commands; a generator whose steps are wiring
+     * INSTRUCTIONS rather than commands (create:facade's register/bind
+     * steps) overrides this so the output never invites pasting an
+     * instruction into a shell.
+     */
+    protected nextStepsLead(): string
+    {
+        return "Next, run:";
     }
 
     public async handle(input: Input): Promise<number>
@@ -138,11 +159,11 @@ export abstract class Generator extends Command
 
         this.io.success(`${this.artefactLabel()} created: ${targetRelativePath}`);
 
-        const nextStepCommands = this.nextSteps(className, targetModuleName);
+        const nextStepCommands = this.nextSteps(className, targetModuleName, rawValues);
 
         if (nextStepCommands.length > 0)
         {
-            this.io.commandHint(nextStepCommands);
+            this.io.commandHint(nextStepCommands, { lead: this.nextStepsLead() });
         }
 
         return Command.SUCCESS;

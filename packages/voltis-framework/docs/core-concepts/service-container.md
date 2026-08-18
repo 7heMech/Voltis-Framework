@@ -137,13 +137,15 @@ Use singletons for expensive shared resources like database connections, configu
 
 ### `container.requestScoped()` — Request-Scoped
 
-One instance per HTTP request. All classes resolved during the same request share the same instance. Instances are disposed when the request finishes.
+One instance per HTTP request. All classes resolved during the same request share the same instance. Instances are disposed when the request finishes. The console channel has the same shape: one command invocation is the console channel's "request", with its own per-invocation instances.
 
 ```typescript
 container.requestScoped("UnitOfWork", UnitOfWork);
 ```
 
 Use request-scoped for objects that hold per-request state (e.g. a unit of work tracking database changes within a single request).
+
+Beyond constructor injection, request-scoped services are also reachable **ambiently**: the kernel opens a request scope (an `AsyncLocalStorage` frame carrying the request's per-request store) around every dispatch, which is what lets a [request-scoped facade](./facades-and-helpers.md#request-scoped-facades) resolve the current request's instance from a static call site — a plain route closure included — without any store being threaded to it. Explicit threading (`container.resolve(token, store)`) and the ambient scope hit the same store — controllers, middleware on both stacks, the exception layers, streaming producers, and facade reads all observe one instance per request. The one path outside that contract is a **bare** `container.resolve(token)` with no store (e.g. via `app().container`): resolution without a per-request store deliberately constructs per call rather than guessing at a scope, so reach request-scoped services through injection or a facade, never a bare resolve.
 
 ---
 
@@ -205,14 +207,16 @@ Every factory binding method also calls the same token-collision guard that the 
 Like class bindings (`container.bind`, `container.singleton`, `container.requestScoped`), every factory binding method accepts either a **string token** or a **class constructor** as its first argument:
 
 ```typescript
-// String token — for interfaces, which TypeScript erases at runtime
+// String token — for interfaces, which TypeScript erases at runtime.
+// The URL is declared in env.schema.ts and surfaced through
+// config/database.ts — factories read config(), never process.env.
 container.bindFactorySingleton("DatabaseConnectionInterface", async (context) => {
-    return new PostgresConnection(process.env.DATABASE_URL ?? "");
+    return new PostgresConnection(config.getOrFail<string>("database.url"));
 });
 
 // Constructor token — preferred for concrete classes (type-safe, refactor-safe)
 container.bindFactorySingleton(PostgresConnection, async (context) => {
-    return new PostgresConnection(process.env.DATABASE_URL ?? "");
+    return new PostgresConnection(config.getOrFail<string>("database.url"));
 });
 ```
 
@@ -285,7 +289,7 @@ This means a transient failure (e.g. a one-off network error during async setup)
 container.bindFactorySingleton("DatabaseConnection", async (context) => {
     // If this rejects, the singleton cache is not populated and the next
     // container.resolve("DatabaseConnection") will retry the whole factory.
-    return await DatabaseConnection.open(process.env.DATABASE_URL ?? "");
+    return await DatabaseConnection.open(config.getOrFail<string>("database.url"));
 });
 ```
 
@@ -307,7 +311,7 @@ export class BillingModule extends Module
     {
         container.bindFactorySingleton(StripeBillingClient, async (context) => {
             const httpClient = await context.resolve<HttpClientInterface>("HttpClientInterface");
-            return new StripeBillingClient(httpClient, process.env.STRIPE_API_KEY ?? "", "live");
+            return new StripeBillingClient(httpClient, config.getOrFail<string>("services.stripe.apiKey"), "live");
         });
     }
 }
@@ -351,13 +355,16 @@ Most third-party SDKs (Stripe, database drivers, HTTP clients, mailers, etc.) ne
 
 ```typescript
 import Stripe from "stripe";
+import { config } from "voltis/config";
 
 export class BillingModule extends Module
 {
     public register(container: ServiceContainer): void
     {
+        // The key is declared in env.schema.ts and surfaced through a
+        // config/services.ts file — read via config(), never process.env.
         container.bindFactorySingleton(Stripe, () => {
-            return new Stripe(process.env.STRIPE_API_KEY ?? "", { apiVersion: "2023-10-16" });
+            return new Stripe(config.getOrFail<string>("services.stripe.apiKey"), { apiVersion: "2023-10-16" });
         });
     }
 }
@@ -370,6 +377,7 @@ When you want to keep your domain code independent of a specific npm package, de
 ```typescript
 import type { MailerInterface } from "@shared/Mailer/MailerInterface";
 import { Resend } from "resend";
+import { config } from "voltis/config";
 
 class ResendMailerAdapter implements MailerInterface
 {
@@ -386,7 +394,7 @@ export class MailModule extends Module
     public register(container: ServiceContainer): void
     {
         container.bindFactorySingleton("MailerInterface", () => {
-            return new ResendMailerAdapter(new Resend(process.env.RESEND_API_KEY ?? ""));
+            return new ResendMailerAdapter(new Resend(config.getOrFail<string>("services.resend.apiKey")));
         });
     }
 }
@@ -457,6 +465,20 @@ container.has(EmailService);                   // constructor token check
 ```
 
 Returns `true` if the service has been registered, either as an explicit binding or as a framework-registered instance. Factory bindings are treated identically to class bindings for this check — `has()` does not distinguish between them.
+
+### Inspecting a registration's lifetime
+
+`findRegisteredLifetime()` reports *how* a token is registered — the declared `Lifetime` of its registration, or `null` when the container holds no registration for it:
+
+```typescript
+import { Lifetime } from 'voltis/container';
+
+container.findRegisteredLifetime("UnitOfWork");   // "request-scoped"
+container.findRegisteredLifetime(EmailService);   // "singleton" | "transient" | "request-scoped"
+container.findRegisteredLifetime("NotBound");     // null
+```
+
+This is registration introspection, not resolution — nothing is constructed. The walk mirrors `has()`'s precedence (framework instances are singleton by definition, then framework factories, then userland bindings). Two edges worth knowing: `null` means "no explicit registration", not "unresolvable" — an unregistered concrete class still resolves through the dependency-map fallback, transiently, but has no *declared* lifetime to report; and the answer covers direct `resolve(token)` calls, while constructor auto-injection can honour a different binding on the concrete class. The canonical consumer is the request-scoped facade slot, whose `bind` fails loud at boot unless its token reports `Lifetime.REQUEST_SCOPED`.
 
 ---
 
@@ -626,6 +648,6 @@ No explicit `container.bind(...)` is needed in your module's `register()` method
 
 ## Related
 
-- [Facades & Helpers](./facades-and-helpers.md) — the global-access complement to injection: the built-in helper/facade surface, and slot-backed userland facades over container-resolved singletons.
+- [Facades & Helpers](./facades-and-helpers.md) — the global-access complement to injection: the built-in helper/facade surface, and slot-backed userland facades in both lifetimes — over container-resolved singletons, and over request-scoped services via the ambient request scope.
 - [Service Providers](./service-providers.md) — composition-root wiring for a module's interface-to-concrete bindings.
 - [Modules](./modules.md) — where `register()` and `boot()` sit in the boot sequence.

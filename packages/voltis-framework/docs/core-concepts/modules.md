@@ -237,6 +237,8 @@ modules/
           GetEventsHandler.ts
       DTOs/
         CalendarEventDTO.ts
+      Services/
+        CalendarVisit.ts
     Domain/
       Entities/
         CalendarEvent.ts
@@ -258,7 +260,7 @@ modules/
         Calendar.ts
 ```
 
-`Interface/Facades/` holds slot-backed static facades over the module's singleton services, bound in the module's `boot()` hook and scaffolded by `create:facade` — see [Facades & Helpers](./facades-and-helpers.md).
+`Interface/Facades/` holds slot-backed static facades over the module's services — singleton or request-scoped — bound in the module's `boot()` hook and scaffolded by `create:facade` — see [Facades & Helpers](./facades-and-helpers.md).
 
 ---
 

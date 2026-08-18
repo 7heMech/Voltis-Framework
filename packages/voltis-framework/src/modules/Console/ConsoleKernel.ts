@@ -31,7 +31,9 @@ import type { SignatureGrammarView } from "@voltis/modules/Console/Signature/Sig
 import { SignatureUsageComposer } from "@voltis/modules/Console/Signature/SignatureUsageComposer";
 import type { CommandClass } from "@voltis/modules/Console/Types/CommandClass";
 import { ExitCode } from "@voltis/modules/Console/Types/ExitCode";
-import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 import { AlreadyReportedError } from "@voltis/modules/ExceptionHandling/AlreadyReportedError";
 import { ExceptionReport } from "@voltis/modules/ExceptionHandling/ExceptionReport";
@@ -258,10 +260,62 @@ export class ConsoleKernel
             signalTrapRegistry: new SignalTrapRegistry(),
         });
 
-        const requestScopedInstanceStore = this.serviceContainer !== null
-            ? new RequestScopedInstanceStore()
+        // A command that declares itself outside the request scope (a
+        // long-running host like `serve`, whose handle() never settles)
+        // gets no store and no frame at all — a scope opened around a
+        // never-returning handler would stay active, its store never
+        // disposed, for the entire process.
+        const commandRunsInRequestScope = resolvedCommand.commandClass.runsInRequestScope !== false;
+
+        // The container factory (not a direct construction) so a disposed
+        // container fails loud here, at scope creation, exactly as it does
+        // on the HTTP channel.
+        const requestScopedInstanceStore = this.serviceContainer !== null && commandRunsInRequestScope
+            ? this.serviceContainer.createRequestScopedInstanceStore()
             : null;
 
+        // No store means no scope, for either reason — the bootless tier
+        // has no container, and a command declaring runsInRequestScope
+        // false opts out. The invocation runs frameless, and
+        // request-scoped reads inside it fail loud with their
+        // no-active-scope error.
+        if (requestScopedInstanceStore === null)
+        {
+            return await this.invokeWithinRequestScope(resolvedCommand, input, context, null);
+        }
+
+        // One command invocation is the console channel's "request": the
+        // frame spans the command handler and its exception chain, so both
+        // can reach the per-invocation store and this CommandContext
+        // ambiently, exactly as HTTP handlers reach theirs.
+        return await RequestScope.run(
+            {
+                requestScopedInstanceStore: requestScopedInstanceStore,
+                channel: RequestScopeChannel.CONSOLE,
+                channelContext: context,
+            },
+            () => this.invokeWithinRequestScope(resolvedCommand, input, context, requestScopedInstanceStore)
+        );
+    }
+
+    /**
+     * The invocation body of {@link dispatch} — the console mirror of
+     * `HttpKernel.dispatchWithinRequestScope`. Runs inside the
+     * invocation's frame on the application tier (and frameless, with a
+     * `null` store, for the bootless tier and `runsInRequestScope`
+     * opt-outs). Disposing the store in the `finally` is what ends the
+     * scope's validity — on every path, a thrown exception chain
+     * included — so a callback that outlives the invocation meets a
+     * disposed store and fails loud rather than silently spanning
+     * invocations.
+     */
+    private async invokeWithinRequestScope(
+        resolvedCommand: ResolvedCommand,
+        input: Input,
+        context: CommandContext,
+        requestScopedInstanceStore: RequestScopedInstanceStore | null
+    ): Promise<number>
+    {
         try
         {
             return await this.invoker.invoke({
@@ -295,6 +349,8 @@ export class ConsoleKernel
      * Userland exception handlers are deliberately not consulted here
      * (the resolver is bypassed by the `null` store): they interpret
      * failures of a running command, and no command was running yet.
+     * For the same reason no request scope is opened — dispatch
+     * failures render outside any frame.
      */
     private async renderDispatchFailure(
         thrown: unknown,

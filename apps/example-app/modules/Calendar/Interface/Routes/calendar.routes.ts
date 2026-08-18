@@ -6,6 +6,7 @@ import { app } from 'voltis/system';
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { CalendarController } from '@modules/Calendar/Interface/Controllers/CalendarController';
 import { Calendar, calendar } from '@modules/Calendar/Interface/Facades/Calendar';
+import { Visit, visit } from '@modules/Calendar/Interface/Facades/Visit';
 import { GetEventsQuery } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsQuery';
 import { CalendarMiddlewareAlias } from '@modules/Calendar/Interface/Middleware/CalendarMiddlewareAliases';
 
@@ -144,6 +145,28 @@ export function registerCalendarRoutes(router: Router): void
             viaCuratedStaticNarrow: await Calendar.eventsBetween(new Date('2026-06-02'), new Date('2026-06-30')),
             viaHelper: await calendar().handle(new GetEventsQuery()),
             instanceShared: (await app().container.resolve(GetEventsHandler)) === Calendar.current(),
+        });
+    });
+
+    // Request-scope showcase — the request-scoped Visit facade
+    // (Interface/Facades/Visit.ts) read three ways from a plain closure:
+    // the curated static, current(), and the camelCase helper twin. All
+    // three resolve through the request scope the kernel opens around this
+    // dispatch, so within one request every read returns the SAME
+    // CalendarVisit (one token), while a second request gets a fresh one —
+    // nothing threads request state here; the facade reaches it ambiently.
+    //   curl .../calendar-request-scope        -> { firstToken, secondToken, helperToken } (all equal)
+    //   curl again                              -> a different token
+    router.get('/calendar-request-scope', async (context) =>
+    {
+        const firstToken = await Visit.token();
+        const secondToken = (await Visit.current()).token();
+        const helperToken = (await visit()).token();
+
+        return context.response.json({
+            firstToken: firstToken,
+            secondToken: secondToken,
+            helperToken: helperToken,
         });
     });
 

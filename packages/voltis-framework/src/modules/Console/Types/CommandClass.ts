@@ -25,4 +25,5 @@ export type CommandClass = {
     readonly promptText?: Readonly<Record<string, string>>;
     readonly exceptionHandler?: ConsoleExceptionHandlerConstructor | null;
     readonly validation?: CommandValidationClass | null;
+    readonly runsInRequestScope?: boolean;
 };

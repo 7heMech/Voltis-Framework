@@ -304,34 +304,85 @@ export class ServiceContainer
         return this.registerFactoryBinding(token, factory, Lifetime.REQUEST_SCOPED);
     }
 
+    /**
+     * Whether the container holds any explicit registration for the
+     * token. Derived from {@link findRegisteredLifetime} — every
+     * registration declares a lifetime, so "registered" and "has a
+     * registered lifetime" are the same fact, and deriving one from the
+     * other keeps the resolution-precedence walk in exactly one place: a
+     * registry added to that walk is automatically visible here, and
+     * drift between the two answers is unrepresentable.
+     */
     public has(token: ServiceToken): boolean
+    {
+        return this.findRegisteredLifetime(token) !== null;
+    }
+
+    /**
+     * Report how a token is registered with the container: the declared
+     * {@link Lifetime} of its registration — `"singleton"` (one shared
+     * instance for the whole process), `"transient"` (a fresh instance on
+     * every resolve), or `"request-scoped"` (one instance per request or
+     * console command, memoised in the per-request store) — or `null`
+     * when the container holds no registration for the token at all.
+     *
+     * This is registration introspection, not resolution: nothing is
+     * constructed, and the answer comes purely from which registry owns
+     * the token. This method owns the ONE resolution-precedence walk —
+     * framework instance registry (pre-built instances, singleton by
+     * definition; that registry stores no lifetime field), then the
+     * framework factory book, then userland bindings — returning the
+     * lifetime declared by the first registration that owns the token.
+     * {@link has} derives from it.
+     *
+     * `RequestScopedServiceSlot.bind` is the canonical consumer: it fails
+     * loud at boot unless a facade's backing service is genuinely
+     * registered request-scoped, because the resolver only memoises
+     * request-scoped registrations in the per-request store — any other
+     * lifetime would silently hand out a fresh instance per call.
+     *
+     * Two edges to know:
+     * - `null` means "no explicit registration", not "unresolvable": an
+     *   unregistered concrete class still resolves through the
+     *   dependency-map fallback (transiently), but it has no *declared*
+     *   lifetime to report — inventing one here would mask exactly the
+     *   mis-registration the slot guard exists to catch.
+     * - The answer covers direct `resolve(token, …)` calls. Constructor
+     *   auto-injection re-dispatches through any binding on the concrete
+     *   class, which can honour a different lifetime than the token's own.
+     */
+    public findRegisteredLifetime(token: ServiceToken): Lifetime | null
     {
         if (typeof token === "string")
         {
             if (this.frameworkInstanceRegistry.hasTypeName(token))
             {
-                return true;
+                return Lifetime.SINGLETON;
             }
 
-            if (this.frameworkFactoryRegistrationBook.hasTypeName(token))
+            const factoryEntryForTypeName = this.frameworkFactoryRegistrationBook.findByTypeName(token);
+
+            if (factoryEntryForTypeName !== undefined)
             {
-                return true;
+                return factoryEntryForTypeName.lifetime;
             }
 
-            return this.bindingRegistry.has(token);
+            return this.bindingRegistry.findByToken(token)?.lifetime ?? null;
         }
 
         if (this.frameworkInstanceRegistry.hasConstructor(token))
         {
-            return true;
+            return Lifetime.SINGLETON;
         }
 
-        if (this.frameworkFactoryRegistrationBook.hasConstructor(token))
+        const factoryEntryForConstructor = this.frameworkFactoryRegistrationBook.findByConstructor(token);
+
+        if (factoryEntryForConstructor !== undefined)
         {
-            return true;
+            return factoryEntryForConstructor.lifetime;
         }
 
-        return this.bindingRegistry.has(token);
+        return this.bindingRegistry.findByToken(token)?.lifetime ?? null;
     }
 
     public async resolve<InstanceType>(

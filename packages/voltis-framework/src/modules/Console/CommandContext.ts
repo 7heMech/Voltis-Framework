@@ -36,6 +36,8 @@ export class CommandContext
     /** Framework-internal — the invoker disposes this after `handle()` settles. */
     public readonly signalTrapRegistry: SignalTrapRegistry;
 
+    private readonly stateMap: Map<string, unknown>;
+
     public constructor(options: CommandContextOptions)
     {
         this.commandName = options.commandName;
@@ -44,6 +46,7 @@ export class CommandContext
         this.io = options.io;
         this.application = options.application;
         this.signalTrapRegistry = options.signalTrapRegistry;
+        this.stateMap = new Map();
     }
 
     public get verbosity(): Verbosity
@@ -59,5 +62,47 @@ export class CommandContext
     public get interactive(): boolean
     {
         return this.io.interactive;
+    }
+
+    /**
+     * Get the state map for sharing data across the command run — the
+     * console analogue of the HTTP `Context` state map, visible to the
+     * command handler and its exception handlers alike.
+     */
+    public get state(): Map<string, unknown>
+    {
+        return this.stateMap;
+    }
+
+    /**
+     * Set a value in the state
+     */
+    public set<StateType>(key: string, value: StateType): void
+    {
+        this.stateMap.set(key, value);
+    }
+
+    /**
+     * Get a value from the state
+     */
+    public get<StateType>(key: string): StateType | undefined
+    {
+        return this.stateMap.get(key) as StateType | undefined;
+    }
+
+    /**
+     * Check if a key exists in the state
+     */
+    public has(key: string): boolean
+    {
+        return this.stateMap.has(key);
+    }
+
+    /**
+     * Delete a value from the state
+     */
+    public delete(key: string): boolean
+    {
+        return this.stateMap.delete(key);
     }
 }

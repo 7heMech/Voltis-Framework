@@ -1,0 +1,132 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import { NoActiveRequestScopeError } from "@voltis/modules/Container/RequestScope/Errors/NoActiveRequestScopeError";
+import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+
+/**
+ * The storage box lives on `globalThis` so every bundle copy shares ONE
+ * `AsyncLocalStorage` instance — a kernel entering a frame through one
+ * copy must be observed by a facade reading through another. The full
+ * cross-bundle rationale is documented once, on `GlobalServiceSlot`.
+ */
+const REQUEST_SCOPE_STORAGE_KEY = Symbol.for("voltis.framework.RequestScope.storage");
+
+type RequestScopeStorageBox = {
+    readonly storage: AsyncLocalStorage<RequestScopeFrame>;
+};
+
+/**
+ * The ambient carrier for per-invocation state: each kernel opens a
+ * {@link RequestScopeFrame} around one unit of work (`HttpKernel` per
+ * HTTP request, `ConsoleKernel` per command invocation), and anything
+ * running inside it — middleware, handlers, exception layers, facades,
+ * helpers — can read the frame without the store being threaded by
+ * parameter. This is what lets a static facade resolve request-scoped
+ * services without leaking state across concurrent requests.
+ *
+ * Propagation is `AsyncLocalStorage`: the frame follows the async graph
+ * of the callback across awaits, microtasks, and timers. Frames nest —
+ * a scope opened inside another (e.g. a console command dispatched from
+ * an HTTP handler via `Application.callCommand`) shadows the outer
+ * frame for its own async graph, and the outer frame is restored when
+ * the inner callback settles.
+ *
+ * Reads outside any frame fail loud through {@link requireFrame};
+ * `currentFrame()` is the soft read for consumers that own the
+ * "no scope" decision themselves — e.g. a singleton service that
+ * behaves per-request only when a scope is active (the hybrid facade
+ * pattern).
+ *
+ * Deliberately absent from `FrameworkGlobalsReset`: the storage box
+ * holds no binding state — outside `run()` it reads empty, and frames
+ * die with the async graphs that created them — so there is nothing a
+ * boot-isolation sweep could leak, and deleting the key mid-run would
+ * sever live frames from their readers.
+ */
+export abstract class RequestScope
+{
+    public static readonly displayName: string = "RequestScope";
+
+    /**
+     * Open a frame around one unit of work. The frame is visible to
+     * everything in the callback's async graph and to nothing outside
+     * it; the callback's return value (promise included) passes through
+     * unchanged, and thrown errors propagate unaltered.
+     */
+    public static run<ReturnType>(frame: RequestScopeFrame, callback: () => ReturnType): ReturnType
+    {
+        return RequestScope.readStorage().run(frame, callback);
+    }
+
+    /**
+     * The frame this async work inherited, or `null` outside any scope.
+     * A RAW read: it returns the frame even after its scope has ended
+     * (the kernel disposed the store when the handler returned), so
+     * work that outlives its invocation still sees where it came from.
+     * Pair with {@link hasActiveFrame} — or the store's own
+     * `isDisposed` — when liveness matters; callers that must have a
+     * frame use {@link requireFrame} instead.
+     */
+    public static currentFrame(): RequestScopeFrame | null
+    {
+        return RequestScope.readStorage().getStore() ?? null;
+    }
+
+    /**
+     * Whether this async work is inside a LIVE request scope: a frame
+     * is present and its store has not been disposed. This is the read
+     * hybrid consumers branch on — a frame inherited past its request's
+     * settlement (a fire-and-forget continuation outliving the
+     * response) reports `false` here even though {@link currentFrame}
+     * still returns it.
+     */
+    public static hasActiveFrame(): boolean
+    {
+        const activeFrame = RequestScope.readStorage().getStore();
+
+        return activeFrame !== undefined && activeFrame.requestScopedInstanceStore.isDisposed === false;
+    }
+
+    /**
+     * The inherited frame, failing loud when none is present. Like
+     * {@link currentFrame} this is a presence read, not a liveness
+     * read — an ended scope still returns its frame, so consumers that
+     * distinguish "ended" from "missing" (the request-scoped slot does,
+     * with its own tailored error) can layer that check themselves.
+     * Callers pass their consumer-facing surface as `accessDescription`
+     * (a facade passes its service label) so the error names what was
+     * actually invoked rather than this internal accessor.
+     */
+    public static requireFrame(options?: { readonly accessDescription?: string }): RequestScopeFrame
+    {
+        const activeFrame = RequestScope.readStorage().getStore();
+
+        if (activeFrame === undefined)
+        {
+            throw new NoActiveRequestScopeError({
+                accessDescription: options?.accessDescription ?? "RequestScope.requireFrame()",
+            });
+        }
+
+        return activeFrame;
+    }
+
+    private static readStorage(): AsyncLocalStorage<RequestScopeFrame>
+    {
+        const globalRecord = globalThis as Record<PropertyKey, unknown>;
+        const existingBox = globalRecord[REQUEST_SCOPE_STORAGE_KEY] as RequestScopeStorageBox | undefined;
+
+        if (existingBox !== undefined)
+        {
+            return existingBox.storage;
+        }
+
+        const freshBox: RequestScopeStorageBox = {
+            storage: new AsyncLocalStorage<RequestScopeFrame>(),
+        };
+
+        globalRecord[REQUEST_SCOPE_STORAGE_KEY] = freshBox;
+
+        return freshBox.storage;
+    }
+}

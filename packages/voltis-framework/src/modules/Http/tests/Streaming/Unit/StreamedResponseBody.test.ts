@@ -1,5 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
+import { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { StreamedResponseBody } from "@voltis/modules/Http/Streaming/StreamedResponseBody";
 import type { EventStreamHeartbeat } from "@voltis/modules/Http/Streaming/EventStreamHeartbeat";
@@ -1977,6 +1981,146 @@ describe("StreamedResponseBody", () =>
             {
                 restore();
             }
+        });
+    });
+
+    describe("request-scope inheritance", () =>
+    {
+        test("the producer runs inside the frame captured when the stream was armed — never the consumer's ambient scope", async () =>
+        {
+            // The explicit re-entry is the contract under test: current Bun
+            // happens to restore the construction-time async context around
+            // underlying-source callbacks, but consuming inside a DIFFERENT
+            // frame is the case native propagation cannot be trusted to
+            // decide — only the engine's own captured-frame wrap makes the
+            // arm-time frame win deterministically.
+            const armFrame: RequestScopeFrame = {
+                requestScopedInstanceStore: new RequestScopedInstanceStore(),
+                channel: RequestScopeChannel.TEST,
+                channelContext: {},
+            };
+            const consumeFrame: RequestScopeFrame = {
+                requestScopedInstanceStore: new RequestScopedInstanceStore(),
+                channel: RequestScopeChannel.TEST,
+                channelContext: {},
+            };
+
+            const observedFrames: Array<RequestScopeFrame | null> = [];
+
+            const engine = RequestScope.run(armFrame, () =>
+            {
+                return StreamedResponseBody.forCallback(async (stream) =>
+                {
+                    observedFrames.push(RequestScope.currentFrame());
+                    await stream.write("payload");
+                }, RequestAbortBroker.standalone());
+            });
+
+            await RequestScope.run(consumeFrame, async () =>
+            {
+                await drainToCompletion(engine.readable.getReader());
+            });
+
+            expect(observedFrames).toHaveLength(1);
+            expect(observedFrames[0]).toBe(armFrame);
+        });
+
+        test("with no frame at arm time the producer starts as a plain call — no frame is invented for it", async () =>
+        {
+            const observedFrames: Array<RequestScopeFrame | null> = [];
+
+            const engine = StreamedResponseBody.forCallback(async (stream) =>
+            {
+                observedFrames.push(RequestScope.currentFrame());
+                await stream.write("payload");
+            }, RequestAbortBroker.standalone());
+
+            await drainToCompletion(engine.readable.getReader());
+
+            expect(observedFrames).toEqual([null]);
+        });
+    });
+
+    describe("onRequestSettled", () =>
+    {
+        test("fires exactly once at the stream's settlement, and immediately for a listener registered after it", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            let settledNotifications = 0;
+
+            const engine = StreamedResponseBody.forCallback(async (stream) =>
+            {
+                await stream.write("payload");
+            }, broker);
+
+            engine.onRequestSettled(() =>
+            {
+                settledNotifications += 1;
+            });
+
+            expect(settledNotifications).toBe(0);
+            await drainToCompletion(engine.readable.getReader());
+            expect(settledNotifications).toBe(1);
+
+            // A listener arriving after settlement runs at once — the seam
+            // never strands late registrants.
+            engine.onRequestSettled(() =>
+            {
+                settledNotifications += 10;
+            });
+            expect(settledNotifications).toBe(11);
+        });
+
+        test("fires when the shutdown drain ends the stream — the settlement path a deploy relies on for long-lived streams", () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            let settledNotified = false;
+
+            // An armed-but-unread event stream: the producer never starts
+            // (no pull), which is exactly the state the drain can find a
+            // stream in — settlement must still be delivered.
+            const engine = StreamedResponseBody.forEventStream(async (stream) =>
+            {
+                await stream.send("never delivered");
+            }, broker, 0);
+
+            engine.onRequestSettled(() =>
+            {
+                settledNotified = true;
+            });
+
+            expect(settledNotified).toBe(false);
+            engine.endForServerShutdown();
+            expect(settledNotified).toBe(true);
+        });
+
+        test("a framework discard does not fire it — the request lives on and the listener waits for the request's own end", async () =>
+        {
+            const broker = RequestAbortBroker.standalone();
+            let settledNotified = false;
+
+            const engine = StreamedResponseBody.forCallback(async (stream) =>
+            {
+                await stream.write("never delivered");
+            }, broker);
+
+            engine.onRequestSettled(() =>
+            {
+                settledNotified = true;
+            });
+
+            // The discard sentinel ends THIS stream but not the request —
+            // the broker stays unreleased for the replacement body's own
+            // terminal state, so the listener must not fire here.
+            await engine.readable.cancel(StreamedResponseBody.bodyDiscardedReason);
+
+            expect(engine.isEnded).toBe(true);
+            expect(settledNotified).toBe(false);
+
+            // Whoever owns the replacement releases the request; only then
+            // does the settlement listener run.
+            broker.release();
+            expect(settledNotified).toBe(true);
         });
     });
 });

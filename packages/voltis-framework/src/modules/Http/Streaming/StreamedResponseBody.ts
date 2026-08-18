@@ -1,3 +1,5 @@
+import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import { RequestAbortBroker } from "@voltis/modules/Http/RequestAbortBroker";
 import { EventStreamHeartbeat } from "@voltis/modules/Http/Streaming/EventStreamHeartbeat";
 import { EventStreamWriter } from "@voltis/modules/Http/Streaming/EventStreamWriter";
@@ -33,6 +35,16 @@ export type EventStreamCallback = (stream: EventStreamWriter) => void | Promise<
  *     begins consuming the returned `Response`. A body discarded before
  *     then (HEAD, 304, error reset) runs no user code and schedules no
  *     timer.
+ *   - **The producer inherits the request scope.** The frame active when
+ *     the stream is armed (inside the handler) is captured and explicitly
+ *     re-entered around the producer's start, so request-scoped facades
+ *     and the per-request instance store stay reachable for the stream's
+ *     whole life. Explicit by design: current Bun happens to restore the
+ *     construction-time async context around underlying-source callbacks,
+ *     but no spec mandates that, and this contract must not hang on an
+ *     undocumented engine nicety. The kernel keeps the request's store
+ *     live until the stream settles by handing its disposal to
+ *     {@link onRequestSettled}.
  *   - **Mid-stream errors cannot become error responses.** By the time the
  *     producer runs, the status line and headers are committed — an HTTP
  *     fundamental, not a kernel gap. A producer failure is logged ONCE
@@ -82,6 +94,10 @@ export class StreamedResponseBody
     private pendingPullResolvers: Array<() => void>;
     private producerStarted: boolean;
     private ended: boolean;
+    // The request-scope frame active when the stream was armed (inside the
+    // handler on real traffic; null for hand-built responses armed outside
+    // any scope). Re-entered around the producer's lazy start.
+    private readonly capturedRequestScopeFrame: RequestScopeFrame | null;
 
     private constructor(
         broker: RequestAbortBroker,
@@ -97,6 +113,7 @@ export class StreamedResponseBody
         this.pendingPullResolvers = [];
         this.producerStarted = false;
         this.ended = false;
+        this.capturedRequestScopeFrame = RequestScope.currentFrame();
         this.runUserProducer = buildProducer(this);
         this.readableStream = this.buildReadable();
     }
@@ -206,6 +223,28 @@ export class StreamedResponseBody
     public get signal(): AbortSignal
     {
         return this.broker.signal;
+    }
+
+    /**
+     * Observe the request's terminal point: the listener fires exactly
+     * once, when the underlying abort broker is released — or immediately
+     * when it already has been. For a stream still backing the response
+     * that IS its settlement: producer completion, an explicit writer
+     * close, consumer cancellation (client disconnect), a heartbeat write
+     * failure, a producer failure, or the shutdown drain. A
+     * framework-DISCARDED engine (HEAD, 304, reset, body replacement) no
+     * longer backs the response and its request lives on — the listener
+     * then fires when the request itself ends, at the replacement body's
+     * own terminal state.
+     *
+     * This is the seam the kernel hands request-scope store disposal to
+     * for streamed responses, and the hook for modules holding
+     * per-request resources (e.g. a database session) that must be
+     * released when a stream outlives the handler.
+     */
+    public onRequestSettled(settledListener: () => void): void
+    {
+        this.broker.onRelease(settledListener);
     }
 
     /**
@@ -369,7 +408,7 @@ export class StreamedResponseBody
                 {
                     this.producerStarted = true;
                     this.heartbeat?.start();
-                    void this.runProducer();
+                    void this.startProducerWithinCapturedRequestScope();
                 }
 
                 this.wakePendingWriters();
@@ -390,6 +429,24 @@ export class StreamedResponseBody
             // enqueues, then waits whenever desiredSize <= 0.
             highWaterMark: 0,
         });
+    }
+
+    /**
+     * Start the producer inside the request-scope frame captured when the
+     * stream was armed, so its entire async graph — every chunk write,
+     * every awaited continuation — observes the request's frame and can
+     * resolve request-scoped services. With no captured frame (hand-built
+     * responses, arming outside any scope) the producer runs frameless,
+     * exactly as a plain call would.
+     */
+    private startProducerWithinCapturedRequestScope(): Promise<void>
+    {
+        if (this.capturedRequestScopeFrame === null)
+        {
+            return this.runProducer();
+        }
+
+        return RequestScope.run(this.capturedRequestScopeFrame, () => this.runProducer());
     }
 
     private async runProducer(): Promise<void>

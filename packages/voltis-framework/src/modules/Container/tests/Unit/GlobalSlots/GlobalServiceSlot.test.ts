@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { FacadeLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
 import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
 import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
+import { SlotKindCollisionError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import type { GlobalServiceSlotOptions } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
+import { RequestScopedServiceSlot } from "@voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
+import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 
 /**
  * `GlobalServiceSlot` is the storage primitive behind every framework
@@ -249,10 +253,14 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
 
             const box = (globalThis as Record<PropertyKey, unknown>)[
                 Symbol.for(slotKey)
-            ] as { boundService: StubService | null };
+            ] as { slotKind: string; boundService: StubService | null };
 
             expect(box).toBeDefined();
             expect(box.boundService).toBe(service);
+            // The slot-kind stamp is part of the cross-bundle contract too:
+            // it is what lets a key collision with the request-scoped
+            // sibling fail loud instead of reading across box shapes.
+            expect(box.slotKind).toBe("GlobalServiceSlot");
         });
 
         test("reset deletes the globalThis key entirely, so a freshly constructed instance sees an unbound slot", () =>
@@ -442,6 +450,65 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
         });
     });
 
+    describe("forFacade — the declared-lifetime marker", () =>
+    {
+        // Generated facades carry `public static readonly lifetime = Lifetime.…`
+        // and pass it into forFacade, so the marker and the slot primitive are
+        // two spellings of ONE declaration. The literal option type rejects a
+        // mismatch at compile time; these cases pin the runtime guard that
+        // catches plain-JavaScript callers and values forced past a cast.
+
+        test("a matching Lifetime.SINGLETON marker changes nothing — the derived key is identical to an unmarked call", () =>
+        {
+            const markedSlot = GlobalServiceSlot.forFacade<StubService>({
+                facadeName: "MarkedCart",
+                module: "Billing",
+                lifetime: Lifetime.SINGLETON,
+            });
+            slotResets.push(() => markedSlot.reset());
+
+            const boundService = new StubService("marked");
+            markedSlot.bind(boundService);
+
+            // An unmarked slot for the same facade/module names reads the
+            // same binding — proving the marker is validation only, never
+            // part of the key derivation.
+            const unmarkedTwin = makeTrackedFacadeSlot("MarkedCart", "Billing");
+            expect(unmarkedTwin.get()).toBe(boundService);
+        });
+
+        test("a request-scoped marker forced past the literal types is rejected with FacadeLifetimeMismatchError naming both sides", () =>
+        {
+            let thrown: unknown = null;
+
+            try
+            {
+                GlobalServiceSlot.forFacade<StubService>({
+                    facadeName: "Cart",
+                    module: "Billing",
+                    // @ts-expect-error — the option type only admits Lifetime.SINGLETON;
+                    // forcing the request-scoped literal past it proves the runtime guard.
+                    lifetime: Lifetime.REQUEST_SCOPED,
+                });
+            }
+            catch (constructionError)
+            {
+                thrown = constructionError;
+            }
+
+            expect(thrown).toBeInstanceOf(FacadeLifetimeMismatchError);
+
+            const mismatchError = thrown as FacadeLifetimeMismatchError;
+            expect(mismatchError.facadeName).toBe("Cart");
+            expect(mismatchError.slotKind).toBe("GlobalServiceSlot");
+            expect(mismatchError.expectedLifetime).toBe(Lifetime.SINGLETON);
+            expect(mismatchError.declaredLifetime).toBe(Lifetime.REQUEST_SCOPED);
+            // The rejection comes from the marker guard, not the name checks.
+            expect(mismatchError.message).toContain("pairs with the 'singleton' lifetime");
+            expect(mismatchError.message).toContain("GlobalServiceSlot.forFacade");
+        });
+    });
+
     describe("the serve-time write seal", () =>
     {
         // Application.run() seals the write surface once the server is
@@ -527,6 +594,51 @@ describe("GlobalServiceSlot (cross-bundle global slot primitive)", () =>
             const constructedWhileSealed = makeStubServiceSlot("voltis.test.globalServiceSlot.sealedLateConstruction");
 
             expect(() => constructedWhileSealed.bind(new StubService("late"))).toThrow(SlotSealedError);
+        });
+    });
+
+    describe("slot-kind collisions", () =>
+    {
+        test("a key already holding request-scoped recipe state fails loud on every singleton-slot access", () =>
+        {
+            // Regression: this direction previously read across the foreign
+            // box shape — boundService was undefined, so isBound() reported
+            // true and get() RETURNED undefined instead of throwing. A
+            // facade name backing both lifetimes is a wiring bug, and every
+            // access must now surface it as the typed collision error.
+            const recipeTwin = RequestScopedServiceSlot.forFacade<StubService>({
+                facadeName: "CollideBack",
+                module: "Billing",
+            });
+            slotResets.push(() => recipeTwin.reset());
+            expect(recipeTwin.isBound()).toBe(false); // claims the key with a recipe box
+
+            const singletonTwin = GlobalServiceSlot.forFacade<StubService>({
+                facadeName: "CollideBack",
+                module: "Billing",
+            });
+
+            let thrown: unknown = null;
+
+            try
+            {
+                singletonTwin.get();
+            }
+            catch (collisionThrown)
+            {
+                thrown = collisionThrown;
+            }
+
+            expect(thrown).toBeInstanceOf(SlotKindCollisionError);
+
+            const collisionError = thrown as SlotKindCollisionError;
+            expect(collisionError.expectedSlotKind).toBe("GlobalServiceSlot");
+            expect(collisionError.foundSlotKind).toBe("RequestScopedServiceSlot");
+
+            // No access path degrades: bind and isBound collide identically,
+            // so the colliding facade can never install state of its own.
+            expect(() => singletonTwin.isBound()).toThrow(SlotKindCollisionError);
+            expect(() => singletonTwin.bind(new StubService("too-late"))).toThrow(SlotKindCollisionError);
         });
     });
 

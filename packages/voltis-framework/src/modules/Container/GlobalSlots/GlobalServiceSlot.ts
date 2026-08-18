@@ -1,8 +1,11 @@
+import { FacadeLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
 import { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlots/Errors/GlobalServiceNotBoundError";
 import { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
 import { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
+import { SlotKindCollisionError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
 import { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
 import { kebabCaseSlotSegment } from "@voltis/modules/Container/GlobalSlots/Helpers/kebabCaseSlotSegment";
+import { Lifetime } from "@voltis/modules/Container/Types/Lifetime";
 
 export type GlobalServiceSlotOptions = {
     /** The `Symbol.for(...)` registry key — an explicit literal, unique per slot. */
@@ -24,6 +27,12 @@ export type FacadeSlotOptions = {
 };
 
 type SlotBox<ServiceType> = {
+    /**
+     * Stamped at box creation so a key collision with the OTHER slot
+     * kind (a facade name backing both lifetimes) fails loud on first
+     * access instead of surfacing as an undefined-property read.
+     */
+    readonly slotKind: "GlobalServiceSlot";
     boundService: ServiceType | null;
 };
 
@@ -86,6 +95,10 @@ type BindsSealedFlag = {
  *   rejects nullable type arguments), and `bind()` fails loud at
  *   runtime if a null or undefined value is forced past the types —
  *   silently accepting either would invert `isBound()` / `get()`.
+ * - Every box is stamped with its slot kind, and any access to a key
+ *   holding the request-scoped sibling's state fails loud with
+ *   `SlotKindCollisionError` — a facade name backing both lifetimes is
+ *   a wiring bug surfaced at first access, never a degraded read.
  *
  * Every option string is an explicit literal supplied by the owning
  * accessor — never derived from `constructor.name` or anything else a
@@ -120,21 +133,54 @@ export class GlobalServiceSlot<ServiceType extends {}>
      * (the `create:facade` generator writes them), so the derivation is
      * minification-safe by construction. Facades needing a bespoke key
      * or message use the raw constructor instead.
+     *
+     * The optional `lifetime` is the facade's declared-lifetime marker
+     * passed through for validation: this primitive pairs with
+     * `Lifetime.SINGLETON` only, so a facade whose marker says anything
+     * else fails loud at class-definition time instead of advertising
+     * one lifetime while delivering another. Generated facades pass
+     * their class marker (`lifetime: Cart.lifetime`) so the two
+     * spellings can never drift.
      */
-    public static forFacade<ServiceType extends {}>(options: FacadeSlotOptions): GlobalServiceSlot<ServiceType>
+    public static forFacade<ServiceType extends {}>(
+        options: FacadeSlotOptions & { readonly lifetime?: typeof Lifetime.SINGLETON }
+    ): GlobalServiceSlot<ServiceType>
     {
         const facadeSegment = kebabCaseSlotSegment(options.facadeName);
 
         if (facadeSegment.length === 0)
         {
-            throw new InvalidFacadeSlotNameError({ fieldName: "facadeName", receivedValue: options.facadeName });
+            throw new InvalidFacadeSlotNameError({
+                fieldName: "facadeName",
+                receivedValue: options.facadeName,
+                slotKind: "GlobalServiceSlot",
+            });
         }
 
         const moduleSegment = kebabCaseSlotSegment(options.module);
 
         if (moduleSegment.length === 0)
         {
-            throw new InvalidFacadeSlotNameError({ fieldName: "module", receivedValue: options.module });
+            throw new InvalidFacadeSlotNameError({
+                fieldName: "module",
+                receivedValue: options.module,
+                slotKind: "GlobalServiceSlot",
+            });
+        }
+
+        // The literal option type already rejects a mismatched marker at
+        // compile time; this guard holds the declaration against plain
+        // JavaScript callers and values forced past a cast.
+        const declaredLifetime: string | undefined = options.lifetime;
+
+        if (declaredLifetime !== undefined && declaredLifetime !== Lifetime.SINGLETON)
+        {
+            throw new FacadeLifetimeMismatchError({
+                facadeName: options.facadeName,
+                slotKind: "GlobalServiceSlot",
+                expectedLifetime: Lifetime.SINGLETON,
+                declaredLifetime: declaredLifetime,
+            });
         }
 
         return new GlobalServiceSlot<ServiceType>({
@@ -192,7 +238,11 @@ export class GlobalServiceSlot<ServiceType extends {}>
     {
         if (GlobalServiceSlot.areBindsSealed())
         {
-            throw new SlotSealedError({ serviceLabel: this.serviceLabel, attemptedAction: "bind" });
+            throw new SlotSealedError({
+                serviceLabel: this.serviceLabel,
+                attemptedAction: "bind",
+                slotKind: "GlobalServiceSlot",
+            });
         }
 
         // The generic already rejects nullable service types; this guard
@@ -203,6 +253,7 @@ export class GlobalServiceSlot<ServiceType extends {}>
             throw new NullServiceBindError({
                 serviceLabel: this.serviceLabel,
                 receivedValue: service === null ? "null" : "undefined",
+                slotKind: "GlobalServiceSlot",
             });
         }
 
@@ -238,7 +289,11 @@ export class GlobalServiceSlot<ServiceType extends {}>
     {
         if (GlobalServiceSlot.areBindsSealed())
         {
-            throw new SlotSealedError({ serviceLabel: this.serviceLabel, attemptedAction: "reset" });
+            throw new SlotSealedError({
+                serviceLabel: this.serviceLabel,
+                attemptedAction: "reset",
+                slotKind: "GlobalServiceSlot",
+            });
         }
 
         const globalRecord = globalThis as Record<PropertyKey, unknown>;
@@ -253,10 +308,23 @@ export class GlobalServiceSlot<ServiceType extends {}>
 
         if (existingBox !== undefined)
         {
+            // A box of the other slot kind at this key means one facade
+            // name is backing two lifetimes — a wiring bug that must fail
+            // loud on every access, never read across incompatible shapes.
+            if (existingBox.slotKind !== "GlobalServiceSlot")
+            {
+                throw new SlotKindCollisionError({
+                    serviceLabel: this.serviceLabel,
+                    expectedSlotKind: "GlobalServiceSlot",
+                    foundSlotKind: String((existingBox as { slotKind?: unknown }).slotKind ?? "unknown"),
+                });
+            }
+
             return existingBox;
         }
 
         const freshBox: SlotBox<ServiceType> = {
+            slotKind: "GlobalServiceSlot",
             boundService: null,
         };
 

@@ -38,6 +38,12 @@ export class LifecycleAppFixture
                     "modules/Lifecycle/Interface/Controllers/LifecycleController.ts"
                 ),
             },
+            "modules/Lifecycle/Interface/Facades/Scope.ts": {
+                copyFrom: FeatureFixtureComposer.overridePath(
+                    "http-lifecycle",
+                    "modules/Lifecycle/Interface/Facades/Scope.ts"
+                ),
+            },
             "modules/Lifecycle/Interface/Routes/lifecycle.routes.ts": {
                 copyFrom: FeatureFixtureComposer.overridePath(
                     "http-lifecycle",

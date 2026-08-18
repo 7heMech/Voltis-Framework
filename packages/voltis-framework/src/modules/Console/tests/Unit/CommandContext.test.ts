@@ -173,6 +173,54 @@ describe("CommandContext", () => {
         });
     });
 
+    describe("state map — the console analogue of the HTTP Context state", () => {
+        // A live per-invocation Map with the same semantics as the HTTP
+        // Context state map, shared by the command handler and its
+        // exception handlers for carrying computed data forward.
+
+        test("set then get round-trips a typed value, and get returns undefined for a missing key", () => {
+            const context = createContext();
+
+            context.set<number>("report.rowCount", 42);
+
+            expect(context.get<number>("report.rowCount")).toBe(42);
+            expect(context.get<string>("never.stored")).toBeUndefined();
+        });
+
+        test("state returns the live map — writes through either surface are visible on the other", () => {
+            const context = createContext();
+
+            context.set("through.context", "a");
+            context.state.set("through.map", "b");
+
+            expect(context.state.get("through.context")).toBe("a");
+            expect(context.get<string>("through.map")).toBe("b");
+        });
+
+        test("has and delete report and remove keys, with delete returning whether anything was removed", () => {
+            const context = createContext();
+
+            expect(context.has("flag")).toBe(false);
+
+            context.set("flag", true);
+            expect(context.has("flag")).toBe(true);
+
+            expect(context.delete("flag")).toBe(true);
+            expect(context.has("flag")).toBe(false);
+            expect(context.delete("flag")).toBe(false);
+        });
+
+        test("state is per-instance — two contexts never share entries", () => {
+            const firstContext = createContext();
+            const secondContext = createContext();
+
+            firstContext.set("owned.by", "first");
+
+            expect(secondContext.has("owned.by")).toBe(false);
+            expect(secondContext.state.size).toBe(0);
+        });
+    });
+
     describe("minification safety", () => {
         test("declares a displayName static naming the class as written", () => {
             expect(CommandContext.displayName).toBe("CommandContext");

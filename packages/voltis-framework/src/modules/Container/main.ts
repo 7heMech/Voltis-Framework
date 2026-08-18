@@ -12,6 +12,24 @@ export { GlobalServiceNotBoundError } from "@voltis/modules/Container/GlobalSlot
 export { InvalidFacadeSlotNameError } from "@voltis/modules/Container/GlobalSlots/Errors/InvalidFacadeSlotNameError";
 export { NullServiceBindError } from "@voltis/modules/Container/GlobalSlots/Errors/NullServiceBindError";
 export { SlotSealedError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotSealedError";
+
+// The request-scope layer sits beside it: RequestScopedServiceSlot is the
+// per-request facade primitive (bound a token + container recipe, resolved
+// through the active frame), and RequestScope.run(...) is how tests and
+// out-of-band work (queue jobs, scheduled tasks) open a frame of their own.
+// RequestScopedInstanceStore is exported as a TYPE only —
+// container.createRequestScopedInstanceStore() is the sanctioned way to
+// obtain one.
+export { RequestScopedServiceSlot } from "@voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
+export { FacadeLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/FacadeLifetimeMismatchError";
+export { RequestScopedLifetimeMismatchError } from "@voltis/modules/Container/GlobalSlots/Errors/RequestScopedLifetimeMismatchError";
+export { SlotKindCollisionError } from "@voltis/modules/Container/GlobalSlots/Errors/SlotKindCollisionError";
+export { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
+export { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+export type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
+export { NoActiveRequestScopeError } from "@voltis/modules/Container/RequestScope/Errors/NoActiveRequestScopeError";
+export { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
+export type { RequestScopedInstanceStore } from "@voltis/modules/Container/Lifetime/RequestScopedInstanceStore";
 export type { ServiceToken } from "@voltis/modules/Container/Types/ServiceToken";
 export type { ServiceConstructor } from "@voltis/modules/Container/Types/ServiceConstructor";
 export type { ServiceFactory, FactoryResolutionContext } from "@voltis/modules/Container/Types/ServiceFactory";

@@ -118,6 +118,7 @@ Beyond `signature` and `description`, a command may declare:
 | `promptText = { user: 'Which user id?' }` | Per-argument question text for auto-prompt. |
 | `validation = SendEmailsValidation` | A [`CommandValidation`](./input-and-validation.md#commandvalidation) class run before `handle()`. |
 | `exceptionHandler = RetryAdviceHandler` | A per-command [exception handler](./exception-handling.md#per-command-handlers). |
+| `runsInRequestScope = false` | Opt out of the per-invocation [request scope](../core-concepts/facades-and-helpers.md#the-request-scope). On by default — one invocation is the console channel's "request". Declare `false` only for long-running hosts whose `handle()` deliberately never settles (the framework's `serve` does): a scope around a never-returning handler would stay active for the whole process. A frameless command runs without a per-invocation store, and request-scoped reads inside it fail loud. |
 
 ## Trapping signals
 
@@ -136,6 +137,70 @@ public async handle(): Promise<void>
 ```
 
 Trappable signals: `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, `SIGUSR1`, `SIGUSR2`. Every trapped listener is removed automatically once `handle()` settles, so traps never leak into later invocations in the same process.
+
+## The invocation state map
+
+Every invocation's `CommandContext` carries a string-keyed state map — the console twin of the [HTTP `Context` state map](../core-concepts/http/context.md#the-state-map), with the identical surface. It is the sanctioned channel for carrying computed data **forward** through one invocation: the command records something once, and anything later in the same invocation — a helper the command calls, or an [exception handler](./exception-handling.md) interpreting its failure — reads it back. One `CommandContext` is created per dispatch, so the map lives and dies with the invocation; nothing leaks into the next run.
+
+```ts
+export class SyncCalendarCommand extends Command
+{
+    public static readonly signature = defineSignature('calendar:sync');
+
+    public async handle(): Promise<void>
+    {
+        this.context.set('sync.startedAt', Date.now());
+
+        let importedCount = 0;
+
+        for (const event of await this.fetchRemoteEvents())
+        {
+            await this.importEvent(event);
+            importedCount += 1;
+            this.context.set('sync.importedCount', importedCount);
+        }
+
+        this.io.success(`Imported ${importedCount} events.`);
+    }
+}
+```
+
+The full surface:
+
+| Method | Returns | Behaviour |
+| --- | --- | --- |
+| `context.set<StateType>(key, value)` | `void` | Writes `value` under `key`. The `StateType` generic types the value you store. |
+| `context.get<StateType>(key)` | `StateType \| undefined` | Reads the value back, cast to `StateType`; `undefined` when the key is absent. |
+| `context.has(key)` | `boolean` | Whether the key is present. |
+| `context.delete(key)` | `boolean` | Removes the entry; `true` if the key existed (`Map.delete` semantics). |
+| `context.state` | `Map<string, unknown>` | The raw underlying `Map`, for direct iteration or inspection. |
+
+As on HTTP, `get<StateType>` casts the stored value to the generic you pass — the map holds `unknown`, so pairing a typed `set` with a matching `get` is the contract that keeps writer and reader honest.
+
+Exception handlers receive the **same** context, which is what makes the map useful on the failure path — a handler can render how far the command got:
+
+```ts
+export class SyncFailureHandler extends ConsoleExceptionHandler
+{
+    public override report(error: unknown, context: CommandContext): ExceptionReport
+    {
+        return ExceptionReport.error('Calendar sync failed mid-import.', {
+            importedCount: context.get<number>('sync.importedCount') ?? 0,
+        });
+    }
+
+    public override async render(error: unknown, context: CommandContext): Promise<number | null>
+    {
+        const importedCount = context.get<number>('sync.importedCount') ?? 0;
+
+        context.io.error(`Sync failed after importing ${importedCount} events — the run is resumable.`);
+
+        return 1;
+    }
+}
+```
+
+The map also rides the invocation's [request scope](../core-concepts/facades-and-helpers.md#the-request-scope): the frame's `channelContext` IS this `CommandContext`, so a hybrid service consulting the ambient scope can read invocation state without the context being threaded to it. For per-invocation *services*, prefer request-scoped registrations (resolved through the container, memoised in the invocation's store) — the state map is for small computed values, not a service registry.
 
 ## Calling commands from application code
 

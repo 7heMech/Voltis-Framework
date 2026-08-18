@@ -66,4 +66,25 @@ describe("RequestScopedInstanceStore", () => {
             }).not.toThrow();
         });
     });
+
+    describe("isDisposed", () => {
+        test("reports false on a fresh store and true after dispose", () => {
+            const store = new RequestScopedInstanceStore();
+
+            expect(store.isDisposed).toBe(false);
+            store.dispose();
+            expect(store.isDisposed).toBe(true);
+        });
+
+        test("reads safely on a disposed store — the one accessor that must not throw", () => {
+            // The request-scope layer reads this getter to distinguish an
+            // ended scope from a missing one; if it threw like get/has/set,
+            // that distinction (and its tailored error) would be unreachable.
+            const store = new RequestScopedInstanceStore();
+            store.dispose();
+            store.dispose();
+
+            expect(store.isDisposed).toBe(true);
+        });
+    });
 });
