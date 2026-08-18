@@ -1007,6 +1007,53 @@ if (buildExitCode !== 0)
 
 log("Step 1 PASSED — build succeeded");
 
+// ---------------------------------------------------------------------------
+// Preflight: the example-app's instance lock must be free
+// ---------------------------------------------------------------------------
+
+// Every server this script boots (Steps 2-7 direct, Step 9 detached) claims
+// the example-app's ONE instance identity — storage/framework/server.pid and
+// the status heartbeat beside it. A live dev instance (`bun voltis serve` in
+// another tab) already holds that lock, so Step 2 would only surface the
+// contention as a ready-timeout plus a raw ServerAlreadyRunningError — and
+// Step 9's pre-clean `server:stop` would stop the DEV server mid-run.
+// Detect the contention up front through the bundle's own liveness logic
+// (`server:status` exits 0 ONLY for a live instance — the not-running and
+// stale-lock states both exit 1 and leave the lock claimable, as Step 9
+// pins) and fail with the remedy instead.
+log("Preflight — checking the example-app instance lock is free");
+
+const preflightStatusProcess = Bun.spawn(
+    ["bun", bundlePath, "server:status", "--no-ansi"],
+    {
+        cwd: exampleAppBasePath,
+        env: { ...process.env, APP_PORT: "0", APP_HOSTNAME: "127.0.0.1" },
+        stdout: "pipe",
+        stderr: "pipe",
+    }
+);
+
+const preflightStatusStdout = await new Response(preflightStatusProcess.stdout).text();
+const preflightStatusExitCode = await preflightStatusProcess.exited;
+
+if (preflightStatusExitCode === 0)
+{
+    // The status render is a full box — lift just the pid for the message
+    // (digits only, so the interpolation is inherently terminal-safe).
+    const livePidMatch = preflightStatusStdout.match(/pid (\d+)/);
+    const livePidDetail = livePidMatch === null ? "" : ` (pid ${livePidMatch[1]})`;
+
+    fail(
+        `a live instance of the example-app${livePidDetail} holds the instance lock — probably a dev ` +
+        "`bun voltis serve` in another tab. This script boots and manages its own instances of this app, " +
+        "so the two cannot run side by side (Step 9's pre-clean server:stop would stop YOUR server). " +
+        "Stop it first — Ctrl+C the serve tab, or `bun voltis server:stop` for a detached instance — " +
+        "then re-run."
+    );
+}
+
+log("Preflight PASSED — no live instance holds the lock");
+
 const directSmokeTests: readonly SmokeTest[] = [
     {
         description: "GET /api/calendar/ returns 200 with route and message fields",
