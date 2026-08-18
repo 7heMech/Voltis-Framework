@@ -13,11 +13,13 @@ export class RequestScopeEndedError extends Error
     public constructor(options: { readonly serviceLabel: string })
     {
         super(
-            `${options.serviceLabel} was read after its request scope ended — the handler already ` +
-            "returned and the per-request store was disposed. This typically means a streaming producer " +
-            "(an SSE or streamed-response body runs after the handler settles) or another deferred " +
-            "callback outlived the invocation; the request scope is valid only until the handler " +
-            "returns. Resolve the service before returning the streamed response and close over it, or " +
+            `${options.serviceLabel} was read after its request scope ended — the request settled and ` +
+            "its per-request store was disposed. The scope lives until the request settles: when the " +
+            "handler returns for buffered responses, when the stream closes, errors, or the client " +
+            "disconnects for streamed ones (a streaming producer keeps a live scope for the stream's " +
+            "whole life), and when the invocation completes for console commands. This read came from " +
+            "work that outlived the request — a detached timer, a fire-and-forget task, or code running " +
+            "after the stream ended. Resolve services while the request is live and close over them, or " +
             "capture the values you need up front."
         );
         this.name = "RequestScopeEndedError";

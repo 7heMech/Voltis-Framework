@@ -38,6 +38,23 @@ export function registerLifecycleRoutes(router: Router): void
         return context.response.json({ firstToken: firstToken, secondToken: secondToken });
     });
 
+    // GET /facade-stream — a server-sent event stream whose producer reads
+    // the request-scoped Scope facade twice around a pause. The producer
+    // only starts once the client consumes — after the handler has already
+    // returned — so both reads exercise the stream's live request scope
+    // over the real transport.
+    router.get("/facade-stream", (context) => {
+        return context.response.eventStream(async (stream) => {
+            const openingToken = (await Scope.current()).token();
+            await stream.send({ token: openingToken }, { event: "opening" });
+
+            await new Promise<void>((resolve) => setTimeout(resolve, 20));
+
+            const closingToken = (await Scope.current()).token();
+            await stream.send({ token: closingToken }, { event: "closing" });
+        }, { heartbeatIntervalMs: 0 });
+    });
+
     // GET /deliberate-status — a deliberate non-200 status over the wire.
     router.get("/deliberate-status", LifecycleController.deliberateStatus);
 }

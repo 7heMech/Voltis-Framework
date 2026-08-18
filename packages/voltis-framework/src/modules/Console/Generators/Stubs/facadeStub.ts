@@ -112,8 +112,9 @@ type {{ className }}Service = object;
  * Reads resolve through the active request scope: within one request or
  * console command every call returns the same instance, concurrent
  * invocations never observe each other's, and a call outside any scope
- * — or after the handler has returned (e.g. from a streaming producer)
- * — fails loud rather than leaking across invocations.
+ * — or after the request has settled (streamed responses settle when
+ * the stream ends, so producers keep a live scope) — fails loud rather
+ * than leaking across invocations.
  */
 export abstract class {{ className }}
 {

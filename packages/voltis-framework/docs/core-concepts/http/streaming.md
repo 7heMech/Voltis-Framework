@@ -120,6 +120,37 @@ One trade to know about: piping **primes the chain** — the producer starts and
 
 One measurement caveat: `RequestLoggingMiddleware` durations (and any timing middleware) measure **time to headers**, not the stream's lifetime — the middleware stack has long unwound by the time the last chunk flows.
 
+## Streamed responses and the request scope
+
+A streaming producer is a full citizen of its request's [request scope](../facades-and-helpers.md#the-request-scope). The frame active when the stream is armed — inside the handler — is captured and re-entered around the producer's start, and the kernel keeps the request's per-request store live until the stream settles. Request-scoped facades and request-scoped services therefore resolve the **same per-request instances** inside the producer as in the handler or middleware, for the stream's whole life:
+
+```typescript
+// Illustrative — Visit is a request-scoped facade (create:facade --request-scoped).
+router.get('/live-dashboard', (context) => {
+    return context.response.eventStream(async (stream) => {
+        // The same per-request instance the handler and middleware saw —
+        // the producer runs inside the request's own scope.
+        const visit = await Visit.current();
+
+        for await (const metric of metricsFeed(stream.signal)) {
+            await stream.send({ metric: metric, visitor: visit.visitorId });
+        }
+    });
+});
+```
+
+The scope settles **with the stream** — whichever comes first:
+
+- the producer completes (the stream auto-closes),
+- the producer calls `stream.close()` explicitly,
+- the client disconnects (consumer cancellation or a failed [heartbeat](./server-sent-events.md#heartbeats)),
+- the producer [fails mid-stream](#when-a-producer-fails-mid-stream), or
+- the server [drains for shutdown](#what-happens-on-server-shutdown).
+
+At that point the request is over: its store is disposed, and a request-scoped read from work that outlives the stream fails loud with `RequestScopeEndedError` — including reads after your own `close()` call, so do scoped work *before* closing. Observing "the client is gone" stays the job of [`stream.signal`](#the-client-disconnect-signal); normal completion just ends the scope quietly.
+
+A request whose armed stream never reaches the wire — a `HEAD` request, an error thrown after arming — settles immediately when the handler returns, exactly like a buffered response: the producer never ran, so there is nothing to wait for.
+
 ## Idle timeouts
 
 Bun closes idle connections after 10 seconds by default. The framework disables that timeout for the specific requests whose response is a stream, so a quiet stream is not killed mid-flight — buffered requests keep the normal timeout. Reverse proxies impose their own read timeouts on top; see [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) for the deployment picture, and [heartbeats](./server-sent-events.md#heartbeats) for how event streams stay alive through them.
@@ -155,6 +186,7 @@ All streaming errors extend the `HttpStreamingError` base (itself extending `Err
 - [Server-sent events](./server-sent-events.md) — the event-framed layer on top of streaming: `eventStream()`, ids and reconnection, heartbeats, and the proxy-safe defaults.
 - [Request body streaming](./request-body-streaming.md) — the inbound sibling: `request.bodyStream()`, the one-shot consumption contract, per-chunk size caps, and the echo composition with `stream()`.
 - [Middleware](../middleware.md) — the stack streamed responses move through; see [Middleware and streamed responses](#middleware-and-streamed-responses) for what composes.
+- [Facades & Helpers — request-scoped facades](../facades-and-helpers.md#request-scoped-facades) — the facade family producers can keep using mid-stream; see [Streamed responses and the request scope](#streamed-responses-and-the-request-scope).
 - [Response](./response.md) — the buffered body helpers this page extends, and the raw `setBody()` escape hatch's home.
 - [Request](./request.md) — `context.request.signal` alongside the rest of the request surface.
 - [HTTP server — Streaming and long-lived connections](../../servers/http.md#streaming-and-long-lived-connections) — idle timeouts, proxy buffering, and running streams behind Nginx.

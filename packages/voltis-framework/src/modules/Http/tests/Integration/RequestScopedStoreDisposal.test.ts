@@ -11,10 +11,14 @@ import { createJsonRequestContext } from "@voltis/modules/Testing/Internal/Http/
 /**
  * Pins the per-request lifetime of the request-scoped instance store created in
  * `HttpKernel.handle()`. The kernel creates exactly one store at the top of
- * `handle()` and disposes it in a `finally` block, so disposal must happen
- * exactly once on EVERY exit path — the successful return and the error catch
- * alike. A store leaked across a thrown request would accumulate per-request
- * instances over the life of the server.
+ * `handle()` and settles the scope in a `finally` block: buffered responses —
+ * every case in this suite — dispose the store there, so disposal must happen
+ * exactly once on EVERY buffered exit path, the successful return and the
+ * error catch alike. (A response leaving with a pending streamed body defers
+ * disposal to the stream's settlement instead — pinned in
+ * `Streaming/Integration/StreamingRequestScope.test.ts`.) A store leaked
+ * across a thrown request would accumulate per-request instances over the
+ * life of the server.
  *
  * The store interface the kernel depends on is small: it calls
  * `createRequestScopedInstanceStore()` once and `dispose()` once. This suite

@@ -149,7 +149,10 @@ export class HttpKernel
      * transforms, route handlers, every exception layer, response
      * finalisation — runs inside the frame, so request-scoped facades
      * and `RequestScope.currentFrame()` observe this request's store and
-     * `Context` without either being threaded by parameter.
+     * `Context` without either being threaded by parameter. A streamed
+     * response extends the scope past this method's return: its producer
+     * runs inside the same frame and the store stays live until the
+     * stream settles (see {@link settleRequestScope}).
      */
     public async handle(context: Context): Promise<Response>
     {
@@ -167,11 +170,15 @@ export class HttpKernel
 
     /**
      * The body of {@link handle}, running inside the request-scope
-     * frame. Disposing the store in the `finally` is what ends the
-     * scope's validity: the frame itself lives on in any async work that
-     * outlives the handler (e.g. a streaming producer), where the
-     * disposed store makes request-scoped reads fail loud rather than
-     * silently span invocations.
+     * frame. The `finally` ends the scope's validity at the right
+     * moment for the response kind: buffered responses dispose the
+     * store immediately, while a response leaving with a pending
+     * streamed body hands disposal to the stream's settlement so its
+     * producer keeps a live scope (see {@link settleRequestScope}).
+     * Once the store IS disposed, the frame lives on in any async work
+     * that outlives the scope, where the disposed store makes
+     * request-scoped reads fail loud rather than silently span
+     * invocations.
      */
     private async dispatchWithinRequestScope(
         context: Context,
@@ -399,8 +406,43 @@ export class HttpKernel
         }
         finally
         {
-            requestScopedInstanceStore.dispose();
+            this.settleRequestScope(context, requestScopedInstanceStore);
         }
+    }
+
+    /**
+     * End the request scope's validity at the moment the request truly
+     * settles. For buffered responses — and for any request whose armed
+     * stream was discarded (HEAD, error reset) or already ended — that
+     * moment is now: the handler has returned and nothing else may
+     * legitimately read request-scoped state, so the store is disposed
+     * immediately.
+     *
+     * A response leaving the kernel with a PENDING framework stream is
+     * different: its producer has not even started yet (the first
+     * consumer pull starts it, after this method runs) and it runs
+     * inside this request's frame. Disposal is handed to the stream's
+     * settlement — producer completion, explicit close, client
+     * disconnect, heartbeat failure, producer failure, or the shutdown
+     * drain — each of which releases the request exactly once, so
+     * dispose-exactly-once is preserved. A pending stream that is never
+     * consumed has no settlement; its store is simply collected with it
+     * (a real server always consumes, cancels, or drains).
+     */
+    private settleRequestScope(
+        context: Context,
+        requestScopedInstanceStore: RequestScopedInstanceStore
+    ): void
+    {
+        const streamedBodyEngine = context.response.streamedBodyEngine;
+
+        if (streamedBodyEngine !== null && streamedBodyEngine.isEnded === false)
+        {
+            streamedBodyEngine.onRequestSettled(() => requestScopedInstanceStore.dispose());
+            return;
+        }
+
+        requestScopedInstanceStore.dispose();
     }
 
     /**

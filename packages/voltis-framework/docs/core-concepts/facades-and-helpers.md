@@ -256,6 +256,8 @@ public override async boot(container: ServiceContainer): Promise<void>
 
 The per-request instance lives in the **request scope**: an ambient frame the HTTP kernel opens around every request dispatch, carrying that request's per-request instance store and its `Context`. The frame follows the request's async work automatically — middleware, route handlers (plain closures included — nothing threads a store into them), and every exception-handling layer all observe the same scope, so every read within one request lands on one instance.
 
+Streamed responses extend the scope past the handler's return: the producer of `response.stream(...)` / `response.eventStream(...)` runs inside the request's own frame, and the store stays live until the stream settles — so `await Visit.current()` works mid-stream exactly as it does in the handler. See [Streaming — the request scope](./http/streaming.md#streamed-responses-and-the-request-scope).
+
 The console channel has the same shape: one command invocation is the console channel's "request", with its own scope carrying the invocation's store and `CommandContext`. A request-scoped facade works identically inside a command handler. The one carve-out is long-running hosts: a command declaring `runsInRequestScope = false` (the framework's `serve` does — its handler deliberately never settles) runs with no scope at all, because a scope around a never-returning handler would stay active for the whole process. Inside a served process, each HTTP request still gets its own frame from the HTTP kernel.
 
 ### The validity window — fail loud, never leak
@@ -264,7 +266,7 @@ A request-scoped read has three ways to be unavailable, and each fails loud with
 
 - **No recipe bound** — `GlobalServiceNotBoundError`, exactly like an unbound singleton facade.
 - **No active scope** — `NoActiveRequestScopeError`. Code running outside any request or command (module boot, a detached callback invoked later) has no per-request store to resolve against. Out-of-band work opens its own scope — see below.
-- **The scope has ended** — `RequestScopeEndedError`. The scope is valid **until the handler returns**; the kernel then disposes the request's store. Async work started inside the request that outlives the handler — a streaming (SSE) producer is the typical case — still observes the frame, but its store is gone, and the read explains exactly that. Resolve what a streamed response needs *before* returning it and close over the values.
+- **The scope has ended** — `RequestScopeEndedError`. The scope lives **exactly as long as the request**: a buffered response settles when the handler returns; a streamed response settles when the stream ends (its producer keeps a live scope for the stream's whole life — see [the request scope](#the-request-scope) above). Only work that outlives that settlement — a fire-and-forget continuation, a detached timer, code after the stream closed — still observes the frame with its store gone, and the read explains exactly that. Resolve services while the request is live and close over them.
 
 `tryGet()` is the soft read: `null` across all three modes, for callers that own the "not available" decision themselves.
 
@@ -290,7 +292,7 @@ await RequestScope.run(
 );
 ```
 
-The two reads differ deliberately: `RequestScope.hasActiveFrame()` reports whether this code is inside a **live** scope (a frame is present *and* its store has not been disposed), while `RequestScope.currentFrame()` is a raw read that returns the frame even after its scope has ended — async work that outlives the handler still sees where it came from. Branch on `hasActiveFrame()`; inspect with `currentFrame()`.
+The two reads differ deliberately: `RequestScope.hasActiveFrame()` reports whether this code is inside a **live** scope (a frame is present *and* its store has not been disposed), while `RequestScope.currentFrame()` is a raw read that returns the frame even after its scope has ended — async work that outlives the settled request still sees where it came from. Branch on `hasActiveFrame()`; inspect with `currentFrame()`.
 
 ### Hybrid facades — a singleton that consults the scope
 
@@ -316,7 +318,7 @@ if (RequestScope.hasActiveFrame())
 }
 ```
 
-`hasActiveFrame()` is the load-bearing guard: it is `false` both outside any scope *and* inside a frame whose invocation is already over (a producer outliving its handler), so the hybrid never touches a disposed store.
+`hasActiveFrame()` is the load-bearing guard: it is `false` both outside any scope *and* inside a frame whose request has already settled (a continuation outliving its request), so the hybrid never touches a disposed store.
 
 Narrow `channelContext` by checking `frame.channel` first and casting — `RequestScopeChannel.HTTP` means the HTTP `Context`, `RequestScopeChannel.CONSOLE` the console `CommandContext`. Never narrow with `instanceof`: production bundles can carry more than one physical copy of a class, so class identity is not a reliable discriminant — the channel string is.
 
@@ -337,7 +339,7 @@ Request-scoped facades use the sibling primitive, **`RequestScopedServiceSlot`**
 | Method | Behaviour |
 | --- | --- |
 | `bind(token, container)` | Installs the recipe. Fails loud at bind time when the token's registration is not request-scoped (`RequestScopedLifetimeMismatchError`); nullish arguments forced past the types throw `NullServiceBindError`; sealed while serving (`SlotSealedError`). |
-| `get()` | Async — resolves the token through the active scope's per-request store. Throws `GlobalServiceNotBoundError` (no recipe), `NoActiveRequestScopeError` (no scope), or `RequestScopeEndedError` (the handler already returned). |
+| `get()` | Async — resolves the token through the active scope's per-request store. Throws `GlobalServiceNotBoundError` (no recipe), `NoActiveRequestScopeError` (no scope), or `RequestScopeEndedError` (the request already settled). |
 | `tryGet()` | Async — the instance, or `null` across all three unavailability modes. |
 | `isBound()` | Whether a recipe is installed — bind-state, deliberately independent of whether a scope is active. |
 | `reset()` | Clears the recipe; sealed while serving (`SlotSealedError`). |

@@ -515,11 +515,12 @@ describe("RequestScopedServiceSlot (request-scoped facade primitive)", () => {
             expect(scopeError.message).toContain("RequestScope.run(...)");
         });
 
-        test("a bound slot read inside a frame whose store is disposed fails with RequestScopeEndedError naming the streaming cause", async () => {
-            // The streaming contract: the scope is valid until the handler
-            // returns. A producer that outlives the handler still sees the
-            // frame, but its store is disposed — and the read must explain
-            // that, not throw the bare store error or resolve fresh.
+        test("a bound slot read inside a frame whose store is disposed fails with RequestScopeEndedError naming the settled scope", async () => {
+            // The ended-scope contract: a frame outlives its store when work
+            // continues past the request's settlement — a fire-and-forget
+            // continuation, never a streaming producer (those keep a live
+            // store until the stream settles). The read must explain the
+            // settled scope, not throw the bare store error or resolve fresh.
             const container = createContainerWithScopedSession();
             const slot = makeTrackedFacadeSlot<ScopedSession>("Cart", "Billing");
             slot.bind(ScopedSession, container);
@@ -545,7 +546,7 @@ describe("RequestScopedServiceSlot (request-scoped facade primitive)", () => {
             const endedError = thrown as RequestScopeEndedError;
             expect(endedError.serviceLabel).toBe("Cart.*");
             expect(endedError.message).toContain("was read after its request scope ended");
-            expect(endedError.message).toContain("streaming producer");
+            expect(endedError.message).toContain("work that outlived the request");
         });
     });
 

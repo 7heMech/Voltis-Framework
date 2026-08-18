@@ -35,7 +35,7 @@ export class RequestScopedInstanceStore
 
     /**
      * Whether {@link dispose} has run. Read by the request-scope layer to
-     * distinguish an ended scope (the handler already returned) from a
+     * distinguish an ended scope (the request already settled) from a
      * missing one, so each failure surfaces with its own explanation.
      */
     public get isDisposed(): boolean

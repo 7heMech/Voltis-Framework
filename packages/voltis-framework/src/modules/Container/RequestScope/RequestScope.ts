@@ -75,9 +75,10 @@ export abstract class RequestScope
     /**
      * Whether this async work is inside a LIVE request scope: a frame
      * is present and its store has not been disposed. This is the read
-     * hybrid consumers branch on — a frame inherited past the end of
-     * its invocation (a producer outliving the handler) reports
-     * `false` here even though {@link currentFrame} still returns it.
+     * hybrid consumers branch on — a frame inherited past its request's
+     * settlement (a fire-and-forget continuation outliving the
+     * response) reports `false` here even though {@link currentFrame}
+     * still returns it.
      */
     public static hasActiveFrame(): boolean
     {

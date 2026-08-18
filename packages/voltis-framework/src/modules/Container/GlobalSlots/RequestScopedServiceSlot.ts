@@ -56,10 +56,12 @@ type RecipeBox<ServiceType extends {}> = {
  *   bound ({@link GlobalServiceNotBoundError}), no active frame
  *   ({@link NoActiveRequestScopeError} via `RequestScope.requireFrame`),
  *   and a frame whose store is already disposed
- *   ({@link RequestScopeEndedError} — typically a streaming producer
- *   outliving its handler). Within one frame, repeated `get()` calls
- *   return the same instance (store memoisation); across frames,
- *   instances are independent.
+ *   ({@link RequestScopeEndedError} — work that outlived the request's
+ *   settlement, e.g. a fire-and-forget continuation; streaming
+ *   producers are NOT this case — their scope lives until the stream
+ *   settles). Within one frame, repeated `get()` calls return the same
+ *   instance (store memoisation); across frames, instances are
+ *   independent.
  * - `tryGet()` returns `null` for all three unavailability modes — for
  *   consumers that own the "not available" decision themselves.
  *   Resolution failures still propagate.

@@ -30,10 +30,12 @@ import { createJsonRequestContext } from "@voltis/modules/Testing/Internal/Http/
  * The HTTP kernel's request scope: one frame per request, carrying that
  * request's Context and the kernel's own per-request store, spanning
  * global middleware, plain route closures, and the global exception
- * layer. Also pins the two deferred-callback contracts that bound the
- * streaming validity window: an in-frame continuation that outlives the
- * handler fails with the ended-scope error, and a detached closure
- * invoked later fails with the no-active-scope error.
+ * layer. Also pins the two deferred-callback contracts that bound a
+ * buffered request's scope: an in-frame continuation that outlives the
+ * response fails with the ended-scope error, and a detached closure
+ * invoked later fails with the no-active-scope error. (Streamed
+ * responses settle later — their scope lives until the stream ends,
+ * pinned in the Streaming integration suite.)
  */
 
 class ScopedSession
@@ -384,12 +386,14 @@ describe("HttpKernel request scope (integration)", () => {
         expect(await secondResponse.json()).toEqual({ stable: true });
     });
 
-    test("an in-frame continuation that outlives the handler fails with the ended-scope error — the streaming validity window", async () => {
-        // The SSE-producer shape: async work started inside the request keeps
-        // the frame through AsyncLocalStorage propagation, but by the time it
-        // runs the kernel's finally has disposed the store. The read must
-        // surface the ended-scope explanation, never resolve a fresh
-        // instance that silently spans invocations.
+    test("an in-frame continuation that outlives a buffered request fails with the ended-scope error — the scope settles with the response", async () => {
+        // The fire-and-forget shape: async work started inside the request
+        // keeps the frame through AsyncLocalStorage propagation, but for a
+        // buffered response the kernel disposes the store as the handler
+        // returns. The read must surface the ended-scope explanation, never
+        // resolve a fresh instance that silently spans invocations. (A
+        // streaming producer is NOT this shape — its scope lives until the
+        // stream settles, pinned in StreamingRequestScope.test.ts.)
         const container = createContainerWithScopedSession();
         sessionSlot.bind(ScopedSession, container);
 
@@ -424,7 +428,7 @@ describe("HttpKernel request scope (integration)", () => {
 
         expect(thrown).toBeInstanceOf(RequestScopeEndedError);
         expect((thrown as RequestScopeEndedError).serviceLabel).toBe("session() / ScopedSession");
-        expect((thrown as RequestScopeEndedError).message).toContain("streaming producer");
+        expect((thrown as RequestScopeEndedError).message).toContain("work that outlived the request");
 
         // The continuation still inherits the frame, but the liveness read
         // reports the scope as over — the distinction hybrid consumers

@@ -14,8 +14,10 @@ import { CalendarVisit } from '@modules/Calendar/Application/Services/CalendarVi
  * *recipe* (token + container), never an instance: every read resolves
  * through the active request scope, so within one request each call
  * returns the same `CalendarVisit`, concurrent requests never observe
- * each other's, and a read outside any scope — or after the handler has
- * returned — fails loud rather than leaking across invocations. The
+ * each other's, and a read outside any scope — or after the request has
+ * settled (streamed responses settle when the stream ends, so producers
+ * keep a live scope) — fails loud rather than leaking across
+ * invocations. The
  * `lifetime` marker and the slot primitive are validated against each
  * other at class-definition time. See
  * docs/core-concepts/facades-and-helpers.md.

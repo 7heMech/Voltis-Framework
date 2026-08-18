@@ -12,8 +12,9 @@ at boot). The kernel wraps each request in a fresh per-request dependency scope,
 runs a fixed sequence of gates (forwarded-header firewall → routing → CORS →
 body-size limit), then drives the request through the **middleware onion** to
 the route handler, and finally serialises the response. Anything thrown along
-the way unwinds into a three-layer exception pipeline. The per-request scope is
-always disposed at the end, success or failure.
+the way unwinds into a three-layer exception pipeline. The per-request scope
+always settles, success or failure — as the kernel returns for buffered
+responses, or when the stream ends for streamed ones.
 
 ## Where a request enters
 
@@ -74,9 +75,12 @@ carries the per-request [state map](../core-concepts/http/context.md). One
    headers with the body stripped; otherwise the response is converted to a Bun
    `Response`.
 9. **On a throw — the exception pipeline** (next section).
-10. **Always — dispose the per-request scope.** The request-scoped instance
-    store is disposed in a `finally`, so per-request services are released on
-    every path, including errors.
+10. **Always — settle the per-request scope.** A `finally` ends the scope on
+    every path, including errors. Buffered responses dispose the request-scoped
+    instance store immediately; a response leaving with a pending
+    [streamed body](../core-concepts/http/streaming.md) hands disposal to the
+    stream's settlement instead, so its producer keeps a live scope until the
+    stream closes, errors, or the client disconnects.
 
 ## The middleware onion
 
@@ -142,8 +146,8 @@ responses so a failed request is still answered correctly cross-origin. See
 
 The request-scoped instance store opened in step 1 is the lifetime boundary for
 request-scoped services: each request gets its own instances, and they are
-disposed when the request ends. This is why request-scoped state never bleeds
-between concurrent requests, and why the dispose in step 10 is unconditional.
+disposed when the request settles. This is why request-scoped state never bleeds
+between concurrent requests, and why the settle in step 10 runs on every path.
 
 The kernel also publishes the store **ambiently** for the whole dispatch: it
 wraps every request in a request-scope frame (`AsyncLocalStorage`) carrying the
@@ -151,11 +155,19 @@ store and the request's `Context`, so middleware, plain route closures, and
 every exception-handling layer observe the same scope without it being threaded
 by parameter — the mechanism behind
 [request-scoped facades](../core-concepts/facades-and-helpers.md#request-scoped-facades).
-The unconditional dispose is what ends the scope's validity: async work that
-outlives the handler (a streaming producer, a deferred callback) still sees the
-frame, but a request-scoped read there fails loud with `RequestScopeEndedError`
-— the scope is valid until the handler returns, never silently longer. The four
-resolution paths and how request scope fits them are covered in
+
+**The scope lives exactly as long as the request.** For a buffered response
+that is until the handler returns — the kernel disposes the store as it hands
+the response back. For a [streamed response](../core-concepts/http/streaming.md)
+the request is not over when the handler returns: the producer runs inside the
+request's own frame (captured when the stream was armed and re-entered around
+its start), and the store stays live until the stream settles — producer
+completion, an explicit close, a client disconnect, or the shutdown drain.
+Disposal is what ends the scope's validity either way: work that outlives the
+settled request (a fire-and-forget continuation, a detached timer) still sees
+the frame, but a request-scoped read there fails loud with
+`RequestScopeEndedError` — never silently longer. The four resolution paths and
+how request scope fits them are covered in
 [Dependency injection](./dependency-injection.md).
 
 ---
