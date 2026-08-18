@@ -12,6 +12,7 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
 import { GlobalServiceSlot } from "@voltis/modules/Container/GlobalSlots/GlobalServiceSlot";
 import { RequestScopedServiceSlot } from "@voltis/modules/Container/GlobalSlots/RequestScopedServiceSlot";
 import { NoActiveRequestScopeError } from "@voltis/modules/Container/RequestScope/Errors/NoActiveRequestScopeError";
+import { RequestScopeEndedError } from "@voltis/modules/Container/RequestScope/Errors/RequestScopeEndedError";
 import { RequestScope } from "@voltis/modules/Container/RequestScope/RequestScope";
 import type { RequestScopeFrame } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
 import { RequestScopeChannel } from "@voltis/modules/Container/RequestScope/RequestScopeFrame";
@@ -22,10 +23,13 @@ import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Con
 /**
  * The console kernel's request scope: one frame per command invocation,
  * carrying that invocation's store and CommandContext, spanning the
- * command handler and its exception chain — with the bootless tier
- * deliberately frameless and the disposed-container guard failing loud
- * at scope creation (the store now comes from the container factory,
- * matching the HTTP channel).
+ * command handler and its exception chain (whose store stays LIVE for
+ * scoped reads) — with the bootless tier deliberately frameless and the
+ * disposed-container guard failing loud at scope creation (the store
+ * comes from the container factory, matching the HTTP channel). The
+ * HTTP suite's concurrency and deferred-callback twins live here too:
+ * concurrent invocations stay isolated, and an in-frame continuation
+ * that outlives its invocation fails with the ended-scope error.
  */
 
 class ScopedSession
@@ -102,6 +106,49 @@ class LongRunningProbeCommand extends Command
     }
 }
 
+class StaggeredSessionCommand extends Command
+{
+    public static readonly signature = defineSignature("scope:staggered");
+
+    public static invocationRecords: Array<{ readonly first: ScopedSession; readonly second: ScopedSession }> = [];
+
+    public async handle(): Promise<void>
+    {
+        const first = await sessionSlot.get();
+
+        // Yield long enough for a concurrently dispatched invocation to
+        // run between this invocation's two reads.
+        await waitMilliseconds(15);
+
+        const second = await sessionSlot.get();
+
+        StaggeredSessionCommand.invocationRecords.push({ first: first, second: second });
+    }
+}
+
+class DeferredReadCommand extends Command
+{
+    public static readonly signature = defineSignature("scope:deferred");
+
+    public static delayedRead: Promise<ScopedSession> | null = null;
+    public static livenessObservedAfterDispatch: Array<{ readonly framePresent: boolean; readonly scopeLive: boolean }> = [];
+
+    public handle(): void
+    {
+        DeferredReadCommand.delayedRead = (async () =>
+        {
+            await waitMilliseconds(25);
+
+            DeferredReadCommand.livenessObservedAfterDispatch.push({
+                framePresent: RequestScope.currentFrame() !== null,
+                scopeLive: RequestScope.hasActiveFrame(),
+            });
+
+            return sessionSlot.get();
+        })();
+    }
+}
+
 class ScopeChainProbeError extends Error
 {
     public static readonly displayName: string = "ScopeChainProbeError";
@@ -124,6 +171,8 @@ class ExplodingScopedCommand extends Command
 }
 
 let frameSeenByExceptionHandler: RequestScopeFrame | null = null;
+let scopeWasLiveInExceptionHandler: boolean | null = null;
+const sessionsSeenByExceptionHandler: ScopedSession[] = [];
 
 class FrameObservingHandler extends ConsoleExceptionHandler
 {
@@ -135,6 +184,11 @@ class FrameObservingHandler extends ConsoleExceptionHandler
     public override async render(): Promise<number | null>
     {
         frameSeenByExceptionHandler = RequestScope.currentFrame();
+        scopeWasLiveInExceptionHandler = RequestScope.hasActiveFrame();
+        // A real scoped read, not just frame presence: this rejects — and
+        // the dispatch fails — if the store were disposed before the
+        // exception chain runs.
+        sessionsSeenByExceptionHandler.push(await sessionSlot.get());
 
         return 42;
     }
@@ -206,6 +260,11 @@ async function captureRejection(pendingRead: Promise<unknown>): Promise<unknown>
     throw new Error("Expected the promise to reject, but it resolved.");
 }
 
+function waitMilliseconds(milliseconds: number): Promise<void>
+{
+    return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
 describe("ConsoleKernel request scope (integration)", () => {
     beforeEach(() => {
         ScopeProbeCommand.observedFrames = [];
@@ -215,7 +274,12 @@ describe("ConsoleKernel request scope (integration)", () => {
         ClosureCapturingCommand.capturedRead = null;
         LongRunningProbeCommand.observedFrames = [];
         LongRunningProbeCommand.observedLiveScopes = [];
+        StaggeredSessionCommand.invocationRecords = [];
+        DeferredReadCommand.delayedRead = null;
+        DeferredReadCommand.livenessObservedAfterDispatch = [];
         frameSeenByExceptionHandler = null;
+        scopeWasLiveInExceptionHandler = null;
+        sessionsSeenByExceptionHandler.length = 0;
     });
 
     afterEach(() => {
@@ -294,10 +358,18 @@ describe("ConsoleKernel request scope (integration)", () => {
         expect((thrown as NoActiveRequestScopeError).accessDescription).toBe("session() / ScopedSession");
     });
 
-    test("the exception chain runs inside the frame — a userland console handler observes the console scope", async () => {
+    test("the exception chain runs inside a LIVE frame — a userland console handler resolves request-scoped state, not just frame presence", async () => {
+        // Frame presence alone would survive dispose() moving ahead of the
+        // exception chain; the handler's real scoped read is what pins the
+        // kernel guarantee that the store spans handler AND chain. Were the
+        // store disposed first, the read would reject, the render would
+        // fail, and the exit code below would not be the handler's.
+        const container = createContainerWithScopedSession();
+        sessionSlot.bind(ScopedSession, container);
+
         const captured = createCapturedStreams();
         const kernel = createKernelWith(captured.streams, {
-            serviceContainer: createTestServiceContainer(),
+            serviceContainer: container,
             explicitCommands: [ExplodingScopedCommand],
             exceptionHandlers: [{ exceptions: [ScopeChainProbeError], handler: FrameObservingHandler }],
         });
@@ -307,6 +379,75 @@ describe("ConsoleKernel request scope (integration)", () => {
         expect(exitCode).toBe(42);
         expect(frameSeenByExceptionHandler).not.toBeNull();
         expect(frameSeenByExceptionHandler?.channel).toBe(RequestScopeChannel.CONSOLE);
+        expect(scopeWasLiveInExceptionHandler).toBe(true);
+        expect(sessionsSeenByExceptionHandler).toHaveLength(1);
+        expect(sessionsSeenByExceptionHandler[0]).toBeInstanceOf(ScopedSession);
+    });
+
+    test("concurrent invocations stay isolated — interleaved commands hold distinct instances and never observe each other's", async () => {
+        // Application.callCommand makes the console kernel reachable from
+        // concurrent HTTP handlers, so the isolation contract is as real
+        // here as on the HTTP channel: each invocation's two reads stay on
+        // its own instance across the interleaving, and the two
+        // invocations never share one.
+        const container = createContainerWithScopedSession();
+        sessionSlot.bind(ScopedSession, container);
+
+        const captured = createCapturedStreams();
+        const kernel = createKernelWith(captured.streams, {
+            serviceContainer: container,
+            explicitCommands: [StaggeredSessionCommand],
+        });
+
+        const [firstExitCode, secondExitCode] = await Promise.all([
+            kernel.handle(["scope:staggered"]),
+            kernel.handle(["scope:staggered"]),
+        ]);
+
+        expect(firstExitCode).toBe(0);
+        expect(secondExitCode).toBe(0);
+
+        const invocationRecords = StaggeredSessionCommand.invocationRecords;
+        expect(invocationRecords).toHaveLength(2);
+
+        // Stable within each invocation…
+        expect(invocationRecords[0]!.second).toBe(invocationRecords[0]!.first);
+        expect(invocationRecords[1]!.second).toBe(invocationRecords[1]!.first);
+        // …and distinct across the two, by identity.
+        expect(invocationRecords[0]!.first).not.toBe(invocationRecords[1]!.first);
+    });
+
+    test("an in-frame continuation that outlives the invocation fails with the ended-scope error — the scope settles with the command", async () => {
+        // The console twin of the HTTP deferred-continuation case, and the
+        // one test that pins the dispose-in-finally placement from the
+        // outside: async work started inside the invocation keeps the
+        // frame, but once dispatch settles the store is disposed, so the
+        // late read must surface the ended-scope explanation rather than
+        // resolve a fresh instance that silently spans invocations.
+        const container = createContainerWithScopedSession();
+        sessionSlot.bind(ScopedSession, container);
+
+        const captured = createCapturedStreams();
+        const kernel = createKernelWith(captured.streams, {
+            serviceContainer: container,
+            explicitCommands: [DeferredReadCommand],
+        });
+
+        expect(await kernel.handle(["scope:deferred"])).toBe(0);
+        expect(DeferredReadCommand.delayedRead).not.toBeNull();
+
+        const thrown = await captureRejection(
+            DeferredReadCommand.delayedRead as Promise<ScopedSession>
+        );
+
+        expect(thrown).toBeInstanceOf(RequestScopeEndedError);
+        expect((thrown as RequestScopeEndedError).serviceLabel).toBe("session() / ScopedSession");
+
+        // The continuation still inherits the frame; the liveness read
+        // reports the scope as over — the same split the HTTP twin pins.
+        expect(DeferredReadCommand.livenessObservedAfterDispatch).toEqual([
+            { framePresent: true, scopeLive: false },
+        ]);
     });
 
     test("the bootless tier refuses userland commands before any scope exists — no frame is ever opened for them", async () => {

@@ -354,16 +354,18 @@ describe("HttpKernel request scope (integration)", () => {
         expect(observedSessions[2]).not.toBe(observedSessions[0] as ScopedSession);
     });
 
-    test("concurrent requests stay isolated — interleaved handlers never observe each other's instance", async () => {
+    test("concurrent requests stay isolated — interleaved handlers hold distinct instances and never observe each other's", async () => {
         const container = createContainerWithScopedSession();
         sessionSlot.bind(ScopedSession, container);
 
         const router = new Router();
+        const firstReadsByRequest = new Map<string, ScopedSession>();
 
         router.get("/staggered", async (context) => {
             const delayMilliseconds = Number(context.request.query.get("delay") ?? "0");
 
             const firstRead = await sessionSlot.get();
+            firstReadsByRequest.set(String(delayMilliseconds), firstRead);
             await waitMilliseconds(delayMilliseconds);
             const secondRead = await sessionSlot.get();
 
@@ -384,6 +386,17 @@ describe("HttpKernel request scope (integration)", () => {
         // other request's handler interleaved between them.
         expect(await firstResponse.json()).toEqual({ stable: true });
         expect(await secondResponse.json()).toEqual({ stable: true });
+
+        // The isolation half, by identity: the two concurrent requests
+        // resolved DISTINCT instances. A frame leak that ran request B
+        // wholly under request A's scope would leave both bodies reporting
+        // stable while sharing ONE session — green above, caught here.
+        const slowRequestRead = firstReadsByRequest.get("10");
+        const fastRequestRead = firstReadsByRequest.get("1");
+
+        expect(slowRequestRead).toBeInstanceOf(ScopedSession);
+        expect(fastRequestRead).toBeInstanceOf(ScopedSession);
+        expect(slowRequestRead).not.toBe(fastRequestRead);
     });
 
     test("an in-frame continuation that outlives a buffered request fails with the ended-scope error — the scope settles with the response", async () => {

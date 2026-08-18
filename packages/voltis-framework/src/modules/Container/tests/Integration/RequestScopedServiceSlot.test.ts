@@ -584,6 +584,32 @@ describe("RequestScopedServiceSlot (request-scoped facade primitive)", () => {
                 expect(throughTryGet).toBe(throughGet);
             });
         });
+
+        test("resolution failures still propagate — tryGet rejects with the construction error rather than reading as unavailable", async () => {
+            // tryGet's null is reserved for the three UNAVAILABILITY modes;
+            // a service whose construction throws is broken, not absent. A
+            // catch-and-return-null around the resolve — the natural-looking
+            // "make tryGet consistent" refactor — would convert a real
+            // construction error into a silent null that userland only meets
+            // later as a downstream null-dereference far from the cause.
+            const container = createTestServiceContainer();
+            const constructionFailure = new Error("ExplodingService could not be constructed.");
+
+            container.bindFactoryRequestScoped<object>("ExplodingService", (): object => {
+                throw constructionFailure;
+            });
+
+            const slot = makeTrackedSlot<object>("voltis.test.requestScopedSlot.tryGetPropagation");
+            slot.bind("ExplodingService", container);
+
+            const thrown = await captureRejection(
+                runInTestRequestScope(async () => slot.tryGet())
+            );
+
+            // The exact error the factory threw, by identity — not wrapped,
+            // not softened to null.
+            expect(thrown).toBe(constructionFailure);
+        });
     });
 
     describe("the shared serve-time write seal", () => {
