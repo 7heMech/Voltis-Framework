@@ -1,4 +1,4 @@
-import { GlobalServiceSlot } from 'voltis/container';
+import { GlobalServiceSlot, Lifetime } from 'voltis/container';
 import { GetEventsHandler } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsHandler';
 import { GetEventsQuery } from '@modules/Calendar/Application/Queries/GetEvents/GetEventsQuery';
 import type { CalendarEventDTO } from '@modules/Calendar/Application/DTOs/CalendarEventDTO';
@@ -30,6 +30,13 @@ export abstract class Calendar
 {
     public static readonly displayName: string = 'Calendar';
 
+    // The declared lifetime — fed into forFacade below, which validates it
+    // against the slot primitive so the two can never drift apart. The bare
+    // declaration is deliberate: only the INFERRED literal type satisfies
+    // forFacade's option, so annotating it `: Lifetime` (or casting) would
+    // disarm the drift guard.
+    public static readonly lifetime = Lifetime.SINGLETON;
+
     // forFacade derives the slot key (app.facades.calendar.calendar), the
     // service label (Calendar.*), and the standard bind-it-in-boot message
     // from these two names — no raw wiring strings in userland code. The
@@ -38,6 +45,7 @@ export abstract class Calendar
     private static readonly slot = GlobalServiceSlot.forFacade<GetEventsHandler>({
         facadeName: 'Calendar',
         module: 'Calendar',
+        lifetime: Calendar.lifetime,
     });
 
     /**

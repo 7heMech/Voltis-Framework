@@ -371,7 +371,41 @@ test('checkout totals the cart', async () => {
 
 The generated facade ships all three: `bind()` for stubbing, `reset()` for teardown, and `current()` for asserting against the bound service directly. While an app is *serving*, slots are sealed — stub before `run()` or after `shutdown()` settles; plain unit tests never serve, so they are unaffected.
 
-Request-scoped facades test the same way, with one addition: reads only succeed inside an active scope, so wrap the assertion in `RequestScope.run(...)` (the [out-of-band pattern above](#out-of-band-work-requestscoperun)) — a read outside one failing loud is the contract, not a test problem.
+Request-scoped facades differ in three ways, because their `bind` takes a **recipe** (token + container), not an instance. Stubbing means registering the fake *request-scoped on a container*, binding the facade to that token, and opening a scope around the assertion (the [out-of-band pattern above](#out-of-band-work-requestscoperun)) — a read outside one failing loud is the contract, not a test problem:
+
+```ts
+// Illustrative — stubbing a request-scoped facade. `container` is the
+// app's ServiceContainer (or a fresh one built for the test); FakeVisit
+// stands in for the real CalendarVisit.
+import { afterEach, expect, test } from 'bun:test';
+import { RequestScope, RequestScopeChannel } from 'voltis/container';
+
+afterEach(() => {
+    Visit.reset();
+});
+
+test('the visit token is stable within one scope', async () => {
+    // 1. Register the FAKE under the real token, request-scoped — bind()
+    //    verifies the lifetime and throws RequestScopedLifetimeMismatchError
+    //    for anything else, so a plain instance cannot be forced in.
+    container.requestScoped(CalendarVisit, FakeVisit);
+
+    // 2. Bind the recipe: the token and the container to resolve it through.
+    Visit.bind(CalendarVisit, container);
+
+    // 3. Open a scope around the assertion — reads resolve through its store.
+    await RequestScope.run(
+        {
+            requestScopedInstanceStore: container.createRequestScopedInstanceStore(),
+            channel: RequestScopeChannel.TEST,
+            channelContext: {},
+        },
+        async () => {
+            expect(await Visit.token()).toBe(await Visit.token());
+        }
+    );
+});
+```
 
 ---
 

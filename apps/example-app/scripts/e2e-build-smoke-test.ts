@@ -895,13 +895,6 @@ async function runFormValidationChecks(port: number): Promise<boolean>
 }
 
 /**
- * Run a dedicated check function with escape containment: a thrown error
- * (a fetch rejection, an unexpected body shape) is reported as that
- * check's failure instead of escaping to top level — where it would end
- * the script with the booted servers still listening on their fixed
- * ports, poisoning the next run.
- */
-/**
  * Request-scoped facade isolation against the minified bundle — scenario 16.
  * Two sequential GETs to /calendar-request-scope: each response's three
  * tokens (curated static, current(), helper twin) must agree — one
@@ -970,6 +963,13 @@ async function runRequestScopedFacadeCheck(port: number): Promise<boolean>
     return true;
 }
 
+/**
+ * Run a dedicated check function with escape containment: a thrown error
+ * (a fetch rejection, an unexpected body shape) is reported as that
+ * check's failure instead of escaping to top level — where it would end
+ * the script with the booted servers still listening on their fixed
+ * ports, poisoning the next run.
+ */
 async function runCheckSafely(checkLabel: string, check: () => Promise<boolean>): Promise<boolean>
 {
     try

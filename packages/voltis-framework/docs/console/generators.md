@@ -59,6 +59,6 @@ Optional overrides: `stubTokens()` to add template tokens, `supportsSharedTarget
 ## Related
 
 - [Writing commands](./commands.md) — what the generated command contains and how it is discovered.
-- [Facades & Helpers](../core-concepts/facades-and-helpers.md) — the pattern `create:facade` scaffolds, binding at boot, and the singleton-only rule.
+- [Facades & Helpers](../core-concepts/facades-and-helpers.md) — the pattern `create:facade` scaffolds, binding at boot, and the two facade lifetimes (`--request-scoped` selects the per-request family).
 - [Key management](./key-management.md) — the other scaffolding-adjacent commands a fresh app needs.
 - [Serve and production](./serve-and-production.md#the-two-dispatch-tiers) — why generators run without booting your app.

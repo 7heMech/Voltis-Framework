@@ -392,7 +392,7 @@ This is the **service-locator** pattern. It's a deliberate trade-off:
 - ✅ Works today, no framework wiring required, every framework-registered service is reachable.
 - ⚠️ Dependencies are implicit — they don't appear in the class signature, so a reader has to walk `prepare()`'s body to discover what the request class depends on.
 - ⚠️ Tests need to bootstrap a container fixture rather than passing mocks via constructor.
-- ⚠️ **Request-scoped services resolve fresh on every call.** The per-request instance store is held in the HTTP kernel's call frame and threaded explicitly to controllers — it isn't reachable from `app().container.resolve(...)`. A request-scoped service resolved here is a *different instance* from the one the controller resolves for the same request. For request-scoped dependencies, prefer resolving in the controller and passing the result into the request indirectly (or stick to singletons / transients inside `prepare()`).
+- ⚠️ **Request-scoped services resolve fresh on every bare `resolve` call.** `app().container.resolve(...)` passes no per-request store, and resolution without one deliberately constructs per call — so a request-scoped service resolved this way is a *different instance* from the one the controller injects for the same request. The request's scope itself IS live here (`prepare()` runs inside the kernel's ambient request scope), so for request-scoped dependencies read through a [request-scoped facade](../core-concepts/facades-and-helpers.md#request-scoped-facades) — `await Visit.current()` resolves the request's own instance — or keep to singletons / transients inside `prepare()`.
 
 Constructor-injected `RequestValidation` (proper DI with request-scope sharing) is on the roadmap as a future enhancement.
 

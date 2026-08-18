@@ -237,6 +237,8 @@ modules/
           GetEventsHandler.ts
       DTOs/
         CalendarEventDTO.ts
+      Services/
+        CalendarVisit.ts
     Domain/
       Entities/
         CalendarEvent.ts

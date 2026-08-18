@@ -65,6 +65,8 @@ modules/Calendar/
     Exceptions/                  ← application exceptions extending AppException from voltis/exceptions — no voltis/http import
     Jobs/
       <Name>Job.ts             ← queued/background application work
+    Services/
+      <Name>.ts                ← application services: per-request/invocation state holders and cross-handler coordination — not domain rules, not infrastructure adapters
     DTOs/
   Infrastructure/
     Persistence/
@@ -90,7 +92,7 @@ modules/Calendar/
         <Name>ControllerExceptionHandler.ts
     Exceptions/                  ← module-scoped global exception handlers (optional)
       <Name>ExceptionHandler.ts
-    Facades/                     ← slot-backed static facades over the module's singleton services (create:facade)
+    Facades/                     ← slot-backed static facades over the module's services, singleton or request-scoped (create:facade)
     Middleware/
     Routes/                      ← one or more *.routes.ts files
     Requests/
@@ -240,6 +242,7 @@ This keeps the contract of "what this app needs to run" visible in one place and
 - **AggregateRoot** — an Entity that acts as the entry point for a cluster of related objects. External code only ever holds a reference to the root, never to its internals directly. Extends `Entity` and holds domain events.
 - **ValueObject** — an immutable, self-validating typed wrapper with no identity (e.g. `EventTitle`, `EventDate`). Two value objects with the same value are considered equal.
 - **Domain Service** — pure domain logic that does not naturally belong on an Entity or ValueObject. Lives in `Domain/Services/` and must not depend on Infrastructure.
+- **Application Service** — application-layer coordination that is neither a domain rule nor an infrastructure adapter: per-request/per-invocation state holders (a unit of work, the current visit — the natural backing for a request-scoped facade) and orchestration shared by several handlers that does not merit a Command/Query pair. Lives in `Application/Services/`. May depend on domain types and repository interfaces, never on Infrastructure concrete classes — the standard application-layer constraint. Distinct from **Domain Service** (pure business logic, `Domain/Services/`) and from Infrastructure `Services/` (technical adapters, clients, exporters). The example-app's `CalendarVisit` (behind the `Visit` facade) is the canonical shape.
 - **Domain exception** — signals a business rule violation. Extends `DomainException` from `voltis/exceptions`. Lives in `Domain/Exceptions/`. **Must not import from `voltis/http`** — no status codes, no framework coupling. Translated to an HTTP response at the interface boundary by a `ControllerExceptionHandler` or `HttpExceptionHandler`. The shared base enables catch-all handler registrations: `{ exceptions: [DomainException], handler: AuditHandler }` matches every subclass automatically via prototype-chain dispatch.
 - **Application exception** — signals an application-layer coordination failure (not a domain rule violation). Extends `AppException` from `voltis/exceptions`. Lives in `Application/Exceptions/`. Same rule: no `voltis/http` import. Mapped to HTTP at the interface boundary. `{ exceptions: [AppException], handler: ... }` catches the whole application exception family.
 - **Model** — flat DB row shape, lives in `Infrastructure/Persistence/Models/`. Has no behaviour.

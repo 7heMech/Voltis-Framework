@@ -40,8 +40,8 @@ type RequestScopeStorageBox = {
  * Deliberately absent from `FrameworkGlobalsReset`: the storage box
  * holds no binding state — outside `run()` it reads empty, and frames
  * die with the async graphs that created them — so there is nothing a
- * boot-isolation sweep could leak. (Same precedent as the Logging
- * module's request-id `AsyncLocalStorage`.)
+ * boot-isolation sweep could leak, and deleting the key mid-run would
+ * sever live frames from their readers.
  */
 export abstract class RequestScope
 {

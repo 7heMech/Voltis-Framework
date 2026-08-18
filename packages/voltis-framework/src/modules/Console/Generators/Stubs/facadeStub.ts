@@ -43,6 +43,11 @@ export abstract class {{ className }}
 {
     public static readonly displayName: string = '{{ className }}';
 
+    // The declared lifetime — fed into forFacade below, which validates it
+    // against the slot primitive so the two can never drift apart. The bare
+    // declaration is deliberate: only the INFERRED literal type satisfies
+    // forFacade's option, so annotating it \`: Lifetime\` (or casting) would
+    // disarm the drift guard.
     public static readonly lifetime = Lifetime.SINGLETON;
 
     private static readonly slot = GlobalServiceSlot.forFacade<{{ className }}Service>({
@@ -120,6 +125,11 @@ export abstract class {{ className }}
 {
     public static readonly displayName: string = '{{ className }}';
 
+    // The declared lifetime — fed into forFacade below, which validates it
+    // against the slot primitive so the two can never drift apart. The bare
+    // declaration is deliberate: only the INFERRED literal type satisfies
+    // forFacade's option, so annotating it \`: Lifetime\` (or casting) would
+    // disarm the drift guard.
     public static readonly lifetime = Lifetime.REQUEST_SCOPED;
 
     private static readonly slot = RequestScopedServiceSlot.forFacade<{{ className }}Service>({
