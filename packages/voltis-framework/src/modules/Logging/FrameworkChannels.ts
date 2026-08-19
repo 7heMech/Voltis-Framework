@@ -13,9 +13,11 @@
  * Any channel framework code emits on must be listed here, or it escapes both
  * protections above: `Logger.channel()` accepts any string, so an unreserved
  * name is silently userland-configurable and invisible to the group threshold.
- * `FrameworkChannelCoverage.test.ts` scans the real source tree and fails when
- * an emitted channel is missing from this set. The reverse does not hold —
- * names may be reserved ahead of the code that will emit on them.
+ * `FrameworkChannelCoverage.test.ts` scans the real source tree and fails both
+ * when an emitted channel is missing from this set and when framework code logs
+ * without naming a channel at all (`log().info(...)` dispatches from
+ * `logging.default` — the userland channel). The reverse does not hold — names
+ * may be reserved ahead of the code that will emit on them.
  */
 export const FRAMEWORK_CHANNELS: ReadonlySet<string> = new Set<string>([
     "Application",
@@ -25,6 +27,8 @@ export const FRAMEWORK_CHANNELS: ReadonlySet<string> = new Set<string>([
     "Router",
     "Container",
     "Server",
+    "Encryption",
+    "Hashing",
 ]);
 
 export function isFrameworkChannel(channelName: string): boolean

@@ -57,7 +57,7 @@ const REQUIRED_HASHING_CONFIG_KEYS: readonly string[] = [
  *                          and produce deterministic boots.
  *
  * Position in `FrameworkModules.ts`: registered after
- * `LoggingFrameworkModule` so `boot()` can use `log().info(...)`
+ * `LoggingFrameworkModule` so `boot()` can use `log().channel("Hashing").info(...)`
  * to surface calibration results. No dependency on Validation or
  * DateTime — the module is fully self-contained beyond the Logger
  * touchpoint.
@@ -157,7 +157,7 @@ export class HashingFrameworkModule extends FrameworkModule
             maxMemoryMb: calibrationOptions.maxMemoryMb,
         });
 
-        log().info(
+        log().channel("Hashing").info(
             `Argon2id calibrated: m=${info.memoryCost}, t=${info.timeCost}, p=${info.parallelisation} ` +
             `(target ~${calibrationOptions.targetMs}ms, cap ${calibrationOptions.maxMemoryMb} MiB)`
         );

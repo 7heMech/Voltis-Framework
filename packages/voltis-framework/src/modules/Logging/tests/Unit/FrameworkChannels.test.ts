@@ -17,7 +17,9 @@ describe("FrameworkChannels", () => {
             expect(FRAMEWORK_CHANNELS.has("Router")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("Container")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("Server")).toBe(true);
-            expect(FRAMEWORK_CHANNELS.size).toBe(7);
+            expect(FRAMEWORK_CHANNELS.has("Encryption")).toBe(true);
+            expect(FRAMEWORK_CHANNELS.has("Hashing")).toBe(true);
+            expect(FRAMEWORK_CHANNELS.size).toBe(9);
         });
     });
 

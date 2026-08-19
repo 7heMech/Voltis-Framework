@@ -163,7 +163,7 @@ export class EncryptionFrameworkModule extends FrameworkModule
                 );
             }
 
-            log().warn(
+            log().channel("Encryption").warn(
                 `APP_PREVIOUS_KEYS contains an entry whose kid matches the current APP_KEY ('${currentKey.kid}'); ignoring the duplicate.`
             );
         }
@@ -220,7 +220,7 @@ export class EncryptionFrameworkModule extends FrameworkModule
             "EncryptionManager"
         );
 
-        log().info(
+        log().channel("Encryption").info(
             `Encryption booted: default=${encryptionConfig.default}, current-kid=${currentKey.kid}, ` +
             `previous-keys=${previousKeys.length}`
         );

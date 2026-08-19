@@ -370,7 +370,7 @@ export class KeyManager
                     );
                 }
 
-                log().warn(
+                log().channel("Encryption").warn(
                     `APP_PREVIOUS_KEYS contains duplicate entry for kid '${material.kid}' (entry #${index + 1}); ignoring the duplicate.`
                 );
 

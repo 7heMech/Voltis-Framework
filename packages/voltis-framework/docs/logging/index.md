@@ -12,7 +12,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 - `LogRecord.timestamp` is an [`Instant`](../datetime/type-model.md#instant--a-moment-on-the-global-utc-timeline) sourced from the framework's bound `Clock` — `Clock.freeze(...)` in a test makes log timestamps deterministic.
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
 - `fatal()` bypasses the queue and writes synchronously, so the message lands even if the process is about to exit. Pass `{ exit: true }` to terminate the process immediately after writing.
-- Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`) are reserved and protected from userland config.
+- Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`) are reserved and protected from userland config.
 
 ---
 
@@ -149,6 +149,8 @@ These channel names are owned by the framework. You cannot declare them in your 
 | `Router`      | Route resolution, redirect logic.             |
 | `Container`   | DI resolution events (debug only).            |
 | `Server`      | HTTP server lifecycle.                        |
+| `Encryption`  | Key-material warnings, encryption boot summary. |
+| `Hashing`     | Argon2id calibration results.                 |
 
 To quiet the framework as a group without giving up control of individual channels, set `framework.level` in your config:
 
