@@ -1,0 +1,45 @@
+import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import type { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+
+/**
+ * One live physical connection, as the pool sees it. Implementations
+ * translate every failure into the module's error taxonomy (the
+ * original driver error rides in `cause`) and never reconnect — a
+ * dead connection stays dead and says so.
+ */
+export interface DriverConnection
+{
+    /** Extended protocol: parameters bound server-side, typed rows back. */
+    execute(statement: CompiledStatement): Promise<DriverQueryResult>;
+
+    /**
+     * Simple protocol: no parameters, multi-statement text allowed.
+     * The escape hatch behind `unsafeRaw()` and the natural surface
+     * for migration scripts.
+     */
+    executeRaw(sqlText: string): Promise<void>;
+
+    /** A cheap liveness round-trip — the pool's validation probe. */
+    ping(): Promise<void>;
+
+    /**
+     * Death notification: fires at most once, when the underlying
+     * socket/session fails outside a query. After it fires the
+     * connection is permanently unusable — the driver MUST NOT
+     * reconnect; healing is the pool's job alone. A listener
+     * registered after death has already been announced is invoked
+     * immediately, so no observer can miss it. Listeners must not
+     * throw.
+     */
+    onDeath(notifyDeath: (error: DatabaseError) => void): void;
+
+    /**
+     * Whether the link is TLS-encrypted — feeds boot-check visibility
+     * (production boots flag unencrypted database links).
+     */
+    isEncrypted(): boolean;
+
+    /** Deliberate teardown. Safe on an already-dead connection. */
+    close(): Promise<void>;
+}

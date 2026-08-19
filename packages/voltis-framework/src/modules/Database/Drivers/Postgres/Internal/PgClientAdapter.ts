@@ -1,0 +1,246 @@
+import { Client, types as pgTypeRegistry } from "pg";
+import type { ClientConfig, CustomTypesConfig } from "pg";
+import { PgTypeParsers } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgTypeParsers";
+import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+import type { ConnectionOptions } from "node:tls";
+import type { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
+import type { DriverQueryResult } from "@voltis/modules/Database/Types/DriverQueryResult";
+import type { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
+import type { ResolvedConnectionTarget } from "@voltis/modules/Database/Types/ResolvedConnectionTarget";
+
+/**
+ * THE ONE FILE in the framework that imports pg. The entire pg
+ * dependency is contained behind this adapter — the same containment
+ * the DateTime module applies to luxon: one adapter file, Voltis
+ * types on every other surface, translated errors with the original
+ * attached as `cause`.
+ *
+ * pg facts this adapter builds on, verified against pg 8.23.0:
+ *
+ *   - `application_name` and `statement_timeout` travel in the
+ *     STARTUP packet via the client config. `client_encoding` does
+ *     NOT on the pure-JS path (pg only sends it through its libpq
+ *     branch), so UTF-8 is pinned through the startup `options`
+ *     parameter (`-c client_encoding=UTF8`) — the encoding rule wants
+ *     the negotiation explicit, never defaulted.
+ *   - the `types` client config is consulted per result field, which
+ *     lets the pinned scalar map (`PgTypeParsers`) sit in front of
+ *     pg's own registry with everything else delegating to it.
+ *   - pg's `prepareValue` already converts any `ArrayBuffer` view
+ *     (`Uint8Array` included) to a `Buffer`, a `bigint` to its
+ *     decimal string, a `Date` to a timestamp literal, arrays to
+ *     array literals, and plain objects to JSON — so parameters in
+ *     the `DatabaseValue` domain need no pre-conversion here.
+ *   - SASL channel binding (SCRAM-SHA-256-PLUS) IS supported by pg
+ *     8.23 behind its opt-in `enableChannelBinding` client flag,
+ *     preferred automatically when the server offers it over TLS. No
+ *     config knob exposes it yet, so it stays off — standard SCRAM
+ *     over verified TLS is the supported production path.
+ *   - the client emits `error` for socket failures outside a query
+ *     and `end` whenever the connection closes; connect-time
+ *     failures reject the connect promise instead of emitting.
+ */
+export class PgClientAdapter implements DriverConnection
+{
+    private readonly client: Client;
+    private readonly deathListeners: Array<(error: DatabaseError) => void> = [];
+    private announcedDeath: DatabaseError | null = null;
+    private isClosingDeliberately = false;
+
+    public constructor(
+        target: ResolvedConnectionTarget,
+        tlsOptions: ConnectionOptions | null,
+        private readonly errorTranslator: PgErrorTranslator,
+        private readonly targetDescription: string
+    )
+    {
+        this.client = new Client(PgClientAdapter.buildClientConfiguration(target, tlsOptions));
+    }
+
+    /**
+     * Opens the physical connection. Failures reject as
+     * `ConnectionFailedError`; the death listeners attach only once
+     * the session is live, because connect-time failures surface here
+     * rather than as a death.
+     */
+    public async connect(): Promise<void>
+    {
+        try
+        {
+            await this.client.connect();
+        }
+        catch (connectError)
+        {
+            throw this.errorTranslator.translateConnectFailure(connectError, this.targetDescription);
+        }
+
+        this.client.on("error", (socketError) =>
+        {
+            this.announceDeath(socketError);
+        });
+
+        this.client.on("end", () =>
+        {
+            if (this.isClosingDeliberately === false)
+            {
+                this.announceDeath(new Error("the server closed the connection unexpectedly"));
+            }
+        });
+    }
+
+    public async execute(statement: CompiledStatement): Promise<DriverQueryResult>
+    {
+        try
+        {
+            const result = await this.client.query({
+                text: statement.text,
+                values: [...statement.parameters],
+            });
+
+            return { rows: result.rows, affectedCount: result.rowCount };
+        }
+        catch (queryError)
+        {
+            throw this.errorTranslator.translateQueryFailure(queryError, statement, this.targetDescription);
+        }
+    }
+
+    public async executeRaw(sqlText: string): Promise<void>
+    {
+        try
+        {
+            await this.client.query(sqlText);
+        }
+        catch (queryError)
+        {
+            throw this.errorTranslator.translateQueryFailure(
+                queryError,
+                { text: sqlText, parameters: [] },
+                this.targetDescription
+            );
+        }
+    }
+
+    public async ping(): Promise<void>
+    {
+        try
+        {
+            await this.client.query("select 1");
+        }
+        catch (pingError)
+        {
+            throw this.errorTranslator.translateQueryFailure(
+                pingError,
+                { text: "select 1", parameters: [] },
+                this.targetDescription
+            );
+        }
+    }
+
+    public onDeath(notifyDeath: (error: DatabaseError) => void): void
+    {
+        if (this.announcedDeath !== null)
+        {
+            notifyDeath(this.announcedDeath);
+            return;
+        }
+
+        this.deathListeners.push(notifyDeath);
+    }
+
+    public isEncrypted(): boolean
+    {
+        // pg keeps its socket on the private `connection.stream`; an
+        // encrypted link is a TLSSocket whose `encrypted` flag is true.
+        // Reading a pg-private seam is exactly what this adapter exists
+        // to contain.
+        const socketStream = (this.client as unknown as {
+            connection?: { stream?: { encrypted?: boolean } };
+        }).connection?.stream;
+
+        return socketStream?.encrypted === true;
+    }
+
+    public async close(): Promise<void>
+    {
+        this.isClosingDeliberately = true;
+        await this.client.end();
+    }
+
+    private announceDeath(rawError: unknown): void
+    {
+        if (this.announcedDeath !== null)
+        {
+            return;
+        }
+
+        this.announcedDeath = this.errorTranslator.translateDeath(rawError, this.targetDescription);
+
+        for (const notifyDeath of this.deathListeners)
+        {
+            notifyDeath(this.announcedDeath);
+        }
+
+        this.deathListeners.length = 0;
+    }
+
+    private static buildClientConfiguration(
+        target: ResolvedConnectionTarget,
+        tlsOptions: ConnectionOptions | null
+    ): ClientConfig
+    {
+        // @types/pg types the registry lookup against its own TypeId
+        // enum overloads; the runtime accepts any OID. One contained
+        // widening keeps the call sites clean.
+        const fallbackGetTypeParser = pgTypeRegistry.getTypeParser as unknown as (
+            oid: number,
+            format?: string
+        ) => (rawValue: string) => unknown;
+
+        const clientConfiguration: ClientConfig = {
+            host: target.host,
+            port: target.port,
+            database: target.database,
+            user: target.username,
+            application_name: target.applicationName,
+            // The startup-packet UTF-8 pin — see the class docblock.
+            options: "-c client_encoding=UTF8",
+            // The shape TypeOverrides consumes is `{ getTypeParser }`;
+            // the cast bridges @types/pg's enum-bound declaration.
+            types: {
+                getTypeParser: (oid: number, format?: string) =>
+                {
+                    if (format === undefined || format === "text")
+                    {
+                        const pinnedParser = PgTypeParsers.pinnedTextParser(oid);
+
+                        if (pinnedParser !== null)
+                        {
+                            return pinnedParser;
+                        }
+                    }
+
+                    return fallbackGetTypeParser(oid, format);
+                },
+            } as unknown as CustomTypesConfig,
+        };
+
+        if (target.password !== null)
+        {
+            clientConfiguration.password = target.password;
+        }
+
+        if (target.statementTimeoutMs !== null)
+        {
+            clientConfiguration.statement_timeout = target.statementTimeoutMs;
+        }
+
+        if (tlsOptions !== null)
+        {
+            clientConfiguration.ssl = tlsOptions;
+        }
+
+        return clientConfiguration;
+    }
+}
