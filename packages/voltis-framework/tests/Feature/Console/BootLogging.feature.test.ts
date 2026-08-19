@@ -93,7 +93,7 @@ describe("bootForCommand — console boot-logging policy over a real boot", () =
 
         expect(output).not.toContain("Initialising application");
         expect(output).not.toContain("Application boot process started");
-        expect(output).not.toContain("[SystemKernel]");
+        expect(output).not.toContain("[Kernel]");
     });
 
     test("-v restores the INFO narrative while DEBUG stays suppressed", async () => {
@@ -109,7 +109,7 @@ describe("bootForCommand — console boot-logging policy over a real boot", () =
         const { output } = await bootCapturingOutput(["serve"]);
 
         expect(output).toContain("Initialising application...");
-        expect(output).toContain("[SystemKernel]");
+        expect(output).toContain("[Kernel]");
         expect(output).toContain("DEBUG");
     });
 

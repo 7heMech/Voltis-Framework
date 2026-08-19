@@ -9,10 +9,18 @@
  * Users that want to quiet framework noise should set `logging.framework.level`
  * instead, which applies a level threshold to every framework channel as a
  * group without granting them control over individual reserved names.
+ *
+ * Any channel framework code emits on must be listed here, or it escapes both
+ * protections above: `Logger.channel()` accepts any string, so an unreserved
+ * name is silently userland-configurable and invisible to the group threshold.
+ * `FrameworkChannelCoverage.test.ts` scans the real source tree and fails when
+ * an emitted channel is missing from this set. The reverse does not hold —
+ * names may be reserved ahead of the code that will emit on them.
  */
 export const FRAMEWORK_CHANNELS: ReadonlySet<string> = new Set<string>([
     "Application",
     "Kernel",
+    "Console",
     "HTTP",
     "Router",
     "Container",

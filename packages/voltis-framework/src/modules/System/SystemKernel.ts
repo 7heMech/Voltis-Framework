@@ -117,7 +117,7 @@ export class SystemKernel
 
     public async boot(): Promise<void>
     {
-        const kernelLog = log().channel("SystemKernel");
+        const kernelLog = log().channel("Kernel");
 
         kernelLog.info("System kernel booting...");
 

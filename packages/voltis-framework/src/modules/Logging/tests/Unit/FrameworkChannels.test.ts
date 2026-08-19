@@ -8,13 +8,16 @@ describe("FrameworkChannels", () => {
             // These names are owned by the framework. `LoggerConfigurator`
             // rejects collisions in `config('logging.channels')` against this
             // exact set, so any addition here must be intentional and tracked.
+            // `FrameworkChannelCoverage.test.ts` enforces the other direction:
+            // every channel framework code actually emits on appears here.
             expect(FRAMEWORK_CHANNELS.has("Application")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("Kernel")).toBe(true);
+            expect(FRAMEWORK_CHANNELS.has("Console")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("HTTP")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("Router")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("Container")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("Server")).toBe(true);
-            expect(FRAMEWORK_CHANNELS.size).toBe(6);
+            expect(FRAMEWORK_CHANNELS.size).toBe(7);
         });
     });
 
@@ -22,6 +25,7 @@ describe("FrameworkChannels", () => {
         test("returns true for every reserved framework channel", () => {
             expect(isFrameworkChannel("Application")).toBe(true);
             expect(isFrameworkChannel("Kernel")).toBe(true);
+            expect(isFrameworkChannel("Console")).toBe(true);
             expect(isFrameworkChannel("HTTP")).toBe(true);
         });
 
