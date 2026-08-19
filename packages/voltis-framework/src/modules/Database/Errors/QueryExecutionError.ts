@@ -6,8 +6,8 @@ import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
  *
  * `sqlState` carries the Postgres SQLSTATE (`"23505"` for a unique
  * violation, …) for programmatic handling; typed SQLSTATE subclasses
- * (`UniqueViolationError`, …) are a later-phase addition and land
- * non-breaking because the code is carried from day one.
+ * (`UniqueViolationError`, …) can be added non-breaking later because
+ * the code is carried from day one.
  *
  * Redaction: the message and the public fields carry the SQL
  * text and the parameter COUNT — never parameter values (they carry

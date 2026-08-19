@@ -6,10 +6,10 @@ import type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue
  * positional binds. The text never contains a user value — binding is
  * the only route a value takes to the server.
  *
- * This is the seam future phases stand on: the query builder is "a
- * fluent API that emits `CompiledStatement`", and MySQL support is a
- * dialect emitting `?` placeholders plus a driver — nothing between
- * the compilers and the wire changes.
+ * This is the module's central seam: a query builder, when one lands,
+ * is simply a fluent API that emits `CompiledStatement`, and MySQL
+ * support is a dialect emitting `?` placeholders plus a driver —
+ * nothing between the compilers and the wire changes.
  */
 export type CompiledStatement = {
     /** e.g. `"select * from users where id = $1"` */

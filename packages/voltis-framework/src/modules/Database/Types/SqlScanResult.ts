@@ -1,0 +1,33 @@
+/**
+ * What `SqlLexer.scan()` surfaces from one pass over a statement's
+ * text — everything the raw-SQL compiler needs to rewrite named
+ * parameters and apply the returning-append rule without ever
+ * misreading strings, comments, dollar-quotes, or casts.
+ */
+export type SqlScanResult = {
+    /** Every `:name` bind candidate, in text order. */
+    readonly namedParameters: readonly NamedParameterOccurrence[];
+
+    /** A `returning` keyword token exists outside strings, comments, and quoted runs. */
+    readonly hasReturningToken: boolean;
+
+    /** A positional `$n` placeholder exists — named and positional modes must not mix. */
+    readonly hasPositionalPlaceholder: boolean;
+
+    /**
+     * Index of the final semicolon when only whitespace and comments
+     * follow it; `null` when the statement has no trailing semicolon.
+     */
+    readonly trailingSemicolonIndex: number | null;
+};
+
+/** One `:name` occurrence: the name and its exact span in the scanned text. */
+export type NamedParameterOccurrence = {
+    readonly name: string;
+
+    /** Index of the leading `:`. */
+    readonly startIndex: number;
+
+    /** Index one past the name's final character. */
+    readonly endIndex: number;
+};

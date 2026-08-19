@@ -51,9 +51,9 @@ export type DatabaseConfigShape = {
  */
 export type DatabaseConnectionConfig = ConnectionSideConfig & {
     /**
-     * The driver this entry speaks. Phase 1 supports `"postgres"`
-     * only; the union widens (`"mysql"`, …) as dialects land — the
-     * seam is deliberate.
+     * The driver this entry speaks. `"postgres"` is the only
+     * supported driver; the union widens (`"mysql"`, …) as dialects
+     * land — the seam is deliberate.
      */
     readonly driver: "postgres";
 
