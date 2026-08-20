@@ -1,6 +1,9 @@
 import packageDefinition from "../../../../package.json" with { type: "json" };
 
 import { Command } from "@voltis/modules/Console/Command";
+import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import type { Application } from "@voltis/modules/System/Application";
+import type { BootCheckOutcome } from "@voltis/modules/Database/Types/BootCheckReport";
 import type { Input } from "@voltis/modules/Console/Input/Input";
 import type { BoxLine } from "@voltis/modules/Console/Io/BoxRenderer";
 import { ShutdownConsoleReporter } from "@voltis/modules/Console/Rendering/ShutdownConsoleReporter";
@@ -60,10 +63,7 @@ export class ServeCommand extends Command
         // the terminal that matters.
         if (input.option("detached") === false)
         {
-            this.renderStartupBox(
-                application.serverUrl,
-                application.config<string>("app.environment") ?? "unknown"
-            );
+            await this.renderStartupBox(application);
         }
 
         return new Promise<number>(() => {
@@ -72,12 +72,15 @@ export class ServeCommand extends Command
         });
     }
 
-    private renderStartupBox(serverUrl: string, environment: string): void
+    private async renderStartupBox(application: Application): Promise<void>
     {
+        const environment = application.config<string>("app.environment") ?? "unknown";
+
         const boxLines: BoxLine[] = [
-            { label: "Local", value: serverUrl },
+            { label: "Local", value: application.serverUrl },
             { label: "Env", value: environment },
             { label: "Version", value: `voltis ${packageDefinition.version} · bun ${Bun.version}` },
+            ...(await this.buildDatabaseBoxLines(application, environment)),
             "",
             "Press Ctrl+C to stop",
         ];
@@ -85,5 +88,72 @@ export class ServeCommand extends Command
         this.io.newline();
         this.io.box("Voltis", boxLines);
         this.io.newline();
+    }
+
+    /**
+     * The boot check's verdict, one line per configured connection —
+     * and ALWAYS at least one line, so the operator never has to
+     * wonder whether the database story was simply omitted. The
+     * manager is resolved through the container (this command is
+     * wired; the global accessor is the escape hatch for code that
+     * is not). Every interpolated value originates outside the
+     * process — config strings, server banners, error text — so each
+     * one passes through `io.sanitise` at this render site.
+     */
+    private async buildDatabaseBoxLines(application: Application, environment: string): Promise<BoxLine[]>
+    {
+        const databaseManager = await application.container.resolve(DatabaseManager);
+        const report = databaseManager.bootCheckReport();
+
+        if (report === null)
+        {
+            return [{ label: "Database", value: "not checked" }];
+        }
+
+        if (report.kind === "not-configured")
+        {
+            return [{ label: "Database", value: "not configured" }];
+        }
+
+        if (report.kind === "check-off")
+        {
+            return report.connectionNames.map((connectionName) => ({
+                label: "Database",
+                value: `${this.io.sanitise(connectionName)} — bootCheck off`,
+            }));
+        }
+
+        return report.outcomes.map((outcome) => ({
+            label: "Database",
+            value: this.describeBootCheckOutcome(outcome, report.outcomes, environment),
+        }));
+    }
+
+    private describeBootCheckOutcome(
+        outcome: BootCheckOutcome,
+        allOutcomes: readonly BootCheckOutcome[],
+        environment: string
+    ): string
+    {
+        // The side label only earns its place when the entry actually
+        // splits into read and write probes.
+        const sidesForConnection = allOutcomes.filter(
+            (candidate) => candidate.connectionName === outcome.connectionName
+        ).length;
+        const connectionLabel = this.io.sanitise(outcome.connectionName)
+            + (sidesForConnection > 1 ? ` (${outcome.side})` : "");
+
+        if (outcome.status === "connected")
+        {
+            const unencryptedSuffix = environment === "production" && outcome.isEncrypted === false
+                ? " (unencrypted)"
+                : "";
+
+            return `${connectionLabel} — ${this.io.sanitise(outcome.serverVersion ?? "unknown")} — ` +
+                `connected (${outcome.durationMs}ms)${unencryptedSuffix}`;
+        }
+
+        return `${connectionLabel} — unreachable — continuing (bootCheck: warn): ` +
+            this.io.sanitise(outcome.failureDetail ?? "no detail available");
     }
 }

@@ -19,7 +19,8 @@ describe("FrameworkChannels", () => {
             expect(FRAMEWORK_CHANNELS.has("Server")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("Encryption")).toBe(true);
             expect(FRAMEWORK_CHANNELS.has("Hashing")).toBe(true);
-            expect(FRAMEWORK_CHANNELS.size).toBe(9);
+            expect(FRAMEWORK_CHANNELS.has("Database")).toBe(true);
+            expect(FRAMEWORK_CHANNELS.size).toBe(10);
         });
     });
 
@@ -34,7 +35,7 @@ describe("FrameworkChannels", () => {
         test("returns false for userland channel names", () => {
             expect(isFrameworkChannel("app")).toBe(false);
             expect(isFrameworkChannel("Billing")).toBe(false);
-            expect(isFrameworkChannel("Database")).toBe(false);
+            expect(isFrameworkChannel("Payments")).toBe(false);
         });
 
         test("is case-sensitive — 'http' and 'HTTP' are not the same channel", () => {

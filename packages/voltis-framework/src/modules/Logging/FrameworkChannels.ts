@@ -29,6 +29,7 @@ export const FRAMEWORK_CHANNELS: ReadonlySet<string> = new Set<string>([
     "Server",
     "Encryption",
     "Hashing",
+    "Database",
 ]);
 
 export function isFrameworkChannel(channelName: string): boolean

@@ -1,0 +1,56 @@
+// Static facade + helper — primary userland entry points. Same
+// backing manager behind both; pick whichever reads better at the
+// call site.
+export { DB } from "@voltis/modules/Database/DB";
+export { db } from "@voltis/modules/Database/Helpers/db";
+
+// Engine — exposed for explicit constructor injection
+// (`constructor(private readonly database: DatabaseConnection)` for
+// the default connection, or `DatabaseManager` for named ones). The
+// facade and the injected instances share the same backing objects,
+// so behaviour is identical between the access patterns.
+export { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+export { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+
+// Errors — `DatabaseError` is the family base; catching it via a
+// single `{ exceptions: [DatabaseError], handler: ... }` mapping on
+// `HttpKernel` covers every database failure mode.
+export { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+export { DatabaseConfigMissingError } from "@voltis/modules/Database/Errors/DatabaseConfigMissingError";
+export { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+export { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
+export { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
+export { DatabaseBootCheckFailedError } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
+export { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
+export { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+export { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
+export { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
+export { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+export { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
+export { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
+
+// `as const` unions — the value reference and the type alias share
+// one name, so a single import binds both.
+export { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
+export { SslMode } from "@voltis/modules/Database/Types/SslMode";
+export { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+
+// Value / result types
+export type { DatabaseValue } from "@voltis/modules/Database/Types/DatabaseValue";
+export type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+export type { QueryParameters, NamedQueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
+export type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+export type { PoolStats, ConnectionPoolStats } from "@voltis/modules/Database/Types/PoolStats";
+export type { BootCheckReport, BootCheckOutcome, BootCheckStatus } from "@voltis/modules/Database/Types/BootCheckReport";
+
+// Config shape — used for type annotations in `config/database.ts`
+export type {
+    DatabaseConfigShape,
+    DatabaseConnectionConfig,
+    ConnectionSideConfig,
+    ReadConnectionSideConfig,
+    DatabasePoolConfig,
+    DatabaseSslConfig,
+    CertificateSource,
+    DatabaseLoggingConfig,
+} from "@voltis/modules/Database/Config/DatabaseConfig";

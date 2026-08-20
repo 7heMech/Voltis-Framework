@@ -18,9 +18,13 @@ export class DatabaseBootCheckFailedError extends DatabaseError
 
     public constructor(connectionName: string, failureDetail: string | null, options?: { cause?: unknown })
     {
+        // The detail is usually a full sentence of its own; trimming one
+        // trailing full stop keeps the composed message from reading "…..".
+        const trimmedDetail = failureDetail === null ? null : failureDetail.replace(/\.$/, "");
+
         super(
             `The boot-time database check failed for connection '${connectionName}'` +
-            `${failureDetail === null ? "" : `: ${failureDetail}`}. ` +
+            `${trimmedDetail === null ? "" : `: ${trimmedDetail}`}. ` +
             `'database.bootCheck' is "require", so the boot aborts while this ` +
             `connection is unreachable — fix the target, or relax bootCheck to ` +
             `"warn" if the app must boot without it.`,

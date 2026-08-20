@@ -1,0 +1,308 @@
+import { BootCheckMode } from "@voltis/modules/Database/Types/BootCheckMode";
+import { ConnectionSideConfigMerger } from "@voltis/modules/Database/Internal/ConnectionSideConfigMerger";
+import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { SslMode } from "@voltis/modules/Database/Types/SslMode";
+import type {
+    CertificateSource,
+    ConnectionSideConfig,
+    DatabaseConfigShape,
+    DatabaseConnectionConfig,
+    DatabaseSslConfig,
+} from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
+
+/**
+ * Structural validation of the `database.*` tree, run once at boot so
+ * a config mistake surfaces as a clear `DatabaseConfigInvalidError`
+ * naming the offending key — never later as an opaque failure at
+ * first query time. Reachability is deliberately NOT checked here:
+ * shape is code (always loud); liveness is environment (`bootCheck`).
+ *
+ * Beyond the shape checks, every configured side is DRY-RUN through
+ * the driver's target resolution — a pure computation that opens no
+ * socket — so malformed URLs, out-of-range ports, bad
+ * `statementTimeoutMs` values, and unusable `searchPath` entries also
+ * fail at boot rather than on the first physical connection.
+ */
+export class DatabaseConfigValidator
+{
+    public static validate(databaseConfig: DatabaseConfigShape, driver: DatabaseDriver, fallbackApplicationName: string): void
+    {
+        const configuredConnectionNames = Object.keys(databaseConfig.connections);
+
+        DatabaseConfigValidator.validateDefault(databaseConfig, configuredConnectionNames);
+        DatabaseConfigValidator.validateBootCheck(databaseConfig);
+        DatabaseConfigValidator.validateLogging(databaseConfig);
+
+        for (const connectionName of configuredConnectionNames)
+        {
+            const entry = databaseConfig.connections[connectionName];
+            const entryKeyPath = `database.connections.${connectionName}`;
+
+            DatabaseConfigValidator.validateConnectionEntry(entry, entryKeyPath);
+
+            for (const side of ConnectionSideConfigMerger.configuredSides(entry))
+            {
+                DatabaseConfigValidator.validateMergedPool(entry, side, entryKeyPath);
+
+                // The dry run: pure target resolution, no socket. The
+                // driver's own errors already name the entry and problem.
+                driver.resolveTarget({
+                    connectionName,
+                    side,
+                    configuration: ConnectionSideConfigMerger.mergeForSide(entry, side),
+                    fallbackApplicationName,
+                });
+            }
+        }
+    }
+
+    private static validateDefault(databaseConfig: DatabaseConfigShape, configuredConnectionNames: readonly string[]): void
+    {
+        const defaultConnectionName = databaseConfig.default;
+
+        if (defaultConnectionName === null)
+        {
+            return;
+        }
+
+        if (typeof defaultConnectionName !== "string" || defaultConnectionName.length === 0)
+        {
+            throw new DatabaseConfigInvalidError(
+                "database.default",
+                "set a configured connection name, or null for an app with no database."
+            );
+        }
+
+        if (configuredConnectionNames.includes(defaultConnectionName) === false)
+        {
+            throw new DatabaseConfigInvalidError(
+                "database.default",
+                `it names '${defaultConnectionName}', but the configured connections are: ` +
+                `${configuredConnectionNames.length === 0 ? "(none)" : configuredConnectionNames.join(", ")}.`
+            );
+        }
+    }
+
+    private static validateBootCheck(databaseConfig: DatabaseConfigShape): void
+    {
+        const legalModes = Object.values(BootCheckMode);
+
+        if (legalModes.includes(databaseConfig.bootCheck) === false)
+        {
+            throw new DatabaseConfigInvalidError(
+                "database.bootCheck",
+                `received '${String(databaseConfig.bootCheck)}' — use "off", "warn" or "require".`
+            );
+        }
+
+        if (databaseConfig.bootCheckTimeoutMs !== undefined)
+        {
+            DatabaseConfigValidator.requirePositiveSafeInteger(
+                databaseConfig.bootCheckTimeoutMs,
+                "database.bootCheckTimeoutMs"
+            );
+        }
+    }
+
+    private static validateLogging(databaseConfig: DatabaseConfigShape): void
+    {
+        if (databaseConfig.logging === undefined || databaseConfig.logging.slowQueryMs === null)
+        {
+            return;
+        }
+
+        DatabaseConfigValidator.requirePositiveSafeInteger(
+            databaseConfig.logging.slowQueryMs,
+            "database.logging.slowQueryMs"
+        );
+    }
+
+    private static validateConnectionEntry(entry: DatabaseConnectionConfig, entryKeyPath: string): void
+    {
+        if (typeof entry !== "object" || entry === null)
+        {
+            throw new DatabaseConfigInvalidError(entryKeyPath, "each connection entry must be an object.");
+        }
+
+        if (entry.driver !== "postgres")
+        {
+            throw new DatabaseConfigInvalidError(
+                `${entryKeyPath}.driver`,
+                `received '${String(entry.driver)}' — 'postgres' is the only supported driver.`
+            );
+        }
+
+        if (entry.sticky !== undefined && typeof entry.sticky !== "boolean")
+        {
+            throw new DatabaseConfigInvalidError(`${entryKeyPath}.sticky`, "it must be a boolean.");
+        }
+
+        DatabaseConfigValidator.validateSideOverrides(entry.read, `${entryKeyPath}.read`);
+        DatabaseConfigValidator.validateSideOverrides(entry.write, `${entryKeyPath}.write`);
+        DatabaseConfigValidator.validateReadHosts(entry, entryKeyPath);
+        DatabaseConfigValidator.validateSsl(entry.ssl, `${entryKeyPath}.ssl`);
+        DatabaseConfigValidator.validateSsl(entry.read?.ssl, `${entryKeyPath}.read.ssl`);
+        DatabaseConfigValidator.validateSsl(entry.write?.ssl, `${entryKeyPath}.write.ssl`);
+    }
+
+    private static validateSideOverrides(sideOverrides: ConnectionSideConfig | undefined, sideKeyPath: string): void
+    {
+        if (sideOverrides === undefined)
+        {
+            return;
+        }
+
+        if (typeof sideOverrides !== "object" || sideOverrides === null)
+        {
+            throw new DatabaseConfigInvalidError(sideKeyPath, "a side must be an object of overrides.");
+        }
+
+        if (Object.keys(sideOverrides).length === 0)
+        {
+            throw new DatabaseConfigInvalidError(
+                sideKeyPath,
+                "an empty side declares nothing — set at least one override, or omit the side."
+            );
+        }
+    }
+
+    private static validateReadHosts(entry: DatabaseConnectionConfig, entryKeyPath: string): void
+    {
+        const replicaHosts = entry.read?.hosts;
+
+        if (replicaHosts === undefined)
+        {
+            return;
+        }
+
+        const hostsKeyPath = `${entryKeyPath}.read.hosts`;
+
+        if (Array.isArray(replicaHosts) === false || replicaHosts.length === 0)
+        {
+            throw new DatabaseConfigInvalidError(hostsKeyPath, "set a non-empty list of replica hosts, or omit it.");
+        }
+
+        for (const replicaHost of replicaHosts)
+        {
+            if (typeof replicaHost !== "string" || replicaHost.length === 0)
+            {
+                throw new DatabaseConfigInvalidError(hostsKeyPath, "every replica host must be a non-empty string.");
+            }
+        }
+
+        if (entry.read?.url !== undefined && entry.read.url !== null)
+        {
+            throw new DatabaseConfigInvalidError(
+                hostsKeyPath,
+                "replica hosts cannot combine with a read-side 'url' — a URL carries its own single host."
+            );
+        }
+
+        if (entry.read?.host !== undefined)
+        {
+            throw new DatabaseConfigInvalidError(
+                hostsKeyPath,
+                "replica hosts replace 'host' — set one or the other on the read side."
+            );
+        }
+    }
+
+    private static validateSsl(sslConfiguration: DatabaseSslConfig | false | undefined, sslKeyPath: string): void
+    {
+        if (sslConfiguration === undefined || sslConfiguration === false)
+        {
+            return;
+        }
+
+        if (typeof sslConfiguration !== "object" || sslConfiguration === null)
+        {
+            throw new DatabaseConfigInvalidError(sslKeyPath, "set false for plaintext, or an object with a 'mode'.");
+        }
+
+        const legalModes = Object.values(SslMode);
+
+        if (legalModes.includes(sslConfiguration.mode) === false)
+        {
+            throw new DatabaseConfigInvalidError(
+                `${sslKeyPath}.mode`,
+                `received '${String(sslConfiguration.mode)}' — use disable, require, verify-ca or verify-full.`
+            );
+        }
+
+        DatabaseConfigValidator.validateCertificateSource(sslConfiguration.ca, `${sslKeyPath}.ca`);
+        DatabaseConfigValidator.validateCertificateSource(sslConfiguration.cert, `${sslKeyPath}.cert`);
+        DatabaseConfigValidator.validateCertificateSource(sslConfiguration.key, `${sslKeyPath}.key`);
+    }
+
+    private static validateCertificateSource(source: CertificateSource | undefined, sourceKeyPath: string): void
+    {
+        if (source === undefined)
+        {
+            return;
+        }
+
+        if (typeof source !== "object" || source === null)
+        {
+            throw new DatabaseConfigInvalidError(sourceKeyPath, "certificate material is { path: ... } or { pem: ... }.");
+        }
+
+        const hasPath = "path" in source && typeof source.path === "string" && source.path.length > 0;
+        const hasPem = "pem" in source && typeof (source as { pem?: unknown }).pem === "string"
+            && (source as { pem: string }).pem.length > 0;
+
+        if (hasPath === hasPem)
+        {
+            throw new DatabaseConfigInvalidError(
+                sourceKeyPath,
+                "set exactly one of 'path' (a file path) or 'pem' (inline PEM text), non-empty."
+            );
+        }
+    }
+
+    /**
+     * The merged pool numbers each side will actually run with —
+     * validated post-merge so a side override cannot smuggle in a
+     * value the entry-level check never saw.
+     */
+    private static validateMergedPool(entry: DatabaseConnectionConfig, side: ConnectionSide, entryKeyPath: string): void
+    {
+        const resolvedPool = ConnectionSideConfigMerger.resolvePoolConfig(entry, side);
+        const poolKeyPath = `${entryKeyPath}.pool (${side} side)`;
+
+        DatabaseConfigValidator.requireNonNegativeSafeInteger(resolvedPool.min, `${poolKeyPath}.min`);
+        DatabaseConfigValidator.requirePositiveSafeInteger(resolvedPool.max, `${poolKeyPath}.max`);
+        DatabaseConfigValidator.requirePositiveSafeInteger(resolvedPool.acquireTimeoutMs, `${poolKeyPath}.acquireTimeoutMs`);
+        DatabaseConfigValidator.requireNonNegativeSafeInteger(resolvedPool.idleTimeoutSeconds, `${poolKeyPath}.idleTimeoutSeconds`);
+        DatabaseConfigValidator.requirePositiveSafeInteger(resolvedPool.maxLifetimeSeconds, `${poolKeyPath}.maxLifetimeSeconds`);
+        DatabaseConfigValidator.requireNonNegativeSafeInteger(
+            resolvedPool.validatePingAfterIdleSeconds,
+            `${poolKeyPath}.validatePingAfterIdleSeconds`
+        );
+
+        if (resolvedPool.min > resolvedPool.max)
+        {
+            throw new DatabaseConfigInvalidError(
+                poolKeyPath,
+                `min (${resolvedPool.min}) cannot exceed max (${resolvedPool.max}).`
+            );
+        }
+    }
+
+    private static requirePositiveSafeInteger(value: number, keyPath: string): void
+    {
+        if (Number.isSafeInteger(value) === false || value <= 0)
+        {
+            throw new DatabaseConfigInvalidError(keyPath, `it must be a positive integer — received ${String(value)}.`);
+        }
+    }
+
+    private static requireNonNegativeSafeInteger(value: number, keyPath: string): void
+    {
+        if (Number.isSafeInteger(value) === false || value < 0)
+        {
+            throw new DatabaseConfigInvalidError(keyPath, `it must be a non-negative integer — received ${String(value)}.`);
+        }
+    }
+}

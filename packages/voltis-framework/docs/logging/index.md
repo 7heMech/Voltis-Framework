@@ -12,7 +12,7 @@ Voltis ships a first-party Logger module with structured records, log levels, ch
 - `LogRecord.timestamp` is an [`Instant`](../datetime/type-model.md#instant--a-moment-on-the-global-utc-timeline) sourced from the framework's bound `Clock` — `Clock.freeze(...)` in a test makes log timestamps deterministic.
 - Log calls are non-blocking — records are enqueued and drained on the next event-loop tick.
 - `fatal()` bypasses the queue and writes synchronously, so the message lands even if the process is about to exit. Pass `{ exit: true }` to terminate the process immediately after writing.
-- Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`) are reserved and protected from userland config.
+- Framework channels (`Application`, `Kernel`, `Console`, `HTTP`, `Router`, `Container`, `Server`, `Encryption`, `Hashing`, `Database`) are reserved and protected from userland config.
 
 ---
 
@@ -109,7 +109,7 @@ A channel is a label attached to every record produced through it. Channels are 
 ```typescript
 log().channel('Router').debug('Matched route users.index');
 log().channel('HTTP').info('GET /users -> 200 (12ms)');
-log().channel('Database').warn('Query took 1.4s — consider an index');
+log().channel('Reports').warn('Query took 1.4s — consider an index');
 ```
 
 Each call to `log().channel('X')` returns the *same* `ChannelLogger` instance for the same name — channels are cheap and the cache is built into the root Logger.
@@ -151,6 +151,7 @@ These channel names are owned by the framework. You cannot declare them in your 
 | `Server`      | HTTP server lifecycle.                        |
 | `Encryption`  | Key-material warnings, encryption boot summary. |
 | `Hashing`     | Argon2id calibration results.                 |
+| `Database`    | Boot health check, slow queries, pool maintenance and shutdown. |
 
 To quiet the framework as a group without giving up control of individual channels, set `framework.level` in your config:
 
