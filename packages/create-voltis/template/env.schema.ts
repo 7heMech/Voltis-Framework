@@ -107,13 +107,27 @@ export const envSchema = defineEnvSchema({
         default: 'aes-256-gcm',
     },
 
-    // Database — optional until voltis/database lands
-    DB_CONNECTION: { type: 'string',  optional: true },
-    DB_HOST:       { type: 'string',  optional: true },
-    DB_PORT:       { type: 'number',  optional: true },
-    DB_DATABASE:   { type: 'string',  optional: true },
-    DB_USERNAME:   { type: 'string',  optional: true },
-    DB_PASSWORD:   { type: 'string',  optional: true },
+    // Database — read by config/database.ts. All optional: the config file's
+    // dev defaults cover a local Postgres on their own; production sets
+    // DB_URL (cloud-style, wins over the discrete vars) or the discrete
+    // vars, plus the TLS material for verify-ca / verify-full.
+    DB_URL:           { type: 'string', optional: true },
+    DB_HOST:          { type: 'string', optional: true },
+    DB_PORT:          { type: 'number', optional: true },
+    DB_DATABASE:      { type: 'string', optional: true },
+    DB_USERNAME:      { type: 'string', optional: true },
+    DB_PASSWORD:      { type: 'string', optional: true },
+    DB_SSL_MODE: {
+        type: 'enum',
+        values: ['disable', 'require', 'verify-ca', 'verify-full'] as const,
+        optional: true,
+    },
+    DB_SSL_CA:        { type: 'string', optional: true },
+    DB_SSL_CA_PATH:   { type: 'string', optional: true },
+    DB_SSL_CERT:      { type: 'string', optional: true },
+    DB_SSL_CERT_PATH: { type: 'string', optional: true },
+    DB_SSL_KEY:       { type: 'string', optional: true },
+    DB_SSL_KEY_PATH:  { type: 'string', optional: true },
 
     // Mail — optional until the mail module lands
     MAIL_MAILER:       { type: 'string',  optional: true },

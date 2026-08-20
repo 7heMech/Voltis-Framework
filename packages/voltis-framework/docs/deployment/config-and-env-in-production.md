@@ -109,6 +109,7 @@ A missing config file is a **deployment error to fix**, never a supported mode �
 | `config/app.ts` | `AppConfigMissingError` |
 | `config/console.ts` | `ConsoleConfigMissingError` |
 | `config/cors.ts` | `CorsConfigMissingError` |
+| `config/database.ts` | `DatabaseConfigMissingError` |
 | `config/datetime.ts` | `DateTimeConfigMissingError` |
 | `config/encryption.ts` | `EncryptionConfigMissingError` |
 | `config/hashing.ts` | `HashingConfigMissingError` |
@@ -123,8 +124,7 @@ The same posture applies at the **value** level where a key is load-bearing:
 - A `config/http.ts` that is present but whose required `maxBodySize` is missing or malformed fails the boot with `InvalidBodySizeLimitError` — the server never starts on a request-body cap you did not choose. See [Request size limits](../core-concepts/http/request-size-limits.md).
 - A `config/app.ts` whose `app.url` is absent, or is a non-empty value that is not a valid absolute `http(s)` URL, fails the boot with `InvalidApplicationUrlError` — so a typo'd base is caught at boot, not on the first redirect or signed-URL request. Set `app.url` to your public URL, or to `""` to explicitly opt out of absolute URL generation (an app that never builds absolute links); building an absolute URL while opted out then fails loud at the call. See [URL generation](../core-concepts/url-generation.md).
 - A `config/http.ts` whose optional `securityHeaders` block carries a malformed value — a misspelled enum token, a non-safe-integer HSTS `maxAgeSeconds`, or a policy string with header-unsafe characters — fails the boot with `InvalidSecurityHeadersConfigError`; the server never starts silently unhardened. See [Security response headers](../core-concepts/http/security-headers.md).
-
-> `config/database.ts` is also part of the deploy contract above. Its boot-time enforcement arrives with the Database module (not yet built); until then it is required to deploy but not yet validated at boot like the files in the table.
+- A `config/database.ts` that is present but structurally wrong — an unknown driver, a `default` naming no configured connection, a malformed `ssl` block, a pool number outside its honest domain, or a connection URL that cannot resolve — fails the boot with `DatabaseConfigInvalidError` (or the driver's own resolution error). Shape is code and always loud; whether an unreachable database aborts the boot is the separate `database.bootCheck` policy (`"off"` \| `"warn"` \| `"require"`).
 
 ### Clear sign something is wrong
 
