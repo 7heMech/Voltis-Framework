@@ -490,9 +490,12 @@ export class Application
      * commands never bind the HTTP socket.
      *
      * Long-running commands (`serve`) keep the returned promise pending
-     * for the lifetime of the process, so `process.exit(await
-     * app.handleCommand(argv))` in an entry file is safe for every
-     * command shape.
+     * for the lifetime of the process, so entry files can follow the
+     * settled command with `await app.shutdown()` and then
+     * `process.exit(exitCode)` — the close runs only for one-shot
+     * commands, and a caller that dispatches in-process (a test, an
+     * embedder) owns calling {@link shutdown} the same way once it is
+     * done with the application.
      */
     public async handleCommand(argumentVector: readonly string[]): Promise<number>
     {
@@ -769,9 +772,11 @@ export class Application
      * rejection.
      *
      * Idempotent: concurrent and repeated calls coalesce onto one
-     * sequence. The shutdown line is logged at `warn` (not `fatal`):
-     * graceful shutdown is an expected operator action, not an
-     * unrecoverable failure.
+     * sequence. The shutdown announcement is logged at `warn` when the
+     * application was actually serving (stopping a live server is
+     * operationally significant) and at `info` otherwise — a one-shot
+     * console command's teardown is routine housekeeping, and the
+     * console channel's WARN floor keeps it off command output.
      */
     public async shutdown(): Promise<ShutdownReport>
     {
@@ -797,6 +802,9 @@ export class Application
             {
                 this.running = false;
             },
+            // Read before the sequence flips it: a serving app announces
+            // its shutdown at warn, a never-served process at info.
+            isStoppingLiveServer: this.running,
         });
 
         this.activeShutdown = shutdownCoordinator.run();

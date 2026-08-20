@@ -17,13 +17,20 @@ try
 
     const exitCode = await application.handleCommand(consoleArgumentVector);
 
+    // One-shot commands settle here (`serve` never does — its signal
+    // handlers own teardown and exit): run the graceful shutdown before
+    // exiting on the command's own code, mirroring the create-voltis
+    // entry shape.
+    await application.shutdown();
+
     process.exit(exitCode);
 }
 catch
 {
     // The framework has already printed its fatal banner via
-    // FatalBootErrorReporter — exit non-zero so a failed boot surfaces to
-    // the `server:start` launcher as a dead child, never as a silently
+    // FatalBootErrorReporter (and a failed teardown has logged its failing
+    // step) — exit non-zero so a failed boot surfaces to the
+    // `server:start` launcher as a dead child, never as a silently
     // detached process.
     process.exit(1);
 }

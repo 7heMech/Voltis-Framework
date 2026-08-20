@@ -201,6 +201,10 @@ export function createApplication()
 
             return 0;
         },
+        shutdown: async function ()
+        {
+            process.stdout.write("SHUTDOWN\\n");
+        },
     };
 }
 `);
@@ -213,6 +217,9 @@ export function createApplication()
             expect(run.stdout).toContain("BOOT_FOR_COMMAND:[\"ledger:record\",\"42\",\"--dry-run\"]");
             expect(run.stdout).toContain("HANDLE_COMMAND:[\"ledger:record\",\"42\",\"--dry-run\"]");
             expect(run.stdout.indexOf("BOOT_FOR_COMMAND:")).toBeLessThan(run.stdout.indexOf("HANDLE_COMMAND:"));
+            // The close story: a settled one-shot dispatch is followed by the
+            // application's graceful shutdown before the exit code returns.
+            expect(run.stdout.indexOf("HANDLE_COMMAND:")).toBeLessThan(run.stdout.indexOf("SHUTDOWN"));
         });
     });
 
@@ -270,6 +277,7 @@ export function createApplication()
         {
             return 0;
         },
+        shutdown: async function () {},
     };
 }
 `);
@@ -292,6 +300,7 @@ export function createApplication()
         {
             throw new Error("Duplicate command name 'dupe:name' is declared twice.");
         },
+        shutdown: async function () {},
     };
 }
 `);
@@ -300,6 +309,30 @@ export function createApplication()
 
             expect(run.exitCode).toBe(1);
             expect(run.stderr).toContain("Duplicate command name 'dupe:name' is declared twice.");
+        });
+
+        test("a rejecting shutdown() exits 1 even when the command itself succeeded — an unclean teardown is not a clean run", async () => {
+            await writeAppBootstrap(tempRoot, `
+export function createApplication()
+{
+    return {
+        bootForCommand: async function () {},
+        handleCommand: async function ()
+        {
+            return 0;
+        },
+        shutdown: async function ()
+        {
+            throw new Error("the pool drain hung past its budget");
+        },
+    };
+}
+`);
+
+            const run = await runBootstrapCaptured(tempRoot, ["ledger:record"]);
+
+            expect(run.exitCode).toBe(1);
+            expect(run.stderr).toContain("the pool drain hung past its budget");
         });
     });
 });

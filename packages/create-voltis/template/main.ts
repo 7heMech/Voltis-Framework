@@ -20,11 +20,20 @@ try
 
     const exitCode = await app.handleCommand(consoleArgumentVector);
 
+    // One-shot commands settle here (`serve` never does — its signal
+    // handlers own teardown and exit). Run the graceful shutdown so module
+    // teardown — database pool drains, log-transport closes — happens on
+    // the console channel too, then exit on the command's own code. A
+    // teardown failure rejects into the catch below and exits non-zero.
+    await app.shutdown();
+
     process.exit(exitCode);
 }
 catch
 {
-    // The framework has already printed a clear error banner via FatalBootErrorReporter.
-    // Exit here so fatal boot/run errors are terminal for production processes.
+    // Fatal boot errors have already printed their banner via
+    // FatalBootErrorReporter, and a failed teardown has already logged its
+    // failing step — exit non-zero either way so failures are terminal for
+    // production processes.
     process.exit(1);
 }

@@ -18,9 +18,10 @@ import { defineSignature } from "@voltis/modules/Console/Signature/CommandSignat
  *
  * `handle()` deliberately never resolves: the server lives in the
  * event loop and `Application.run()`'s signal handlers own process
- * termination. That keeps `process.exit(await app.handleCommand(...))`
- * in entry files safe for every command shape — one-shot commands
- * resolve and exit; serve keeps the process alive.
+ * termination. That keeps the entry-file shape — `handleCommand`, then
+ * `app.shutdown()`, then `process.exit` — safe for every command
+ * shape: one-shot commands settle, drain, and exit; serve keeps the
+ * process alive and never reaches the entry's close.
  */
 export class ServeCommand extends Command
 {
