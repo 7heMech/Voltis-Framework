@@ -49,12 +49,21 @@ export class ServeCommand extends Command
             this.fail("serve needs a booted Voltis application — run it from inside a Voltis project directory.");
         }
 
+        // The shutdown narrative gives the database drain its own line, so
+        // the reporter needs a lazy read of the manager's drain report —
+        // resolved here, before run(), because the observer contract is
+        // synchronous. The command is wired, so the container is the right
+        // path to another module's service (never its global accessor).
+        const databaseManager = await application.container.resolve(DatabaseManager);
+
         // The operator watches shutdown in this terminal: attach the
         // console progress reporter before the signal handlers (registered
         // by run()) can ever start a sequence. A detached child keeps the
         // reporter too — its lines land in the capture file, a useful
         // record of how the instance shut down.
-        application.onShutdownProgress(new ShutdownConsoleReporter(this.io));
+        application.onShutdownProgress(
+            new ShutdownConsoleReporter(this.io, () => databaseManager.shutdownReport())
+        );
 
         application.run();
 

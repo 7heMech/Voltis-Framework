@@ -1,4 +1,5 @@
 import type { ConsoleIo } from "@voltis/modules/Console/Io/ConsoleIo";
+import type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
 import type { SpinnerHandle } from "@voltis/modules/Console/Io/Spinner";
 import { Verbosity } from "@voltis/modules/Console/Io/Verbosity";
 import type { ShutdownObserver } from "@voltis/modules/System/Shutdown/ShutdownObserver";
@@ -18,8 +19,13 @@ import type { ShutdownReport, ShutdownStepRecord } from "@voltis/modules/System/
  *     ⠙ Draining HTTP requests — 3 in flight…
  *     ✔ HTTP drained (412ms)
  *     ✔ Shutdown callbacks complete (2ms)
+ *     ✔ Database drained (3ms) — 1 pool(s)
  *     ✔ Modules stopped (5ms)
  *     ✔ Shutdown complete in 0.5s
+ *
+ * The database line appears only when a pool was actually drained —
+ * an app without a configured (or ever-used) database keeps the
+ * shorter script.
  *
  * The logger keeps narrating in parallel on the console transport — log
  * lines carry the channel-stamped record, these lines carry the
@@ -33,15 +39,17 @@ export class ShutdownConsoleReporter implements ShutdownObserver
     public static readonly displayName: string = "ShutdownConsoleReporter";
 
     private readonly io: ConsoleIo;
+    private readonly readDatabaseShutdownReport: () => DatabaseShutdownReport | null;
     private spinnerHandle: SpinnerHandle | null = null;
     private spinnerRequested: boolean = false;
     private drainEnded: boolean = false;
     private maxPendingSeen: number = 0;
     private userlandHooksDurationMs: number = 0;
 
-    public constructor(io: ConsoleIo)
+    public constructor(io: ConsoleIo, readDatabaseShutdownReport: () => DatabaseShutdownReport | null)
     {
         this.io = io;
+        this.readDatabaseShutdownReport = readDatabaseShutdownReport;
     }
 
     public shutdownStarted(): void
@@ -113,6 +121,7 @@ export class ShutdownConsoleReporter implements ShutdownObserver
                 this.warnOnFailure(record);
                 return;
             case "framework-module-hooks":
+                this.printDatabaseDrainLine();
                 this.printStepLine(
                     record,
                     `Modules stopped (${this.formatDuration(record.durationMs + this.userlandHooksDurationMs)})`
@@ -203,6 +212,39 @@ export class ShutdownConsoleReporter implements ShutdownObserver
             : "";
 
         this.io.success(`HTTP drained (${this.formatDuration(record.durationMs)})${inFlightSuffix}`);
+    }
+
+    /**
+     * The database's own tick in the narrative. The drain runs inside
+     * the framework-module-hooks step, so that step's completion is the
+     * first moment the manager's report is guaranteed recorded — the
+     * line prints just above "Modules stopped", where it sits in the
+     * true timeline. Silent when no report exists (the hooks never ran)
+     * and when no pool was ever instantiated: this line reports
+     * teardown work performed, while the startup box already tells the
+     * configuration story. Every value is a framework-owned counter, so
+     * nothing here crosses the sanitise boundary.
+     */
+    private printDatabaseDrainLine(): void
+    {
+        const report = this.readDatabaseShutdownReport();
+
+        if (report === null || report.drainedPoolCount === 0)
+        {
+            return;
+        }
+
+        const forceClosedSuffix = report.forceClosedCount > 0
+            ? `, ${report.forceClosedCount} in-use connection(s) force-closed`
+            : "";
+        const rejectedWaitersSuffix = report.rejectedWaiterCount > 0
+            ? `, ${report.rejectedWaiterCount} waiting caller(s) rejected`
+            : "";
+
+        this.io.success(
+            `Database drained (${this.formatDuration(report.durationMs)}) — `
+            + `${report.drainedPoolCount} pool(s)${forceClosedSuffix}${rejectedWaitersSuffix}`
+        );
     }
 
     private printStepLine(record: ShutdownStepRecord, completedMessage: string): void

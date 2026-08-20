@@ -11,6 +11,7 @@ import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownC
 import { log } from "@voltis/modules/Logging/Helpers/log";
 import type { BootCheckReport } from "@voltis/modules/Database/Types/BootCheckReport";
 import type { DatabaseConfigShape, DatabaseConnectionConfig } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseShutdownReport } from "@voltis/modules/Database/Types/DatabaseShutdownReport";
 import type { DatabaseDriver } from "@voltis/modules/Database/Drivers/DatabaseDriver";
 import type { ServiceContainer } from "@voltis/modules/Container/ServiceContainer";
 
@@ -51,6 +52,7 @@ export class DatabaseManager
     private readonly instantiatedPools: InstantiatedPool[] = [];
 
     private latestBootCheckReport: BootCheckReport | null = null;
+    private latestShutdownReport: DatabaseShutdownReport | null = null;
     private hasBeenShutDown = false;
 
     public constructor(
@@ -98,6 +100,17 @@ export class DatabaseManager
     }
 
     /**
+     * What the shutdown drain actually did — `null` until
+     * {@link shutdown} has run. Read by the serve command's shutdown
+     * narrative to give the database its own line beside the HTTP
+     * drain, rather than a log-only mention.
+     */
+    public shutdownReport(): DatabaseShutdownReport | null
+    {
+        return this.latestShutdownReport;
+    }
+
+    /**
      * Drains every pool of every instantiated connection: new
      * acquires fail, waiters are rejected, idle connections close,
      * and in-use connections get {@link DRAIN_IN_USE_GRACE_MS} to
@@ -113,9 +126,16 @@ export class DatabaseManager
 
         this.hasBeenShutDown = true;
 
+        const drainStartedAtMs = performance.now();
+        let totalRejectedWaiterCount = 0;
+        let totalForceClosedCount = 0;
+
         for (const { connectionName, side, pool } of this.instantiatedPools)
         {
             const drainResult = await pool.drain(DatabaseManager.DRAIN_IN_USE_GRACE_MS);
+
+            totalRejectedWaiterCount += drainResult.rejectedWaiterCount;
+            totalForceClosedCount += drainResult.forceClosedCount;
 
             if (drainResult.rejectedWaiterCount > 0 || drainResult.forceClosedCount > 0)
             {
@@ -133,6 +153,13 @@ export class DatabaseManager
                 );
             }
         }
+
+        this.latestShutdownReport = {
+            drainedPoolCount: this.instantiatedPools.length,
+            forceClosedCount: totalForceClosedCount,
+            rejectedWaiterCount: totalRejectedWaiterCount,
+            durationMs: performance.now() - drainStartedAtMs,
+        };
 
         log().channel("Database").debug(
             `Database shutdown complete — ${this.instantiatedPools.length} pool(s) drained.`

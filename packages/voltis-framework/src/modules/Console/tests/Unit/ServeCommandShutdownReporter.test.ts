@@ -50,7 +50,8 @@ function createDiscardingStream(collect: (chunk: string) => void): NodeJS.WriteS
  * A stand-in `Application` exposing only what `ServeCommand.handle()` touches,
  * recording the order in which it is touched. `serverUrl` and `config` are
  * read for the startup box, and `container.resolve` hands back a stub
- * `DatabaseManager` for the box's Database line; `run()` binds nothing here.
+ * `DatabaseManager` for the box's Database line and the shutdown
+ * narrative's drain-report source; `run()` binds nothing here.
  */
 function createRecordingApplication(
     attachedObservers: ShutdownObserver[],
@@ -80,6 +81,10 @@ function createRecordingApplication(
                     bootCheckReport: function (): { kind: "not-configured" }
                     {
                         return { kind: "not-configured" };
+                    },
+                    shutdownReport: function (): null
+                    {
+                        return null;
                     },
                 };
             },
