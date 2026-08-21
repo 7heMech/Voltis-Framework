@@ -110,6 +110,17 @@
  *      (per-request memoisation through the recipe slot); across two
  *      sequential requests the tokens must differ (no cross-request leakage
  *      through the process-wide slot).
+ *  17. The Database module's wiring survives minification. `GET
+ *      /database/wiring` opens no socket, so it asserts what a machine
+ *      with no Postgres can still prove: the framework registrations
+ *      resolve through their explicit `typeName` literals (never
+ *      `.name`), the `DB` facade slot is bound, `boot()` ran the
+ *      liveness check and recorded its verdict, and the default
+ *      connection's pools were constructed. The QUERY path — and with
+ *      it the framework's only request-scoped registration,
+ *      `DatabaseRequestState` — needs a live server, so it stays with
+ *      the module's own live tier (a CI Postgres service is tracked as
+ *      VOLT-447) rather than making this script depend on one.
  *
  * Failure modes caught:
  *   - Missing `export` keyword on a controller / service definition class.
@@ -134,6 +145,9 @@
  *   - A SIGTERM that kills the bundle without the graceful sequence (signal
  *     handlers not installed, a shutdown step crashing or hanging post-mangle,
  *     or the process exiting non-zero after a clean teardown).
+ *   - The Database module failing to wire once bundled — a mangled
+ *     `typeName` breaking a framework registration, the DB facade slot
+ *     never binding, or boot()'s liveness check silently not running.
  *   - The server:* control plane breaking once bundled — the launcher never
  *     confirming readiness, the instance lock / status heartbeat not written
  *     or not swept, restart leaving the old instance alive on the port, or
@@ -959,6 +973,76 @@ async function runRequestScopedFacadeCheck(port: number): Promise<boolean>
     }
 
     log("  PASS — two sequential requests observed distinct visit tokens (no cross-request leakage)");
+
+    return true;
+}
+
+/**
+ * A single GET to /database/wiring, which reads only state the boot
+ * already assembled — no socket, so the check behaves identically on a
+ * machine with Postgres running and one without.
+ *
+ * What a failure here means: the Database module's `registerFramework*`
+ * calls, the `DB` facade slot, or the boot check did not survive
+ * identifier mangling.
+ */
+async function runDatabaseWiringCheck(port: number): Promise<boolean>
+{
+    log("Step 3f — database wiring (DI registrations, facade slot and boot check, post-mangle)");
+
+    type WiringBody = {
+        connections?: unknown;
+        bootCheck?: unknown;
+        poolStats?: { write?: { size?: unknown; idle?: unknown; inUse?: unknown } | null };
+    };
+
+    const { status, body } = await httpRequest(port, "GET", "/database/wiring");
+
+    if (status !== 200)
+    {
+        console.error(`  FAIL [database wiring]: expected status 200, got ${status}. Body: ${JSON.stringify(body)}`);
+        return false;
+    }
+
+    const wiring = body as WiringBody;
+
+    // The manager resolved through the facade slot and read the
+    // validated config tree — both keyed by explicit string literals
+    // a minifier cannot touch.
+    if (Array.isArray(wiring.connections) === false || wiring.connections.includes("primary") === false)
+    {
+        console.error(
+            "  FAIL [database wiring]: the manager did not report the configured 'primary' connection. " +
+            `Body: ${JSON.stringify(body)}`
+        );
+        return false;
+    }
+
+    // config/database.ts declares bootCheck 'warn' over one connection,
+    // so the recorded report is "checked" whether or not the target
+    // answered — an unreachable server changes the outcome inside the
+    // report, never the fact that boot() ran the check.
+    if (wiring.bootCheck !== "checked")
+    {
+        console.error(
+            `  FAIL [database wiring]: expected a recorded boot-check report of "checked", got ` +
+            `${JSON.stringify(wiring.bootCheck)} — the module's boot() hook did not run.`
+        );
+        return false;
+    }
+
+    const writePoolStats = wiring.poolStats?.write;
+
+    if (typeof writePoolStats?.size !== "number" || typeof writePoolStats.inUse !== "number")
+    {
+        console.error(
+            "  FAIL [database wiring]: the default connection reported no write-pool counters — " +
+            `the pool was never constructed. Body: ${JSON.stringify(body)}`
+        );
+        return false;
+    }
+
+    log("  PASS — manager, facade slot, boot-check report and pool counters all resolved post-mangle");
 
     return true;
 }
@@ -1873,8 +1957,10 @@ const requestScopePassed = await runCheckSafely(
     () => runRequestScopedFacadeCheck(directPort)
 );
 
+const databaseWiringPassed = await runCheckSafely("database wiring", () => runDatabaseWiringCheck(directPort));
+
 const directPassed = directBatchPassed && signedRoundTripPassed && inputExpansionPassed && formValidationPassed
-    && requestScopePassed;
+    && requestScopePassed && databaseWiringPassed;
 
 const directShutdownPassed = await stopBundleGracefully(
     "Stopping direct server — SIGTERM must complete a graceful, exit-0 shutdown",

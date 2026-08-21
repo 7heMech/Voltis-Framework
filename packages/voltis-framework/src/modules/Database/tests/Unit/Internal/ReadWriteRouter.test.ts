@@ -39,6 +39,24 @@ function buildRouter(container: ServiceContainer, options: RouterOptions = {}): 
     );
 }
 
+type Barrier = {
+    readonly reached: Promise<void>;
+    readonly reach: () => void;
+};
+
+/**
+ * A one-shot gate two concurrent frames use to hand control to each
+ * other at an exact point, so the interleaving under test is
+ * deterministic rather than a race the scheduler may not reproduce.
+ */
+function createBarrier(): Barrier
+{
+    let reach = (): void => undefined;
+    const reached = new Promise<void>((resolve) => { reach = (): void => resolve(); });
+
+    return { reached, reach };
+}
+
 describe("ReadWriteRouter", () => {
     describe("priority: pin beats sticky beats natural side", () => {
         test("an explicit read pin wins over a write-natured operation — and records NO sticky flag", async () => {
@@ -162,6 +180,56 @@ describe("ReadWriteRouter", () => {
             {
                 expect(await router.resolveSideForOperation(ConnectionSide.Read, null)).toBe(ConnectionSide.Read);
             });
+        });
+
+        test("frames interleaved IN FLIGHT stay isolated: one invocation's sticky never routes another's concurrent read", async () => {
+            // The sequential case above cannot see this hazard. Here
+            // both frames are open at once and the reading frame runs
+            // while the writing frame sits SUSPENDED at an await —
+            // the moment ambient state would be read by the wrong
+            // invocation if sticky lived anywhere but the frame's own
+            // store, and the moment a lost async context would hand
+            // the writer a fresh state on resuming.
+            const container = containerWithRequestState();
+            const router = buildRouter(container);
+
+            const writeRecorded = createBarrier();
+            const concurrentReadFinished = createBarrier();
+
+            const writingFrame = runInTestRequestScope(async () =>
+            {
+                const writeSide = await router.resolveSideForOperation(ConnectionSide.Write, null);
+                writeRecorded.reach();
+
+                // Suspend inside the frame, across the whole of the
+                // other frame's read, then resume and read again.
+                await concurrentReadFinished.reached;
+
+                return {
+                    writeSide,
+                    readAfterResuming: await router.resolveSideForOperation(ConnectionSide.Read, null),
+                };
+            });
+
+            const readingFrame = runInTestRequestScope(async () =>
+            {
+                await writeRecorded.reached;
+
+                const readSide = await router.resolveSideForOperation(ConnectionSide.Read, null);
+                concurrentReadFinished.reach();
+
+                return readSide;
+            });
+
+            const [writingOutcome, concurrentReadSide] = await Promise.all([writingFrame, readingFrame]);
+
+            // The writer keeps its own sticky across the suspension...
+            expect(writingOutcome.writeSide).toBe(ConnectionSide.Write);
+            expect(writingOutcome.readAfterResuming).toBe(ConnectionSide.Write);
+
+            // ...and the frame that never wrote reads the replica,
+            // even though it ran while the writer's flag was set.
+            expect(concurrentReadSide).toBe(ConnectionSide.Read);
         });
 
         test("sticky: false never records a flag — reads route read even straight after a write", async () => {

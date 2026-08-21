@@ -9,6 +9,11 @@ import { DB, db } from 'voltis/database';
  * RETURNING insert with named parameters against a scratch table
  * (left in place — inspect it with psql afterwards), and the default
  * connection's live pool statistics.
+ *
+ * `GET /database/wiring` is its socket-free sibling: it reports what
+ * boot already assembled — the configured connection names, the boot
+ * check's verdict and the pool counters — so the database surface can
+ * be inspected on a machine with no server listening.
  */
 export function registerDatabaseDemoRoutes(router: Router): void
 {
@@ -47,5 +52,21 @@ export function registerDatabaseDemoRoutes(router: Router): void
                 poolStats: DB.stats(),
             });
         }).name('database.demo');
+
+        // Opens NO socket: every value here was assembled during boot.
+        // That makes it the surface the minified build smoke test
+        // asserts on — proving the Database module's DI registrations,
+        // the DB facade slot and the boot check all survive
+        // identifier mangling, without requiring a live server.
+        group.get('/wiring', (context) =>
+        {
+            const manager = DB.current();
+
+            return context.response.json({
+                connections: manager.configuredConnectionNames(),
+                bootCheck: manager.bootCheckReport()?.kind ?? null,
+                poolStats: DB.stats(),
+            });
+        }).name('database.wiring');
     });
 }
