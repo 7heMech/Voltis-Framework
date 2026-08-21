@@ -58,6 +58,76 @@ function captureInvalidError(databaseConfig: DatabaseConfigShape): DatabaseConfi
     throw new Error("expected the validation to throw DatabaseConfigInvalidError, but it passed");
 }
 
+type NumericConfigKnob = {
+    /** The exact `configKeyPath` the validator must report. */
+    readonly keyPath: string;
+    /** Wording unique to the guard that must reject the value — pins WHICH check fired. */
+    readonly domainWording: string;
+    readonly configureWith: (numericValue: number) => DatabaseConfigShape;
+};
+
+/**
+ * Every numeric knob the validator bounds — tree-level and per-side
+ * pool alike. The table exists so the domain below is proven for ALL
+ * of them rather than for whichever key a case happened to reach for.
+ */
+const NUMERIC_CONFIG_KNOBS: readonly NumericConfigKnob[] = [
+    {
+        keyPath: "database.bootCheckTimeoutMs",
+        domainWording: "it must be a positive integer",
+        configureWith: (numericValue) => configWith({}, { bootCheckTimeoutMs: numericValue }),
+    },
+    {
+        keyPath: "database.logging.slowQueryMs",
+        domainWording: "it must be a positive integer",
+        configureWith: (numericValue) => configWith({}, { logging: { slowQueryMs: numericValue } }),
+    },
+    {
+        keyPath: "database.connections.primary.pool (write side).min",
+        domainWording: "it must be a non-negative integer",
+        configureWith: (numericValue) => configWith({ pool: { min: numericValue } }),
+    },
+    {
+        keyPath: "database.connections.primary.pool (write side).max",
+        domainWording: "it must be a positive integer",
+        configureWith: (numericValue) => configWith({ pool: { max: numericValue } }),
+    },
+    {
+        keyPath: "database.connections.primary.pool (write side).acquireTimeoutMs",
+        domainWording: "it must be a positive integer",
+        configureWith: (numericValue) => configWith({ pool: { acquireTimeoutMs: numericValue } }),
+    },
+    {
+        keyPath: "database.connections.primary.pool (write side).idleTimeoutSeconds",
+        domainWording: "it must be a non-negative integer",
+        configureWith: (numericValue) => configWith({ pool: { idleTimeoutSeconds: numericValue } }),
+    },
+    {
+        keyPath: "database.connections.primary.pool (write side).maxLifetimeSeconds",
+        domainWording: "it must be a positive integer",
+        configureWith: (numericValue) => configWith({ pool: { maxLifetimeSeconds: numericValue } }),
+    },
+    {
+        keyPath: "database.connections.primary.pool (write side).validatePingAfterIdleSeconds",
+        domainWording: "it must be a non-negative integer",
+        configureWith: (numericValue) => configWith({ pool: { validatePingAfterIdleSeconds: numericValue } }),
+    },
+];
+
+/**
+ * Values every numeric guard must refuse. `2 ** 53` and `1e21` are
+ * the load-bearing pair: `Number.isInteger` accepts both, so only the
+ * SAFE-integer half of a guard can turn them away. Infinity is
+ * refused by either spelling and rides along because nothing else
+ * pins it. All three are POSITIVE, so a sign check is never what
+ * rejects them.
+ */
+const VALUES_OUTSIDE_THE_SAFE_INTEGER_DOMAIN: readonly number[] = [
+    2 ** 53,                    // the first integer no longer exactly representable
+    1e21,                       // an integer that stringifies to "1e+21" rather than digits
+    Number.POSITIVE_INFINITY,
+];
+
 describe("DatabaseConfigValidator", () => {
     describe("database.default", () => {
         test("null is the explicit no-database state and passes with zero connections", () => {
@@ -243,6 +313,43 @@ describe("DatabaseConfigValidator", () => {
 
             expect(failure.configKeyPath).toBe("database.connections.primary.pool (read side)");
             expect(failure.message).toContain("min (5) cannot exceed max (2)");
+        });
+    });
+
+    describe("the safe-integer domain — proven for every numeric knob, not just the one a case picked", () => {
+        for (const knob of NUMERIC_CONFIG_KNOBS)
+        {
+            test(`${knob.keyPath} refuses values outside the safe-integer domain`, () => {
+                // Pinning the domain wording is what makes this
+                // specific rather than merely "it threw": `pool.min`
+                // at 2 ** 53 would still be rejected if the guard
+                // were weakened to bare Number.isInteger — but by the
+                // min-cannot-exceed-max check, a different validator
+                // reporting a different key path.
+                for (const unrepresentableValue of VALUES_OUTSIDE_THE_SAFE_INTEGER_DOMAIN)
+                {
+                    const failure = captureInvalidError(knob.configureWith(unrepresentableValue));
+
+                    expect(failure.configKeyPath).toBe(knob.keyPath);
+                    expect(failure.message).toContain(knob.domainWording);
+                }
+            });
+        }
+
+        test("the rejection echoes the value the way a wire format would receive it — 1e21 renders as '1e+21', not as digits", () => {
+            // The concrete harm behind the domain: past 1e21 a number
+            // stringifies to exponential notation, which a consumer
+            // expecting digits silently drops.
+            const failure = captureInvalidError(configWith({ pool: { max: 1e21 } }));
+
+            expect(failure.message).toContain("received 1e+21");
+        });
+
+        test("MAX_SAFE_INTEGER itself passes — the bound sits at the representable edge, never at an arbitrary cap", () => {
+            // The domain is what the runtime can carry exactly, not a
+            // taste limit on how long a connection may live.
+            expect(() => validate(configWith({ pool: { maxLifetimeSeconds: Number.MAX_SAFE_INTEGER } })))
+                .not.toThrow();
         });
     });
 
