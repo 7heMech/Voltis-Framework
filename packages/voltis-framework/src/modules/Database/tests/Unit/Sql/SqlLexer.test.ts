@@ -1,0 +1,326 @@
+import { describe, expect, test } from "bun:test";
+
+import { SqlLexer } from "@voltis/modules/Database/Sql/SqlLexer";
+import type { SqlScanResult } from "@voltis/modules/Database/Types/SqlScanResult";
+
+function scan(sqlText: string): SqlScanResult
+{
+    return new SqlLexer(sqlText).scan();
+}
+
+/** The names of every `:name` candidate the scan surfaced, in text order. */
+function scannedParameterNames(sqlText: string): readonly string[]
+{
+    return scan(sqlText).namedParameters.map((occurrence) => occurrence.name);
+}
+
+describe("SqlLexer", () => {
+    describe("named-parameter candidates and their spans", () => {
+        test("a :name occurrence records its exact UTF-16 span — startIndex on the colon, endIndex one past the name", () => {
+            const sqlText = "select :id from t";
+            const result = scan(sqlText);
+
+            expect(result.namedParameters).toEqual([{ name: "id", startIndex: 7, endIndex: 10 }]);
+            // The span property every consumer relies on: slicing the
+            // scanned text by the span yields the placeholder verbatim.
+            expect(sqlText.slice(7, 10)).toBe(":id");
+        });
+
+        test("multiple candidates surface in text order, duplicates included — deduplication is the compiler's job, not the scanner's", () => {
+            expect(scannedParameterNames("select :b, :a, :b from t")).toEqual(["b", "a", "b"]);
+        });
+
+        test("names follow the [A-Za-z_][A-Za-z0-9_]* charset — an underscore may lead and digits may continue", () => {
+            expect(scannedParameterNames("select :_hidden, :a1b2")).toEqual(["_hidden", "a1b2"]);
+        });
+
+        test("a name stops at the first character outside its charset — ':user$name' scans as the parameter 'user'", () => {
+            // `$` continues a WORD in Postgres, but never a
+            // named-parameter name — the two charsets differ on purpose.
+            expect(scannedParameterNames("select :user$name from t")).toEqual(["user"]);
+        });
+
+        test("a colon followed by a digit is a lone colon, never a bind — array subscripts like arr[1:2] stay untouched", () => {
+            expect(scan("select arr[1:2] from t").namedParameters).toEqual([]);
+        });
+
+        test("a colon followed by a non-ASCII letter is a lone colon — ':é' is not a parameter candidate", () => {
+            // The name charset is deliberately ASCII; anything else is
+            // content the server will judge.
+            expect(scan("select ':x', a:é from t").namedParameters).toEqual([]);
+        });
+
+        test("the documented wart: an unspaced identifier array slice arr[1:n] reads :n as a named parameter", () => {
+            // Pinned AS a wart — the lexer cannot tell a slice bound
+            // from a bind without parsing expression context. The
+            // documented escape is spacing the slice out.
+            expect(scannedParameterNames("select arr[1:n] from t")).toEqual(["n"]);
+        });
+
+        test("the documented workaround holds: the spaced slice arr[1 : n] surfaces no parameter", () => {
+            expect(scan("select arr[1 : n] from t").namedParameters).toEqual([]);
+        });
+    });
+
+    describe("casts and colon constructs", () => {
+        test(":: is the cast operator — never a bind, even when the cast target could be a name", () => {
+            const result = scan("select total::text from t");
+
+            expect(result.namedParameters).toEqual([]);
+        });
+
+        test("a bind immediately followed by a cast records the bind once and skips the cast — ':id::int'", () => {
+            expect(scannedParameterNames("select :id::int from t")).toEqual(["id"]);
+        });
+
+        test("a lone colon between spaces is plain content", () => {
+            expect(scan("select a : b from t").namedParameters).toEqual([]);
+        });
+    });
+
+    describe("quoted runs hide their contents", () => {
+        test("a ':fake' inside a single-quoted string is not a candidate", () => {
+            expect(scannedParameterNames("select ':fake' as a, :real as b")).toEqual(["real"]);
+        });
+
+        test("'' doubling keeps the string open — the candidate after the doubled quote is still inside it", () => {
+            expect(scan("select 'it''s :fake here' from t").namedParameters).toEqual([]);
+        });
+
+        test("a \":fake\" inside a double-quoted identifier is not a candidate", () => {
+            expect(scannedParameterNames('select ":fake" as a, :real as b')).toEqual(["real"]);
+        });
+
+        test("E'…' strings arm backslash escapes — an escaped quote cannot close the run, so ':fake' stays inside", () => {
+            // The TS literal below carries `E'it\':fake'` — the
+            // backslash-escaped quote must not terminate the string.
+            expect(scan("select E'it\\':fake' as d").namedParameters).toEqual([]);
+        });
+
+        test("only a bare e/E word arms backslash escapes — after case'…' a backslash is plain content and the quote closes", () => {
+            // `case'a\'` closes at the backslash-preceded quote because
+            // plain strings know only '' doubling — so :x is OUTSIDE
+            // the string and binds. The E-string sibling above proves
+            // the same text stays inside when escapes are armed.
+            expect(scannedParameterNames("select case'a\\' when :x then 1 end")).toEqual(["x"]);
+        });
+
+        test("B'…' bit strings fall out as plain quoted runs — their quote-escape is the same '' doubling", () => {
+            expect(scannedParameterNames("select B'1010', :n from t")).toEqual(["n"]);
+        });
+    });
+
+    describe("dollar constructs", () => {
+        test("a $$…$$ body is a quoted run — ':fake' inside it is not a candidate", () => {
+            expect(scannedParameterNames("select $$ :fake $$ as a, :real as b")).toEqual(["real"]);
+        });
+
+        test("a $tag$…$tag$ body is a quoted run closed only by its own tag", () => {
+            expect(scannedParameterNames("select $tag$ :fake $tag$ as c, :real as e")).toEqual(["real"]);
+        });
+
+        test("a $$ nested inside a tagged quote does not close it — everything to the matching $tag$ stays content", () => {
+            expect(scannedParameterNames("select $tag$ a $$ still inside $tag$, :real")).toEqual(["real"]);
+        });
+
+        test("tags are letters/digits/underscores with no leading digit — $my_tag1$ opens a quote", () => {
+            expect(scan("select $my_tag1$ :fake $my_tag1$ from t").namedParameters).toEqual([]);
+        });
+
+        test("a would-be tag with a leading digit is no delimiter — $1tag$ reads as the positional $1 then a word", () => {
+            const result = scan("select $1tag$ from t");
+
+            expect(result.hasPositionalPlaceholder).toBe(true);
+            expect(result.namedParameters).toEqual([]);
+        });
+
+        test("$ + digits sets the positional flag — single and multi-digit", () => {
+            expect(scan("select $1").hasPositionalPlaceholder).toBe(true);
+            expect(scan("select $12, $345").hasPositionalPlaceholder).toBe(true);
+        });
+
+        test("a statement with no $n leaves the positional flag false", () => {
+            expect(scan("select :name from t").hasPositionalPlaceholder).toBe(false);
+        });
+
+        test("foo$bar is ONE word — $ continues an identifier exactly as Postgres lexes it, never opening a quote mid-word", () => {
+            const result = scan("select foo$bar from t");
+
+            expect(result.hasPositionalPlaceholder).toBe(false);
+            expect(result.namedParameters).toEqual([]);
+        });
+
+        test("a$1 is one word too — digits after an in-word $ are identifier characters, not a positional placeholder", () => {
+            expect(scan("select a$1 from t").hasPositionalPlaceholder).toBe(false);
+        });
+
+        test("a lone $ between spaces is plain content", () => {
+            const result = scan("select 1 $ 2");
+
+            expect(result.hasPositionalPlaceholder).toBe(false);
+            expect(result.namedParameters).toEqual([]);
+        });
+    });
+
+    describe("comments hide their contents", () => {
+        test("a ':fake' after -- on the same line is not a candidate; the next line scans normally", () => {
+            expect(scannedParameterNames("select :real -- line :fake\nfrom t where x = :also")).toEqual([
+                "real",
+                "also",
+            ]);
+        });
+
+        test("block comments NEST — a ':fake' anywhere inside the nested run is not a candidate", () => {
+            expect(scannedParameterNames("select :real /* block :fake /* nested :fake */ still */ from t"))
+                .toEqual(["real"]);
+        });
+    });
+
+    describe("returning-token detection", () => {
+        test("a bare returning keyword is detected case-insensitively", () => {
+            expect(scan("delete from t returning *").hasReturningToken).toBe(true);
+            expect(scan("delete from t ReTuRnInG *").hasReturningToken).toBe(true);
+            expect(scan("delete from t RETURNING id").hasReturningToken).toBe(true);
+        });
+
+        test("'returnings' is a different word — no token", () => {
+            expect(scan("select returnings from t").hasReturningToken).toBe(false);
+        });
+
+        test("'RETURNING$x' is a different word — the in-word $ makes it one identifier, not the keyword", () => {
+            expect(scan("select RETURNING$x from t").hasReturningToken).toBe(false);
+        });
+
+        test("'returning' inside a single-quoted string is content, not a token", () => {
+            expect(scan("insert into t (a) values ('returning')").hasReturningToken).toBe(false);
+        });
+
+        test("'returning' inside double-quoted identifiers is content — a table or column named returning is not a clause", () => {
+            expect(scan('insert into "returning stuff" ("returning") values (1)').hasReturningToken).toBe(false);
+        });
+
+        test("'returning' inside comments and dollar-quotes is content", () => {
+            expect(scan("select 1 -- returning\nfrom t").hasReturningToken).toBe(false);
+            expect(scan("select 1 /* returning */ from t").hasReturningToken).toBe(false);
+            expect(scan("select $$ returning $$ from t").hasReturningToken).toBe(false);
+        });
+    });
+
+    describe("trailing-semicolon detection", () => {
+        test("a final semicolon is surfaced by index", () => {
+            expect(scan("select 1;").trailingSemicolonIndex).toBe(8);
+        });
+
+        test("no semicolon at all surfaces null", () => {
+            expect(scan("select 1").trailingSemicolonIndex).toBe(null);
+        });
+
+        test("whitespace after the semicolon keeps it trailing", () => {
+            expect(scan("select 1;  \n\t").trailingSemicolonIndex).toBe(8);
+        });
+
+        test("a trailing line comment keeps it trailing — comments are not content", () => {
+            expect(scan("select 1; -- done").trailingSemicolonIndex).toBe(8);
+        });
+
+        test("a trailing block comment keeps it trailing, even an unterminated one", () => {
+            expect(scan("select 1;\n/* closing note */").trailingSemicolonIndex).toBe(8);
+            expect(scan("select 1; /* never closed").trailingSemicolonIndex).toBe(8);
+        });
+
+        test("meaningful content after a semicolon clears the candidate — a mid-text semicolon is never trailing", () => {
+            expect(scan("select 1; select 2").trailingSemicolonIndex).toBe(null);
+        });
+
+        test("with several statements the LAST semicolon wins when only it is trailing", () => {
+            expect(scan("select 1; select 2;").trailingSemicolonIndex).toBe(18);
+        });
+
+        test("a semicolon inside a string is content the scanner never sees as structure", () => {
+            expect(scan("select 'a;b'").trailingSemicolonIndex).toBe(null);
+            expect(scan("select 'a;b';").trailingSemicolonIndex).toBe(12);
+        });
+
+        test("a string AFTER a semicolon clears the candidate — quoted content is still content", () => {
+            expect(scan("select 1; ';'").trailingSemicolonIndex).toBe(null);
+        });
+    });
+
+    describe("EOF safety — every construct tolerated as the final character", () => {
+        // An unterminated run or a dangling opener must consume to the
+        // end without looping or misreading — the server rejects the
+        // SQL itself; the scanner's only duty is to terminate honestly.
+        test("an unterminated single-quoted string consumes to the end", () => {
+            expect(scan("select 'never closed :fake").namedParameters).toEqual([]);
+        });
+
+        test("an unterminated dollar-quote consumes to the end — both $$ and tagged forms", () => {
+            expect(scan("select $$ never closed :fake").namedParameters).toEqual([]);
+            expect(scan("select $tag$ never closed :fake").namedParameters).toEqual([]);
+        });
+
+        test("an unterminated block comment consumes to the end, nesting included", () => {
+            expect(scan("select 1 /* open /* deeper */ still open :fake").namedParameters).toEqual([]);
+        });
+
+        test("a line comment without a final newline consumes to the end", () => {
+            expect(scan("select 1 -- no newline :fake").namedParameters).toEqual([]);
+        });
+
+        test("a colon as the very last character is a lone colon", () => {
+            const result = scan("select a:");
+
+            expect(result.namedParameters).toEqual([]);
+            expect(result.hasPositionalPlaceholder).toBe(false);
+        });
+
+        test("a dollar as the very last character is a lone dollar", () => {
+            expect(scan("select a$").hasPositionalPlaceholder).toBe(false);
+        });
+
+        test("a semicolon as the very last character is trailing", () => {
+            expect(scan("select a;").trailingSemicolonIndex).toBe(8);
+        });
+
+        test("an escape-string backslash as the final character cannot read past the end", () => {
+            expect(scan("select E'abc\\").namedParameters).toEqual([]);
+        });
+
+        test("degenerate one and two character inputs all terminate", () => {
+            expect(scan(":").namedParameters).toEqual([]);
+            expect(scan("$").hasPositionalPlaceholder).toBe(false);
+            expect(scan("'").namedParameters).toEqual([]);
+            expect(scan("--").trailingSemicolonIndex).toBe(null);
+            expect(scan("/*").trailingSemicolonIndex).toBe(null);
+            expect(scan("").namedParameters).toEqual([]);
+        });
+
+        test("a returning keyword as the final word is still detected", () => {
+            expect(scan("delete from t returning").hasReturningToken).toBe(true);
+        });
+    });
+
+    describe("astral characters", () => {
+        test("an emoji inside a literal keeps every later span honest — the recorded span still slices to the placeholder", () => {
+            // '🙂' is two UTF-16 code units; spans are code-unit
+            // indices, so slicing by them must stay exact after it.
+            const sqlText = "select '🙂 café' as label, :id from t";
+            const result = scan(sqlText);
+
+            expect(result.namedParameters).toHaveLength(1);
+
+            const occurrence = result.namedParameters[0];
+            expect(sqlText.slice(occurrence.startIndex, occurrence.endIndex)).toBe(":id");
+        });
+    });
+
+    describe("scan() re-entry", () => {
+        test("scanning the same lexer twice yields identical results — state fully resets per scan", () => {
+            const lexer = new SqlLexer("select :a, :b from t; -- tail");
+            const firstScan = lexer.scan();
+            const secondScan = lexer.scan();
+
+            expect(secondScan).toEqual(firstScan);
+        });
+    });
+});

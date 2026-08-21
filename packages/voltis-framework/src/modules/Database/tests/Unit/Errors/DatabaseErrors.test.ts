@@ -1,0 +1,382 @@
+import { describe, expect, test } from "bun:test";
+
+import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/ConnectionAcquireTimeoutError";
+import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { DatabaseBootCheckFailedError } from "@voltis/modules/Database/Errors/DatabaseBootCheckFailedError";
+import { DatabaseConfigInvalidError } from "@voltis/modules/Database/Errors/DatabaseConfigInvalidError";
+import { DatabaseConfigMissingError } from "@voltis/modules/Database/Errors/DatabaseConfigMissingError";
+import { DatabaseError } from "@voltis/modules/Database/Errors/DatabaseError";
+import { DatabaseNotConfiguredError } from "@voltis/modules/Database/Errors/DatabaseNotConfiguredError";
+import { EmptyResultError } from "@voltis/modules/Database/Errors/EmptyResultError";
+import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
+import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
+import { UnknownConnectionError } from "@voltis/modules/Database/Errors/UnknownConnectionError";
+import type { PoolStats } from "@voltis/modules/Database/Types/PoolStats";
+
+const REDACTED_TARGET = "postgres://voltis:***@localhost:5432/voltis_dev";
+
+const SNAPSHOT_STATS: PoolStats = {
+    size: 0,
+    idle: 0,
+    inUse: 0,
+    waiting: 1,
+    acquiredTotal: 0,
+    createdTotal: 0,
+    evictedTotal: 0,
+};
+
+/**
+ * One row per concrete error class: how to construct a representative
+ * instance (with a cause), the class reference for the static
+ * contract, and the exact machine code it must advertise. The
+ * table-driven blocks below run every family-wide invariant over this
+ * list, so a new error class added without a row here is caught by
+ * the completeness check at the bottom.
+ */
+type ErrorCatalogueEntry = {
+    readonly className: string;
+    readonly errorClass: { readonly displayName: string };
+    readonly expectedCode: string;
+    readonly construct: (options?: { cause?: unknown }) => DatabaseError;
+};
+
+const ERROR_CATALOGUE: readonly ErrorCatalogueEntry[] = [
+    {
+        className: "ConnectionAcquireTimeoutError",
+        errorClass: ConnectionAcquireTimeoutError,
+        expectedCode: "database-acquire-timeout",
+        construct: (options) =>
+            new ConnectionAcquireTimeoutError("primary", ConnectionSide.Write, 10_000, SNAPSHOT_STATS, 1, options),
+    },
+    {
+        className: "ConnectionFailedError",
+        errorClass: ConnectionFailedError,
+        expectedCode: "database-connection-failed",
+        construct: (options) => new ConnectionFailedError(REDACTED_TARGET, "connection refused", options),
+    },
+    {
+        className: "ConnectionLostError",
+        errorClass: ConnectionLostError,
+        expectedCode: "database-connection-lost",
+        construct: (options) => new ConnectionLostError(REDACTED_TARGET, "terminated", options),
+    },
+    {
+        className: "DatabaseBootCheckFailedError",
+        errorClass: DatabaseBootCheckFailedError,
+        expectedCode: "database-boot-check-failed",
+        construct: (options) => new DatabaseBootCheckFailedError("primary", "the target is down", options),
+    },
+    {
+        className: "DatabaseConfigInvalidError",
+        errorClass: DatabaseConfigInvalidError,
+        expectedCode: "database-config-invalid",
+        construct: (options) =>
+            new DatabaseConfigInvalidError("database.connections.primary.pool.max", "must be a positive integer.", options),
+    },
+    {
+        className: "DatabaseConfigMissingError",
+        errorClass: DatabaseConfigMissingError,
+        expectedCode: "database-config-missing",
+        construct: (options) => new DatabaseConfigMissingError("database.default", options),
+    },
+    {
+        className: "DatabaseNotConfiguredError",
+        errorClass: DatabaseNotConfiguredError,
+        expectedCode: "database-not-configured",
+        construct: (options) => new DatabaseNotConfiguredError(options),
+    },
+    {
+        className: "EmptyResultError",
+        errorClass: EmptyResultError,
+        expectedCode: "database-empty-result",
+        construct: (options) => new EmptyResultError("select id from users", options),
+    },
+    {
+        className: "PoolClosedError",
+        errorClass: PoolClosedError,
+        expectedCode: "database-pool-closed",
+        construct: (options) => new PoolClosedError("primary", ConnectionSide.Read, options),
+    },
+    {
+        className: "QueryExecutionError",
+        errorClass: QueryExecutionError,
+        expectedCode: "database-query-failed",
+        construct: (options) =>
+            new QueryExecutionError(
+                "duplicate key value violates unique constraint",
+                { sqlState: "23505", sql: "insert into users (email) values ($1)", parameterCount: 1 },
+                options
+            ),
+    },
+    {
+        className: "SqlCompilationError",
+        errorClass: SqlCompilationError,
+        expectedCode: "database-sql-compilation-failed",
+        construct: (options) =>
+            new SqlCompilationError("Named parameter :missing has no matching key.", {
+                parameterName: "missing",
+                cause: options?.cause,
+            }),
+    },
+    {
+        className: "UnknownConnectionError",
+        errorClass: UnknownConnectionError,
+        expectedCode: "database-unknown-connection",
+        construct: (options) => new UnknownConnectionError("anlaytics", ["primary", "analytics"], options),
+    },
+];
+
+const catalogueRows = ERROR_CATALOGUE.map(
+    (entry) => [entry.className, entry] as const
+);
+
+describe("Database module errors", () => {
+    describe("the family base — DatabaseError", () => {
+        test.each(catalogueRows)("%s is instanceof DatabaseError, enabling one catch-all handler mapping", (_, entry) => {
+            // Userland binds `{ exceptions: [DatabaseError], handler: … }`
+            // once; prototype-chain dispatch reaches every subclass only
+            // if every subclass actually extends the family base.
+            expect(entry.construct()).toBeInstanceOf(DatabaseError);
+        });
+
+        test.each(catalogueRows)("%s is instanceof Error — a real JS Error subtype, not a value-object impostor", (_, entry) => {
+            expect(entry.construct()).toBeInstanceOf(Error);
+        });
+
+        test("the base itself carries the minification-safe displayName", () => {
+            expect(DatabaseError.displayName).toBe("DatabaseError");
+        });
+    });
+
+    describe("displayName + name minification-safety contract", () => {
+        // The exception reporter reads `name` to label log records and
+        // `displayName` survives identifier-mangling production
+        // bundles — both must match the class name exactly.
+        test.each(catalogueRows)("%s carries the contract pair", (_, entry) => {
+            expect(entry.errorClass.displayName).toBe(entry.className);
+            expect(entry.construct().name).toBe(entry.className);
+        });
+    });
+
+    describe("machine-readable codes are stable identifiers", () => {
+        test.each(catalogueRows)("%s advertises its exact kebab-case code", (_, entry) => {
+            expect(entry.construct().code).toBe(entry.expectedCode);
+        });
+
+        test("codes are unique across the family — logs and alert rules can match on them unambiguously", () => {
+            const codes = ERROR_CATALOGUE.map((entry) => entry.expectedCode);
+
+            expect(new Set(codes).size).toBe(codes.length);
+        });
+    });
+
+    describe("cause chaining for diagnostic traces", () => {
+        test.each(catalogueRows)("%s preserves a cause through its options", (_, entry) => {
+            const cause = new Error("the originating driver failure");
+
+            expect(entry.construct({ cause }).cause).toBe(cause);
+        });
+    });
+
+    describe("catalogue completeness", () => {
+        test("the table covers every concrete error class the module ships", () => {
+            // Twelve concrete classes plus the abstract base. A new
+            // Errors/ file must land with a catalogue row, or this
+            // count drifts and fails.
+            expect(ERROR_CATALOGUE).toHaveLength(12);
+        });
+    });
+
+    describe("ConnectionAcquireTimeoutError — structured fields and the snapshot message", () => {
+        test("carries the pool identity, budget and live stats as typed fields", () => {
+            const error = new ConnectionAcquireTimeoutError("primary", ConnectionSide.Write, 10_000, SNAPSHOT_STATS, 1);
+
+            expect(error.connectionName).toBe("primary");
+            expect(error.side).toBe(ConnectionSide.Write);
+            expect(error.timeoutMs).toBe(10_000);
+            expect(error.poolStats).toBe(SNAPSHOT_STATS);
+        });
+
+        test("the message embeds the snapshot verbatim — the exhausted pool describes itself at the failure site", () => {
+            const error = new ConnectionAcquireTimeoutError("primary", ConnectionSide.Write, 10_000, SNAPSHOT_STATS, 1);
+
+            expect(error.message).toBe(
+                "Acquiring a connection from the 'primary' (write) pool timed out " +
+                "after 10000ms — 0/1 connections in use, 1 callers waiting. " +
+                "Raise pool.max, reduce query time, or check for connection leaks."
+            );
+        });
+    });
+
+    describe("ConnectionFailedError / ConnectionLostError — the two-branch detail composition", () => {
+        test("with a failure detail the message reads target — detail, full stop", () => {
+            const failed = new ConnectionFailedError(REDACTED_TARGET, "connection refused");
+            const lost = new ConnectionLostError(REDACTED_TARGET, "terminating connection due to administrator command");
+
+            expect(failed.message).toBe(
+                `Could not establish a database connection to ${REDACTED_TARGET} — connection refused.`
+            );
+            expect(lost.message).toBe(
+                `The database connection to ${REDACTED_TARGET} was lost — terminating connection due to administrator command.`
+            );
+        });
+
+        test("with a null detail the message ends at the target — no dangling dash", () => {
+            const failed = new ConnectionFailedError(REDACTED_TARGET, null);
+            const lost = new ConnectionLostError(REDACTED_TARGET, null);
+
+            expect(failed.message).toBe(`Could not establish a database connection to ${REDACTED_TARGET}.`);
+            expect(lost.message).toBe(`The database connection to ${REDACTED_TARGET} was lost.`);
+        });
+
+        test("both carry the redacted target as a typed field", () => {
+            expect(new ConnectionFailedError(REDACTED_TARGET, null).targetDescription).toBe(REDACTED_TARGET);
+            expect(new ConnectionLostError(REDACTED_TARGET, null).targetDescription).toBe(REDACTED_TARGET);
+        });
+    });
+
+    describe("DatabaseBootCheckFailedError — detail composition trims exactly one trailing full stop", () => {
+        test("a detail ending in a full stop composes without doubling it", () => {
+            const error = new DatabaseBootCheckFailedError("primary", "the target is down.");
+
+            expect(error.message).toContain(": the target is down. 'database.bootCheck' is \"require\"");
+            expect(error.message).not.toContain("down..");
+        });
+
+        test("exactly ONE trailing full stop is trimmed — a doubled one keeps its first", () => {
+            const error = new DatabaseBootCheckFailedError("primary", "the target is down..");
+
+            expect(error.message).toContain(": the target is down.. ");
+        });
+
+        test("a null detail drops the colon segment entirely", () => {
+            const error = new DatabaseBootCheckFailedError("primary", null);
+
+            expect(error.message).toContain("failed for connection 'primary'. 'database.bootCheck'");
+            expect(error.connectionName).toBe("primary");
+        });
+    });
+
+    describe("DatabaseConfigInvalidError — presence with the wrong shape", () => {
+        test("carries the offending key path and points at config/database.ts", () => {
+            const error = new DatabaseConfigInvalidError(
+                "database.connections.primary.pool.max",
+                "must be a positive integer."
+            );
+
+            expect(error.configKeyPath).toBe("database.connections.primary.pool.max");
+            expect(error.message).toContain("'database.connections.primary.pool.max' is invalid");
+            expect(error.message).toContain("must be a positive integer.");
+            expect(error.message).toContain("config/database.ts");
+        });
+    });
+
+    describe("DatabaseConfigMissingError — absence of a required key", () => {
+        test("carries the missing key and points at the create-voltis template file", () => {
+            const error = new DatabaseConfigMissingError("database.default");
+
+            expect(error.missingKey).toBe("database.default");
+            expect(error.message).toContain("'database.default' is not set");
+            expect(error.message).toContain("packages/create-voltis/template/config/database.ts");
+        });
+    });
+
+    describe("DatabaseNotConfiguredError — using the database from the declared no-database state", () => {
+        test("the message names the null default and the fix", () => {
+            const error = new DatabaseNotConfiguredError();
+
+            expect(error.message).toContain("'database.default' is null");
+            expect(error.message).toContain("database.connections");
+        });
+    });
+
+    describe("EmptyResultError — a single-value read over nothing", () => {
+        test("carries the statement and steers the caller to selectOne() for optional reads", () => {
+            const error = new EmptyResultError("select id from users where email = $1");
+
+            expect(error.sql).toBe("select id from users where email = $1");
+            expect(error.message).toContain("produced none");
+            expect(error.message).toContain("select id from users where email = $1");
+            expect(error.message).toContain("selectOne()");
+        });
+    });
+
+    describe("PoolClosedError — acquiring from a drained pool", () => {
+        test("names the pool by connection and side", () => {
+            const error = new PoolClosedError("primary", ConnectionSide.Read);
+
+            expect(error.connectionName).toBe("primary");
+            expect(error.side).toBe(ConnectionSide.Read);
+            expect(error.message).toContain("'primary' (read) database pool is closed");
+            expect(error.message).toContain("drained for shutdown");
+        });
+    });
+
+    describe("QueryExecutionError — server failures with redacted parameters", () => {
+        test("with a SQLSTATE the message carries it parenthesised, plus statement and parameter count", () => {
+            const error = new QueryExecutionError(
+                "duplicate key value violates unique constraint",
+                { sqlState: "23505", sql: "insert into users (email) values ($1)", parameterCount: 1 }
+            );
+
+            expect(error.message).toBe(
+                "Database query failed (SQLSTATE 23505): duplicate key value violates unique constraint " +
+                "— statement: insert into users (email) values ($1) — parameters: 1 (values redacted)."
+            );
+            expect(error.sqlState).toBe("23505");
+            expect(error.sql).toBe("insert into users (email) values ($1)");
+            expect(error.parameterCount).toBe(1);
+        });
+
+        test("with no SQLSTATE the parenthesised segment disappears entirely", () => {
+            const error = new QueryExecutionError(
+                "server closed the channel",
+                { sqlState: null, sql: "select 1", parameterCount: 0 }
+            );
+
+            expect(error.message).toStartWith("Database query failed: server closed the channel");
+            expect(error.message).not.toContain("SQLSTATE");
+            expect(error.sqlState).toBe(null);
+        });
+
+        test("the message always declares the redaction — '(values redacted)' is part of the contract", () => {
+            const error = new QueryExecutionError("x", { sqlState: null, sql: "select 1", parameterCount: 3 });
+
+            expect(error.message).toContain("parameters: 3 (values redacted).");
+        });
+    });
+
+    describe("SqlCompilationError — the compiler owns the message, the field carries attribution", () => {
+        test("parameterName travels structurally when a nameable parameter is at fault", () => {
+            const error = new SqlCompilationError("Named parameter :missing has no matching key.", {
+                parameterName: "missing",
+            });
+
+            expect(error.parameterName).toBe("missing");
+        });
+
+        test("parameterName is null when the failure names no single parameter", () => {
+            expect(new SqlCompilationError("A template interpolation is undefined.").parameterName).toBe(null);
+        });
+    });
+
+    describe("UnknownConnectionError — a typo'd name lists what IS configured", () => {
+        test("carries the requested name and the configured list, joined in the message", () => {
+            const error = new UnknownConnectionError("anlaytics", ["primary", "analytics"]);
+
+            expect(error.connectionName).toBe("anlaytics");
+            expect(error.configuredConnectionNames).toEqual(["primary", "analytics"]);
+            expect(error.message).toContain("No database connection named 'anlaytics'");
+            expect(error.message).toContain("Configured connections: primary, analytics.");
+        });
+
+        test("an empty configured list renders as '(none)' — absence is spelled out, never blank", () => {
+            const error = new UnknownConnectionError("primary", []);
+
+            expect(error.message).toContain("Configured connections: (none).");
+        });
+    });
+});

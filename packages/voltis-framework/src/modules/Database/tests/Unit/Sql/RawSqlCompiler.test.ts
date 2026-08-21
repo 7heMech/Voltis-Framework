@@ -1,0 +1,317 @@
+import { describe, expect, test } from "bun:test";
+
+import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
+import { RawSqlCompiler } from "@voltis/modules/Database/Sql/RawSqlCompiler";
+import { SqlCompilationError } from "@voltis/modules/Database/Errors/SqlCompilationError";
+import type { NamedQueryParameters } from "@voltis/modules/Database/Types/QueryParameters";
+
+const compiler = new RawSqlCompiler(new PostgresDialect());
+
+/**
+ * Runs a compilation expected to fail and hands back the thrown
+ * `SqlCompilationError` so each case can pin WHICH validator fired —
+ * a bare "it threw" would pass for the wrong rejection path.
+ */
+function captureCompilationError(compileCall: () => unknown): SqlCompilationError
+{
+    try
+    {
+        compileCall();
+    }
+    catch (thrown)
+    {
+        expect(thrown).toBeInstanceOf(SqlCompilationError);
+
+        return thrown as SqlCompilationError;
+    }
+
+    throw new Error("expected the compilation to throw SqlCompilationError, but it returned");
+}
+
+describe("RawSqlCompiler", () => {
+    describe("no-parameters mode", () => {
+        test("compiles verbatim with zero binds — even a :name in the text is left untouched", () => {
+            // Without a parameters argument there is no named mode to
+            // enter: the text is the caller's contract, verbatim.
+            const statement = compiler.compile("select :name from t");
+
+            expect(statement.text).toBe("select :name from t");
+            expect(statement.parameters).toEqual([]);
+        });
+    });
+
+    describe("positional mode (array parameters)", () => {
+        test("passes the text through verbatim and the binds in order", () => {
+            const statement = compiler.compile("select * from t where a = $1 and b = $2", [true, 5]);
+
+            expect(statement.text).toBe("select * from t where a = $1 and b = $2");
+            expect(statement.parameters).toEqual([true, 5]);
+        });
+
+        test("null is a legal bind — SQL NULL travels as null, never as undefined", () => {
+            const statement = compiler.compile("select $1", [null]);
+
+            expect(statement.parameters).toEqual([null]);
+        });
+
+        test("an undefined element fails loud naming its 1-based placeholder", () => {
+            const error = captureCompilationError(() =>
+                compiler.compile("select $1, $2", [1, undefined as never])
+            );
+
+            expect(error.message).toBe("Positional parameter $2 is undefined — use null for SQL NULL.");
+        });
+
+        test("an array HOLE is the same undefined smuggle — caught and named identically", () => {
+            // A sparse array's missing index reads back as undefined;
+            // building the hole programmatically keeps the fixture an
+            // honest hole rather than an explicit undefined literal.
+            const parametersWithHole: number[] = [1];
+            parametersWithHole[2] = 3;
+
+            const error = captureCompilationError(() =>
+                compiler.compile("select $1, $2, $3", parametersWithHole)
+            );
+
+            expect(error.message).toContain("Positional parameter $2 is undefined");
+        });
+    });
+
+    describe("named mode (object parameters)", () => {
+        test("rewrites :name placeholders to dialect $n binds in first-occurrence order, not key order", () => {
+            const statement = compiler.compile("select :b, :a from t", { a: 1, b: 2 });
+
+            expect(statement.text).toBe("select $1, $2 from t");
+            expect(statement.parameters).toEqual([2, 1]);
+        });
+
+        test("a duplicated :name reuses ONE bind — the value travels once", () => {
+            const statement = compiler.compile(
+                "select * from users where tenant_id = :tenantId and active = :active and parent = :tenantId",
+                { tenantId: 7, active: true }
+            );
+
+            expect(statement.text).toBe(
+                "select * from users where tenant_id = $1 and active = $2 and parent = $1"
+            );
+            expect(statement.parameters).toEqual([7, true]);
+        });
+
+        test(":: casts are untouched in the rewritten text — before, between, and inside strings", () => {
+            const statement = compiler.compile(
+                "select :id::int, 'a::b' as lit, total::text from t where x = :id",
+                { id: 42 }
+            );
+
+            expect(statement.text).toBe("select $1::int, 'a::b' as lit, total::text from t where x = $1");
+            expect(statement.parameters).toEqual([42]);
+        });
+
+        test("placeholders inside strings, quoted identifiers, dollar-quotes and E-strings never bind", () => {
+            const statement = compiler.compile(
+                "select ':fake' as a, \":fake\" as b, $tag$ :fake $tag$ as c, E'it\\':fake' as d, :real as e",
+                { real: 1 }
+            );
+
+            expect(statement.parameters).toEqual([1]);
+            // The quoted bodies come through byte-for-byte.
+            expect(statement.text).toContain("$tag$ :fake $tag$");
+            expect(statement.text).toContain("':fake'");
+        });
+
+        test("placeholders inside line and nested block comments never bind", () => {
+            const statement = compiler.compile(
+                "select :real -- line :fake\n/* block :fake /* nested :fake */ still */ from t",
+                { real: 9 }
+            );
+
+            expect(statement.parameters).toEqual([9]);
+        });
+
+        test("the documented arr[1:n] wart compiles the slice bound as a bind, splicing mid-token", () => {
+            // Companion to the lexer's wart pin: this is what the
+            // rewrite actually emits when the wart fires.
+            const statement = compiler.compile("select arr[1:n] from t", { n: 3 });
+
+            expect(statement.text).toBe("select arr[1$1] from t");
+            expect(statement.parameters).toEqual([3]);
+        });
+
+        test("null is a legal named value — bound as SQL NULL", () => {
+            const statement = compiler.compile("update t set note = :note", { note: null });
+
+            expect(statement.parameters).toEqual([null]);
+        });
+
+        test("an emoji in a literal leaves every later placeholder span exact — the rewrite never shears a surrogate pair", () => {
+            const statement = compiler.compile("select '🙂 café' as label where id = :id", { id: 1 });
+
+            expect(statement.text).toBe("select '🙂 café' as label where id = $1");
+            expect(statement.parameters).toEqual([1]);
+        });
+    });
+
+    describe("named mode key matching — Object.hasOwn semantics", () => {
+        test("a key inherited from the prototype does not satisfy a placeholder — own properties only", () => {
+            const prototypeCarrier = Object.create({ fromProto: 1 }) as NamedQueryParameters;
+
+            const error = captureCompilationError(() => compiler.compile("select :fromProto", prototypeCarrier));
+
+            expect(error.message).toContain("Named parameter :fromProto has no matching key");
+            expect(error.parameterName).toBe("fromProto");
+        });
+
+        test("a key literally named hasOwnProperty binds normally — the lookup never calls a method off the object", () => {
+            const statement = compiler.compile("select :hasOwnProperty", { hasOwnProperty: 5 });
+
+            expect(statement.text).toBe("select $1");
+            expect(statement.parameters).toEqual([5]);
+        });
+
+        test("a key literally named __proto__ binds normally when it is a genuine own property", () => {
+            // A computed key creates an own property; the plain-literal
+            // form would instead hit the prototype setter.
+            const parameters = { ["__proto__"]: 7 } as unknown as NamedQueryParameters;
+            const statement = compiler.compile("select :__proto__", parameters);
+
+            expect(statement.text).toBe("select $1");
+            expect(statement.parameters).toEqual([7]);
+        });
+    });
+
+    describe("named mode failure paths — each pinned to its own validator", () => {
+        test("a placeholder with no matching key fails naming the placeholder and listing the provided keys", () => {
+            const error = captureCompilationError(() =>
+                compiler.compile("select :missing from t", { present: 1 })
+            );
+
+            expect(error.message).toContain("Named parameter :missing has no matching key");
+            expect(error.message).toContain("Keys provided: present.");
+            expect(error.parameterName).toBe("missing");
+        });
+
+        test("an empty parameters object reports the provided keys as '(none)'", () => {
+            const error = captureCompilationError(() => compiler.compile("select :missing from t", {}));
+
+            expect(error.message).toContain("Keys provided: (none).");
+        });
+
+        test("a key with no matching placeholder fails naming the unused key", () => {
+            const error = captureCompilationError(() =>
+                compiler.compile("select :used from t", { used: 1, unused: 2 })
+            );
+
+            expect(error.message).toContain("Parameters key 'unused' has no matching :unused placeholder");
+            expect(error.parameterName).toBe("unused");
+        });
+
+        test("an undefined value fails loud naming the parameter — undefined is a bug, not a NULL", () => {
+            const parameters = { bad: undefined } as unknown as NamedQueryParameters;
+            const error = captureCompilationError(() => compiler.compile("select :bad from t", parameters));
+
+            expect(error.message).toBe("Named parameter :bad is undefined — use null for SQL NULL.");
+            expect(error.parameterName).toBe("bad");
+        });
+
+        test("mixing $n placeholders with named mode fails loud, echoing the offending statement", () => {
+            const mixedSql = "select $1 where a = :name";
+            const error = captureCompilationError(() => compiler.compile(mixedSql, { name: 1 }));
+
+            expect(error.message).toContain("mixes positional ($n) placeholders with named-parameter mode");
+            expect(error.message).toContain(`Statement: ${mixedSql}`);
+        });
+
+        test("failure messages carry key NAMES only — a sentinel value never appears in any of them", () => {
+            // The redaction invariant at the compilation boundary:
+            // values may be PII or secrets; messages name keys alone.
+            const sentinelSecret = "SENTINEL-SECRET-VALUE";
+
+            const missingKeyError = captureCompilationError(() =>
+                compiler.compile("select :missing", { present: sentinelSecret })
+            );
+            const unusedKeyError = captureCompilationError(() =>
+                compiler.compile("select :used", { used: sentinelSecret, unused: sentinelSecret })
+            );
+
+            expect(missingKeyError.message).not.toContain(sentinelSecret);
+            expect(unusedKeyError.message).not.toContain(sentinelSecret);
+        });
+    });
+
+    describe("compileEnsuringReturningClause — the …Returning verbs' append rule", () => {
+        test("a statement without a returning clause gains exactly '\\nreturning *' — fresh line, lowercase, star", () => {
+            const statement = compiler.compileEnsuringReturningClause(
+                "insert into users (name) values (:name)",
+                { name: "Ada" }
+            );
+
+            expect(statement.text).toBe("insert into users (name) values ($1)\nreturning *");
+            expect(statement.parameters).toEqual(["Ada"]);
+        });
+
+        test("a caller-written returning clause is respected in any case — that is how columns are narrowed", () => {
+            const lowercase = compiler.compileEnsuringReturningClause(
+                "insert into users (name) values (:name) returning id",
+                { name: "Ada" }
+            );
+            const uppercase = compiler.compileEnsuringReturningClause(
+                "insert into t (a) values (1) RETURNING a"
+            );
+
+            expect(lowercase.text).toBe("insert into users (name) values ($1) returning id");
+            expect(uppercase.text).toBe("insert into t (a) values (1) RETURNING a");
+        });
+
+        test("exactly one trailing semicolon is stripped before the append", () => {
+            const statement = compiler.compileEnsuringReturningClause("insert into t (a) values (1);");
+
+            expect(statement.text).toBe("insert into t (a) values (1)\nreturning *");
+        });
+
+        test("with a doubled trailing semicolon only the final one is stripped — the rule removes one, deliberately", () => {
+            const statement = compiler.compileEnsuringReturningClause("insert into t (a) values (1);;");
+
+            expect(statement.text).toBe("insert into t (a) values (1);\nreturning *");
+        });
+
+        test("a semicolon-then-comment tail keeps the comment and puts returning on a fresh line — the comment cannot swallow it", () => {
+            const statement = compiler.compileEnsuringReturningClause("insert into t (a) values (1); -- done");
+
+            expect(statement.text).toBe("insert into t (a) values (1) -- done\nreturning *");
+        });
+
+        test("a semicolon inside a string is content — never stripped", () => {
+            const statement = compiler.compileEnsuringReturningClause("insert into t (a) values ('a;b')");
+
+            expect(statement.text).toBe("insert into t (a) values ('a;b')\nreturning *");
+        });
+
+        test("a CTE whose INNER dml has its own returning is left untouched — the token suppresses the append wherever it sits", () => {
+            const cteSql = "with ins as (insert into t (a) values (1) returning id) select * from ins";
+            const statement = compiler.compileEnsuringReturningClause(cteSql);
+
+            expect(statement.text).toBe(cteSql);
+        });
+
+        test("quoted identifiers named returning do NOT suppress the append — identifiers are not keyword tokens", () => {
+            const statement = compiler.compileEnsuringReturningClause(
+                'insert into "returning stuff" ("returning") values (1)'
+            );
+
+            expect(statement.text).toBe('insert into "returning stuff" ("returning") values (1)\nreturning *');
+        });
+
+        test("the word returning inside a string literal does not suppress the append", () => {
+            const statement = compiler.compileEnsuringReturningClause("insert into t (a) values ('returning')");
+
+            expect(statement.text.endsWith("\nreturning *")).toBe(true);
+        });
+
+        test("the append composes with positional mode — binds pass through around the appended clause", () => {
+            const statement = compiler.compileEnsuringReturningClause("insert into t (a) values ($1);", [1]);
+
+            expect(statement.text).toBe("insert into t (a) values ($1)\nreturning *");
+            expect(statement.parameters).toEqual([1]);
+        });
+    });
+});
