@@ -13,6 +13,10 @@ package-lock.json
 apps/example-app/storage/**
 !apps/example-app/storage/**/.gitkeep
 
+# Booting a test fixture app writes framework artefacts (dependency-map
+# cache, logs) into its storage/ tree; fixtures never commit storage.
+packages/voltis-framework/**/fixtures/**/storage/
+
 apps/example-app/dist/
 packages/voltis-framework/dist/
 

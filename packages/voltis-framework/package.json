@@ -62,6 +62,9 @@
     "test:hashing": "bun test src/modules/Hashing/tests/",
     "test:hashing:slow": "VOLTIS_TEST_SLOW=true bun test src/modules/Hashing/tests/",
     "test:encryption": "bun test src/modules/Encryption/tests/",
+    "test:database": "bun test src/modules/Database/tests/",
+    "test:database:live": "VOLTIS_TEST_DATABASE_LIVE=true bun test src/modules/Database/tests/Live/",
+    "test:database:live:keep": "VOLTIS_TEST_DATABASE_LIVE=true VOLTIS_TEST_DATABASE_KEEP=true bun test src/modules/Database/tests/Live/",
     "test:feature:all": "bun test ./tests/Feature",
     "test:feature:all:slow": "VOLTIS_TEST_SLOW=true bun test ./tests/Feature"
   },

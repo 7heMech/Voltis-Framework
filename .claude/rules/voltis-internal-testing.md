@@ -279,6 +279,31 @@ Rules:
 - **Prefer a fast sibling when a seam makes one cheap.** When the behaviour a slow case pins can also be pinned quickly through an existing seam (an injectable timeout, a fake process), keep a fast sibling in the default suite; where only real wall-clock can prove it, the slow-gated case standing alone is acceptable because CI runs it.
 - **Give long waits an explicit bun timeout** when a case's wall-clock can approach the runner's default per-test timeout.
 
+## Live database tests — the `tests/Live/` tier
+
+The Database module has a third module-local test category beside `Unit/` and `Integration/`: **`src/modules/Database/tests/Live/`**, for cases that talk to a real PostgreSQL server. It is a different axis from the slow gate — slow means "costs wall-clock", live means "needs infrastructure" — and the two are never conflated:
+
+- **The live tier runs by its own commands, never inside `test:all` and never in CI.** `bun run test:database:live` opens the gate (`VOLTIS_TEST_DATABASE_LIVE=true`) and targets the `Live/` directory; `bun run test:database:live:keep` additionally sets `VOLTIS_TEST_DATABASE_KEEP=true`. CI runs neither — the PR template carries a manual checklist line for running the live suite before merge, and wiring a CI Postgres service is tracked as VOLT-447.
+- **Live files must be inert under a closed gate** — `test:all` sweeps the whole module tree, so every live file uses BOTH layers (Bun runs a file's hooks even when every case in it is skip-marked):
+
+  ```ts
+  const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
+  const harness = new LiveDatabaseHarness();
+
+  beforeAll(async () => {
+      if (liveDatabaseTestsEnabled() === false) { return; }
+      await harness.start();
+  });
+
+  afterAll(async () => {
+      await harness.stop();   // guaranteed no-op when never started
+  });
+  ```
+
+- **The suite OWNS the `voltis_test` database** (the dev container's second database; `voltis_dev` is the developer's inspection playground and tests never touch it). Ownership means: `LiveDatabaseHarness` (`Testing/Internal/Database/`) pre-cleans the database on every `start()` and cleans again on `stop()` unless the keep flag is set — so a kept (or crashed) run can never fail a later one. The reset is SCHEMA-level (terminate other sessions, drop extra schemas, drop-and-recreate `public`); the database itself is never dropped. Suite tables use a `voltis_live_*` naming convention so leftovers are self-describing.
+- **All live traffic goes through the module's own `PostgresDriver`** via the harness (`adminExecute`, `openConnection`, `connectionConfigEntry`, `terminateBackend`, …) — one source of coordinates, and `pg` stays contained to its one adapter.
+- **No slow-gating inside the live tier** — live cases are inherently socket-bound and only run by explicit invocation; `VOLTIS_TEST_SLOW` never applies there.
+
 ## Happy paths, error paths, and edge cases
 
 Tests should cover successful behaviour, failure scenarios, and edge cases.
