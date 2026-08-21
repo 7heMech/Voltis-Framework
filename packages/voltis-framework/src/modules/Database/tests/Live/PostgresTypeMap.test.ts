@@ -1,0 +1,195 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+
+import { LiveDatabaseHarness } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseHarness";
+import { PostgresDialect } from "@voltis/modules/Database/Sql/PostgresDialect";
+import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import { SqlFragment } from "@voltis/modules/Database/Sql/SqlFragment";
+import { TaggedSqlCompiler } from "@voltis/modules/Database/Sql/TaggedSqlCompiler";
+import { liveDatabaseTestsEnabled } from "@voltis/modules/Testing/Internal/Database/LiveDatabaseGate";
+import type { SqlInterpolation } from "@voltis/modules/Database/Types/SqlInterpolation";
+
+/**
+ * The pinned type map proven over the real wire, in both directions:
+ * what each Postgres type arrives as, and what each `DatabaseValue`
+ * shape is sent as. The unit tier pins the parser table; this file is
+ * where the whole path — pg's serialisation, the server, and the
+ * pinned parsers — is held to the same answers.
+ *
+ * Runs only under the open gate (`bun run test:database:live`); under
+ * `test:all` every case skips and the hooks return before any socket.
+ */
+
+const liveTest = test.skipIf(liveDatabaseTestsEnabled() === false);
+const harness = new LiveDatabaseHarness();
+
+const taggedCompiler = new TaggedSqlCompiler(new PostgresDialect());
+
+function fragmentOf(strings: TemplateStringsArray, ...values: SqlInterpolation[]): SqlFragment
+{
+    return new SqlFragment(strings, values);
+}
+
+/** The astral-and-diacritic probe: 🙂 (surrogate pair), é, päö, 中. */
+const UNICODE_PROBE = "🙂 é päö 中";
+
+beforeAll(async () => {
+    if (liveDatabaseTestsEnabled() === false)
+    {
+        return;
+    }
+
+    await harness.start();
+    await harness.adminExecuteRaw(
+        "create table voltis_live_types_probe ("
+        + "id serial primary key, "
+        + "big_count int8, "
+        + "note text)"
+    );
+});
+
+afterAll(async () => {
+    await harness.stop();
+});
+
+describe("the pinned type map over the real wire", () => {
+    liveTest("every pinned incoming scalar arrives as its documented shape — one row, thirteen answers", async () => {
+        const preciseCount = 9_007_199_254_740_993n; // 2^53 + 1 — the value number cannot hold.
+        const sentBytes = new Uint8Array([0x01, 0x02, 0xfe]);
+        const sentAt = new Date("2026-08-21T12:34:56.789Z");
+        const sentDocument = { a: 1, b: [true, null] };
+
+        const result = await harness.adminExecute(
+            "select "
+            + "42::int2 as small_number, 42::int4 as regular_number, "
+            + "$1::int8 as big_number, 1.5::float8 as floating_number, "
+            + "'123456789012345678901234567890.5'::numeric as precise_number, "
+            + "true as flag, 'héllo 🙂'::text as label, "
+            + "'a3f1c9e2-0000-4000-8000-000000000000'::uuid as external_id, "
+            + "$2::timestamptz as captured_at, '2026-01-31'::date as born_on, "
+            + "$3::jsonb as document, $4::bytea as payload, "
+            + "array[1,2,3]::int4[] as small_numbers",
+            [preciseCount, sentAt, sentDocument, sentBytes]
+        );
+        const row = result.rows[0] as Record<string, unknown>;
+
+        expect(row["small_number"]).toBe(42);
+        expect(row["regular_number"]).toBe(42);
+        expect(row["big_number"]).toBe("9007199254740993");
+        expect(row["floating_number"]).toBe(1.5);
+        expect(row["precise_number"]).toBe("123456789012345678901234567890.5");
+        expect(row["flag"]).toBe(true);
+        expect(row["label"]).toBe("héllo 🙂");
+        expect(row["external_id"]).toBe("a3f1c9e2-0000-4000-8000-000000000000");
+        expect(row["captured_at"]).toBeInstanceOf(Date);
+        expect((row["captured_at"] as Date).getTime()).toBe(sentAt.getTime());
+        expect(row["born_on"]).toBeInstanceOf(Date);
+        expect(row["document"]).toEqual(sentDocument);
+        expect(row["payload"]).toBeInstanceOf(Uint8Array);
+        expect(Array.from(row["payload"] as Uint8Array)).toEqual([1, 2, 254]);
+        expect(row["small_numbers"]).toEqual([1, 2, 3]);
+    });
+
+    liveTest("numeric arithmetic that IEEE 754 cannot represent survives as a string — 0.1 + 0.2 is exactly 0.3", async () => {
+        const result = await harness.adminExecute(
+            "select 0.1::numeric + 0.2::numeric as sum_value"
+        );
+
+        expect(result.rows[0]?.["sum_value"]).toBe("0.3");
+    });
+
+    liveTest("array element conversions follow the element's own pin — int4[] to numbers, int8[] and text[] to strings", async () => {
+        const result = await harness.adminExecute(
+            "select array[1,2]::int4[] as exact_numbers, "
+            + "array[9007199254740993]::int8[] as precise_numbers, "
+            + "array['a','b']::text[] as labels"
+        );
+
+        expect(result.rows[0]?.["exact_numbers"]).toEqual([1, 2]);
+        expect(result.rows[0]?.["precise_numbers"]).toEqual(["9007199254740993"]);
+        expect(result.rows[0]?.["labels"]).toEqual(["a", "b"]);
+    });
+
+    liveTest("an outgoing bigint parameter beyond 2^53 lands exactly and reads back as its string self", async () => {
+        const inserted = await harness.adminExecute(
+            "insert into voltis_live_types_probe (big_count) values ($1) returning big_count",
+            [9_007_199_254_740_993n]
+        );
+
+        expect(inserted.rows[0]?.["big_count"]).toBe("9007199254740993");
+
+        // Server-side arithmetic proves the exact value arrived — a
+        // lossy 9007199254740992 would answer 9007199254740993 here.
+        const incremented = await harness.adminExecute(
+            "select big_count + 1 as one_more from voltis_live_types_probe where big_count = $1",
+            ["9007199254740993"]
+        );
+
+        expect(incremented.rows[0]?.["one_more"]).toBe("9007199254740994");
+    });
+
+    liveTest("unicode survives the wire byte-faithfully through execute — the server counts the same UTF-8 bytes the client sent", async () => {
+        const expectedByteCount = Buffer.byteLength(UNICODE_PROBE, "utf8");
+
+        const echoed = await harness.adminExecute(
+            "select $1::text as echoed, octet_length($1::text) as byte_count, length($1::text) as code_point_count",
+            [UNICODE_PROBE]
+        );
+
+        expect(echoed.rows[0]?.["echoed"]).toBe(UNICODE_PROBE);
+        expect(echoed.rows[0]?.["byte_count"]).toBe(expectedByteCount);
+        // Postgres length() counts CHARACTERS (code points): the
+        // emoji is one, despite being two UTF-16 units client-side.
+        expect(echoed.rows[0]?.["code_point_count"]).toBe([...UNICODE_PROBE].length);
+
+        const roundTripped = await harness.adminExecute(
+            "insert into voltis_live_types_probe (note) values ($1) returning note",
+            [UNICODE_PROBE]
+        );
+
+        expect(roundTripped.rows[0]?.["note"]).toBe(UNICODE_PROBE);
+    });
+
+    liveTest("unicode survives the tagged-template path identically — compiled binds are the same wire route", async () => {
+        const compiledProbe = taggedCompiler.compile(fragmentOf`select ${UNICODE_PROBE}::text as echoed`);
+        const connection = await harness.openConnection({ applicationName: "voltis-live-tagged-probe" });
+
+        try
+        {
+            const echoed = await connection.execute(compiledProbe);
+
+            expect(echoed.rows[0]?.["echoed"]).toBe(UNICODE_PROBE);
+        }
+        finally
+        {
+            await connection.close();
+        }
+    });
+
+    liveTest("a NUL inside a text parameter is rejected by the server as a QUERY failure the connection survives", async () => {
+        // "a\x00b" carries U+0000 — Postgres text can never hold it,
+        // and the honest outcome is the server's 22021 (character not
+        // in repertoire), not silent truncation at the first byte.
+        const noteWithNul = "a\x00b";
+        expect(noteWithNul.charCodeAt(1)).toBe(0);
+
+        let observedRejection: unknown = null;
+
+        try
+        {
+            await harness.adminExecute(
+                "insert into voltis_live_types_probe (note) values ($1)",
+                [noteWithNul]
+            );
+        }
+        catch (thrown)
+        {
+            observedRejection = thrown;
+        }
+
+        expect(observedRejection).toBeInstanceOf(QueryExecutionError);
+        expect((observedRejection as QueryExecutionError).sqlState).toBe("22021");
+
+        const stillAlive = await harness.adminExecute("select 1 as still_alive");
+        expect(stillAlive.rows[0]?.["still_alive"]).toBe(1);
+    });
+});

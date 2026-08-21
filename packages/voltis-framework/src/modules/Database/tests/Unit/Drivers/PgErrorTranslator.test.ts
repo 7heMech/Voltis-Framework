@@ -1,0 +1,263 @@
+import { describe, expect, test } from "bun:test";
+
+import { ConnectionFailedError } from "@voltis/modules/Database/Errors/ConnectionFailedError";
+import { ConnectionLostError } from "@voltis/modules/Database/Errors/ConnectionLostError";
+import { PgErrorTranslator } from "@voltis/modules/Database/Drivers/Postgres/Internal/PgErrorTranslator";
+import { QueryExecutionError } from "@voltis/modules/Database/Errors/QueryExecutionError";
+import type { CompiledStatement } from "@voltis/modules/Database/Types/CompiledStatement";
+
+const translator = new PgErrorTranslator();
+
+const TARGET = "postgres://voltis:***@localhost:5432/app_db";
+
+const PROBE_STATEMENT: CompiledStatement = { text: "select probe", parameters: [] };
+
+/** A duck-typed server/driver error carrying the given wire properties. */
+function driverError(message: string, properties: Record<string, string> = {}): Error
+{
+    return Object.assign(new Error(message), properties);
+}
+
+function translateQuery(error: unknown, statement: CompiledStatement = PROBE_STATEMENT): unknown
+{
+    return translator.translateQueryFailure(error, statement, TARGET);
+}
+
+describe("PgErrorTranslator", () => {
+    describe("translateConnectFailure", () => {
+        test("wraps any Error as ConnectionFailedError with the message as detail and the original as cause", () => {
+            const original = driverError("connection refused");
+            const translated = translator.translateConnectFailure(original, TARGET);
+
+            expect(translated).toBeInstanceOf(ConnectionFailedError);
+            expect(translated.message).toBe(`Could not establish a database connection to ${TARGET} — connection refused.`);
+            expect(translated.cause).toBe(original);
+        });
+
+        test("a bare string failure becomes the detail", () => {
+            const translated = translator.translateConnectFailure("the socket vanished", TARGET);
+
+            expect(translated.message).toContain("— the socket vanished.");
+            expect(translated.cause).toBe("the socket vanished");
+        });
+
+        test("a detail-less failure (null, or an empty message) ends the message cleanly at the target", () => {
+            expect(translator.translateConnectFailure(null, TARGET).message)
+                .toBe(`Could not establish a database connection to ${TARGET}.`);
+            expect(translator.translateConnectFailure(driverError(""), TARGET).message)
+                .toBe(`Could not establish a database connection to ${TARGET}.`);
+        });
+    });
+
+    describe("query-failure classification — errno-shaped network codes", () => {
+        test.each([
+            "ECONNREFUSED",
+            "ECONNRESET",
+            "ECONNABORTED",
+            "ENOTFOUND",
+            "EAI_AGAIN",
+            "ETIMEDOUT",
+            "EHOSTUNREACH",
+            "ENETUNREACH",
+            "EPIPE",
+        ])("%s classifies as ConnectionLostError", (errnoCode) => {
+            const original = driverError("socket-level failure", { code: errnoCode });
+            const translated = translateQuery(original);
+
+            expect(translated).toBeInstanceOf(ConnectionLostError);
+            expect((translated as ConnectionLostError).cause).toBe(original);
+        });
+
+        test("EPIPE beside a severity still classifies by the errno set — five uppercase characters never masquerade as a SQLSTATE", () => {
+            const translated = translateQuery(driverError("broken pipe", { code: "EPIPE", severity: "ERROR" }));
+
+            expect(translated).toBeInstanceOf(ConnectionLostError);
+        });
+    });
+
+    describe("query-failure classification — the FATAL/PANIC severity rule", () => {
+        test("FATAL on a SQLSTATE outside every enumerated family still means the backend is closing this connection", () => {
+            const translated = translateQuery(driverError("fatal internal failure", { code: "XX000", severity: "FATAL" }));
+
+            expect(translated).toBeInstanceOf(ConnectionLostError);
+        });
+
+        test("PANIC classifies the same way", () => {
+            const translated = translateQuery(driverError("panic", { code: "XX000", severity: "PANIC" }));
+
+            expect(translated).toBeInstanceOf(ConnectionLostError);
+        });
+
+        test("the SAME SQLSTATE at plain ERROR severity stays a query failure — severity is the discriminator", () => {
+            const translated = translateQuery(driverError("ordinary internal failure", { code: "XX000", severity: "ERROR" }));
+
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect((translated as QueryExecutionError).sqlState).toBe("XX000");
+        });
+
+        test("a statement timeout (57014) arrives as plain ERROR and stays a query failure — the docblock's own boundary example", () => {
+            const translated = translateQuery(driverError("canceling statement due to statement timeout", {
+                code: "57014",
+                severity: "ERROR",
+            }));
+
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect((translated as QueryExecutionError).sqlState).toBe("57014");
+        });
+
+        test("FATAL on a SQLSTATE outside the enumerated termination list is caught by severity alone", () => {
+            // 53300 (too_many_connections) sits in neither the 08
+            // class nor the enumerated family — only the severity rule
+            // classifies it, which is exactly why that rule exists.
+            const translated = translateQuery(driverError("too many connections", { code: "53300", severity: "FATAL" }));
+
+            expect(translated).toBeInstanceOf(ConnectionLostError);
+        });
+    });
+
+    describe("query-failure classification — connection SQLSTATEs, the locale-independent backstop", () => {
+        test.each(["08000", "08003", "08006", "08P01"])(
+            "class-08 SQLSTATE %s classifies as ConnectionLostError at any severity",
+            (sqlState) => {
+                const translated = translateQuery(driverError("connection exception", {
+                    code: sqlState,
+                    severity: "ERROR",
+                }));
+
+                expect(translated).toBeInstanceOf(ConnectionLostError);
+            }
+        );
+
+        test.each(["57P01", "57P02", "57P03", "57P04", "57P05", "25P03"])(
+            "termination SQLSTATE %s classifies even when the severity string is localised",
+            (sqlState) => {
+                // `severity` is the server's LOCALISED string: on a
+                // non-English lc_messages the FATAL match misses, and
+                // the enumerated SQLSTATEs — which never localise —
+                // must carry the classification alone.
+                const translated = translateQuery(driverError("terminating connection", {
+                    code: sqlState,
+                    severity: "SCHWERWIEGEND",
+                }));
+
+                expect(translated).toBeInstanceOf(ConnectionLostError);
+            }
+        );
+    });
+
+    describe("query-failure classification — pg's code-less message shapes", () => {
+        test("'Connection terminated' with no code classifies as connection loss", () => {
+            const translated = translateQuery(driverError("Connection terminated unexpectedly"));
+
+            expect(translated).toBeInstanceOf(ConnectionLostError);
+        });
+
+        test("'is not queryable' with no code classifies as connection loss — the dead-client message", () => {
+            const translated = translateQuery(driverError("Client was closed and is not queryable"));
+
+            expect(translated).toBeInstanceOf(ConnectionLostError);
+        });
+
+        test("any other code-less message stays a query failure carrying that message", () => {
+            const translated = translateQuery(driverError("something application-shaped went wrong"));
+
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect((translated as QueryExecutionError).message).toContain("something application-shaped went wrong");
+        });
+    });
+
+    describe("the SQLSTATE severity gate", () => {
+        test("a five-character code WITHOUT a severity is not a SQLSTATE — sqlState stays null", () => {
+            // Only a genuine Postgres server error carries `severity`;
+            // a bare five-character `code` could be anything.
+            const translated = translateQuery(driverError("duplicate key", { code: "23505" }));
+
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect((translated as QueryExecutionError).sqlState).toBe(null);
+        });
+
+        test("the same code WITH a severity is lifted as the SQLSTATE", () => {
+            const translated = translateQuery(driverError("duplicate key", { code: "23505", severity: "ERROR" }));
+
+            expect((translated as QueryExecutionError).sqlState).toBe("23505");
+        });
+
+        test("codes that fail the five-character SQLSTATE shape stay null even beside a severity", () => {
+            for (const malformedCode of ["2350", "23505X6", "23a05"])
+            {
+                const translated = translateQuery(driverError("odd code", {
+                    code: malformedCode,
+                    severity: "ERROR",
+                }));
+
+                expect(translated).toBeInstanceOf(QueryExecutionError);
+                expect((translated as QueryExecutionError).sqlState).toBe(null);
+            }
+        });
+    });
+
+    describe("non-Error inputs never crash the translator", () => {
+        test("a bare string becomes the server message", () => {
+            const translated = translateQuery("boom as a string");
+
+            expect(translated).toBeInstanceOf(QueryExecutionError);
+            expect((translated as QueryExecutionError).message).toContain("boom as a string");
+        });
+
+        test("null, a number and a plain object all fall back to the no-message wording", () => {
+            for (const opaqueFailure of [null, 42, {}])
+            {
+                const translated = translateQuery(opaqueFailure);
+
+                expect(translated).toBeInstanceOf(QueryExecutionError);
+                expect((translated as QueryExecutionError).message).toContain("the server reported no message");
+                expect((translated as QueryExecutionError).cause).toBe(opaqueFailure);
+            }
+        });
+    });
+
+    describe("redaction and statement attribution", () => {
+        test("query failures carry the SQL text and the parameter COUNT — a sentinel parameter value never appears", () => {
+            const sentinelSecret = "SENTINEL-PARAMETER-SECRET";
+            const statement: CompiledStatement = {
+                text: "insert into users (token) values ($1)",
+                parameters: [sentinelSecret],
+            };
+
+            const translated = translateQuery(
+                driverError("duplicate key", { code: "23505", severity: "ERROR" }),
+                statement
+            ) as QueryExecutionError;
+
+            expect(translated.sql).toBe("insert into users (token) values ($1)");
+            expect(translated.parameterCount).toBe(1);
+            expect(translated.message).not.toContain(sentinelSecret);
+            expect(translated.message).toContain("(values redacted)");
+        });
+
+        test("cause identity holds on every classification path", () => {
+            const lostOriginal = driverError("gone", { code: "ECONNRESET" });
+            const queryOriginal = driverError("bad", { code: "23505", severity: "ERROR" });
+
+            expect((translateQuery(lostOriginal) as ConnectionLostError).cause).toBe(lostOriginal);
+            expect((translateQuery(queryOriginal) as QueryExecutionError).cause).toBe(queryOriginal);
+        });
+    });
+
+    describe("translateDeath", () => {
+        test("wraps the socket failure as ConnectionLostError with detail and cause", () => {
+            const original = driverError("server closed the connection unexpectedly");
+            const translated = translator.translateDeath(original, TARGET);
+
+            expect(translated).toBeInstanceOf(ConnectionLostError);
+            expect(translated.message).toContain("server closed the connection unexpectedly");
+            expect(translated.cause).toBe(original);
+        });
+
+        test("a detail-less death still names the lost target", () => {
+            const translated = translator.translateDeath(null, TARGET);
+
+            expect(translated.message).toBe(`The database connection to ${TARGET} was lost.`);
+        });
+    });
+});
