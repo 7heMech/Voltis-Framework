@@ -1,4 +1,5 @@
 import type { Router } from 'voltis/http';
+import { Clock } from 'voltis/datetime';
 import { HttpGroup } from 'voltis/http';
 import { DB, db } from 'voltis/database';
 
@@ -26,10 +27,10 @@ export function registerDatabaseDemoRoutes(router: Router): void
 
             // Tagged template — every ${...} compiles to a bound
             // parameter; the SQL text never contains a value.
-            const visitedAt = new Date();
+            const visitedAt = Clock.now();
             const [taggedRow] = await db().sql<{ greeting: string; visited_at: Date }>`
                 select ${'tagged templates bind every interpolation'}::text as greeting,
-                       ${visitedAt}::timestamptz as visited_at
+                       ${visitedAt.toDate()}::timestamptz as visited_at
             `;
 
             // A write with RETURNING, using named parameters — the house
@@ -41,7 +42,7 @@ export function registerDatabaseDemoRoutes(router: Router): void
             );
             const [insertedRow] = await db().insertReturning<{ id: number; note: string }>(
                 'insert into voltis_scratch_demo (note) values (:note)',
-                { note: `demo route visited at ${visitedAt.toISOString()}` }
+                { note: `demo route visited at ${visitedAt.toIso()}` }
             );
 
             return context.response.json({

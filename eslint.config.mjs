@@ -108,12 +108,17 @@ export default tseslint.config(
         // to read raw environment variables directly. The feature-test
         // harness shares the exemption: it snapshots/restores env vars
         // around tests and builds spawn environments at the process
-        // boundary — both inherently raw-env work.
+        // boundary — both inherently raw-env work. The example-app's
+        // build scripts are the same category: they are TOOLING that
+        // spawns the app, not app code running inside it, so the
+        // validated-env contract they exist to exercise is not theirs
+        // to consume — they must compose the child's environment raw.
         files: [
             '**/Config/Env/**/*.ts',
             '**/Testing/Internal/**/*.ts',
             '**/tests/Feature/Support/**/*.ts',
             '**/*.test.ts',
+            'apps/example-app/scripts/**/*.ts',
         ],
         rules: {
             'no-restricted-properties': 'off',
