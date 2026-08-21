@@ -118,6 +118,19 @@ describe("FakeDriverConnection — scripting and recording", () => {
 
             await expect(connection.ping()).resolves.toBeUndefined();
         });
+
+        test("a scripted close failure rejects with the instance, counts the attempt, and leaves the connection open", async () => {
+            const closeError = new Error("teardown refused");
+            const connection = new FakeDriverConnection().scriptCloseFailure(closeError);
+
+            await expect(connection.close()).rejects.toBe(closeError);
+            expect(connection.closeCount).toBe(1);
+
+            // The teardown FAILED, so the connection honestly stays
+            // usable — a later execute must not hit the closed guard.
+            const afterFailedClose = await connection.execute({ text: "select 1", parameters: [] });
+            expect(afterFailedClose).toEqual({ rows: [], affectedCount: null });
+        });
     });
 
     describe("attempt-based recording", () => {

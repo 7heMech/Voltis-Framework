@@ -55,6 +55,7 @@ export class FakeDriverConnection implements DriverConnection
     private readonly scriptedRules: ScriptedRule[] = [];
     private defaultResult: DriverQueryResult = { rows: [], affectedCount: null };
     private pingFailure: Error | null = null;
+    private closeFailure: Error | null = null;
 
     private readonly statementLog: CompiledStatement[] = [];
     private readonly rawTextLog: string[] = [];
@@ -128,6 +129,19 @@ export class FakeDriverConnection implements DriverConnection
     public scriptPingFailure(error: Error | null): this
     {
         this.pingFailure = error;
+
+        return this;
+    }
+
+    /**
+     * Make every later `close()` reject with this error; `null`
+     * restores success. A failed close still counts the attempt but
+     * does NOT mark the connection closed — the teardown failed, so
+     * the state honestly did not change.
+     */
+    public scriptCloseFailure(error: Error | null): this
+    {
+        this.closeFailure = error;
 
         return this;
     }
@@ -220,6 +234,12 @@ export class FakeDriverConnection implements DriverConnection
     public async close(): Promise<void>
     {
         this.closeCalls += 1;
+
+        if (this.closeFailure !== null)
+        {
+            throw this.closeFailure;
+        }
+
         this.isClosedDeliberately = true;
     }
 
