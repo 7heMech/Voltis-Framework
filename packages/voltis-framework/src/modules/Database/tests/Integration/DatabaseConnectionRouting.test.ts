@@ -1,0 +1,247 @@
+import { describe, expect, test } from "bun:test";
+
+import { DatabaseManager } from "@voltis/modules/Database/DatabaseManager";
+import { DatabaseRequestState } from "@voltis/modules/Database/Internal/DatabaseRequestState";
+import { FakeDriver } from "@voltis/modules/Testing/Internal/Database/FakeDriver";
+import { createTestServiceContainer } from "@voltis/modules/Testing/Internal/Container/TestContainerHelpers";
+import { runInTestRequestScope } from "@voltis/modules/Testing/Internal/RequestScope/RequestScopeTestHelpers";
+import type { DatabaseConfigShape } from "@voltis/modules/Database/Config/DatabaseConfig";
+import type { DatabaseConnection } from "@voltis/modules/Database/DatabaseConnection";
+import type { DatabaseRow } from "@voltis/modules/Database/Types/DatabaseRow";
+import type { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
+import type { PendingQuery } from "@voltis/modules/Database/Sql/PendingQuery";
+
+const SPLIT_ENTRY_CONFIG: DatabaseConfigShape = {
+    default: "primary",
+    bootCheck: "off",
+    connections: {
+        primary: {
+            driver: "postgres",
+            host: "primary.internal",
+            database: "app_db",
+            username: "app_user",
+            read: { host: "replica.internal" },
+        },
+    },
+};
+
+const SINGLE_ENTRY_CONFIG: DatabaseConfigShape = {
+    default: "primary",
+    bootCheck: "off",
+    connections: {
+        primary: { driver: "postgres", host: "primary.internal", database: "app_db", username: "app_user" },
+    },
+};
+
+type RoutingHarness = {
+    readonly connection: DatabaseConnection;
+    readonly readConnections: FakeDriverConnection[];
+    readonly writeConnections: FakeDriverConnection[];
+    statementsOn(side: "read" | "write"): readonly string[];
+};
+
+function buildRoutingHarness(databaseConfig: DatabaseConfigShape): RoutingHarness
+{
+    const readConnections: FakeDriverConnection[] = [];
+    const writeConnections: FakeDriverConnection[] = [];
+
+    const driver = new FakeDriver({
+        configureNewConnection: (fakeConnection, target) =>
+        {
+            // Every verb can run against the same scripted row, so
+            // scalar/selectOne always have something to answer with.
+            fakeConnection.scriptDefaultResult({ rows: [{ answer: 1 }], affectedCount: 1 });
+
+            if (target.side === "read")
+            {
+                readConnections.push(fakeConnection);
+            }
+            else
+            {
+                writeConnections.push(fakeConnection);
+            }
+        },
+    });
+
+    const container = createTestServiceContainer();
+    container.registerFrameworkRequestScopedFactory(
+        DatabaseRequestState,
+        () => new DatabaseRequestState(),
+        "DatabaseRequestState"
+    );
+
+    const manager = new DatabaseManager(databaseConfig, container, "fallback-app", driver);
+
+    return {
+        connection: manager.connection(),
+        readConnections,
+        writeConnections,
+        statementsOn: (side: "read" | "write"): readonly string[] =>
+        {
+            const sideConnections = side === "read" ? readConnections : writeConnections;
+
+            return sideConnections.flatMap(
+                (fakeConnection) => fakeConnection.executedStatements.map((statement) => statement.text)
+            );
+        },
+    };
+}
+
+describe("DatabaseConnection routing", () => {
+    describe("the verb → side matrix (frameless, split entry)", () => {
+        test("read-natured verbs land on the read side; every write verb, statement() and unsafeRaw land on the write side", async () => {
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+
+            await harness.connection.select("select rows");
+            await harness.connection.selectOne("select one row");
+            await harness.connection.scalar("select one value");
+
+            await harness.connection.insert("insert a row");
+            await harness.connection.update("update a row");
+            await harness.connection.delete("delete a row");
+            await harness.connection.insertReturning("insert giving back");
+            await harness.connection.updateReturning("update giving back");
+            await harness.connection.deleteReturning("delete giving back");
+            await harness.connection.statement("run a statement");
+            await harness.connection.unsafeRaw("raw script one; raw script two");
+
+            expect(harness.statementsOn("read")).toEqual([
+                "select rows",
+                "select one row",
+                "select one value",
+            ]);
+            expect(harness.statementsOn("write")).toEqual([
+                "insert a row",
+                "update a row",
+                "delete a row",
+                "insert giving back\nreturning *",
+                "update giving back\nreturning *",
+                "delete giving back\nreturning *",
+                "run a statement",
+            ]);
+            // unsafeRaw travels the simple protocol verbatim — never
+            // the compiled-statement path.
+            expect(harness.writeConnections[0].executedRawTexts).toEqual(["raw script one; raw script two"]);
+        });
+
+        test("the zero-interpolation asymmetry is deliberate: sql`select 1` routes WRITE while select(\"select 1\") routes read", async () => {
+            // Templates are never parsed to guess intent — a tagged
+            // statement is treated as a potential write regardless of
+            // its text, while the select() verb declares its nature.
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+
+            await harness.connection.sql`select 1`;
+            await harness.connection.select("select 1");
+
+            expect(harness.statementsOn("write")).toEqual(["select 1"]);
+            expect(harness.statementsOn("read")).toEqual(["select 1"]);
+        });
+    });
+
+    describe("pinned views", () => {
+        test("pins beat verb nature in both directions", async () => {
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+
+            await harness.connection.read.insert("insert forced onto the read side");
+            await harness.connection.write.select("select forced onto the write side");
+
+            expect(harness.statementsOn("read")).toEqual(["insert forced onto the read side"]);
+            expect(harness.statementsOn("write")).toEqual(["select forced onto the write side"]);
+        });
+
+        test("pinned views are cached per connection and share its pools — no parallel pool universe", async () => {
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+
+            expect(harness.connection.read).toBe(harness.connection.read);
+            expect(harness.connection.write).toBe(harness.connection.write);
+
+            await harness.connection.select("base select");
+            await harness.connection.read.select("view select");
+
+            // Both selects rode the SAME physical read connection —
+            // the view acquired from the base's pool, not its own.
+            expect(harness.readConnections).toHaveLength(1);
+            expect(harness.readConnections[0].executedStatements.map((statement) => statement.text))
+                .toEqual(["base select", "view select"]);
+        });
+
+        test("on a single-pool entry the read pin falls back to the one pool that exists", async () => {
+            const harness = buildRoutingHarness(SINGLE_ENTRY_CONFIG);
+
+            await harness.connection.read.select("pinned read on a single pool");
+
+            expect(harness.readConnections).toHaveLength(0);
+            expect(harness.statementsOn("write")).toEqual(["pinned read on a single pool"]);
+        });
+    });
+
+    describe("sticky read-your-writes across the assembled stack", () => {
+        test("within one frame a write pulls later reads to the write side; the next frame reads from the replica again", async () => {
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+
+            await runInTestRequestScope(async () =>
+            {
+                await harness.connection.insert("the write that flags");
+                await harness.connection.select("read after write");
+            });
+
+            await runInTestRequestScope(async () =>
+            {
+                await harness.connection.select("read in a fresh frame");
+            });
+
+            expect(harness.statementsOn("write")).toEqual(["the write that flags", "read after write"]);
+            expect(harness.statementsOn("read")).toEqual(["read in a fresh frame"]);
+        });
+
+        test("frameless callers never see sticky — a write followed by a read outside any frame still splits", async () => {
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+
+            await harness.connection.insert("frameless write");
+            await harness.connection.select("frameless read");
+
+            expect(harness.statementsOn("write")).toEqual(["frameless write"]);
+            expect(harness.statementsOn("read")).toEqual(["frameless read"]);
+        });
+
+        test("an explicit read pin beats an active sticky flag", async () => {
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+
+            await runInTestRequestScope(async () =>
+            {
+                await harness.connection.insert("the write that flags");
+                await harness.connection.read.select("pinned read despite sticky");
+            });
+
+            expect(harness.statementsOn("read")).toEqual(["pinned read despite sticky"]);
+        });
+
+        test("a tagged handle created in a frame but consumed after settlement routes FRAMELESS — the side is resolved at consumption", async () => {
+            const harness = buildRoutingHarness(SPLIT_ENTRY_CONFIG);
+            let lateHandle: PendingQuery<DatabaseRow> | null = null;
+
+            await runInTestRequestScope(async () =>
+            {
+                // Created, never awaited: nothing executes and no
+                // side is chosen while the frame lives.
+                lateHandle = harness.connection.sql`insert late ${1}`;
+            });
+
+            // The frame has settled; consumption resolves the side NOW,
+            // framelessly — it must neither throw nor try to touch the
+            // dead frame's store.
+            await lateHandle!;
+
+            expect(harness.statementsOn("write")).toEqual(["insert late $1"]);
+
+            // And nothing sticky leaked anywhere: a later framed read
+            // goes straight to the replica.
+            await runInTestRequestScope(async () =>
+            {
+                await harness.connection.select("framed read after late consumption");
+            });
+
+            expect(harness.statementsOn("read")).toEqual(["framed read after late consumption"]);
+        });
+    });
+});
