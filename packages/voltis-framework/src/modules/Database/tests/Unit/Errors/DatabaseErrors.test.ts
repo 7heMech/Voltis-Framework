@@ -22,6 +22,8 @@ const SNAPSHOT_STATS: PoolStats = {
     size: 0,
     idle: 0,
     inUse: 0,
+    checkingOut: 0,
+    creating: 0,
     waiting: 1,
     acquiredTotal: 0,
     createdTotal: 0,
@@ -205,7 +207,7 @@ describe("Database module errors", () => {
 
             expect(error.message).toBe(
                 "Acquiring a connection from the 'primary' (write) pool timed out " +
-                "after 10000ms — 0/1 connections in use, 1 callers waiting. " +
+                "after 10000ms — 0/1 connections in use, 0 creating, 1 callers waiting. " +
                 "Raise pool.max, reduce query time, or check for connection leaks."
             );
         });

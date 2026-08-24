@@ -151,7 +151,13 @@ export type DatabasePoolConfig = {
     /** Hard ceiling for this pool (per side). Default `10`. */
     readonly max?: number;
 
-    /** Waiting callers fail loud (`ConnectionAcquireTimeoutError`) after this. Default `10_000`. */
+    /**
+     * The full ceiling on one acquire — the FIFO wait AND any
+     * connection the pool opens on the caller's behalf both count
+     * against it, so a stalled connect fails loud
+     * (`ConnectionAcquireTimeoutError`) at this deadline instead of
+     * running to the OS connect timeout. Default `10_000`.
+     */
     readonly acquireTimeoutMs?: number;
 
     /** Idle beyond this → retired by the reaper, respecting `min`. Default `60`. */

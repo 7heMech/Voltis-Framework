@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { ConnectionPool } from "@voltis/modules/Database/Pool/ConnectionPool";
 import { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
+import { FakeDriverConnection } from "@voltis/modules/Testing/Internal/Database/FakeDriverConnection";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
 import { ProgrammedConnectionFactory } from "@voltis/modules/Testing/Internal/Database/ProgrammedConnectionFactory";
+import type { ConnectionFactory } from "@voltis/modules/Database/Types/ConnectionFactory";
+import type { DriverConnection } from "@voltis/modules/Database/Drivers/DriverConnection";
 import type { ResolvedPoolConfig } from "@voltis/modules/Database/Types/ResolvedPoolConfig";
 
 const BASE_POOL_CONFIG: ResolvedPoolConfig = {
@@ -49,6 +52,77 @@ function buildMaintainedPool(
     );
 
     return { pool, maintenanceFailures };
+}
+
+/**
+ * `buildMaintainedPool` for cases that need a hand-built
+ * `ConnectionFactory` (per-connection close gating) instead of a
+ * `ProgrammedConnectionFactory`.
+ */
+function buildFactoryMaintainedPool(
+    overrides: Partial<ResolvedPoolConfig>,
+    factory: ConnectionFactory,
+    clock: { now: () => number }
+): { pool: ConnectionPool; maintenanceFailures: unknown[] }
+{
+    const maintenanceFailures: unknown[] = [];
+    const pool = new ConnectionPool(
+        "primary",
+        ConnectionSide.Write,
+        { ...BASE_POOL_CONFIG, ...overrides },
+        factory,
+        (failure: unknown): void =>
+        {
+            maintenanceFailures.push(failure);
+        },
+        { monotonicNowMs: clock.now, reaperIntervalMs: 5 }
+    );
+
+    return { pool, maintenanceFailures };
+}
+
+/**
+ * A driver connection whose close() parks until the test opens the
+ * gate — the deterministic lever for choreographing what a concurrent
+ * acquire or drain does WHILE a sweep's teardown is still in flight.
+ */
+function gatedCloseConnection(): {
+    connection: DriverConnection;
+    underlying: FakeDriverConnection;
+    openCloseGate: () => void;
+}
+{
+    const underlying = new FakeDriverConnection();
+    let settleGate: () => void = (): void => {};
+    const closeGate = new Promise<void>((resolveGate) =>
+    {
+        settleGate = resolveGate;
+    });
+
+    const connection: DriverConnection = {
+        execute: (statement) => underlying.execute(statement),
+        executeRaw: (sqlText) => underlying.executeRaw(sqlText),
+        ping: () => underlying.ping(),
+        onDeath: (notifyDeath): void =>
+        {
+            underlying.onDeath(notifyDeath);
+        },
+        isEncrypted: () => underlying.isEncrypted(),
+        close: async (): Promise<void> =>
+        {
+            await closeGate;
+            await underlying.close();
+        },
+    };
+
+    return {
+        connection,
+        underlying,
+        openCloseGate: (): void =>
+        {
+            settleGate();
+        },
+    };
 }
 
 /** Waits out at least a few 5ms reaper intervals. */
@@ -367,11 +441,181 @@ describe("ConnectionPool — maintenance", () => {
                 size: 1,
                 idle: 1,
                 inUse: 0,
+                checkingOut: 0,
+                creating: 0,
                 waiting: 0,
                 acquiredTotal: 2,
                 createdTotal: 1,
                 evictedTotal: 0,
             });
+        });
+    });
+
+    describe("the sweep never touches what it no longer owns", () => {
+        // Regression: the retirement loops walk SNAPSHOTS with an await
+        // per element, and removal from the idle set used to be a silent
+        // no-op — so a connection an acquire popped mid-sweep, or a
+        // drain swept, was still destroyed from here: a socket closed
+        // under a live caller, double-counted evictions, and a Closed
+        // connection pushed back into the idle set at release.
+
+        test("an idle-timed-out connection taken by a concurrent acquire is left alone — never closed under its new holder", async () => {
+            const clock = fakeClock();
+            const gated = gatedCloseConnection();
+            let creationCalls = 0;
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> =>
+            {
+                creationCalls += 1;
+
+                return creationCalls === 1 ? gated.connection : new FakeDriverConnection();
+            };
+            const { pool } = buildFactoryMaintainedPool(
+                { idleTimeoutSeconds: 60, validatePingAfterIdleSeconds: 10_000 },
+                factory,
+                clock
+            );
+
+            const oldestHolder = await pool.acquire();
+            const newestHolder = await pool.acquire();
+            const newestUnderlying = newestHolder.driverConnection as FakeDriverConnection;
+            await pool.release(oldestHolder);
+            await pool.release(newestHolder);
+
+            // Both connections pass the idle timeout; the sweep's first
+            // teardown (oldest, the gated one) parks on its close.
+            clock.advanceSeconds(61);
+            await waitForReaperTicks();
+
+            // While the sweep is parked, an acquire takes the OTHER
+            // snapshot entry from the hand-out end.
+            const concurrentHolder = await pool.acquire();
+            expect(concurrentHolder).toBe(newestHolder);
+
+            gated.openCloseGate();
+            await waitForReaperTicks();
+
+            // The sweep resumed, found its second suspect already owned
+            // elsewhere, and left it alone.
+            expect(newestUnderlying.closeCount).toBe(0);
+            expect(newestHolder.state).toBe(PooledConnectionState.InUse);
+            expect(pool.stats()).toMatchObject({ evictedTotal: 1, inUse: 1 });
+
+            // And the connection comes home healthy — not poisoned into
+            // the idle set as a closed socket.
+            await pool.release(concurrentHolder);
+            expect(concurrentHolder.state).toBe(PooledConnectionState.Idle);
+            expect(pool.stats()).toMatchObject({ idle: 1 });
+        });
+
+        test("a dead idle destroyed by a concurrent acquire is not destroyed a second time — evictions and closes count once each", async () => {
+            const clock = fakeClock();
+            const gated = gatedCloseConnection();
+            let creationCalls = 0;
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> =>
+            {
+                creationCalls += 1;
+
+                return creationCalls === 1 ? gated.connection : new FakeDriverConnection();
+            };
+            const { pool } = buildFactoryMaintainedPool({}, factory, clock);
+
+            const gatedHolder = await pool.acquire();
+            const plainHolder = await pool.acquire();
+            const plainUnderlying = plainHolder.driverConnection as FakeDriverConnection;
+            await pool.release(gatedHolder);
+            await pool.release(plainHolder);
+
+            gated.underlying.simulateDeath();
+            plainUnderlying.simulateDeath();
+
+            // The sweep's dead-retirement takes the gated connection
+            // first and parks on its close.
+            await waitForReaperTicks();
+
+            // A concurrent acquire pops the other dead idle, destroys it
+            // on its own path, and creates fresh for the caller.
+            const freshHolder = await pool.acquire();
+            expect(creationCalls).toBe(3);
+
+            gated.openCloseGate();
+            await waitForReaperTicks();
+
+            // One eviction per connection — the sweep did not double-
+            // destroy the one the acquire already dealt with.
+            expect(plainUnderlying.closeCount).toBe(1);
+            expect(gated.underlying.closeCount).toBe(1);
+            expect(pool.stats()).toMatchObject({ evictedTotal: 2 });
+
+            await pool.release(freshHolder);
+        });
+
+        test("a drain landing mid-sweep stops the retirement walk — drain closes are never counted as evictions", async () => {
+            const clock = fakeClock();
+            const gated = gatedCloseConnection();
+            let creationCalls = 0;
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> =>
+            {
+                creationCalls += 1;
+
+                return creationCalls === 1 ? gated.connection : new FakeDriverConnection();
+            };
+            const { pool } = buildFactoryMaintainedPool(
+                { idleTimeoutSeconds: 60, validatePingAfterIdleSeconds: 10_000 },
+                factory,
+                clock
+            );
+
+            const oldestHolder = await pool.acquire();
+            const newestHolder = await pool.acquire();
+            const newestUnderlying = newestHolder.driverConnection as FakeDriverConnection;
+            await pool.release(oldestHolder);
+            await pool.release(newestHolder);
+
+            clock.advanceSeconds(61);
+            await waitForReaperTicks();
+
+            // The sweep is parked on the first teardown; the drain takes
+            // over the remaining idle connection.
+            const drainResult = await pool.drain(0);
+            expect(drainResult.forceClosedCount).toBe(0);
+            expect(newestUnderlying.closeCount).toBe(1);
+
+            gated.openCloseGate();
+            await waitForReaperTicks();
+
+            // The resumed sweep saw the drain and stopped: the drained
+            // connection was neither closed again nor counted as an
+            // eviction.
+            expect(newestUnderlying.closeCount).toBe(1);
+            expect(pool.stats()).toMatchObject({ evictedTotal: 1 });
+        });
+    });
+
+    describe("the release safety net", () => {
+        test("a connection that is already closed when released is dropped and reported — never parked back into the idle set", async () => {
+            const clock = fakeClock();
+            const programmed = new ProgrammedConnectionFactory();
+            const { pool, maintenanceFailures } = buildMaintainedPool({ max: 1 }, programmed, clock);
+
+            const heldConnection = await pool.acquire();
+            const queuedCaller = pool.acquire();
+
+            // Simulate an upstream invariant violation: something closed
+            // a connection the pool still considers checked out.
+            heldConnection.markClosed();
+            await pool.release(heldConnection);
+
+            expect(maintenanceFailures).toHaveLength(1);
+            expect(String(maintenanceFailures[0])).toContain("dropped instead of re-entering the pool");
+
+            // The torn-down connection never re-entered circulation, and
+            // the freed capacity still served the queued caller with a
+            // fresh replacement.
+            const replacementConnection = await queuedCaller;
+            expect(replacementConnection).not.toBe(heldConnection);
+            expect(pool.stats()).toMatchObject({ idle: 0, inUse: 1, createdTotal: 2 });
+
+            await pool.release(replacementConnection);
         });
     });
 });

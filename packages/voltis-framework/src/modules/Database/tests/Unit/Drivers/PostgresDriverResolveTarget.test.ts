@@ -352,4 +352,35 @@ describe("PostgresDriver.resolveTarget", () => {
                 .toBe("checkout-service");
         });
     });
+
+    describe("connectTimeoutMs threading", () => {
+        // The connecting callers (pool acquires, boot-check probes)
+        // state the deadline they are already enforcing; the resolver
+        // carries it to the target verbatim so the adapter can bound
+        // the physical handshake with the same window.
+
+        test("a stated connect deadline lands on the target on both resolution paths", () => {
+            const discreteTarget = driver.resolveTarget({
+                connectionName: "primary",
+                side: ConnectionSide.Write,
+                configuration: DISCRETE_BASE,
+                fallbackApplicationName: "fallback-app",
+                connectTimeoutMs: 10_000,
+            });
+            expect(discreteTarget.connectTimeoutMs).toBe(10_000);
+
+            const urlTarget = driver.resolveTarget({
+                connectionName: "primary",
+                side: ConnectionSide.Write,
+                configuration: { url: "postgres://user:secret@db.internal:5432/app" },
+                fallbackApplicationName: "fallback-app",
+                connectTimeoutMs: 3_000,
+            });
+            expect(urlTarget.connectTimeoutMs).toBe(3_000);
+        });
+
+        test("an omitted deadline resolves to null — the config dry-run never connects, so it states none", () => {
+            expect(resolveWith(DISCRETE_BASE).connectTimeoutMs).toBe(null);
+        });
+    });
 });

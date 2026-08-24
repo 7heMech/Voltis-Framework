@@ -118,6 +118,7 @@ export class FakeDriver implements DatabaseDriver
             applicationName: configuration.applicationName ?? resolution.fallbackApplicationName,
             searchPath: configuration.searchPath ?? null,
             statementTimeoutMs: configuration.statementTimeoutMs ?? null,
+            connectTimeoutMs: resolution.connectTimeoutMs ?? null,
         };
     }
 

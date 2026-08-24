@@ -23,7 +23,7 @@ Six per-pool settings, all optional — each omitted knob falls back to the fram
 |---|---|---|
 | `min` | `0` | Connections kept open when idle — the floor the reaper maintains after first use. |
 | `max` | `10` | Hard ceiling of physical connections (per side). |
-| `acquireTimeoutMs` | `10_000` | How long a caller waits for a connection before failing loud. |
+| `acquireTimeoutMs` | `10_000` | The full ceiling on one acquire — the FIFO wait *and* any connection opened on the caller's behalf both count against it. |
 | `idleTimeoutSeconds` | `60` | Idle beyond this → retired by the reaper, respecting `min`. |
 | `maxLifetimeSeconds` | `1_800` | Retired at the next safe boundary after this age — never mid-query. |
 | `validatePingAfterIdleSeconds` | `60` | An acquire pays a validation ping when the connection sat idle longer than this. |
@@ -38,17 +38,19 @@ Every acquire walks the same sequence:
 
 1. **Heal the idle head.** A dead connection (the server closed it, the socket dropped) or one past `maxLifetimeSeconds` is destroyed on the spot, and the walk continues — this checkout-boundary healing is how the pool recovers from server restarts and failovers without a single query being interrupted.
 2. **Hand out warm, verify cold.** A recently-used connection is handed out as-is — no per-acquire overhead. One idle longer than `validatePingAfterIdleSeconds` first pays a lightweight ping; if the ping fails, the connection is destroyed, the failure is reported to maintenance logging, and the walk continues.
-3. **Create under `max`.** Nothing idle and room to grow → a fresh physical connection is opened (and a full [session establishment](./connections.md#session-establishment) runs).
-4. **Queue at `max`.** The caller waits FIFO for the next release.
+3. **Create under `max`.** Nothing idle and room to grow → a fresh physical connection is opened (and a full [session establishment](./connections.md#session-establishment) runs). The creation races the caller's `acquireTimeoutMs` window — an unreachable host fails the acquire loud at the deadline, never at the operating system's connect timeout minutes later.
+4. **Queue at `max`.** The caller waits FIFO for the next release. A waiter later served by a *replacement creation* (after an eviction freed capacity) keeps its original deadline — the creation races the remainder of the same window, never a fresh one.
 5. **Fail loud at the deadline.** A caller still waiting after `acquireTimeoutMs` rejects with `ConnectionAcquireTimeoutError`, whose message embeds the live pool snapshot:
 
 ```
 Acquiring a connection from the 'primary' (write) pool timed out after 10000ms —
-10/10 connections in use, 3 callers waiting. Raise pool.max, reduce query time,
-or check for connection leaks.
+10/10 connections in use, 0 creating, 3 callers waiting. Raise pool.max,
+reduce query time, or check for connection leaks.
 ```
 
-The waiting count includes the caller that just timed out — a sole waiter reads `1 callers waiting`, which is the honest picture of the moment the deadline passed.
+The waiting count includes the caller that just timed out — a sole waiter reads `1 callers waiting`, which is the honest picture of the moment the deadline passed. The `creating` count is the other tell: `0/10 connections in use, 1 creating` means the pool was not busy at all — a connection *establishment* stalled, so look at reachability, not capacity.
+
+A connection that finishes opening *after* its caller gave up is not wasted: it serves the next queued waiter, else parks idle for the next acquire — and after a shutdown drain it is closed, never leaked. So `createdTotal` can tick shortly after a timeout, with the new connection appearing under `idle`.
 
 ---
 
@@ -82,9 +84,11 @@ The reaper's timer is **unref'd**: it never holds the process open. A one-shot c
 
 | Field | Kind | Meaning |
 |---|---|---|
-| `size` | gauge | Physical connections the pool currently owns (`idle + inUse`; a creation in progress is not yet counted). |
+| `size` | gauge | Physical connections the pool currently owns — always exactly `idle + inUse + checkingOut`. |
 | `idle` | gauge | Open and waiting for work. |
 | `inUse` | gauge | Checked out to a running query right now. |
+| `checkingOut` | gauge | Claimed by an acquire whose boundary checks (the validation ping) are still running — a brief window, but still owned and counted against `max`. |
+| `creating` | gauge | Connection establishments in flight. Not yet owned (no socket exists until the connect settles), but already claiming capacity against `max`. |
 | `waiting` | gauge | Callers queued for a connection right now. |
 | `acquiredTotal` | counter | Successful acquires handed to callers, over the pool's lifetime. |
 | `createdTotal` | counter | Physical connections ever opened. |
@@ -100,7 +104,7 @@ When the application shuts down — a `SIGTERM` to a serving process, or a one-s
 
 1. **Waiting callers are rejected** with `PoolClosedError` — shutdown does not serve a queue.
 2. **Idle connections close immediately.**
-3. **In-use connections get a grace window** (5 seconds) to finish their query and come home; the drain completes *early* the moment the last one releases.
+3. **Outstanding connections get a grace window** (5 seconds, shared — one window for all of them collectively) to finish and come home — connections running queries, and any an acquire had claimed but not yet been handed. The drain completes *early* the moment the last one settles.
 4. **Survivors are force-closed** when the window expires — and counted, never hidden.
 
 After the drain, the pool is terminal: any late acquire rejects with `PoolClosedError`. The drain is idempotent, and pools that were never used cost nothing — no connection was ever opened to close.

@@ -172,6 +172,7 @@ export class PostgresDriver implements DatabaseDriver
                 resolution.configuration.statementTimeoutMs,
                 entryDescription
             ),
+            connectTimeoutMs: resolution.connectTimeoutMs ?? null,
         };
     }
 
@@ -227,6 +228,7 @@ export class PostgresDriver implements DatabaseDriver
                 configuration.statementTimeoutMs,
                 entryDescription
             ),
+            connectTimeoutMs: resolution.connectTimeoutMs ?? null,
         };
     }
 

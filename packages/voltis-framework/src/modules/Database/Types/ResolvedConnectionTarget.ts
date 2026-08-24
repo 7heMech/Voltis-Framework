@@ -34,4 +34,14 @@ export type ResolvedConnectionTarget = {
     readonly applicationName: string;
     readonly searchPath: readonly string[] | null;
     readonly statementTimeoutMs: number | null;
+
+    /**
+     * Driver-level cap on establishing the physical connection
+     * (TCP + TLS + auth), in milliseconds. `null` means the resolver
+     * stated no deadline — only the boot-time config dry-run, which
+     * never opens a socket; every connecting caller passes the
+     * deadline it is already enforcing so a stalled handshake cannot
+     * outlive the wait that wanted it.
+     */
+    readonly connectTimeoutMs: number | null;
 };

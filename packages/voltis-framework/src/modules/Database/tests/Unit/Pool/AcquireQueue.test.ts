@@ -31,7 +31,7 @@ function enqueueRecordedWaiter(
                 record.rejections.push(error);
             },
         },
-        timeoutMs,
+        { timeoutMs, deadlineAtMonotonicMs: performance.now() + timeoutMs },
         buildTimeoutError
     );
 
@@ -82,6 +82,23 @@ describe("AcquireQueue", () => {
     });
 
     describe("timeout arming and disarming", () => {
+        test("a taken waiter carries the deadline it enqueued with — the disarmed timer does not erase the acquire window", () => {
+            const queue = new AcquireQueue();
+
+            queue.enqueue(
+                {
+                    resolveAcquire: (): void => {},
+                    rejectAcquire: (): void => {},
+                },
+                { timeoutMs: 10_000, deadlineAtMonotonicMs: 123_456 },
+                timeoutErrorStub
+            );
+
+            const takenWaiter = queue.takeNextWaiter();
+
+            expect(takenWaiter?.deadlineAtMonotonicMs).toBe(123_456);
+        });
+
         test("being taken disarms the timer — a served waiter is never rejected later", async () => {
             const queue = new AcquireQueue();
             const record = enqueueRecordedWaiter(queue, 25, timeoutErrorStub);

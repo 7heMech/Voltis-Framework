@@ -4,8 +4,13 @@
  * messages so an exhausted pool describes itself at the failure site.
  *
  * Gauge semantics: `size` counts the physical connections the pool
- * currently owns (`idle + inUse`); `waiting` counts callers queued in
- * the FIFO acquire queue right now.
+ * currently owns — always exactly `idle + inUse + checkingOut`, where
+ * `checkingOut` is the brief window in which an acquire has claimed an
+ * idle connection but is still running its boundary checks (the
+ * validation ping). `creating` counts connection establishments in
+ * flight — a socket being opened is not owned yet, so it is deliberately
+ * outside `size` while still claiming capacity against `max`. `waiting`
+ * counts callers queued in the FIFO acquire queue right now.
  *
  * Counter semantics (monotonic over the pool's lifetime):
  * `acquiredTotal` — successful acquires handed to callers;
@@ -18,6 +23,8 @@ export type PoolStats = {
     readonly size: number;
     readonly idle: number;
     readonly inUse: number;
+    readonly checkingOut: number;
+    readonly creating: number;
     readonly waiting: number;
     readonly acquiredTotal: number;
     readonly createdTotal: number;

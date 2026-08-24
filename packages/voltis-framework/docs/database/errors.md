@@ -155,15 +155,15 @@ was lost — the backend vanished mid-query.
 |---|---|
 | `code` | `"database-acquire-timeout"` |
 | Fields | `connectionName: string`, `side: ConnectionSide`, `timeoutMs: number`, `poolStats: PoolStats` |
-| Fires when | A caller waited `acquireTimeoutMs` for a pooled connection and none came free. |
+| Fires when | A caller's acquire ran past `acquireTimeoutMs` — waiting in the FIFO queue, or on a connection the pool was opening on its behalf. |
 
 ```
 Acquiring a connection from the 'primary' (write) pool timed out after 10000ms —
-10/10 connections in use, 3 callers waiting. Raise pool.max, reduce query time,
-or check for connection leaks.
+10/10 connections in use, 0 creating, 3 callers waiting. Raise pool.max,
+reduce query time, or check for connection leaks.
 ```
 
-**Resolution:** the embedded snapshot is the diagnosis — at the ceiling with waiters means capacity; well under the ceiling means something is holding connections. `poolStats` carries the same numbers for programmatic handling.
+**Resolution:** the embedded snapshot is the diagnosis — at the ceiling with waiters means capacity; well under the ceiling with `creating` above zero means a connection *establishment* stalled (look at reachability, not sizing); well under the ceiling with nothing creating means something is holding connections. `poolStats` carries the same numbers for programmatic handling.
 
 ### `PoolClosedError`
 

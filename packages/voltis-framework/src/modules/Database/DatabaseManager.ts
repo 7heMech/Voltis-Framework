@@ -209,17 +209,23 @@ export class DatabaseManager
         side: ConnectionSide
     ): ConnectionPool
     {
+        const poolConfig = ConnectionSideConfigMerger.resolvePoolConfig(entry, side);
+
         const pool = new ConnectionPool(
             connectionName,
             side,
-            ConnectionSideConfigMerger.resolvePoolConfig(entry, side),
+            poolConfig,
             // Merging per creation is what gives a multi-replica read
             // side a fresh random host for every physical connection.
+            // The acquire window doubles as the driver-level connect
+            // cap: a handshake the pool has already given up on
+            // self-terminates instead of stalling on in the background.
             async () => await this.driver.connect(this.driver.resolveTarget({
                 connectionName,
                 side,
                 configuration: ConnectionSideConfigMerger.mergeForSide(entry, side),
                 fallbackApplicationName: this.fallbackApplicationName,
+                connectTimeoutMs: poolConfig.acquireTimeoutMs,
             })),
             (maintenanceFailure: unknown) =>
             {

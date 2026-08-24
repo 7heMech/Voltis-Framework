@@ -3,12 +3,12 @@ import { ConnectionAcquireTimeoutError } from "@voltis/modules/Database/Errors/C
 import { PoolClosedError } from "@voltis/modules/Database/Errors/PoolClosedError";
 import { PooledConnection } from "@voltis/modules/Database/Pool/PooledConnection";
 import { PooledConnectionState } from "@voltis/modules/Database/Types/PooledConnectionState";
-import type { AcquireWaiter } from "@voltis/modules/Database/Pool/AcquireQueue";
 import type { ConnectionFactory } from "@voltis/modules/Database/Types/ConnectionFactory";
 import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSide";
 import type { PoolDrainResult } from "@voltis/modules/Database/Types/PoolDrainResult";
 import type { PoolStats } from "@voltis/modules/Database/Types/PoolStats";
 import type { ResolvedPoolConfig } from "@voltis/modules/Database/Types/ResolvedPoolConfig";
+import type { ServedAcquireWaiter } from "@voltis/modules/Database/Pool/AcquireQueue";
 
 export type ConnectionPoolOptions = {
     /**
@@ -49,15 +49,30 @@ export type ConnectionPoolOptions = {
  * down to `min` and lifetime-expired idles unconditionally,
  * backfilling what retirement took below `min`.
  *
- * The CREATING stage lives on the pool as a counter — a
- * `PooledConnection` wrapper exists only once a physical connection
- * does, and `size` counts owned connections (`idle + inUse`), never
- * pending creations.
+ * OWNERSHIP is total: every connection the pool owns is in exactly one
+ * of three containers at all times — `idleConnections`,
+ * `inUseConnections`, or `checkingOutConnections` (the window in which
+ * an acquire has claimed an idle candidate but its boundary checks are
+ * still running). `size` counts all three, so no concurrent path can
+ * under-read the pool across an `await`. The CREATING stage lives on
+ * the pool as a counter — a `PooledConnection` wrapper exists only
+ * once a physical connection does — and claims capacity against `max`
+ * without counting into `size`. Leaving a container is a CLAIM:
+ * whichever path removes a connection from its container owns its
+ * teardown or hand-off, so two paths racing over the same connection
+ * can never both act on it.
+ *
+ * `acquireTimeoutMs` is the real ceiling on one acquire: queue waits
+ * are timer-bounded, and any connection establishment performed on a
+ * caller's behalf races the caller's remaining window. A creation that
+ * outlives its caller settles in the background — the late connection
+ * serves the next waiter, parks idle, or (after a drain) is closed.
  *
  * Failures with no waiting caller — reaper backfill creations, close
- * failures during retirement — are never swallowed: they go to the
- * required `reportMaintenanceFailure` callback, which the owning
- * layer wires into its logging.
+ * failures during retirement, creations that outlived their caller —
+ * are never swallowed: they go to the required
+ * `reportMaintenanceFailure` callback, which the owning layer wires
+ * into its logging.
  *
  * Time is monotonic throughout (`performance.now()` domain): ages,
  * idle spans, and waits must never jump with wall-clock adjustments.
@@ -73,6 +88,7 @@ export class ConnectionPool
 
     private readonly idleConnections: PooledConnection[] = [];
     private readonly inUseConnections = new Set<PooledConnection>();
+    private readonly checkingOutConnections = new Set<PooledConnection>();
     private readonly acquireQueue = new AcquireQueue();
     private readonly monotonicNowMs: () => number;
     private readonly reaperIntervalMs: number;
@@ -85,7 +101,7 @@ export class ConnectionPool
     private hasBeenDrained = false;
     private isSweepInFlight = false;
     private reaperTimer: ReturnType<typeof setInterval> | null = null;
-    private notifyAllInUseReleased: (() => void) | null = null;
+    private notifyAllOutstandingSettled: (() => void) | null = null;
 
     public constructor(
         private readonly connectionName: string,
@@ -103,8 +119,9 @@ export class ConnectionPool
     /**
      * Checkout: a healthy idle connection if one survives the
      * boundary checks (death, lifetime, validation ping), else a
-     * fresh connection under `max`, else a FIFO wait bounded by
-     * `acquireTimeoutMs`.
+     * fresh connection under `max` — its creation bounded by
+     * `acquireTimeoutMs` — else a FIFO wait bounded by the same
+     * window.
      */
     public async acquire(): Promise<PooledConnection>
     {
@@ -121,6 +138,16 @@ export class ConnectionPool
         if (reusableConnection !== null)
         {
             return this.handOutConnection(reusableConnection);
+        }
+
+        // The idle walk above may have awaited (candidate teardowns),
+        // so a drain can have landed since the entry check. Re-check
+        // before opening a socket or parking in a queue the drain has
+        // already swept — a post-drain caller fails loud NOW, never as
+        // a timeout `acquireTimeoutMs` later.
+        if (this.hasBeenDrained)
+        {
+            throw new PoolClosedError(this.connectionName, this.side);
         }
 
         if (this.currentSize() + this.creatingCount < this.poolConfig.max)
@@ -141,7 +168,10 @@ export class ConnectionPool
         {
             this.acquireQueue.enqueue(
                 { resolveAcquire, rejectAcquire },
-                this.poolConfig.acquireTimeoutMs,
+                {
+                    timeoutMs: this.poolConfig.acquireTimeoutMs,
+                    deadlineAtMonotonicMs: this.monotonicNowMs() + this.poolConfig.acquireTimeoutMs,
+                },
                 () => this.buildAcquireTimeoutError()
             );
         });
@@ -167,7 +197,27 @@ export class ConnectionPool
         if (this.hasBeenDrained)
         {
             await this.closeConnection(connectionToRelease);
-            this.settleDrainWaitIfAllReleased();
+            this.settleDrainWaitIfAllSettled();
+            return;
+        }
+
+        // Safety net for the never-hand-back invariant: a connection
+        // that is already closed, or whose close is in flight, must not
+        // re-enter circulation — `markIdle`/hand-out on a torn-down
+        // socket poisons the idle set with a connection every later
+        // acquire fails on. No pool path produces this state (only
+        // pool policy closes connections, and never in-use ones), so
+        // reaching here means an upstream invariant broke — report it
+        // rather than silently absorbing it, and let the freed
+        // capacity serve the next waiter.
+        if (connectionToRelease.state === PooledConnectionState.Closed
+            || connectionToRelease.state === PooledConnectionState.Retiring)
+        {
+            this.reportMaintenanceFailure(new Error(
+                `A connection released to the '${this.connectionName}' (${this.side}) pool was already ` +
+                `${connectionToRelease.state} — dropped instead of re-entering the pool.`
+            ));
+            this.startReplacementForNextWaiter();
             return;
         }
 
@@ -196,10 +246,11 @@ export class ConnectionPool
 
     /**
      * Shutdown: new acquires fail with `PoolClosedError`, every
-     * waiter is rejected, idle connections close now, and in-use
-     * connections get `inUseGraceMs` to come home (each closing as it
-     * is released) before the survivors are force-closed. Idempotent
-     * — a second drain reports zeros.
+     * waiter is rejected, idle connections close now, and outstanding
+     * connections — in use, or mid-checkout on a validation ping —
+     * get `inUseGraceMs` to come home (each closing as it settles)
+     * before the survivors are force-closed. Idempotent — a second
+     * drain reports zeros.
      */
     public async drain(inUseGraceMs: number): Promise<PoolDrainResult>
     {
@@ -220,13 +271,27 @@ export class ConnectionPool
             await this.closeConnection(idleConnection);
         }
 
-        await this.waitForInUseConnections(inUseGraceMs);
+        await this.waitForOutstandingConnections(inUseGraceMs);
 
         let forceClosedCount = 0;
 
-        for (const survivingConnection of [...this.inUseConnections])
+        for (const survivingConnection of [...this.inUseConnections, ...this.checkingOutConnections])
         {
-            this.inUseConnections.delete(survivingConnection);
+            // The claim rule: this snapshot was taken before the loop's
+            // first await, so a release or a checkout path settling
+            // while an earlier force-close was in flight may have torn
+            // its connection down already. Only the path that removes a
+            // connection from its container closes it — a failed
+            // removal means someone else owned the teardown.
+            const isStillOwnedHere =
+                this.inUseConnections.delete(survivingConnection)
+                || this.checkingOutConnections.delete(survivingConnection);
+
+            if (isStillOwnedHere === false)
+            {
+                continue;
+            }
+
             await this.closeConnection(survivingConnection);
             forceClosedCount += 1;
         }
@@ -240,6 +305,8 @@ export class ConnectionPool
             size: this.currentSize(),
             idle: this.idleConnections.length,
             inUse: this.inUseConnections.size,
+            checkingOut: this.checkingOutConnections.size,
+            creating: this.creatingCount,
             waiting: this.acquireQueue.waitingCount,
             acquiredTotal: this.acquiredTotal,
             createdTotal: this.createdTotal,
@@ -250,10 +317,18 @@ export class ConnectionPool
     /**
      * Walks the idle set from the hand-out end (most recently
      * released first — warm reuse; the cold tail is what idle
-     * retirement shrinks). Every candidate popped is exclusively
-     * this caller's: dead and lifetime-expired ones are destroyed and
-     * the walk continues; a long-idle one must survive a validation
-     * ping to be handed out.
+     * retirement shrinks). Every candidate popped moves into the
+     * checking-out container — still owned and counted while its
+     * boundary checks run, so a concurrent acquire can neither
+     * under-read `size` past `max` nor take the same candidate. Dead
+     * and lifetime-expired candidates are destroyed and the walk
+     * continues; a long-idle one must survive a validation ping to be
+     * handed out.
+     *
+     * A drain landing while a candidate is out on its ping is
+     * honoured on resume: whoever still owns the candidate — this
+     * walk, or the drain's force-close after grace expiry — tears it
+     * down exactly once, and the caller fails with `PoolClosedError`.
      */
     private async takeHealthyIdleConnection(): Promise<PooledConnection | null>
     {
@@ -261,6 +336,8 @@ export class ConnectionPool
 
         while (candidate !== undefined)
         {
+            this.checkingOutConnections.add(candidate);
+
             const nowMonotonicMs = this.monotonicNowMs();
 
             const isExpired =
@@ -269,6 +346,10 @@ export class ConnectionPool
 
             if (isExpired)
             {
+                // Decided synchronously — the candidate leaves the
+                // checking-out container before the teardown awaits, so
+                // this walk owns the destroy outright.
+                this.checkingOutConnections.delete(candidate);
                 await this.destroyEvictedConnection(candidate);
                 candidate = this.idleConnections.pop();
                 continue;
@@ -285,8 +366,15 @@ export class ConnectionPool
             {
                 const hasSurvivedPing = await this.validateWithPing(candidate);
 
+                if (this.hasBeenDrained)
+                {
+                    await this.closeCandidateIfStillOwned(candidate);
+                    throw new PoolClosedError(this.connectionName, this.side);
+                }
+
                 if (hasSurvivedPing === false)
                 {
+                    this.checkingOutConnections.delete(candidate);
                     await this.destroyEvictedConnection(candidate);
                     candidate = this.idleConnections.pop();
                     continue;
@@ -297,6 +385,24 @@ export class ConnectionPool
         }
 
         return null;
+    }
+
+    /**
+     * The ownership handshake for a checkout interrupted by a drain:
+     * the delete IS the claim. When the drain's grace expired first,
+     * its force-close already removed (and closed) the candidate, the
+     * delete here misses, and this path closes nothing — the two
+     * paths can never both tear down the same connection.
+     */
+    private async closeCandidateIfStillOwned(candidate: PooledConnection): Promise<void>
+    {
+        if (this.checkingOutConnections.delete(candidate) === false)
+        {
+            return;
+        }
+
+        await this.closeConnection(candidate);
+        this.settleDrainWaitIfAllSettled();
     }
 
     /**
@@ -323,6 +429,7 @@ export class ConnectionPool
 
     private handOutConnection(connection: PooledConnection): PooledConnection
     {
+        this.checkingOutConnections.delete(connection);
         connection.markInUse();
         this.inUseConnections.add(connection);
         this.acquiredTotal += 1;
@@ -332,7 +439,7 @@ export class ConnectionPool
 
     private async createConnectionForCaller(): Promise<PooledConnection>
     {
-        const newConnection = await this.createPhysicalConnection();
+        const newConnection = await this.createConnectionWithinBudget(this.poolConfig.acquireTimeoutMs);
 
         if (this.hasBeenDrained)
         {
@@ -344,10 +451,94 @@ export class ConnectionPool
     }
 
     /**
-     * Creation failures propagate to the caller as the driver's
-     * translated `ConnectionFailedError` — the acquire that needed
-     * the connection is the failure's owner.
+     * Creation bounded by the caller's remaining acquire window, so
+     * `acquireTimeoutMs` holds even when the driver's connect stalls
+     * (an unreachable host waiting out the OS TCP timeout). At the
+     * deadline the caller rejects with `ConnectionAcquireTimeoutError`
+     * — and the in-flight creation is handed to the background, where
+     * its eventual outcome is absorbed rather than wasted or leaked.
+     *
+     * Creation failures inside the window propagate to the caller as
+     * the driver's translated `ConnectionFailedError` — the acquire
+     * that needed the connection is the failure's owner.
      */
+    private async createConnectionWithinBudget(budgetMs: number): Promise<PooledConnection>
+    {
+        // A spent window (a waiter served at the very edge of its
+        // deadline) fails exactly as the queue timer would have —
+        // never a free fresh window.
+        if (budgetMs <= 0)
+        {
+            throw this.buildAcquireTimeoutError();
+        }
+
+        const creationPromise = this.createPhysicalConnection();
+        let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+
+        try
+        {
+            return await Promise.race([
+                creationPromise,
+                new Promise<never>((_neverResolves, rejectAtDeadline) =>
+                {
+                    deadlineTimer = setTimeout(() =>
+                    {
+                        this.absorbCreationSettlingLate(creationPromise);
+                        rejectAtDeadline(this.buildAcquireTimeoutError());
+                    }, budgetMs);
+                }),
+            ]);
+        }
+        finally
+        {
+            clearTimeout(deadlineTimer);
+        }
+    }
+
+    /**
+     * Adopts a creation whose caller already timed out. The float is
+     * deliberate and safe: both settle paths are handled — a late
+     * connection is placed (waiter, idle, or closed after a drain) and
+     * a late failure is reported as maintenance, so nothing rejects
+     * unhandled and no socket leaks.
+     */
+    private absorbCreationSettlingLate(creationPromise: Promise<PooledConnection>): void
+    {
+        void creationPromise.then(
+            (lateConnection) => this.placeLateConnection(lateConnection),
+            (lateFailure: unknown) =>
+            {
+                this.reportMaintenanceFailure(lateFailure);
+            }
+        );
+    }
+
+    /**
+     * A connection that arrived after its caller gave up is still a
+     * paid-for socket: it serves the next waiter, else parks idle for
+     * the next acquire — and after a drain it is closed, never
+     * leaked.
+     */
+    private async placeLateConnection(lateConnection: PooledConnection): Promise<void>
+    {
+        if (this.hasBeenDrained)
+        {
+            await this.closeConnection(lateConnection);
+            return;
+        }
+
+        const nextWaiter = this.acquireQueue.takeNextWaiter();
+
+        if (nextWaiter !== null)
+        {
+            nextWaiter.resolveAcquire(this.handOutConnection(lateConnection));
+            return;
+        }
+
+        lateConnection.markIdle(this.monotonicNowMs());
+        this.idleConnections.push(lateConnection);
+    }
+
     private async createPhysicalConnection(): Promise<PooledConnection>
     {
         this.creatingCount += 1;
@@ -370,10 +561,11 @@ export class ConnectionPool
      * After an eviction freed capacity: the next waiter (if any) gets
      * a replacement creation attributed to it — success hands over,
      * failure rejects that waiter, so the outcome always has an
-     * owner. Taking the waiter disarms its queue timeout; from here
-     * the creation's own settling is what answers it. The floated
-     * promise is safe: every path inside settles the waiter and the
-     * method never rejects.
+     * owner. Taking the waiter disarms its queue timeout, but its
+     * deadline travels with it: the replacement creation races the
+     * REMAINDER of the waiter's original window, never a fresh one.
+     * The floated promise is safe: every path inside settles the
+     * waiter and the method never rejects.
      */
     private startReplacementForNextWaiter(): void
     {
@@ -392,11 +584,12 @@ export class ConnectionPool
         void this.createReplacementForWaiter(nextWaiter);
     }
 
-    private async createReplacementForWaiter(waiter: AcquireWaiter): Promise<void>
+    private async createReplacementForWaiter(waiter: ServedAcquireWaiter): Promise<void>
     {
         try
         {
-            const newConnection = await this.createPhysicalConnection();
+            const remainingBudgetMs = waiter.deadlineAtMonotonicMs - this.monotonicNowMs();
+            const newConnection = await this.createConnectionWithinBudget(remainingBudgetMs);
 
             if (this.hasBeenDrained)
             {
@@ -473,6 +666,13 @@ export class ConnectionPool
      * backfill restores `min`); plain idle-timeout retirement stops
      * at `min`, oldest first — so a warm floor of `min` connections
      * never churns. In-use connections are never touched.
+     *
+     * Both walks run over SNAPSHOTS of suspects, and every awaited
+     * destroy is a window in which an acquire can pop — or a drain
+     * can sweep — any connection still listed. So each iteration
+     * re-checks the drain flag, and removal from the idle set is the
+     * CLAIM: a connection someone else already took is theirs to deal
+     * with, never destroyed from here.
      */
     private async retireExpiredIdleConnections(): Promise<void>
     {
@@ -488,13 +688,21 @@ export class ConnectionPool
 
         for (const expiredConnection of expiredConnections)
         {
-            this.removeFromIdle(expiredConnection);
+            if (this.hasBeenDrained)
+            {
+                return;
+            }
+
+            // The removal IS the claim — a miss means an acquire or a drain took it first, and owns its teardown.
+            if (this.removeFromIdle(expiredConnection) === false)
+            {
+                continue;
+            }
+
             await this.destroyEvictedConnection(expiredConnection);
         }
 
-        let removableCount = this.currentSize() - this.poolConfig.min;
-
-        if (removableCount <= 0)
+        if (this.currentSize() - this.poolConfig.min <= 0)
         {
             return;
         }
@@ -502,21 +710,31 @@ export class ConnectionPool
         // Timed out means merely cold, not unusable: the connection is
         // still healthy, it has just gone unused for longer than
         // `idleTimeoutSeconds`. Retiring it sheds surplus capacity the
-        // workload no longer needs, which is why `removableCount` caps
-        // the loop — this retirement must never eat into `min`.
+        // workload no longer needs. The floor check runs LIVE per
+        // iteration — concurrent evictions during an awaited destroy
+        // also shrink the pool, and this retirement must never eat
+        // into `min`.
         const idleTimedOutConnections = this.idleConnections.filter((idleConnection) =>
             idleConnection.idleSeconds(nowMonotonicMs) > this.poolConfig.idleTimeoutSeconds);
 
         for (const timedOutConnection of idleTimedOutConnections)
         {
-            if (removableCount <= 0)
+            if (this.hasBeenDrained)
             {
                 return;
             }
 
-            this.removeFromIdle(timedOutConnection);
+            if (this.currentSize() - this.poolConfig.min <= 0)
+            {
+                return;
+            }
+
+            if (this.removeFromIdle(timedOutConnection) === false)
+            {
+                continue;
+            }
+
             await this.destroyEvictedConnection(timedOutConnection);
-            removableCount -= 1;
         }
     }
 
@@ -591,34 +809,38 @@ export class ConnectionPool
     }
 
     /**
-     * The drain's grace window: holds the caller until every in-use
-     * connection has come home, or `graceMs` expires — whichever
-     * happens first. With nothing checked out, or no grace budget,
-     * there is nothing to wait for and the caller resumes at once.
+     * The drain's grace window: holds the caller until every
+     * outstanding connection — in use, or mid-checkout on its
+     * validation ping — has settled, or `graceMs` expires, whichever
+     * happens first. This is ONE shared window for all outstanding
+     * connections collectively, never a per-connection allowance.
+     * With nothing outstanding, or no grace budget, there is nothing
+     * to wait for and the caller resumes at once.
      *
      * A promise is the only way to express that wait, because what is
      * being waited on happens on somebody else's call stack: each
-     * connection comes home through a `release()` call made later by
-     * whichever caller finishes its work. There is no value here to
-     * await.
+     * connection settles through a later `release()` call — or a
+     * checkout path discovering the drain — made by whichever caller
+     * finishes its work. There is no value here to await.
      *
      * So nothing in the executor returns the outcome, and nothing
      * needs to — settling is a CALL, not a return. The body arms two
      * wake-ups and hands `resolveWait`, the promise's own settle
      * handle, to both: the grace timer, which fires when the window
-     * expires, and `notifyAllInUseReleased`, the field `release()`
-     * invokes (via `settleDrainWaitIfAllReleased`) once the last
-     * connection is back. Either one calling `resolveWait()` is what
-     * resolves this promise and resumes `drain()`'s await.
+     * expires, and `notifyAllOutstandingSettled`, the field the
+     * settling paths invoke (via `settleDrainWaitIfAllSettled`) once
+     * the last outstanding connection is accounted for. Either one
+     * calling `resolveWait()` is what resolves this promise and
+     * resumes `drain()`'s await.
      *
      * Whichever path wins disarms the other — the timer nulls the
      * field, the field's handler clears the timer — so the wait
      * settles exactly once and the pool never keeps a live callback
      * into a drain that has already moved on.
      */
-    private waitForInUseConnections(graceMs: number): Promise<void>
+    private waitForOutstandingConnections(graceMs: number): Promise<void>
     {
-        if (this.inUseConnections.size === 0 || graceMs <= 0)
+        if (this.outstandingConnectionCount() === 0 || graceMs <= 0)
         {
             return Promise.resolve();
         }
@@ -627,41 +849,55 @@ export class ConnectionPool
         {
             const graceTimer = setTimeout(() =>
             {
-                this.notifyAllInUseReleased = null;
+                this.notifyAllOutstandingSettled = null;
                 resolveWait();
             }, graceMs);
 
-            this.notifyAllInUseReleased = (): void =>
+            this.notifyAllOutstandingSettled = (): void =>
             {
                 clearTimeout(graceTimer);
-                this.notifyAllInUseReleased = null;
+                this.notifyAllOutstandingSettled = null;
                 resolveWait();
             };
         });
     }
 
-    private settleDrainWaitIfAllReleased(): void
+    private settleDrainWaitIfAllSettled(): void
     {
-        if (this.inUseConnections.size === 0 && this.notifyAllInUseReleased !== null)
+        if (this.outstandingConnectionCount() === 0 && this.notifyAllOutstandingSettled !== null)
         {
-            this.notifyAllInUseReleased();
+            this.notifyAllOutstandingSettled();
         }
     }
 
-    private removeFromIdle(connectionToRemove: PooledConnection): void
+    /** Connections a drain must wait on: checked out to callers, or mid-checkout. */
+    private outstandingConnectionCount(): number
     {
-        // A position in the idle array, not a stable id or a key of any
-        // kind: `indexOf` matches on object identity, so it finds this
-        // exact `PooledConnection` instance and the position shifts
-        // whenever a neighbour is popped or spliced — never cache it.
-        // `-1` means the connection has already left the idle set (an
-        // acquire popped it first), which makes removal a no-op.
+        return this.inUseConnections.size + this.checkingOutConnections.size;
+    }
+
+    /**
+     * Removal is the ownership claim. A position in the idle array,
+     * not a stable id or a key of any kind: `indexOf` matches on
+     * object identity, so it finds this exact `PooledConnection`
+     * instance and the position shifts whenever a neighbour is popped
+     * or spliced — never cache it. A `false` return means the
+     * connection already left the idle set (an acquire popped it, or
+     * a drain spliced it) — someone else owns it now, and the caller
+     * must leave it alone.
+     */
+    private removeFromIdle(connectionToRemove: PooledConnection): boolean
+    {
         const connectionIndex = this.idleConnections.indexOf(connectionToRemove);
 
-        if (connectionIndex !== -1)
+        if (connectionIndex === -1)
         {
-            this.idleConnections.splice(connectionIndex, 1);
+            return false;
         }
+
+        this.idleConnections.splice(connectionIndex, 1);
+
+        return true;
     }
 
     private buildAcquireTimeoutError(): ConnectionAcquireTimeoutError
@@ -677,6 +913,6 @@ export class ConnectionPool
 
     private currentSize(): number
     {
-        return this.idleConnections.length + this.inUseConnections.size;
+        return this.idleConnections.length + this.inUseConnections.size + this.checkingOutConnections.size;
     }
 }

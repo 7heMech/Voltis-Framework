@@ -18,6 +18,7 @@ function targetWith(password: string | null): ResolvedConnectionTarget
         applicationName: "app",
         searchPath: null,
         statementTimeoutMs: null,
+        connectTimeoutMs: null,
     };
 }
 

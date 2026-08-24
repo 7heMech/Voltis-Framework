@@ -94,6 +94,10 @@ export class DatabaseBootChecker
                 side,
                 configuration: ConnectionSideConfigMerger.mergeForSide(entry, side),
                 fallbackApplicationName: this.dependencies.fallbackApplicationName,
+                // The probe's own deadline, mirrored down to the driver
+                // so a stalled handshake dies with the race instead of
+                // running on to the OS connect timeout behind it.
+                connectTimeoutMs: timeoutMs,
             });
 
             const probeResult = await this.raceAgainstTimeout(this.pingTarget(target), timeoutMs, target);

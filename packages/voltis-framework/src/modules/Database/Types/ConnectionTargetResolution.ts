@@ -22,4 +22,16 @@ export type ConnectionTargetResolution = {
      * any tuning.
      */
     readonly fallbackApplicationName: string;
+
+    /**
+     * Driver-level cap on establishing the physical connection this
+     * resolution leads to, in milliseconds. Callers that will really
+     * connect state the deadline they are already enforcing — the
+     * pool passes its `acquireTimeoutMs`, the boot checker its probe
+     * timeout — so a stalled TCP/TLS/auth handshake self-terminates
+     * inside the same window instead of running on to the OS connect
+     * timeout in the background. Omitted only where no socket is ever
+     * opened (the boot-time config dry-run).
+     */
+    readonly connectTimeoutMs?: number;
 };

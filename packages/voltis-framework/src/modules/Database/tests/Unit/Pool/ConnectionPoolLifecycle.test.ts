@@ -132,6 +132,50 @@ async function captureRejection(consume: () => Promise<unknown>): Promise<unknow
     throw new Error("expected the call to reject, but it resolved");
 }
 
+/**
+ * A driver connection whose ping() parks until the test opens the
+ * gate — the deterministic lever for choreographing what happens
+ * WHILE a checkout's validation ping is still in flight.
+ */
+function gatedPingConnection(): {
+    connection: DriverConnection;
+    underlying: FakeDriverConnection;
+    openPingGate: () => void;
+}
+{
+    const underlying = new FakeDriverConnection();
+    let settleGate: () => void = (): void => {};
+    const pingGate = new Promise<void>((resolveGate) =>
+    {
+        settleGate = resolveGate;
+    });
+
+    const connection: DriverConnection = {
+        execute: (statement) => underlying.execute(statement),
+        executeRaw: (sqlText) => underlying.executeRaw(sqlText),
+        ping: async (): Promise<void> =>
+        {
+            await pingGate;
+            await underlying.ping();
+        },
+        onDeath: (notifyDeath): void =>
+        {
+            underlying.onDeath(notifyDeath);
+        },
+        isEncrypted: () => underlying.isEncrypted(),
+        close: () => underlying.close(),
+    };
+
+    return {
+        connection,
+        underlying,
+        openPingGate: (): void =>
+        {
+            settleGate();
+        },
+    };
+}
+
 describe("ConnectionPool — lifecycle", () => {
     describe("construction", () => {
         test("constructing a pool opens no sockets and starts no counters", async () => {
@@ -147,6 +191,8 @@ describe("ConnectionPool — lifecycle", () => {
                 size: 0,
                 idle: 0,
                 inUse: 0,
+                checkingOut: 0,
+                creating: 0,
                 waiting: 0,
                 acquiredTotal: 0,
                 createdTotal: 0,
@@ -198,6 +244,8 @@ describe("ConnectionPool — lifecycle", () => {
                 size: 3,
                 idle: 3,
                 inUse: 0,
+                checkingOut: 0,
+                creating: 0,
                 waiting: 0,
                 acquiredTotal: 10,
                 createdTotal: 3,
@@ -304,7 +352,12 @@ describe("ConnectionPool — lifecycle", () => {
         test("a lifetime-expired return is destroyed the same way — age is checked at the release boundary", async () => {
             let currentMonotonicMs = 0;
             const programmed = new ProgrammedConnectionFactory();
-            const { pool } = buildPool({ max: 1, maxLifetimeSeconds: 300 }, programmed.factory, {
+            // The acquire window must outlast the fake-clock jump below:
+            // a waiter's deadline lives on the same monotonic clock, and
+            // the replacement creation races only the REMAINDER of its
+            // window — a jump past the deadline would (correctly) reject
+            // the waiter as timed out instead of exercising replacement.
+            const { pool } = buildPool({ max: 1, maxLifetimeSeconds: 300, acquireTimeoutMs: 400_000 }, programmed.factory, {
                 monotonicNowMs: (): number => currentMonotonicMs,
             });
 
@@ -397,7 +450,7 @@ describe("ConnectionPool — lifecycle", () => {
 
             const timeoutError = reason as ConnectionAcquireTimeoutError;
             expect(timeoutError.message).toContain("'primary' (write) pool timed out after 25ms");
-            expect(timeoutError.message).toContain("1/1 connections in use, 1 callers waiting");
+            expect(timeoutError.message).toContain("1/1 connections in use, 0 creating, 1 callers waiting");
             expect(timeoutError.poolStats).toMatchObject({ inUse: 1, waiting: 1 });
         });
     });
@@ -538,6 +591,342 @@ describe("ConnectionPool — lifecycle", () => {
             expect(waiterObservation.outcome()).toBe("rejected");
             expect(waiterObservation.rejection()).toBeInstanceOf(PoolClosedError);
             expect(lateReplacement.closeCount).toBe(1);
+        });
+    });
+
+    describe("checkout ownership across the validation ping", () => {
+        // Regression: the candidate popped for a checkout used to leave
+        // BOTH ownership containers while its validation ping ran, so a
+        // concurrent acquire under-read the pool across that await —
+        // breaching `max` — and a drain completed without ever seeing
+        // the connection. The checking-out container closes both holes.
+
+        test("a candidate parked on its ping still counts against max — a second caller queues instead of opening a breach socket", async () => {
+            let currentMonotonicMs = 0;
+            const gated = gatedPingConnection();
+            let creationCalls = 0;
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> =>
+            {
+                creationCalls += 1;
+
+                return creationCalls === 1 ? gated.connection : new FakeDriverConnection();
+            };
+            const { pool } = buildPool({ max: 1, validatePingAfterIdleSeconds: 60 }, factory, {
+                monotonicNowMs: (): number => currentMonotonicMs,
+            });
+
+            const seededConnection = await pool.acquire();
+            await pool.release(seededConnection);
+            currentMonotonicMs += 61_000;
+
+            const pingParkedAcquire = observeAcquire(pool.acquire());
+            await Bun.sleep(0);
+
+            // The candidate is mid-ping: owned, counted, and visible.
+            expect(pool.stats()).toMatchObject({ size: 1, idle: 0, inUse: 0, checkingOut: 1 });
+
+            const secondCaller = observeAcquire(pool.acquire());
+            await Bun.sleep(0);
+
+            // Before the fix this caller saw size 0 and opened a second
+            // socket on a max-1 pool. Now it queues.
+            expect(creationCalls).toBe(1);
+            expect(pool.stats()).toMatchObject({ size: 1, checkingOut: 1, waiting: 1 });
+
+            gated.openPingGate();
+            await Bun.sleep(0);
+
+            expect(pingParkedAcquire.outcome()).toBe("resolved");
+            expect(secondCaller.outcome()).toBe("pending");
+
+            await pool.release(pingParkedAcquire.connection() as PooledConnection);
+            await Bun.sleep(0);
+
+            // The queued caller is served the same physical connection —
+            // one socket, ever, on this max-1 pool.
+            expect(secondCaller.outcome()).toBe("resolved");
+            expect(secondCaller.connection()).toBe(pingParkedAcquire.connection());
+            expect(creationCalls).toBe(1);
+        });
+
+        test("a drain during the ping is honoured on resume: the caller fails with PoolClosedError and the candidate is closed exactly once", async () => {
+            let currentMonotonicMs = 0;
+            const gated = gatedPingConnection();
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> => gated.connection;
+            const { pool } = buildPool({ validatePingAfterIdleSeconds: 60 }, factory, {
+                monotonicNowMs: (): number => currentMonotonicMs,
+            });
+
+            const seededConnection = await pool.acquire();
+            await pool.release(seededConnection);
+            currentMonotonicMs += 61_000;
+
+            const pingParkedAcquire = observeAcquire(pool.acquire());
+            await Bun.sleep(0);
+
+            // The drain must WAIT on the mid-checkout candidate — before
+            // the fix the candidate was invisible and the drain returned
+            // with the socket still live.
+            let hasDrainResolved = false;
+            const drainPromise = pool.drain(5_000).then((drainResult) =>
+            {
+                hasDrainResolved = true;
+
+                return drainResult;
+            });
+            await Bun.sleep(0);
+            expect(hasDrainResolved).toBe(false);
+
+            gated.openPingGate();
+            await Bun.sleep(0);
+
+            expect(pingParkedAcquire.outcome()).toBe("rejected");
+            expect(pingParkedAcquire.rejection()).toBeInstanceOf(PoolClosedError);
+            expect(hasDrainResolved).toBe(true);
+            expect((await drainPromise).forceClosedCount).toBe(0);
+            expect(gated.underlying.closeCount).toBe(1);
+        });
+
+        test("when the drain's grace expires first, its force-close claims the candidate — the resumed checkout closes nothing twice", async () => {
+            let currentMonotonicMs = 0;
+            const gated = gatedPingConnection();
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> => gated.connection;
+            const { pool } = buildPool({ validatePingAfterIdleSeconds: 60 }, factory, {
+                monotonicNowMs: (): number => currentMonotonicMs,
+            });
+
+            const seededConnection = await pool.acquire();
+            await pool.release(seededConnection);
+            currentMonotonicMs += 61_000;
+
+            const pingParkedAcquire = observeAcquire(pool.acquire());
+            await Bun.sleep(0);
+
+            const drainResult = await pool.drain(10);
+
+            // Grace expired with the ping still parked: the force-close
+            // owns the candidate and counts it.
+            expect(drainResult.forceClosedCount).toBe(1);
+            expect(gated.underlying.closeCount).toBe(1);
+
+            gated.openPingGate();
+            await Bun.sleep(0);
+
+            // The resumed checkout finds the candidate already claimed:
+            // it fails loud without a second teardown.
+            expect(pingParkedAcquire.outcome()).toBe("rejected");
+            expect(pingParkedAcquire.rejection()).toBeInstanceOf(PoolClosedError);
+            expect(gated.underlying.closeCount).toBe(1);
+        });
+
+        test("a drain landing while the idle walk tears down a dead candidate rejects the caller with PoolClosedError, never a queue timeout", async () => {
+            const gated = gatedCloseConnection();
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> => gated.connection;
+            const { pool } = buildPool({ acquireTimeoutMs: 30 }, factory);
+
+            const seededConnection = await pool.acquire();
+            await pool.release(seededConnection);
+            gated.underlying.simulateDeath();
+
+            // The acquire pops the dead candidate and parks on its
+            // gated teardown.
+            const walkParkedAcquire = observeAcquire(pool.acquire());
+            await Bun.sleep(0);
+
+            const drainResult = await pool.drain(0);
+            expect(drainResult).toEqual({ rejectedWaiterCount: 0, forceClosedCount: 0 });
+
+            gated.openCloseGate();
+            await Bun.sleep(0);
+
+            // Before the fix the caller parked in the already-swept
+            // queue and burned the full acquire window before failing
+            // with a timeout. Now it fails loud immediately.
+            expect(walkParkedAcquire.outcome()).toBe("rejected");
+            expect(walkParkedAcquire.rejection()).toBeInstanceOf(PoolClosedError);
+            expect(pool.stats()).toMatchObject({ waiting: 0 });
+        });
+    });
+
+    describe("creation bounded by the acquire window", () => {
+        // Regression: the `size < max` path used to run the driver
+        // connect with NO deadline anywhere in the chain, so a caller
+        // hitting an unreachable host blocked for the OS TCP timeout
+        // (minutes) instead of `acquireTimeoutMs` — and a waiter served
+        // by a replacement creation silently lost the deadline it had
+        // queued with.
+
+        test("a stalled creation rejects the caller at acquireTimeoutMs with the creating gauge in the message", async () => {
+            const programmed = new ProgrammedConnectionFactory().deferCreations();
+            const { pool } = buildPool({ acquireTimeoutMs: 30 }, programmed.factory);
+
+            const rejection = await captureRejection(() => pool.acquire());
+
+            expect(rejection).toBeInstanceOf(ConnectionAcquireTimeoutError);
+            const timeoutError = rejection as ConnectionAcquireTimeoutError;
+            expect(timeoutError.message).toContain("timed out after 30ms");
+            expect(timeoutError.message).toContain("0/10 connections in use, 1 creating, 0 callers waiting");
+            expect(timeoutError.poolStats.creating).toBe(1);
+        });
+
+        test("a connection arriving after its caller timed out is absorbed as idle capacity, never wasted or leaked", async () => {
+            const programmed = new ProgrammedConnectionFactory().deferCreations();
+            const { pool, maintenanceFailures } = buildPool({ acquireTimeoutMs: 30 }, programmed.factory);
+
+            await captureRejection(() => pool.acquire());
+
+            const lateConnection = programmed.pendingCreations[0].settleWithNewConnection();
+            await Bun.sleep(0);
+
+            expect(pool.stats()).toMatchObject({ size: 1, idle: 1, creating: 0, createdTotal: 1 });
+            expect(lateConnection.closeCount).toBe(0);
+            expect(maintenanceFailures).toEqual([]);
+
+            // The absorbed socket serves the next caller warm — no new
+            // creation needed.
+            const reusingCaller = await pool.acquire();
+            expect(programmed.creationCount).toBe(1);
+            await pool.release(reusingCaller);
+        });
+
+        test("a late-arriving connection serves the next queued waiter directly", async () => {
+            const programmed = new ProgrammedConnectionFactory().deferCreations();
+            const { pool } = buildPool({ max: 1, acquireTimeoutMs: 30 }, programmed.factory);
+
+            await captureRejection(() => pool.acquire());
+
+            // The in-flight creation still claims the max-1 capacity, so
+            // this caller queues rather than starting a second creation.
+            const queuedCaller = observeAcquire(pool.acquire());
+            await Bun.sleep(0);
+            expect(programmed.creationCount).toBe(1);
+
+            programmed.pendingCreations[0].settleWithNewConnection();
+            await Bun.sleep(0);
+
+            expect(queuedCaller.outcome()).toBe("resolved");
+            expect(pool.stats()).toMatchObject({ inUse: 1, acquiredTotal: 1, createdTotal: 1 });
+        });
+
+        test("a late-arriving connection after a drain is closed, never parked", async () => {
+            const programmed = new ProgrammedConnectionFactory().deferCreations();
+            const { pool } = buildPool({ acquireTimeoutMs: 30 }, programmed.factory);
+
+            await captureRejection(() => pool.acquire());
+            await pool.drain(0);
+
+            const lateConnection = programmed.pendingCreations[0].settleWithNewConnection();
+            await Bun.sleep(0);
+
+            expect(lateConnection.closeCount).toBe(1);
+            expect(pool.stats()).toMatchObject({ size: 0, idle: 0 });
+        });
+
+        test("a creation failing after its caller timed out is reported as maintenance — the failure still has somewhere to land", async () => {
+            const programmed = new ProgrammedConnectionFactory().deferCreations();
+            const { pool, maintenanceFailures } = buildPool({ acquireTimeoutMs: 30 }, programmed.factory);
+
+            await captureRejection(() => pool.acquire());
+
+            const lateFailure = new Error("the backend answered after the caller gave up");
+            programmed.pendingCreations[0].failWith(lateFailure);
+            await Bun.sleep(0);
+
+            expect(maintenanceFailures).toEqual([lateFailure]);
+        });
+
+        test("a waiter served at the edge of its window gets no fresh budget: a spent deadline rejects before any creation starts", async () => {
+            let currentMonotonicMs = 0;
+            const programmed = new ProgrammedConnectionFactory();
+            const { pool } = buildPool({ max: 1 }, programmed.factory, {
+                monotonicNowMs: (): number => currentMonotonicMs,
+            });
+
+            const heldConnection = await pool.acquire();
+            const waiterObservation = observeAcquire(pool.acquire());
+            await Bun.sleep(0);
+
+            // Teleport past the waiter's whole window, then free
+            // capacity via an eviction so the waiter is taken for a
+            // replacement with nothing left of its budget.
+            currentMonotonicMs += 10_001;
+            programmed.builtConnections[0].simulateDeath();
+            await pool.release(heldConnection);
+            await Bun.sleep(0);
+
+            expect(waiterObservation.outcome()).toBe("rejected");
+            expect(waiterObservation.rejection()).toBeInstanceOf(ConnectionAcquireTimeoutError);
+            // The spent window rejected BEFORE opening a socket.
+            expect(programmed.creationCount).toBe(1);
+        });
+
+        test("a waiter's replacement creation races the REMAINDER of its window, not a fresh one", async () => {
+            let currentMonotonicMs = 0;
+            const programmed = new ProgrammedConnectionFactory();
+            const { pool } = buildPool({ max: 1 }, programmed.factory, {
+                monotonicNowMs: (): number => currentMonotonicMs,
+            });
+
+            const heldConnection = await pool.acquire();
+            const waiterObservation = observeAcquire(pool.acquire());
+            await Bun.sleep(0);
+
+            // 10ms of the waiter's 10s window remains when it is served;
+            // the replacement creation is parked, so that remainder is
+            // what expires.
+            currentMonotonicMs += 9_990;
+            programmed.deferCreations();
+            programmed.builtConnections[0].simulateDeath();
+            await pool.release(heldConnection);
+            await Bun.sleep(50);
+
+            expect(waiterObservation.outcome()).toBe("rejected");
+            expect(waiterObservation.rejection()).toBeInstanceOf(ConnectionAcquireTimeoutError);
+
+            // The replacement that eventually lands is absorbed idle.
+            programmed.pendingCreations[0].settleWithNewConnection();
+            await Bun.sleep(0);
+            expect(pool.stats()).toMatchObject({ idle: 1, size: 1 });
+        });
+    });
+
+    describe("drain force-close vs a late release", () => {
+        test("a connection released while the force-close loop is mid-teardown is closed once — by the release, never again by the loop", async () => {
+            // Regression: the force-close loop iterates a snapshot taken
+            // before its first await, so a release landing during a
+            // gated close used to see its connection closed twice and
+            // counted as force-closed even though it came home.
+            const gated = gatedCloseConnection();
+            let creationCalls = 0;
+            const factory: ConnectionFactory = async (): Promise<DriverConnection> =>
+            {
+                creationCalls += 1;
+
+                return creationCalls === 1 ? gated.connection : new FakeDriverConnection();
+            };
+            const { pool } = buildPool({}, factory);
+
+            // The first acquire holds the gated connection; the drain's
+            // force-close will claim it, so the test never releases it.
+            await pool.acquire();
+            const plainHolder = await pool.acquire();
+            const plainUnderlying = (plainHolder as PooledConnection).driverConnection as FakeDriverConnection;
+
+            const drainPromise = pool.drain(10);
+            // Let the grace expire so the force-close loop starts and
+            // parks on the gated close.
+            await Bun.sleep(25);
+
+            await pool.release(plainHolder);
+            expect(plainUnderlying.closeCount).toBe(1);
+
+            gated.openCloseGate();
+            const drainResult = await drainPromise;
+
+            // Only the gated survivor was force-closed; the released
+            // connection was not touched a second time.
+            expect(drainResult.forceClosedCount).toBe(1);
+            expect(plainUnderlying.closeCount).toBe(1);
         });
     });
 });

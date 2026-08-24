@@ -3,10 +3,13 @@ import type { ConnectionSide } from "@voltis/modules/Database/Types/ConnectionSi
 import type { PoolStats } from "@voltis/modules/Database/Types/PoolStats";
 
 /**
- * A caller waited in the FIFO acquire queue past `pool.acquireTimeoutMs`.
- * The message embeds a live pool snapshot so an exhausted pool
- * describes itself at the failure site — no separate stats call needed
- * to understand why the acquire starved.
+ * A caller's acquire ran past `pool.acquireTimeoutMs` — waiting in the
+ * FIFO queue, or on a connection the pool was opening on its behalf
+ * (the window is one shared ceiling covering both). The message embeds
+ * a live pool snapshot so an exhausted pool describes itself at the
+ * failure site — no separate stats call needed to understand why the
+ * acquire starved, and the `creating` gauge distinguishes a stalled
+ * connection establishment from a genuinely busy pool.
  */
 export class ConnectionAcquireTimeoutError extends DatabaseError
 {
@@ -30,8 +33,8 @@ export class ConnectionAcquireTimeoutError extends DatabaseError
         super(
             `Acquiring a connection from the '${connectionName}' (${side}) pool timed out ` +
             `after ${timeoutMs}ms — ${poolStats.inUse}/${poolMax} connections in use, ` +
-            `${poolStats.waiting} callers waiting. Raise pool.max, reduce query time, ` +
-            `or check for connection leaks.`,
+            `${poolStats.creating} creating, ${poolStats.waiting} callers waiting. ` +
+            `Raise pool.max, reduce query time, or check for connection leaks.`,
             options
         );
         this.name = "ConnectionAcquireTimeoutError";

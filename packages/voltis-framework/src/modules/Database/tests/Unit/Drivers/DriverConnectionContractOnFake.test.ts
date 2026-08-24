@@ -265,6 +265,7 @@ describe("FakeDriver — resolution mapping and connect modes", () => {
                 applicationName: "report-runner",
                 searchPath: ["app"],
                 statementTimeoutMs: 2_500,
+                connectTimeoutMs: null,
             });
             expect(driver.recordedResolutions).toEqual([resolution]);
         });

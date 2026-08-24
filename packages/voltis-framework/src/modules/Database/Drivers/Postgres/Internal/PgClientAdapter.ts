@@ -236,6 +236,15 @@ export class PgClientAdapter implements DriverConnection
             clientConfiguration.statement_timeout = target.statementTimeoutMs;
         }
 
+        // Defence in depth under the pool's own acquire race: pg's
+        // default is 0 (no timeout), which leaves a stalled handshake
+        // running to the OS TCP timeout in the background even after
+        // the caller that wanted it has failed loud.
+        if (target.connectTimeoutMs !== null)
+        {
+            clientConfiguration.connectionTimeoutMillis = target.connectTimeoutMs;
+        }
+
         if (tlsOptions !== null)
         {
             clientConfiguration.ssl = tlsOptions;

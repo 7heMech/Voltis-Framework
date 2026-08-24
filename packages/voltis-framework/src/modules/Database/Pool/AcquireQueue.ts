@@ -11,8 +11,30 @@ export type AcquireWaiter = {
     readonly rejectAcquire: (error: unknown) => void;
 };
 
-type QueuedAcquireWaiter = AcquireWaiter & {
+/**
+ * A waiter taken out of the queue for service. Taking a waiter disarms
+ * its queue timer, so the deadline travels WITH it: any work done on
+ * the waiter's behalf after it is taken — a replacement creation —
+ * races the remainder of this same window (monotonic, the pool clock's
+ * domain), never a fresh one. `acquireTimeoutMs` stays the one real
+ * ceiling on an acquire from enqueue to hand-out.
+ */
+export type ServedAcquireWaiter = AcquireWaiter & {
+    readonly deadlineAtMonotonicMs: number;
+};
+
+type QueuedAcquireWaiter = ServedAcquireWaiter & {
     readonly timeoutTimer: ReturnType<typeof setTimeout>;
+};
+
+/**
+ * One waiter's timing: the timer duration that arms its queue timeout,
+ * and the monotonic deadline that same duration lands on — recorded so
+ * the deadline survives the timer being disarmed at service time.
+ */
+export type AcquireBudget = {
+    readonly timeoutMs: number;
+    readonly deadlineAtMonotonicMs: number;
 };
 
 /**
@@ -32,24 +54,28 @@ export class AcquireQueue
         return this.waiters.length;
     }
 
-    public enqueue(waiter: AcquireWaiter, timeoutMs: number, buildTimeoutError: () => DatabaseError): void
+    public enqueue(waiter: AcquireWaiter, budget: AcquireBudget, buildTimeoutError: () => DatabaseError): void
     {
         const queuedWaiter: QueuedAcquireWaiter = {
             resolveAcquire: waiter.resolveAcquire,
             rejectAcquire: waiter.rejectAcquire,
+            deadlineAtMonotonicMs: budget.deadlineAtMonotonicMs,
             timeoutTimer: setTimeout(() =>
             {
                 const timeoutError = buildTimeoutError();
                 this.removeWaiter(queuedWaiter);
                 waiter.rejectAcquire(timeoutError);
-            }, timeoutMs),
+            }, budget.timeoutMs),
         };
 
         this.waiters.push(queuedWaiter);
     }
 
-    /** The next waiter in arrival order, its timeout disarmed — or null. */
-    public takeNextWaiter(): AcquireWaiter | null
+    /**
+     * The next waiter in arrival order, its timeout disarmed and its
+     * original deadline attached — or null.
+     */
+    public takeNextWaiter(): ServedAcquireWaiter | null
     {
         const nextWaiter = this.waiters.shift();
 
@@ -60,7 +86,11 @@ export class AcquireQueue
 
         clearTimeout(nextWaiter.timeoutTimer);
 
-        return { resolveAcquire: nextWaiter.resolveAcquire, rejectAcquire: nextWaiter.rejectAcquire };
+        return {
+            resolveAcquire: nextWaiter.resolveAcquire,
+            rejectAcquire: nextWaiter.rejectAcquire,
+            deadlineAtMonotonicMs: nextWaiter.deadlineAtMonotonicMs,
+        };
     }
 
     /** Rejects every waiter (drain) and reports how many were turned away. */

@@ -188,7 +188,7 @@ describe("ConnectionPool against voltis_test", () => {
 
         const timeoutError = observedRejection as ConnectionAcquireTimeoutError;
         expect(timeoutError.message).toContain("'voltis-live-pool-timeout' (write) pool timed out after 300ms");
-        expect(timeoutError.message).toContain("1/1 connections in use, 1 callers waiting");
+        expect(timeoutError.message).toContain("1/1 connections in use, 0 creating, 1 callers waiting");
 
         await pool.release(heldConnection);
         await pool.drain(1_000);
